@@ -10,6 +10,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 )
 
 // ABI is the only feature runtime ABI accepted by this build. The previous
@@ -38,18 +40,19 @@ var (
 // Manifest is the trusted, versioned description of one feature build. Unknown
 // JSON fields are rejected so a new field cannot silently change semantics.
 type Manifest struct {
-	FormatVersion int               `json:"formatVersion"`
-	Key           string            `json:"key"`
-	Name          string            `json:"name"`
-	Version       string            `json:"version"`
-	EngineAPI     string            `json:"engineApi"`
-	Slots         []string          `json:"slots"`
-	Arguments     map[string]any    `json:"arguments"`
-	DataInputs    []json.RawMessage `json:"dataInputs"`
-	Content       json.RawMessage   `json:"content"`
-	Form          json.RawMessage   `json:"form"`
-	Runtime       RuntimeSpec       `json:"runtime"`
-	Requests      json.RawMessage   `json:"requests"`
+	FormatVersion int                      `json:"formatVersion"`
+	Key           string                   `json:"key"`
+	Name          string                   `json:"name"`
+	Version       string                   `json:"version"`
+	EngineAPI     string                   `json:"engineApi"`
+	Slots         []string                 `json:"slots"`
+	Arguments     map[string]any           `json:"arguments"`
+	DataInputs    []json.RawMessage        `json:"dataInputs"`
+	Content       json.RawMessage          `json:"content"`
+	Form          json.RawMessage          `json:"form"`
+	Runtime       RuntimeSpec              `json:"runtime"`
+	Requests      json.RawMessage          `json:"requests"`
+	DesignTokens  designtokens.Definitions `json:"designTokens,omitempty"`
 }
 
 // RuntimeSpec pins the ESM entry, its styles and the browser network surface.

@@ -88,3 +88,25 @@ func TestManifestDigestBindsImmutableBytes(t *testing.T) {
 		t.Fatalf("digest is not deterministic and content-bound: %q %q %q", first, second, changed)
 	}
 }
+
+func TestManifestAcceptsOnlyStructuredDesignTokenDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		ok   bool
+	}{
+		{"color", `[{"key":"accent","label":"Accent","group":"Appearance","kind":"color","default":{"color":{"hex":"#ffffff","opacity":90}}}]`, true},
+		{"unknown token field", `[{"key":"size","label":"Size","group":"Layout","kind":"number","default":{"number":2,"css":"2px"}}]`, false},
+		{"base alias", `[{"key":"size","label":"Size","group":"Layout","kind":"number","default":{"baseTokenId":"not-available-in-manifest"}}]`, false},
+		{"arbitrary CSS", `[{"key":"font","label":"Font","group":"Text","kind":"font","default":{"font":"url(example)"}}]`, false},
+		{"duplicate token", `[{"key":"size","label":"One","group":"Layout","kind":"number","default":{"number":2}},{"key":"size","label":"Two","group":"Layout","kind":"number","default":{"number":3}}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := strings.Replace(string(mustValidManifest(t)), `"engineApi": "v1",`, `"engineApi": "v1", "designTokens": `+tc.body+`,`, 1)
+			_, err := runtime.ValidateManifest([]byte(manifest), featureFiles())
+			if (err == nil) != tc.ok {
+				t.Fatalf("manifest validation error = %v, want accepted = %t", err, tc.ok)
+			}
+		})
+	}
+}

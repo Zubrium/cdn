@@ -389,3 +389,23 @@ func TestFileRequestKeyIsStableAndEntrySpecific(t *testing.T) {
 		t.Fatalf("keys first=%q repeated=%q other=%q", first, repeated, other)
 	}
 }
+
+func TestHandlerValidatesDesignTokensBeforeWritingArchive(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		ok    bool
+	}{
+		{"valid", `{"number":2,"unit":"rem"}`, true},
+		{"invalid CSS", `{"number":2,"unit":"url(example)"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"designTokens":[{"key":"gap","label":"Gap","group":"Layout","kind":"length","default":` + tc.value + `}]}`
+			files := &fakeCoreFiles{}
+			_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-design-tokens", SourceFileID: "source-1"})
+			if (err == nil) != tc.ok || (files.creates > 0) != tc.ok {
+				t.Fatalf("ZIP processing: error=%v, creates=%d, want accepted=%t", err, files.creates, tc.ok)
+			}
+		})
+	}
+}

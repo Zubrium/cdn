@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 )
 
 var (
@@ -504,18 +505,19 @@ func validateManifest(data []byte, files []File) error {
 		return errors.New("invalid archive manifest JSON")
 	}
 	var base struct {
-		FormatVersion int               `json:"formatVersion"`
-		Key           string            `json:"key"`
-		Name          string            `json:"name"`
-		Version       string            `json:"version"`
-		EngineAPI     string            `json:"engineApi"`
-		Slots         []string          `json:"slots"`
-		Arguments     map[string]any    `json:"arguments"`
-		DataInputs    []json.RawMessage `json:"dataInputs"`
-		Content       json.RawMessage   `json:"content"`
-		Form          json.RawMessage   `json:"form"`
-		Runtime       json.RawMessage   `json:"runtime"`
-		Requests      json.RawMessage   `json:"requests"`
+		FormatVersion int                      `json:"formatVersion"`
+		Key           string                   `json:"key"`
+		Name          string                   `json:"name"`
+		Version       string                   `json:"version"`
+		EngineAPI     string                   `json:"engineApi"`
+		Slots         []string                 `json:"slots"`
+		Arguments     map[string]any           `json:"arguments"`
+		DataInputs    []json.RawMessage        `json:"dataInputs"`
+		Content       json.RawMessage          `json:"content"`
+		Form          json.RawMessage          `json:"form"`
+		Runtime       json.RawMessage          `json:"runtime"`
+		Requests      json.RawMessage          `json:"requests"`
+		DesignTokens  designtokens.Definitions `json:"designTokens,omitempty"`
 	}
 	decoderTop := json.NewDecoder(bytes.NewReader(data))
 	decoderTop.DisallowUnknownFields()
