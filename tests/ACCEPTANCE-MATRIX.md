@@ -48,18 +48,18 @@ Pages имеют server-generated UUID и независимые snapshot trees 
 | Оператор открывает список и детали маршрута, создаёт маршрут и меняет цель. | HTTP-ответы содержат только контрактные поля, ID и revision сохранены. Запрос создания с неизвестным полем отклоняется. Admin показывает revision. | HTTP contract и Admin unit. Browser QA открыт. |
 | Запуск продукта на свежей PostgreSQL с единым конфигом Router. | Один публичный listener обслуживает настроенные hosts. Маршруты, квитанции и задания используют системную область. Неизвестные ключи YAML отклоняются строгим декодером. | Открыто. |
 
-## Router core-file disposition scenarios (2026-11-25)
+## Router core-file disposition scenarios
 
 Контракт: [SPEC-router-engine](../spec/engines/router/SPEC-router-engine.md) и [router.yaml](../spec/presentation/openapi/router.yaml). `inline` — серверное поле Router target, а не query-параметр посетителя. `/site` не публикует и не хранит этот режим. Статус `pass` выставляется только после реального прогона с командами и результатом в [QA report](../docs/QA_REPORT.md).
 
 | ID | Вход и предусловия | Ожидаемый результат | Статус |
 | -- | ------------------ | ------------------- | ------ |
-| ROUTER-DISP-001 | Exact `core-file` маршрут с Core MIME из allowlist и без поля `disposition`; GET с каноническим Host/путем. | `Content-Type` из Core metadata; `Content-Disposition: inline`; `Cache-Control: no-store`; body совпадает с файлом. | pass |
-| ROUTER-DISP-002 | Тот же файл с явным `target.disposition: attachment`. | `Content-Disposition: attachment`; body и `Content-Type` не меняются. | pass |
-| ROUTER-DISP-003 | Небезопасный Core MIME (`text/html`, `image/svg+xml`, unknown) с явным `disposition: inline`. | Delivery fail-closed возвращает `Content-Disposition: attachment`; `X-Content-Type-Options: nosniff` сохранён; HTML/SVG не executes. | pass (unit) |
-| ROUTER-DISP-004 | HEAD и conditional GET с совпадающим `If-None-Match` для inline-safe файла. | HEAD → 200 с `inline` и без body; conditional GET → 304 с тем же `inline`; ETag не меняется. | pass |
-| ROUTER-DISP-005 | Legacy route record без `disposition`; Admin редактирует такой роут. | Модель валидируется; GET использует дефолт inline только для безопасного MIME; Admin builder не добавляет поле, пока не выбран `inline`/`attachment`. | pass |
-| ROUTER-DISP-006 | File route в `/site/pages` и `/site/pages/files/:routeId`. | Нет контрола режима и поля `fileDisposition` в новых draft/snapshots; переключатель доступен только в Router Admin. | pass |
+| ROUTER-DISP-001 | Exact `core-file`, явное `inline` и MIME из Core allowlist. | GET возвращает `inline`, MIME Core, `no-store` и исходные байты. | pass (Go и disposable HTTP) |
+| ROUTER-DISP-002 | Явное `attachment` для inline-safe MIME. | GET возвращает `attachment` с тем же MIME и телом. | pass (Go) |
+| ROUTER-DISP-003 | Небезопасный MIME при явном `inline`. | Router принудительно выставляет `attachment`. | pass (Go) |
+| ROUTER-DISP-004 | HEAD и conditional GET для inline-safe файла с явным `inline`. | HEAD → 200 без body; conditional GET → 304 с `inline`. | pass (Go) |
+| ROUTER-DISP-005 | На одноразовой БД есть старый и валидный route; рестарт Core, GET и точечный Admin DELETE. | Старый route сохраняется при рестарте и получает 404. DELETE без авторизации и с чужой ревизией отклоняется. При совпавшей ревизии удаляется ровно старый route; валидный route и исходный файл доступны. HTTP create и replace требуют явный режим. | pass (disposable PostgreSQL/MinIO и HTTP contract) |
+| ROUTER-DISP-006 | Файловый маршрут в Admin Router и `/site`. | Router form требует выбрать режим, готовый запрос и ответ содержат `disposition`. `/site` не владеет режимом файловой выдачи. | not_run (браузер) |
 
 ## Изоляция HTTP/OpenAPI API-модулей (2026-11-25)
 

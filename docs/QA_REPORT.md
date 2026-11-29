@@ -12,6 +12,7 @@
 | Подготовка media | `output/readiness-web019-schema-kind.log` | `WEB-019` проверил обе схемы, одинаковый путь и файл, конфликт общего ключа, отдельные immutable derivatives и сохранение значений. |
 | Content delivery после рестарта | `TestContentPublicationDeliveryRestart` на disposable PostgreSQL/MinIO | Ранее подтвердил повтор workflow с теми же ID после потери ответа и рестарта Core, а также повторяемое подтверждение доставки. Автостарта full profile и конкурентной доставки этот тест не измеряет. |
 | Core, concurrency, observability | Реестры и runbooks в `tests/qa/` | Исторически наблюдались scoped results, изоляция task classes и OTLP export. Новому checkout требуется свежий прогон интеграций. |
+| Router core-file disposition | `output/readiness-router-disposition/integration.log`; `go test -overlay <overlay> -tags=full,website_acceptance -run '^TestRouterLegacyDispositionAcceptance$' -count=1 -v ./cmd/zubrium` из `main/` | `ROUTER-DISP-005` прошёл на disposable PostgreSQL/MinIO. Legacy route сохранился после рестарта Core, GET вернул 404, неверная ревизия и неавторизованный DELETE сохранили запись. Точечный DELETE удалил только legacy route. Go Router contract/delivery tests и 64 целевых теста Admin прошли. Граница оценки Router disposition — 5/6 сценариев; браузерный `ROUTER-DISP-006` не запущен. |
 
 Статусы сценариев отбираются по [матрице приёмки](../tests/ACCEPTANCE-MATRIX.md).
 Документированная доля ledger и свежая доля исполнения измеряются отдельно.

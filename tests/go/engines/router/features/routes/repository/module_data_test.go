@@ -151,7 +151,7 @@ func testRoute(t *testing.T, id, host, path string) model.Route {
 
 func testRouteWithMatch(t *testing.T, id, host, path, match string) model.Route {
 	t.Helper()
-	target := model.Target{Kind: model.TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125301"}
+	target := model.Target{Kind: model.TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125301", Disposition: model.DispositionInline}
 	if match == model.MatchPrefix {
 		var err error
 		target, err = model.NewStaticArtifactTarget("en-US", []model.LocaleArtifactTarget{
@@ -416,7 +416,7 @@ func TestRouteListFiltersHostAndCursorAndCASProtectsUpdates(t *testing.T) {
 	if err != nil || len(page) != 1 || next != "" || page[0].ID == items[0].ID {
 		t.Fatalf("second filtered page = %+v cursor=%q err=%v", page, next, err)
 	}
-	updated, err := repo.ReplaceTarget(ctx, first.ID, model.Target{Kind: model.TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125399"}, 1, time.Date(2026, 11, 18, 12, 1, 0, 0, time.UTC))
+	updated, err := repo.ReplaceTarget(ctx, first.ID, model.Target{Kind: model.TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125399", Disposition: model.DispositionInline}, 1, time.Date(2026, 11, 18, 12, 1, 0, 0, time.UTC))
 	if err != nil || updated.Revision != 2 {
 		t.Fatalf("target replacement = %+v, %v", updated, err)
 	}

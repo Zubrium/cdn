@@ -23,11 +23,11 @@ function formBinding(draft: RouterTargetDraft): Record<string, unknown> | null {
 
 export function buildRouterTarget(draft: RouterTargetDraft, operations: RouterPublicOperation[] = []): RouterRouteTarget | null {
   if (draft.targetKind === "core-file") {
-    if (draft.match !== "exact" || !draft.file) return null;
+    if (draft.match !== "exact" || !draft.file || (draft.disposition !== "inline" && draft.disposition !== "attachment")) return null;
     return {
       kind: "core-file",
       file_id: draft.file.id,
-      ...(draft.disposition ? { disposition: draft.disposition } : {}),
+      disposition: draft.disposition,
     };
   }
   if (draft.targetKind === "static-site-artifact") {

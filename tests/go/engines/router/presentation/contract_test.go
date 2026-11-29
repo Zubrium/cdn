@@ -20,7 +20,7 @@ func TestRouterDescriptorDeclaresOnlyExplicitFileOperations(t *testing.T) {
 
 func TestRouteTargetRejectsUntrustedFileLocations(t *testing.T) {
 	for _, target := range []RouteTarget{
-		{Kind: TargetCoreFile, FileID: "https://example.invalid/asset"},
+		{Kind: TargetCoreFile, FileID: "https://example.invalid/asset", Disposition: "inline"},
 		{Kind: TargetStaticSiteArtifact},
 	} {
 		if target.Validate() == nil {
@@ -34,7 +34,7 @@ func TestRouteTargetRejectsUntrustedFileLocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, target := range []RouteTarget{
-		{Kind: TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125301"},
+		{Kind: TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125301", Disposition: "inline"},
 		artifactTarget,
 	} {
 		if err := target.Validate(); err != nil {

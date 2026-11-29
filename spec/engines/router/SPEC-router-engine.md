@@ -152,7 +152,7 @@ Router ставит host-only cookie с `Path=/`, без `Domain`, `HttpOnly`, `
 ### 5.3 HTTP-ответ и безопасность
 
 - `Content-Type` берётся из проверенного allowlisted значения/manifest, а не из произвольного запроса; применяются безопасный charset и `X-Content-Type-Options: nosniff`.
-- Content-Disposition для `core-file` target управляется серверным полем `target.disposition` (`inline` или `attachment`) и не принимается от посетителя. Без поля значение `inline` применяется только к разрешённым web types (`image/jpeg`, `image/png`, `image/webp`, `image/avif`, `image/gif`, `video/mp4`, `video/webm`, `audio/mpeg`, `application/pdf`); иные типы, включая HTML и SVG, всегда скачиваются как attachment. Явное `attachment` перекрывает безопасный MIME.
+- Content-Disposition для `core-file` target задаётся обязательным серверным полем `target.disposition` (`inline` или `attachment`) и не принимается от посетителя. Для небезопасных MIME, включая HTML и SVG, Router всегда принудительно использует `attachment`, даже если настроено `inline`. Старый exact route без `disposition` недоступен для выдачи и скрыт из Router Admin read API. Штатный startup сохраняет его запись.
 - ETag строится из checksum immutable file/manifest; conditional GET проверяется после разрешения route и актуальной Core авторизации. Validators, weak comparison и 304 подчиняются [SPEC-caching.md](../../architecture/SPEC-caching.md).
 - Range поддерживается только если Core streaming contract его безопасно реализует; в противном случае route отвечает без Range, не буферизуя неограниченный файл в памяти.
 - Cache-Control по умолчанию — `no-store`. Допустимы только `no-store` и `public, max-age=<uint>[, immutable]` из allowlist [SPEC-caching.md](../../architecture/SPEC-caching.md) при `<uint> > 0`; приватные данные и authorization responses не попадают в shared CDN cache. Locale из cookie остаётся `no-store`, locale из `Accept-Language` получает `Vary: Accept-Language`; сжатие добавляет `Vary: Accept-Encoding`.
@@ -161,6 +161,13 @@ Router ставит host-only cookie с `Path=/`, без `Domain`, `HttpOnly`, `
 - Ошибка Core/module-data проверки закрывает доступ. Недоступный объект не может быть доставлен из устаревшего Core byte cache, кэша прав, manifest cache или route cache.
 
 ## 6. Атомарная публикация маршрута
+
+Точечная очистка старого `core-file` маршрута выполняется отдельным
+авторизованным `DELETE /api/admin/router/routes/{id}` с `If-Match`. До запуска
+оператор сверяет назначение, ID и логическую ревизию каждого старого route по
+контролируемой инвентаризации данных. Router удаляет ровно одну запись по CAS,
+оставляя исходный Core file и остальные маршруты. Операция требует Router
+write grant. Конфликт ревизии прекращает очистку выбранной записи.
 
 Website сначала создаёт и проверяет immutable artifact для конкретной locale. Router при настройке проверяет каждый manifest и необходимые файлы для всех locales из catalog. Затем locale target одного route переключается одной CAS revision; запросы разрешают либо старый, либо новый complete artifact для выбранной locale. Публикация несколькими locale или routes выполняется независимыми CAS и может иметь частичный результат.
 

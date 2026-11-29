@@ -71,7 +71,8 @@ func (api adminRouteContractAPI) ReplaceRouteTarget(context.Context, contracts.R
 
 func TestRouterAdminRouteResponsesUseSingleListenerContract(t *testing.T) {
 	const routeID = "01938f7a-68af-7c10-a51d-78b6ca125301"
-	const target = `"target":{"kind":"core-file","file_id":"01938f7a-68af-7c10-a51d-78b6ca125302"}`
+	const target = `"target":{"kind":"core-file","file_id":"01938f7a-68af-7c10-a51d-78b6ca125302","disposition":"inline"}`
+	const legacyTarget = `"target":{"kind":"core-file","file_id":"01938f7a-68af-7c10-a51d-78b6ca125302"}`
 	api := adminRouteContractAPI{route: contracts.Route{ID: routeID, Match: "exact", Revision: 1}}
 	handler, err := NewHandler(api, Config{MaxJSONBytes: 1024, DefaultPageSize: 1, MaxPageSize: 10})
 	if err != nil {
@@ -87,6 +88,8 @@ func TestRouterAdminRouteResponsesUseSingleListenerContract(t *testing.T) {
 		{http.MethodGet, "/" + routeID, "", http.StatusOK},
 		{http.MethodPost, "", `{"host":"example.test","path":"/","match":"exact",` + target + `}`, http.StatusCreated},
 		{http.MethodPut, "/" + routeID + "/target", `{` + target + `}`, http.StatusOK},
+		{http.MethodPost, "", `{"host":"example.test","path":"/","match":"exact",` + legacyTarget + `}`, http.StatusBadRequest},
+		{http.MethodPut, "/" + routeID + "/target", `{` + legacyTarget + `}`, http.StatusBadRequest},
 		{http.MethodPost, "", `{"unexpected_field":"value","host":"example.test","path":"/","match":"exact",` + target + `}`, http.StatusBadRequest},
 	} {
 		t.Run(scenario.method+scenario.suffix, func(t *testing.T) {

@@ -281,7 +281,7 @@ func (target Target) Validate() error {
 		id, err := uuid.Parse(target.FileID)
 		if err != nil || id == uuid.Nil || id.String() != target.FileID || target.OperationID != "" || len(target.OperationConfig) != 0 ||
 			target.FallbackEnabled || target.DefaultLocale != "" || len(target.LocaleTargets) != 0 ||
-			(target.Disposition != "" && target.Disposition != DispositionInline && target.Disposition != DispositionAttachment) {
+			(target.Disposition != DispositionInline && target.Disposition != DispositionAttachment) {
 			return ErrInvalidRoute
 		}
 	case TargetStaticSiteArtifact:

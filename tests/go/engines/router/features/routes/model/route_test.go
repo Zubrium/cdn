@@ -95,7 +95,7 @@ func TestPathSegmentLimitBoundsCoreSelectorValues(t *testing.T) {
 
 func TestNewRouteRequiresExactCoreFilePathAndExplicitOperationConfig(t *testing.T) {
 	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
-	coreFile := Target{Kind: TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125301"}
+	coreFile := Target{Kind: TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125301", Disposition: "inline"}
 	if _, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125302", "EXAMPLE.COM", "/download.pdf", MatchPrefix, coreFile, now); err == nil {
 		t.Fatal("core-file route accepted prefix matching")
 	}
@@ -103,7 +103,7 @@ func TestNewRouteRequiresExactCoreFilePathAndExplicitOperationConfig(t *testing.
 		Target{Kind: TargetRegisteredOperation, OperationID: "public.form-session", OperationConfig: json.RawMessage(`{"enabled":true}`)}, now); err == nil {
 		t.Fatal("registered operation accepted prefix matching")
 	}
-	if err := (Target{Kind: TargetCoreFile, FileID: coreFile.FileID, FallbackEnabled: true}).Validate(); err == nil {
+	if err := (Target{Kind: TargetCoreFile, FileID: coreFile.FileID, Disposition: coreFile.Disposition, FallbackEnabled: true}).Validate(); err == nil {
 		t.Fatal("core-file target accepted artifact fallback configuration")
 	}
 	if _, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125302", "EXAMPLE.COM", "/download.pdf", MatchExact, Target{Kind: TargetRegisteredOperation, OperationID: "public.form-upload"}, now); err == nil {
@@ -166,8 +166,8 @@ func TestCoreFileTargetDispositionIsOptionalAndStrictlyValidated(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"kind":"core-file","file_id":"01938f7a-68af-7c10-a51d-78b6ca125301"}`), &legacy); err != nil {
 		t.Fatal(err)
 	}
-	if err := legacy.Validate(); err != nil {
-		t.Fatalf("legacy core-file target without disposition rejected: %v", err)
+	if err := legacy.Validate(); err == nil {
+		t.Fatal("legacy core-file target without disposition accepted")
 	}
 
 	for name, raw := range map[string]string{

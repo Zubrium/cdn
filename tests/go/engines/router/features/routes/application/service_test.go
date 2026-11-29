@@ -305,7 +305,7 @@ func TestPublicResolutionNormalizesRequestAndSeparatesHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fileTarget := model.Target{Kind: model.TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125399"}
+	fileTarget := model.Target{Kind: model.TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125399", Disposition: model.DispositionInline}
 	exact, err := service.CreateRoute(ctx, CreateRouteInput{Host: "example.com", Path: "/assets/icons/logo.svg", Match: model.MatchExact,
 		Target: fileTarget, IdempotencyKey: "router-route-resolve-003"})
 	if err != nil {

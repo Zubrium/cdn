@@ -133,24 +133,11 @@ func (repository *ModuleDataRepository) GetByID(ctx context.Context, id string) 
 	if repository == nil || repository.data == nil || ctx == nil || id == "" {
 		return model.Route{}, ErrInvalid
 	}
-	keys, records, _, err := repository.data.List(ctx, routeNamespace, routeScope, routeScope, "", []recorddata.RecordSelector{
-		{Field: "record_type", Operator: recorddata.RecordSelectorEqual, Values: []any{"route"}},
-		{Field: "route_id", Operator: recorddata.RecordSelectorEqual, Values: []any{id}},
-	}, 2)
-	if err != nil {
-		return model.Route{}, mapDataError(err)
-	}
-	if len(keys) == 0 || len(records) == 0 {
+	_, _, route, err := repository.findRecord(ctx, id)
+	if errors.Is(err, errLegacyFileRoute) {
 		return model.Route{}, ErrNotFound
 	}
-	if len(keys) != 1 || len(records) != 1 {
-		return model.Route{}, ErrInvalid
-	}
-	route, err := decodeRoute(records[0])
-	if err != nil || route.ID != id {
-		return model.Route{}, ErrInvalid
-	}
-	return route, nil
+	return route, err
 }
 
 func (repository *ModuleDataRepository) List(ctx context.Context, host, cursor string, limit int) ([]model.Route, string, error) {
@@ -171,6 +158,9 @@ func (repository *ModuleDataRepository) List(ctx context.Context, host, cursor s
 	items := make([]model.Route, 0, len(records))
 	for _, record := range records {
 		route, err := decodeRoute(record)
+		if errors.Is(err, errLegacyFileRoute) {
+			continue
+		}
 		if err != nil || (host != "" && route.Host != host) {
 			return nil, "", ErrInvalid
 		}
@@ -212,6 +202,12 @@ func (repository *ModuleDataRepository) FindMatch(ctx context.Context, host, pat
 		}
 		for _, record := range records {
 			route, err := decodeRoute(record)
+			if errors.Is(err, errLegacyFileRoute) {
+				if route.Host == host && route.Path == path {
+					return model.Route{}, ErrNotFound
+				}
+				continue
+			}
 			if err != nil {
 				return model.Route{}, ErrInvalid
 			}
@@ -391,7 +387,7 @@ func (repository *ModuleDataRepository) Delete(ctx context.Context, id string, e
 		return ErrInvalid
 	}
 	key, observed, current, err := repository.findRecord(ctx, id)
-	if err != nil {
+	if err != nil && !errors.Is(err, errLegacyFileRoute) {
 		return err
 	}
 	if current.Revision != expectedRevision {
@@ -415,10 +411,11 @@ func (repository *ModuleDataRepository) findRecord(ctx context.Context, id strin
 		return recorddata.RecordKey{}, recorddata.Record{}, model.Route{}, ErrInvalid
 	}
 	route, err := decodeRoute(records[0])
-	if err != nil || route.ID != id {
+	if (err != nil && !errors.Is(err, errLegacyFileRoute)) || route.ID != id ||
+		keys[0] != dataKey(routeRecordKey(route.Host, route.Path)) {
 		return recorddata.RecordKey{}, recorddata.Record{}, model.Route{}, ErrInvalid
 	}
-	return keys[0], records[0], route, nil
+	return keys[0], records[0], route, err
 }
 
 func (repository *ModuleDataRepository) readIdempotency(ctx context.Context, key string) (idempotencyPayload, error) {
@@ -451,6 +448,8 @@ func encodeRoute(route model.Route) (*recorddata.RecordValue, error) {
 	return &recorddata.RecordValue{Payload: payload, PayloadVersion: dataVersion, IndexData: index}, nil
 }
 
+var errLegacyFileRoute = errors.New("Router core-file route lacks disposition")
+
 func decodeRoute(record recorddata.Record) (model.Route, error) {
 	var payload routePayload
 	// Core's record revision is global and opaque; Router's route revision is
@@ -478,9 +477,33 @@ func decodeRoute(record recorddata.Record) (model.Route, error) {
 		item.Revision = revision
 	}
 	if payload.Route.ValidateForStorage() != nil {
+		if legacyFileRoute(payload.Route, record.Payload) {
+			return payload.Route, errLegacyFileRoute
+		}
 		return model.Route{}, ErrInvalid
 	}
 	return payload.Route, nil
+}
+
+// legacyFileRoute identifies only otherwise-valid records with the old wire
+// shape. The validation copy is never returned or persisted.
+func legacyFileRoute(route model.Route, raw json.RawMessage) bool {
+	if route.Target.Kind != model.TargetCoreFile || route.Target.Disposition != "" {
+		return false
+	}
+	var wire struct {
+		Route struct {
+			Target map[string]json.RawMessage `json:"target"`
+		} `json:"route"`
+	}
+	if json.Unmarshal(raw, &wire) != nil {
+		return false
+	}
+	if _, present := wire.Route.Target["disposition"]; present {
+		return false
+	}
+	route.Target.Disposition = model.DispositionAttachment
+	return route.ValidateForStorage() == nil
 }
 
 // encodeLocaleRevisions stores opaque per-locale CAS revisions in the one

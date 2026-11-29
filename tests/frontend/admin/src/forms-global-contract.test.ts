@@ -227,7 +227,7 @@ describe("global forms publication helpers", () => {
       publicRoute("form-route", "/forms/contact_request", { kind: "registered-operation", operation_id: "public.form-session", operation_config: { enabled: true, form_id: schema.id, schema_version: 3 } }),
       publicRoute("content-route", "/home", { kind: "registered-operation", operation_id: "public.site-page", operation_config: {} }),
       publicRoute("artifact-route", "/static/logo.svg", { kind: "static-site-artifact", file_id: "11111111-1111-4111-8111-111111111111" }),
-      publicRoute("file-route", "/uploads/logo.png", { kind: "core-file", file_id: "22222222-2222-4222-8222-222222222222" }),
+      publicRoute("file-route", "/uploads/logo.png", { kind: "core-file", file_id: "22222222-2222-4222-8222-222222222222", disposition: "inline" }),
     ];
 
     const suggestions = routeSuggestions(routes, operations);

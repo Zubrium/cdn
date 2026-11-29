@@ -65,10 +65,10 @@ describe("Router target builder", () => {
     expect(buildRouterTarget({ ...bound, fileSetID: "" }, [uploadOperation])).toBeNull();
   });
 
-  it("requires an exact route for a public Core file", () => {
+  it("requires an exact route and explicit disposition for a public Core file", () => {
     expect(buildRouterTarget({ ...draft, targetKind: "core-file", file: { id: "file-id" }, match: "prefix" }, [uploadOperation])).toBeNull();
-    expect(buildRouterTarget({ ...draft, targetKind: "core-file", file: { id: "file-id" } }, [uploadOperation])).toEqual({
-      kind: "core-file", file_id: "file-id",
+    expect(buildRouterTarget({ ...draft, targetKind: "core-file", file: { id: "file-id" }, disposition: "inline" }, [uploadOperation])).toEqual({
+      kind: "core-file", file_id: "file-id", disposition: "inline",
     });
   });
 
@@ -98,7 +98,7 @@ describe("Router target builder", () => {
     expect(buildRouterTarget(inline, [uploadOperation])).toEqual({
       kind: "core-file", file_id: "file-id", disposition: "inline",
     });
-    expect(buildRouterTarget(fileDraft, [uploadOperation])).toEqual({ kind: "core-file", file_id: "file-id" });
+    expect(buildRouterTarget(fileDraft, [uploadOperation])).toBeNull();
     expect(buildRouterTarget(artifact, [uploadOperation])).toEqual({
       kind: "static-site-artifact", file_id: "01938f7a-68af-7c10-a51d-78b6ca125399",
     });

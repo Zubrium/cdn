@@ -36,21 +36,21 @@ func deliverCoreFileDisposition(t *testing.T, contentType, configured string, me
 	return response
 }
 
-func TestCoreFileDispositionHonorsSafeMIMEDefaultAndExplicitOverride(t *testing.T) {
+func TestCoreFileDispositionHonorsExplicitModeAndRestrictsInlineMIME(t *testing.T) {
 	for name, scenario := range map[string]struct {
 		contentType string
 		configured  string
 		want        string
 	}{
-		"webp default":     {contentType: "image/webp", want: "inline"},
-		"jpeg default":     {contentType: "image/jpeg", want: "inline"},
-		"video default":    {contentType: "video/mp4", want: "inline"},
-		"pdf default":      {contentType: "application/pdf", want: "inline"},
+		"webp inline":      {contentType: "image/webp", configured: "inline", want: "inline"},
+		"jpeg inline":      {contentType: "image/jpeg", configured: "inline", want: "inline"},
+		"video inline":     {contentType: "video/mp4", configured: "inline", want: "inline"},
+		"pdf inline":       {contentType: "application/pdf", configured: "inline", want: "inline"},
 		"svg forced safe":  {contentType: "image/svg+xml", configured: "inline", want: "attachment"},
 		"html forced safe": {contentType: "text/html; charset=utf-8", configured: "inline", want: "attachment"},
-		"octet default":    {contentType: "application/octet-stream", want: "attachment"},
+		"octet inline":     {contentType: "application/octet-stream", configured: "inline", want: "attachment"},
 		"image attachment": {contentType: "image/webp", configured: "attachment", want: "attachment"},
-		"unknown mime":     {contentType: "application/x-custom", want: "attachment"},
+		"unknown mime":     {contentType: "application/x-custom", configured: "inline", want: "attachment"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			response := deliverCoreFileDisposition(t, scenario.contentType, scenario.configured, http.MethodGet, "")
@@ -74,7 +74,7 @@ func TestCoreFileDispositionMatchesHEADAndNotModified(t *testing.T) {
 		"not modified": {method: http.MethodGet, ifNoneMatch: etag, wantStatus: http.StatusNotModified, wantDisposition: "inline"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			response := deliverCoreFileDisposition(t, "image/webp", "", scenario.method, scenario.ifNoneMatch)
+			response := deliverCoreFileDisposition(t, "image/webp", "inline", scenario.method, scenario.ifNoneMatch)
 			if response.StatusCode != scenario.wantStatus {
 				t.Fatalf("status = %d, want %d", response.StatusCode, scenario.wantStatus)
 			}

@@ -229,8 +229,8 @@ export function RouteDialog({
             {draft.targetKind === "static-site-artifact" ? <p role="status" className="text-xs leading-5 text-muted-foreground">Выберите файл manifest артефакта статической страницы. Router проверяет manifest и обслуживает только объявленный документ и его assets; это не делает остальные файлы или FileSet публичными.</p> : <p className="text-xs leading-5 text-muted-foreground">Exact GET-маршрут открывает один выбранный файл посетителям. ID файла задаётся здесь и не выбирается посетителем; проверка права чтения Router выполняется сервером.</p>}
             {draft.targetKind === "core-file" && <label className="block space-y-1.5 text-sm" htmlFor="router-file-disposition">
               <span className="text-muted-foreground">Режим отдачи файла</span>
-              <select id="router-file-disposition" className="h-11 w-full rounded-md border border-input bg-background px-3" value={draft.disposition ?? ""} onChange={(event) => setDraft((current) => ({ ...current, disposition: event.currentTarget.value ? event.currentTarget.value as "inline" | "attachment" : undefined }))}>
-                <option value="">По умолчанию (inline для безопасных типов)</option>
+              <select id="router-file-disposition" required className="h-11 w-full rounded-md border border-input bg-background px-3" value={draft.disposition ?? ""} onChange={(event) => setDraft((current) => ({ ...current, disposition: event.currentTarget.value ? event.currentTarget.value as "inline" | "attachment" : undefined }))}>
+                <option value="" disabled>Выберите режим выдачи</option>
                 <option value="inline">inline — показывать в браузере</option>
                 <option value="attachment">attachment — скачивать файл</option>
               </select>

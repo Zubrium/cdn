@@ -59,11 +59,14 @@ func TestRouterPathMatchingHonorsWholeSegments(t *testing.T) {
 func TestRouterTargetDispositionAndArtifactCASAreNeutral(t *testing.T) {
 	fileID := "01938f7a-68af-7c10-a51d-78b6ca125301"
 	manifestID := "01938f7a-68af-7c10-a51d-78b6ca125302"
-	for _, disposition := range []string{"", DispositionInline, DispositionAttachment} {
+	for _, disposition := range []string{DispositionInline, DispositionAttachment} {
 		target := Target{Kind: TargetCoreFile, FileID: fileID, Disposition: disposition}
 		if err := target.Validate(); err != nil {
 			t.Errorf("core file disposition %q rejected: %v", disposition, err)
 		}
+	}
+	if err := (Target{Kind: TargetCoreFile, FileID: fileID}).Validate(); !errors.Is(err, ErrInvalidRoute) {
+		t.Fatalf("missing disposition accepted: %v", err)
 	}
 	if err := (Target{Kind: TargetCoreFile, FileID: fileID, Disposition: "unsafe"}).Validate(); !errors.Is(err, ErrInvalidRoute) {
 		t.Fatalf("unsafe disposition accepted: %v", err)

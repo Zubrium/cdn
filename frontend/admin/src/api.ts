@@ -274,10 +274,14 @@ function validateRouterRoute(value: unknown): RouterRoute {
     throw invalidRouterRoute();
   }
 
-  if (value.target.kind === "core-file" || value.target.kind === "static-site-artifact") {
+  if (value.target.kind === "core-file") {
+    if (typeof value.target.file_id !== "string" || !uuidValuePattern.test(value.target.file_id) || value.match !== "exact" ||
+      (value.target.disposition !== "inline" && value.target.disposition !== "attachment") ||
+      !hasOnlyKeys(value.target, ["kind", "file_id", "disposition"])) {
+      throw invalidRouterRoute();
+    }
+  } else if (value.target.kind === "static-site-artifact") {
     if (typeof value.target.file_id !== "string" || !uuidValuePattern.test(value.target.file_id) ||
-      (value.target.kind === "core-file" && value.match !== "exact") ||
-      (value.match === "prefix" && value.target.kind !== "static-site-artifact") ||
       !hasOnlyKeys(value.target, ["kind", "file_id"])) {
       throw invalidRouterRoute();
     }

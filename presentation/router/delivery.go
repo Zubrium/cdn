@@ -233,14 +233,14 @@ func cloneFormSessionTokens(source map[string]string) map[string]string {
 // dispositionForFile is fail-closed: only an allowlisted Core media type can
 // become inline, and an explicit attachment always wins.
 func dispositionForFile(contentType, configured string) string {
-	if configured == contracts.DispositionAttachment {
-		return "attachment"
+	if configured != contracts.DispositionInline {
+		return contracts.DispositionAttachment
 	}
 	mediaType, _, err := mime.ParseMediaType(contentType)
 	if err != nil || !allowedInlineFileMediaTypes[strings.ToLower(mediaType)] {
-		return "attachment"
+		return contracts.DispositionAttachment
 	}
-	return "inline"
+	return contracts.DispositionInline
 }
 
 func (delivery *CoreDelivery) deliverCoreFile(ctx context.Context, fileID, disposition string, request contracts.DeliveryRequest) (contracts.DeliveryResponse, error) {

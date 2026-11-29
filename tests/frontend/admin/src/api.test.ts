@@ -757,7 +757,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
     const routeID = "01938f7a-68af-7c10-a51d-78b6ca125301";
     const route = {
       id: routeID, host: "example.test", path: "/uploads/file",
-      match: "exact", target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125302" }, state: "active",
+      match: "exact", target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125302", disposition: "inline" }, state: "active",
       revision: 4, created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z",
     } as const;
     const fetchMock = vi.fn()
@@ -766,7 +766,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
     stubApi(fetchMock);
 
     await api.router.routes.create({ host: route.host, path: route.path, match: route.match, target: route.target }, "router-route:request-0001");
-    await api.router.routes.replaceTarget(routeID, { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125303" }, 4);
+    await api.router.routes.replaceTarget(routeID, { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125303", disposition: "inline" }, 4);
 
     const [createInput, createInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(createInput).toBe("/api/admin/router/routes");
@@ -777,20 +777,22 @@ describe("modular Website, Content, Forms and Router clients", () => {
     const [replaceInput, replaceInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
     expect(replaceInput).toBe(`/api/admin/router/routes/${routeID}/target`);
     expect(new Headers(replaceInit.headers).get("If-Match")).toBe('"4"');
-    expect(JSON.parse(String(replaceInit.body))).toEqual({ target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125303" } });
+    expect(JSON.parse(String(replaceInit.body))).toEqual({ target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125303", disposition: "inline" } });
   });
 
   it("rejects malformed Router routes before UI code consumes them", async () => {
     const route = {
       id: "01938f7a-68af-7c10-a51d-78b6ca125301", host: "example.test", path: "/uploads/file",
-      match: "exact", target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125302" }, state: "active",
+      match: "exact", target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125302", disposition: "inline" }, state: "active",
       revision: 4, created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z",
     };
     const cases = [
       { name: "route ID", value: { ...route, id: "route-id" } },
       { name: "unknown match mode", value: { ...route, match: "regex" } },
       { name: "prefix file route", value: { ...route, match: "prefix" } },
-      { name: "file ID", value: { ...route, target: { kind: "core-file", file_id: "file-id" } } },
+      { name: "missing disposition", value: { ...route, target: { kind: "core-file", file_id: route.target.file_id } } },
+      { name: "unknown disposition", value: { ...route, target: { ...route.target, disposition: "download" } } },
+      { name: "file ID", value: { ...route, target: { kind: "core-file", file_id: "file-id", disposition: "inline" } } },
       { name: "invalid upload FileSet ID", value: { ...route, target: {
         kind: "registered-operation", operation_id: "public.form-upload",
         operation_config: { enabled: true, access_group: "uploads", max_bytes: 1024, allowed_content_types: ["image/png"], file_set_id: "set-id" },

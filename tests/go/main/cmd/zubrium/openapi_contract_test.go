@@ -48,6 +48,8 @@ type openAPIBuildSchema struct {
 	Required             []string             `yaml:"required"`
 	Properties           map[string]yaml.Node `yaml:"properties"`
 	AllOf                []openAPIBuildSchema `yaml:"allOf"`
+	If                   *openAPIBuildSchema  `yaml:"if"`
+	Then                 *openAPIBuildSchema  `yaml:"then"`
 	OneOf                []openAPIBuildSchema `yaml:"oneOf"`
 	AnyOf                []openAPIBuildSchema `yaml:"anyOf"`
 }
@@ -610,6 +612,25 @@ func TestRouterOpenAPIRouteTargetDeclaresDisposition(t *testing.T) {
 	if schema.Type != "string" || !reflect.DeepEqual(schema.Enum, []string{"inline", "attachment"}) {
 		t.Fatalf("disposition schema = %+v, want string enum [inline attachment]", schema)
 	}
+	for _, rule := range routeTarget.AllOf {
+		if rule.If == nil || rule.Then == nil {
+			continue
+		}
+		kind, exists := rule.If.Properties["kind"]
+		if !exists {
+			continue
+		}
+		var discriminator struct {
+			Const string `yaml:"const"`
+		}
+		if err := kind.Decode(&discriminator); err != nil {
+			t.Fatal(err)
+		}
+		if discriminator.Const == "core-file" && reflect.DeepEqual(rule.Then.Required, []string{"file_id", "disposition"}) {
+			return
+		}
+	}
+	t.Fatal("RouteTarget must require file_id and disposition for core-file")
 }
 
 func TestAdminIdentityOpenAPIHasNoRoleOrPrincipalKindFields(t *testing.T) {
