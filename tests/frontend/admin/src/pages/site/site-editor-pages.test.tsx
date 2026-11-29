@@ -2,14 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FeatureBuild, Media, SiteConfig } from "@/types";
+import type { FeatureBuild, SiteEditorDraft } from "@/types";
 
 const mocks = vi.hoisted(() => ({
   api: {
-    media: {
-      get: vi.fn(),
-      list: vi.fn(),
-    },
     website: {
       featureBuilds: vi.fn(),
     },
@@ -25,16 +21,14 @@ vi.mock("@/domains/media/MediaPickerDialog", () => ({
 }));
 vi.mock("../../../../../../frontend/admin/src/pages/site/SiteWorkspace", () => ({ useSiteWorkspace: mocks.useSiteWorkspace }));
 
-import RouterPage from "../../../../../../frontend/admin/src/pages/site/RouterPage";
 import PageDetailPage from "../../../../../../frontend/admin/src/pages/site/PageDetailPage";
 import FeatureEditorPage from "../../../../../../frontend/admin/src/pages/site/FeatureEditorPage";
-import FileRoutePage from "../../../../../../frontend/admin/src/pages/site/FileRoutePage";
 
 const snapshotQuery = "snapshot=snapshot-42";
-const fileID = "11111111-1111-4111-8111-111111111111";
 
-const config: SiteConfig = {
+const config: SiteEditorDraft = {
   formatVersion: 3,
+  routeTree: { id: "site-home", type: "site", children: [] },
   pages: [
     {
       id: "home",
@@ -47,19 +41,6 @@ const config: SiteConfig = {
       }],
     },
   ],
-  routeTree: {
-    id: "site",
-    type: "site",
-    children: [
-      { id: "home-route", type: "path", path: "/", pageId: "home" },
-      {
-        id: "price-route",
-        type: "path",
-        path: "/downloads/price-list.pdf",
-        fileId: fileID,
-      },
-    ],
-  },
 };
 
 const build: FeatureBuild = {
@@ -84,19 +65,6 @@ const build: FeatureBuild = {
   },
 };
 
-const file: Media = {
-  id: fileID,
-  visibility: "public",
-  object_key: "public/price-list.pdf",
-  original_filename: "Прайс-лист.pdf",
-  content_type: "application/pdf",
-  size_bytes: 2048,
-  status: "ready",
-  variants: {},
-  created_at: "2026-11-15T09:00:00Z",
-  updated_at: "2026-11-15T09:00:00Z",
-};
-
 function renderWithProviders(element: React.ReactNode, path: string, queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 })) {
@@ -111,8 +79,6 @@ function renderWithProviders(element: React.ReactNode, path: string, queryClient
 
 describe("deep-link pages workflow", () => {
   beforeEach(() => {
-    mocks.api.media.get.mockReset().mockResolvedValue(file);
-    mocks.api.media.list.mockReset().mockResolvedValue({ items: [file], next_cursor: null });
     mocks.api.website.featureBuilds.mockReset().mockResolvedValue({ items: [build] });
     mocks.useConfirm.mockReturnValue(vi.fn(async () => false));
     mocks.useSiteWorkspace.mockReturnValue({
@@ -121,23 +87,6 @@ describe("deep-link pages workflow", () => {
       update: vi.fn(),
       updateMetadata: vi.fn(),
     });
-  });
-
-  it("keeps the selected snapshot in page and file links", () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(["site", "feature-builds"], { items: [build] });
-    queryClient.setQueryData(["media", "public-file-routes"], { items: [file], next_cursor: null });
-
-    const markup = renderWithProviders(
-      <Route path="/site/pages" element={<RouterPage />} />,
-      `/site/pages?${snapshotQuery}`,
-      queryClient,
-    );
-
-    expect(markup).toContain('href="/site/pages/home?snapshot=snapshot-42"');
-    expect(markup).toContain('href="/site/pages/files/price-route?snapshot=snapshot-42"');
-    expect(markup).toContain("Прайс-лист.pdf");
-    expect(markup).not.toContain(fileID);
   });
 
   it("renders a full page editor with snapshot-preserving feature and back links", () => {
@@ -167,7 +116,6 @@ describe("deep-link pages workflow", () => {
     expect(markup).toContain('href="/site/pages?snapshot=snapshot-42"');
     expect(markup).toContain('href="/site/pages/home/features/home-hero?snapshot=snapshot-42"');
     expect(markup).toMatch(/aria-current="page"[^>]*>Фичи</);
-    expect(markup).not.toContain("home-route");
   });
 
   it("explains a missing page without leaking the requested internal ID", () => {
@@ -197,25 +145,5 @@ describe("deep-link pages workflow", () => {
     expect(markup).toContain("слот main");
     expect(markup).toContain('href="/site/pages/home?snapshot=snapshot-42"');
     expect(markup).not.toContain("home-hero");
-  });
-
-  it("renders a file route with its public file and fixed-path contract", () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(["media", fileID], file);
-
-    const markup = renderWithProviders(
-      <Route path="/site/pages/files/:routeId" element={<FileRoutePage />} />,
-      `/site/pages/files/price-route?${snapshotQuery}`,
-      queryClient,
-    );
-
-    expect(markup).toContain("Прайс-лист.pdf");
-    expect(markup).toContain("/downloads/price-list.pdf");
-    expect(markup).toContain("Параметры маршрута для файлов недоступны");
-    expect(markup).not.toContain("Скачивать файлом");
-    expect(markup).not.toContain("Открывать в браузере");
-    expect(markup).toContain('href="/site/pages?snapshot=snapshot-42"');
-    expect(markup).not.toContain(fileID);
-    expect(markup).not.toContain("price-route");
   });
 });

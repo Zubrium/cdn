@@ -59,7 +59,7 @@ Pages имеют server-generated UUID и независимые snapshot trees 
 | ROUTER-DISP-003 | Небезопасный MIME при явном `inline`. | Router принудительно выставляет `attachment`. | pass (Go) |
 | ROUTER-DISP-004 | HEAD и conditional GET для inline-safe файла с явным `inline`. | HEAD → 200 без body; conditional GET → 304 с `inline`. | pass (Go) |
 | ROUTER-DISP-005 | На одноразовой БД есть старый и валидный route; рестарт Core, GET и точечный Admin DELETE. | Старый route сохраняется при рестарте и получает 404. DELETE без авторизации и с чужой ревизией отклоняется. При совпавшей ревизии удаляется ровно старый route; валидный route и исходный файл доступны. HTTP create и replace требуют явный режим. | pass (disposable PostgreSQL/MinIO и HTTP contract) |
-| ROUTER-DISP-006 | Файловый маршрут в Admin Router и `/site`. | Router form требует выбрать режим, готовый запрос и ответ содержат `disposition`. `/site` не владеет режимом файловой выдачи. | not_run (браузер) |
+| ROUTER-DISP-006 | Файловый маршрут в Admin Router и `/site`. | Router form требует выбрать режим, запрос и ответ содержат `disposition`. GET отдаёт `inline` и исходные байты; после правки HEAD отдаёт `attachment`. В `/site` нет этого поля. | pass (`E2E-ROUTER-006`, Playwright и живой Router на disposable PostgreSQL/MinIO) |
 
 ## Изоляция HTTP/OpenAPI API-модулей (2026-11-25)
 
