@@ -38,7 +38,6 @@ var coreRuntimeMethods = map[string]bool{
 func checkStrictBoundaries(root string, modules []module) []string {
 	var violations []string
 	violations = append(violations, checkCompositionRuntimeHandles(root)...)
-	violations = append(violations, checkPresentationFacadeImports(root, modules)...)
 	violations = append(violations, checkPublicRouterAdminAuth(root)...)
 	violations = append(violations, checkGlobalPresentationState(root)...)
 	violations = append(violations, checkRouterFilesystemStaging(root)...)
@@ -226,31 +225,6 @@ func unwrapPointerSelector(expression ast.Expr) (*ast.SelectorExpr, bool) {
 func isAliasedSelector(selector *ast.SelectorExpr, aliases map[string]bool, name string) bool {
 	identifier, ok := selector.X.(*ast.Ident)
 	return ok && aliases[identifier.Name] && selector.Sel.Name == name
-}
-
-func checkPresentationFacadeImports(root string, modules []module) []string {
-	var violations []string
-	for _, owner := range modules {
-		if !isPresentationModule(owner.path) {
-			continue
-		}
-		err := walkGoFiles(owner.dir, true, func(path string, file *ast.File, fset *token.FileSet, imports map[string]string) error {
-			for _, importPath := range imports {
-				if !strings.HasPrefix(importPath, engineImportPrefix) {
-					continue
-				}
-				relativeFile := relative(root, path)
-				violations = strictViolation(violations,
-					"presentation-engine-import|"+relativeFile+"|"+importPath,
-					relativeFile+" imports engine package "+importPath+"; Presentation must call engines through DataBus")
-			}
-			return nil
-		})
-		if err != nil {
-			violations = append(violations, fmt.Sprintf("scan presentation engine imports in %s: %v", relative(root, owner.dir), err))
-		}
-	}
-	return violations
 }
 
 func checkPublicRouterAdminAuth(root string) []string {

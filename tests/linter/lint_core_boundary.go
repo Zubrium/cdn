@@ -4,12 +4,12 @@ package main
 
 import (
 	"fmt"
-	"go/parser"
+	"go/ast"
 	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
+	"sort"
 	"strings"
 )
 
@@ -51,67 +51,8 @@ func main() {
 			violations = append(violations, fmt.Sprintf("core/go.mod requires repository module %q", candidate.path))
 		}
 	}
-
-	for _, owner := range localModules {
-		if owner.dir == filepath.Join(root, "main") {
-			continue
-		}
-		err := filepath.WalkDir(owner.dir, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if entry.IsDir() {
-				if path != owner.dir && (entry.Name() == ".git" || entry.Name() == "vendor") {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") {
-				return nil
-			}
-
-			parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-			if err != nil {
-				return fmt.Errorf("parse %s: %w", relative(root, path), err)
-			}
-			for _, imported := range parsed.Imports {
-				importPath, err := strconv.Unquote(imported.Path.Value)
-				if err != nil {
-					return fmt.Errorf("decode import in %s: %w", relative(root, path), err)
-				}
-
-				if owner.dir == core.dir {
-					for _, dependency := range localModules {
-						if dependency.dir != core.dir && hasModulePrefix(importPath, dependency.path) {
-							violations = append(violations, fmt.Sprintf("%s imports repository module %q", relative(root, path), importPath))
-						}
-					}
-					continue
-				}
-
-				if hasModulePrefix(importPath, core.path) {
-					violations = append(violations, fmt.Sprintf("%s imports private Core package %q; Core is reachable only through main DataBus adapters", relative(root, path), importPath))
-				}
-				if strings.Contains(owner.path, "/engines/") || strings.Contains(owner.path, "/workers/") {
-					for _, dependency := range localModules {
-						if dependency.path != owner.path && isEngineModule(dependency.path) && hasModulePrefix(importPath, dependency.path) {
-							violations = append(violations, fmt.Sprintf("%s imports another engine %q; coordinate through outer Presentation", relative(root, path), importPath))
-						}
-					}
-				}
-				if isPresentationModule(owner.path) && isInternalEngineImport(importPath) {
-					file := relative(root, path)
-					if !presentationImportAllowed(file, importPath) {
-						violations = append(violations, fmt.Sprintf("%s imports engine internals %q; use the engine presentation facade", file, importPath))
-					}
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			fail(err)
-		}
-	}
+	violations = append(violations, checkModuleDependencyAllowlist(root, localModules)...)
+	violations = append(violations, checkSourceModuleDependencies(root, localModules)...)
 
 	violations = append(violations, checkRuntimeBusIsolation(root, localModules)...)
 	violations = append(violations, checkStrictBoundaries(root, localModules)...)
@@ -124,7 +65,7 @@ func main() {
 		}
 		os.Exit(1)
 	}
-	fmt.Printf("Architecture boundaries OK: Core, cross-engine, runtime bus and compiled profiles checked across %d repository-local Go modules.\n", len(localModules))
+	fmt.Printf("Architecture boundaries OK: Core and module dependency graph, runtime bus and compiled profiles checked across %d repository-local Go modules.\n", len(localModules))
 }
 
 func repositoryRoot() (string, error) {
@@ -273,6 +214,80 @@ func isEngineModule(modulePath string) bool {
 	}
 	name := modulePath[index+len(marker):]
 	return name != "" && !strings.Contains(name, "/")
+}
+
+func isWorkerModule(modulePath string) bool {
+	marker := "/workers/"
+	index := strings.LastIndex(modulePath, marker)
+	return index >= 0 && modulePath[index+len(marker):] != "" && !strings.Contains(modulePath[index+len(marker):], "/")
+}
+
+func moduleDependencyAllowed(owner, dependency string) bool {
+	const pkgModule = "github.com/Zubrium/cdn/pkg"
+	const mainModule = "github.com/Zubrium/cdn/main"
+	const coreModule = "github.com/Zubrium/cdn/core"
+	if owner == mainModule {
+		return true
+	}
+	if owner == dependency || owner == coreModule || owner == pkgModule {
+		return false
+	}
+	if isEngineModule(owner) || isWorkerModule(owner) {
+		return dependency == pkgModule
+	}
+	if isPresentationModule(owner) {
+		return dependency == pkgModule || isPresentationModule(dependency)
+	}
+	return false
+}
+
+func checkModuleDependencyAllowlist(root string, modules []module) []string {
+	local := make(map[string]bool, len(modules))
+	for _, candidate := range modules {
+		local[candidate.path] = true
+	}
+	var violations []string
+	for _, owner := range modules {
+		if owner.path == "github.com/Zubrium/cdn/main" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(owner.dir, "go.mod"))
+		if err != nil {
+			violations = append(violations, fmt.Sprintf("read %s/go.mod for module dependency check: %v", relative(root, owner.dir), err))
+			continue
+		}
+		for dependency := range goModRequirePaths(data) {
+			if local[dependency] && !moduleDependencyAllowed(owner.path, dependency) {
+				violations = append(violations, fmt.Sprintf("%s/go.mod requires forbidden module %q from %q", relative(root, owner.dir), dependency, owner.path))
+			}
+		}
+	}
+	sort.Strings(violations)
+	return violations
+}
+
+func checkSourceModuleDependencies(root string, modules []module) []string {
+	var violations []string
+	for _, owner := range modules {
+		if owner.path == "github.com/Zubrium/cdn/main" {
+			continue
+		}
+		err := walkGoFiles(owner.dir, false, func(path string, file *ast.File, fset *token.FileSet, imports map[string]string) error {
+			for _, importPath := range imports {
+				for _, dependency := range modules {
+					if dependency.path != owner.path && hasModulePrefix(importPath, dependency.path) && !moduleDependencyAllowed(owner.path, dependency.path) {
+						violations = append(violations, fmt.Sprintf("%s imports forbidden module %q from %q; use the module's allowed contracts and DataBus boundary", relative(root, path), dependency.path, owner.path))
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			violations = append(violations, fmt.Sprintf("scan source dependencies for %s: %v", relative(root, owner.dir), err))
+		}
+	}
+	sort.Strings(violations)
+	return violations
 }
 
 func hasModulePrefix(importPath, modulePath string) bool {

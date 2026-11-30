@@ -83,24 +83,12 @@ func TestGeneratedProfileExtraction(t *testing.T) {
 	}
 }
 
-func TestPresentationEngineInternalImportRule(t *testing.T) {
+func TestPresentationModuleClassification(t *testing.T) {
 	if !isPresentationModule("github.com/Zubrium/cdn/presentation/admin/content") {
 		t.Fatal("outer presentation module was not classified")
 	}
 	if isPresentationModule("github.com/Zubrium/cdn/core/presentation") {
 		t.Fatal("core presentation package must not be classified as an outer module")
-	}
-	if !isInternalEngineImport("github.com/Zubrium/cdn/engines/forms/features/sessions/application") {
-		t.Fatal("engine internal import was accepted")
-	}
-	if isInternalEngineImport("github.com/Zubrium/cdn/engines/forms/presentation") {
-		t.Fatal("public engine facade must not be treated as internal")
-	}
-	if !presentationImportAllowed("presentation/admin/content/handler.go", "github.com/Zubrium/cdn/engines/content/domain") {
-		t.Fatal("frozen baseline import must remain allowed")
-	}
-	if presentationImportAllowed("presentation/admin/content/handler.go", "github.com/Zubrium/cdn/engines/content/application") {
-		t.Fatal("new internal engine import must be rejected")
 	}
 }
 
@@ -112,6 +100,70 @@ func TestGoModRequireIgnoresReplaceDirectives(t *testing.T) {
 	}
 	if paths["github.com/Zubrium/cdn/core"] {
 		t.Fatal("local replace directive was mistaken for a dependency")
+	}
+}
+
+func TestEngineModulesCannotDeclareCrossEngineDependencies(t *testing.T) {
+	root := t.TempDir()
+	formsDir := filepath.Join(root, "engines", "forms")
+	loaderDir := filepath.Join(root, "engines", "loader")
+	for dir, modulePath := range map[string]string{
+		formsDir:  "github.com/Zubrium/cdn/engines/forms",
+		loaderDir: "github.com/Zubrium/cdn/engines/loader",
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		contents := "module " + modulePath + "\n\ngo 1.26.4\n"
+		if dir == formsDir {
+			contents += "\nrequire github.com/Zubrium/cdn/engines/loader v0.0.0\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modules := []module{
+		{dir: formsDir, path: "github.com/Zubrium/cdn/engines/forms"},
+		{dir: loaderDir, path: "github.com/Zubrium/cdn/engines/loader"},
+	}
+	got := checkModuleDependencyAllowlist(root, modules)
+	if len(got) != 1 || !strings.Contains(got[0], "engines/forms") || !strings.Contains(got[0], "engines/loader") {
+		t.Fatalf("cross-engine module dependency was not rejected: %v", got)
+	}
+}
+
+func TestSourceDependencyCheckerIncludesTestFiles(t *testing.T) {
+	root := t.TempDir()
+	formsDir := filepath.Join(root, "engines", "forms")
+	loaderDir := filepath.Join(root, "engines", "loader")
+	routerPresentationDir := filepath.Join(root, "presentation", "router")
+	for _, dir := range []string{formsDir, loaderDir, routerPresentationDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixtures := map[string]string{
+		filepath.Join(formsDir, "cross_engine_test.go"):              "package forms\n\nimport _ \"github.com/Zubrium/cdn/engines/loader/presentation\"\n",
+		filepath.Join(routerPresentationDir, "cross_engine_test.go"): "package router\n\nimport _ \"github.com/Zubrium/cdn/engines/loader/presentation\"\n",
+	}
+	for path, fixture := range fixtures {
+		if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modules := []module{
+		{dir: formsDir, path: "github.com/Zubrium/cdn/engines/forms"},
+		{dir: loaderDir, path: "github.com/Zubrium/cdn/engines/loader"},
+		{dir: routerPresentationDir, path: "github.com/Zubrium/cdn/presentation/router"},
+	}
+	got := checkSourceModuleDependencies(root, modules)
+	if len(got) != 2 {
+		t.Fatalf("expected both engine and Presentation test imports to be rejected: %v", got)
+	}
+	for _, violation := range got {
+		if !strings.Contains(violation, "cross_engine_test.go") {
+			t.Fatalf("test source was not reported: %v", got)
+		}
 	}
 }
 
