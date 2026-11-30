@@ -36,9 +36,6 @@ function timeoutPromise(promise, timeout, signal) {
       (value) => { clearTimeout(timer); resolve(value); },
       (error) => { clearTimeout(timer); reject(error); },
     );
-    if (signal) {
-      signal.addEventListener('abort', () => { clearTimeout(timer); }, { once: true });
-    }
   });
 }
 
@@ -83,6 +80,8 @@ export function createFeatureHost(importer, options = {}) {
     placement.controller = controller;
     const prepared = { ...serializableContext(context), signal: controller.signal };
     placement.active = operation;
+    let finishActive;
+    placement.activeDone = new Promise((resolve) => { finishActive = resolve; });
     try {
       const module = await load(placement);
       const call = module[operation](placement.root, prepared);
@@ -93,6 +92,7 @@ export function createFeatureHost(importer, options = {}) {
     } finally {
       placement.active = null;
       placement.controller = null;
+      finishActive();
       const next = placement.pending;
       placement.pending = null;
       if (next && !placement.disposed) {
@@ -123,6 +123,9 @@ export function createFeatureHost(importer, options = {}) {
       }
       placement.disposed = true;
       try {
+        if (placement.activeDone) {
+          await timeoutPromise(placement.activeDone, timeout);
+        }
         if (placement.module) {
           await timeoutPromise(Promise.resolve(placement.module.dispose(placement.root)), timeout);
         }
