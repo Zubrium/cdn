@@ -27,7 +27,7 @@ checker="$script_dir/scenario-ledger.py"
 : "${TMPDIR:?TMPDIR must be set for temporary acceptance overlays}"
 work_dir=$(mktemp -d "$TMPDIR/website-acceptance.XXXXXX") || exit $?
 overlay="$work_dir/overlay.json"
-gocache="$work_dir/go-build"
+gocache=${GOCACHE:-$work_dir/go-build}
 trap 'rm -rf "$work_dir"' EXIT HUP INT TERM
 
 run_ledger_validator() {
@@ -67,6 +67,10 @@ run_go_level() {
 	(
 		cd "$root/engines/website" || exit 1
 		GOCACHE="$gocache" go test -v -tags=website_acceptance -overlay="$overlay" -run "$pattern" ./...
+	) || return $?
+	(
+		cd "$root/pkg" || exit 1
+		GOCACHE="$gocache" go test -v -tags=website_acceptance -overlay="$overlay" -run "$pattern" ./render
 	)
 }
 
@@ -107,7 +111,7 @@ run_ui_contract_selector() {
 
 require_integration_prerequisites() {
 	missing=""
-	for name in WEBSITE_TEST_DISPOSABLE WEBSITE_TEST_RUN_ID WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN WEBSITE_TEST_S3_BUCKET; do
+	for name in WEBSITE_TEST_DISPOSABLE WEBSITE_TEST_RUN_ID WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN WEBSITE_TEST_S3_BUCKET WEBSITE_QA_PRERENDER_IMAGE; do
 		eval "value=\${$name-}"
 		if [ -z "$value" ]; then
 			missing="$missing $name"
@@ -165,23 +169,42 @@ module_for_test_file() {
 	esac
 }
 
+package_for_test_file() {
+	test_file=$1
+	module=$2
+	prefix="tests/go/$module/"
+	case "$test_file" in
+		"$prefix"*) ;;
+		*)
+			printf '%s\n' "centralized test file $test_file is outside module $module" >&2
+			return 1
+			;;
+	esac
+	remainder=${test_file#"$prefix"}
+	case "$remainder" in
+		*/*) package_dir=${remainder%/*} ;;
+		*) package_dir=. ;;
+	esac
+	printf './%s\n' "$package_dir"
+}
+
 run_integration_targets() {
 	targets="$work_dir/integration-targets"
-	python3 "$checker" --test-targets integration "$ledger" > "$targets" || return $?
+	python3 "$checker" --test-groups integration "$ledger" > "$targets" || return $?
 	if [ ! -s "$targets" ]; then
 		printf '%s\n' "no substantive integration Go scenarios are registered; refusing a zero-test success" >&2
 		return 1
 	fi
 
 	failed=0
-	while IFS='|' read -r test_file test_symbol; do
-		[ -n "$test_file" ] && [ -n "$test_symbol" ] || continue
-		top_level=${test_symbol%%/*}
+	while IFS='|' read -r test_file top_level expected_symbols; do
+		[ -n "$test_file" ] && [ -n "$top_level" ] && [ -n "$expected_symbols" ] || continue
 		module=$(module_for_test_file "$test_file") || return $?
-		case "$test_symbol" in
+		go_package=$(package_for_test_file "$test_file" "$module") || return $?
+		case "$expected_symbols" in
 			*/*) ;;
 			*)
-				printf '%s\n' "integration symbol $test_symbol must include its exact scenario subtest" >&2
+				printf '%s\n' "integration symbols $expected_symbols must include exact scenario subtests" >&2
 				return 1
 				;;
 		esac
@@ -191,19 +214,23 @@ run_integration_targets() {
 				;;
 			*) tags=website_acceptance ;;
 		esac
-		printf '%s\n' "==> running integration scenario $test_symbol in $module"
-		log="$work_dir/$(printf '%s' "$test_symbol" | tr '/|' '__').log"
+		printf '%s\n' "==> running integration test $top_level in $module for: $(printf '%s' "$expected_symbols" | tr ',' ' ')"
+		log="$work_dir/$(printf '%s|%s' "$test_file" "$top_level" | tr '/|' '__').log"
 		if ! (cd "$root/$module" && GOCACHE="$gocache" go test -count=1 -v -tags="$tags" \
-			-overlay="$overlay" -run "^${top_level}$" ./...) > "$log" 2>&1; then
+			-overlay="$overlay" -run "^${top_level}$" "$go_package") > "$log" 2>&1; then
 			cat "$log" >&2
 			failed=1
 			continue
 		fi
 		cat "$log"
-		if ! grep -q -- "--- PASS: $test_symbol" "$log"; then
-			printf '%s\n' "integration selector $test_symbol did not produce a PASS result; refusing a zero-test success" >&2
-			failed=1
-		fi
+		expected_file="$work_dir/$(printf '%s|%s' "$test_file" "$top_level" | tr '/|' '__').expected"
+		printf '%s' "$expected_symbols" | tr ',' '\n' > "$expected_file"
+		while IFS= read -r expected_symbol; do
+			if ! grep -Fq -- "--- PASS: $expected_symbol" "$log"; then
+				printf '%s\n' "integration selector $expected_symbol did not produce a PASS result; refusing a zero-test success" >&2
+				failed=1
+			fi
+		done < "$expected_file"
 	done < "$targets"
 	return "$failed"
 }
@@ -220,6 +247,10 @@ run_integration() {
 	fi
 	if ! grep -qF -- "--- PASS: TestWebsitePrerenderAcceptance/WEB-020" "$work_dir"/*.log; then
 		printf '%s\n' "WEB-020 integration did not produce the required PASS subtest line; refusing a zero-test success" >&2
+		return 1
+	fi
+	if ! grep -qF -- "--- PASS: TestWebsitePrerenderAcceptance/WEB-020/WEB-032" "$work_dir"/*.log; then
+		printf '%s\n' "WEB-032 integration did not produce the required PASS subtest line; refusing a zero-test success" >&2
 		return 1
 	fi
 	if ! grep -qF -- "--- PASS: TestWebsitePublicationFanoutAcceptance/WEB-021" "$work_dir"/*.log; then
