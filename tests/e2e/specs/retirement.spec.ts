@@ -174,7 +174,7 @@ test("E2E-RET-001 retires all route targets without deleting page-owned data", a
     const workspace = await adminGet<unknown>(
       session.context.request,
       session.headers,
-      `/api/admin/content/snapshots/${encodeURIComponent(state.snapshotID)}/workspace?locale=${encodeURIComponent(locale)}`,
+      `/api/admin/content/workspace?locale=${encodeURIComponent(locale)}`,
     );
     expect(workspace.status, `content workspace retained for ${locale}`).toBe(200);
   }

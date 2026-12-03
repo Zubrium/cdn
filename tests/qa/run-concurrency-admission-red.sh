@@ -27,7 +27,7 @@ checker="$script_dir/scenario-ledger.py"
 : "${TMPDIR:?TMPDIR must be set for temporary acceptance overlays}"
 work_dir=$(mktemp -d "$TMPDIR/concurrency-admission.XXXXXX") || exit $?
 overlay="$work_dir/overlay.json"
-gocache="$work_dir/go-build"
+gocache=${GOCACHE:-$work_dir/go-build}
 trap 'rm -rf "$work_dir"' EXIT HUP INT TERM
 
 python3 "$root/tests/go-overlay.py" > "$overlay" || exit $?

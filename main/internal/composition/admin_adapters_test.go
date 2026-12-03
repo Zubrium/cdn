@@ -15,23 +15,35 @@ import (
 
 type adminTestContentEngine struct {
 	bus.AdminContentEngine
-	replace contracts.AdminContentReplaceLocaleConfigRequest
-	save    contracts.AdminContentSaveWorkspaceDraftRequest
-	err     error
+	replace                   contracts.AdminContentReplaceLocaleConfigRequest
+	save                      contracts.AdminContentSaveWorkspaceDraftRequest
+	err                       error
+	localeConfigAuthenticated bool
 }
+
+type adminTestContentAuthContextKey struct{}
 
 func (engine *adminTestContentEngine) Authenticate(_ context.Context, credential string) (context.Context, error) {
 	if credential == "" {
 		return nil, contracts.ErrAdminContentUnauthorized
 	}
-	return context.Background(), nil
+	return context.WithValue(context.Background(), adminTestContentAuthContextKey{}, true), nil
 }
 
 func (engine *adminTestContentEngine) AuthenticateSession(_ context.Context, token string) (context.Context, error) {
 	if token == "" {
 		return nil, contracts.ErrAdminContentUnauthorized
 	}
-	return context.Background(), nil
+	return context.WithValue(context.Background(), adminTestContentAuthContextKey{}, true), nil
+}
+
+func (engine *adminTestContentEngine) GetLocaleConfig(ctx context.Context) (contracts.AdminContentLocaleConfig, error) {
+	authenticated, _ := ctx.Value(adminTestContentAuthContextKey{}).(bool)
+	engine.localeConfigAuthenticated = authenticated
+	if !authenticated {
+		return contracts.AdminContentLocaleConfig{}, contracts.ErrAdminContentUnauthorized
+	}
+	return contracts.AdminContentLocaleConfig{Revision: 1, DefaultLocale: "en", Locales: []string{"en"}}, nil
 }
 
 func (engine *adminTestContentEngine) ReplaceLocaleConfig(_ context.Context, request contracts.AdminContentReplaceLocaleConfigRequest) (contracts.AdminContentLocaleConfig, error) {
@@ -157,6 +169,23 @@ func adminTestBus(t *testing.T, content *adminTestContentEngine, forms *adminTes
 
 func adminTestContext() context.Context {
 	return contracts.WithAdminSubject(context.Background(), contracts.AuthorizationSubject{Credential: "test-credential"})
+}
+
+func TestAdminContentGetLocaleConfigUsesAuthenticatedEngineContext(t *testing.T) {
+	content := &adminTestContentEngine{}
+	dispatcher := adminTestBus(t, content, &adminTestFormsEngine{}, &adminTestWebsiteEngine{}, &adminTestFilesEngine{})
+
+	sessionContext := contracts.WithAdminSubject(context.Background(), contracts.AuthorizationSubject{SessionToken: "test-session"})
+	config, err := (&adminContentAdapter{dispatcher: dispatcher}).GetLocaleConfig(sessionContext)
+	if err != nil {
+		t.Fatalf("GetLocaleConfig returned an error: %v", err)
+	}
+	if !content.localeConfigAuthenticated {
+		t.Fatal("GetLocaleConfig did not receive the authenticated engine context")
+	}
+	if config.DefaultLocale != "en" {
+		t.Fatalf("default locale = %q, want en", config.DefaultLocale)
+	}
 }
 
 func TestAdminAdaptersCarryServerOnlyFields(t *testing.T) {
@@ -324,14 +353,14 @@ func TestAdminEngineBusOperationKeysAreExact(t *testing.T) {
 		}
 	}
 	for prefix, want := range map[string]int{
-		"admin.content.": 9, "admin.forms.": 9, "admin.website.": 27, "admin.files.": 22,
+		"admin.content.": 10, "admin.forms.": 9, "admin.website.": 28, "admin.files.": 22,
 	} {
 		if counts[prefix] != want {
 			t.Errorf("%s has %d keys, want %d", prefix, counts[prefix], want)
 		}
 	}
-	if len(keys) != 67 {
-		t.Fatalf("Admin engine bus has %d keys, want 67", len(keys))
+	if len(keys) != 69 {
+		t.Fatalf("Admin engine bus has %d keys, want 69", len(keys))
 	}
 
 	dispatcher := adminTestBus(t, &adminTestContentEngine{}, &adminTestFormsEngine{}, &adminTestWebsiteEngine{}, &adminTestFilesEngine{})

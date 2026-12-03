@@ -98,19 +98,17 @@ export function localeManifest(route: RouteView, locale: string): string {
 
 export interface WorkspaceView {
   revision: number;
-  selection_revision: number;
   published_revision: number;
 }
 
 export async function getWorkspace(
   session: AdminSession,
-  snapshotID: string,
   locale: string,
 ): Promise<WorkspaceView> {
   const response = await adminGet<WorkspaceView>(
     session.context.request,
     session.headers,
-    `/api/admin/content/snapshots/${encodeURIComponent(snapshotID)}/workspace?locale=${encodeURIComponent(locale)}`,
+    `/api/admin/content/workspace?locale=${encodeURIComponent(locale)}`,
   );
   expect(response.status, `workspace ${locale} status`).toBe(200);
   return response.body;

@@ -196,6 +196,7 @@ export function numericDraftValue(raw: string, integer = false): number | null |
 export function ScalarControl({
   field,
   preparations,
+  preparationFieldId,
   acceptOverride,
   fieldPath,
   value,
@@ -211,6 +212,7 @@ export function ScalarControl({
 }: {
   field: SchemaFieldNode;
   preparations?: MediaRenditionContext[];
+  preparationFieldId?: string;
   acceptOverride?: MediaPickTarget["accept"];
   fieldPath: string;
   value: JsonValue;
@@ -367,6 +369,7 @@ export function ScalarControl({
               single: true,
               accept: field.type === "file" ? "all" : acceptOverride ?? manifestMediaAccept(field.mediaProfile?.accept),
               preparations,
+              preparationFieldId,
               fieldPath,
               apply: (media) => {
                 const first = media[0];

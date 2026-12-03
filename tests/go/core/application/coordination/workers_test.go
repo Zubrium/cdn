@@ -200,6 +200,7 @@ func TestTaskExecutorCopiesClaimScopeAtConstruction(t *testing.T) {
 }
 
 func TestTaskExecutorRejectsUnregisteredDynamicChildBeforePersistence(t *testing.T) {
+	// acceptance-scenario: CC-003
 	owner := uuid.New()
 	store := &fakeTaskStore{task: workerTestTask(owner), failCh: make(chan TaskFailure, 1)}
 	handlers := map[string]TestTaskHandler{operationHandlerKey("worker.example", "inspect", 1): func(context.Context, Task) (corecoord.TaskOutcome, error) {
@@ -348,6 +349,7 @@ func TestTaskExecutorLifecycleRejectsRepeatedStartAndHonorsCancellation(t *testi
 }
 
 func TestTaskExecutorFailsClosedWhenDurableStoreIsUnavailable(t *testing.T) {
+	// acceptance-scenario: CC-028
 	for _, test := range []struct {
 		name      string
 		claimErr  error

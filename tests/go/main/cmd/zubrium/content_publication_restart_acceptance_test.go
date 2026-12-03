@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +25,9 @@ var errPublicationStartReplyLost = errors.New("injected loss of workflow start r
 
 type restartWorkflowStarter struct {
 	client    *core.WorkflowClient
+	mu        sync.Mutex
 	receipt   core.WorkflowReceipt
+	receipts  []core.WorkflowReceipt
 	loseReply bool
 }
 
@@ -36,11 +39,45 @@ func (starter *restartWorkflowStarter) Start(ctx context.Context, request contra
 	if err != nil {
 		return contracts.WorkflowStartReceipt{}, err
 	}
+	starter.mu.Lock()
 	starter.receipt = receipt
+	starter.receipts = append(starter.receipts, receipt)
+	starter.mu.Unlock()
 	if starter.loseReply {
 		return contracts.WorkflowStartReceipt{}, errPublicationStartReplyLost
 	}
 	return contracts.WorkflowStartReceipt{WorkflowID: receipt.WorkflowID, RootTaskID: receipt.RootTaskID, State: receipt.State, Created: receipt.Created}, nil
+}
+
+func (starter *restartWorkflowStarter) snapshots() (core.WorkflowReceipt, []core.WorkflowReceipt) {
+	starter.mu.Lock()
+	defer starter.mu.Unlock()
+	return starter.receipt, append([]core.WorkflowReceipt(nil), starter.receipts...)
+}
+
+type concurrentPublicationGetBarrier struct {
+	contracts.RecordDataStore
+	mu    sync.Mutex
+	gets  int
+	ready chan struct{}
+}
+
+func (store *concurrentPublicationGetBarrier) Get(ctx context.Context, key contracts.RecordKey) (contracts.Record, error) {
+	store.mu.Lock()
+	store.gets++
+	get := store.gets
+	if get == 2 {
+		close(store.ready)
+	}
+	store.mu.Unlock()
+	if get <= 2 {
+		select {
+		case <-store.ready:
+		case <-ctx.Done():
+			return contracts.Record{}, ctx.Err()
+		}
+	}
+	return store.RecordDataStore.Get(ctx, key)
 }
 
 // This scenario restarts the Core runtime and recreates the Content repository
@@ -61,7 +98,7 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 	fingerprint := sha256.Sum256([]byte("publication-delivery-" + env.runID))
 	routeID, snapshotID := uuid.NewString(), uuid.NewString()
 
-	start := func(loseReply bool) (*core.Runtime, *repository.Repository, *publication.Service, *restartWorkflowStarter) {
+	start := func(loseReply bool) (*core.Runtime, *repository.Repository, *publication.Service, *restartWorkflowStarter, contracts.RecordDataStore) {
 		t.Helper()
 		runtime, _, err := core.Start(ctx, config)
 		if err != nil {
@@ -110,10 +147,10 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return runtime, queue, publisher, starter
+		return runtime, queue, publisher, starter, publicationStore
 	}
 
-	first, queue, publisher, lost := start(true)
+	first, queue, publisher, lost, _ := start(true)
 	initial, err := queue.Create(ctx, domain.StoredWorkspace{Aggregate: domain.Aggregate{
 		SnapshotID: domain.GlobalScopeID, Locale: locale, Records: []domain.Record{},
 	}})
@@ -129,26 +166,56 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 	if _, err := queue.Commit(ctx, initial.StoreRevision, initial, &history); err != nil {
 		t.Fatalf("commit Content and outbox: %v", err)
 	}
+	// Leave a newer locale publication pending as well. Recovery must retain
+	// and enumerate the older unfinished intent instead of replacing it.
+	secondWorkspace, err := queue.Get(ctx, locale)
+	if err != nil {
+		t.Fatalf("load workspace for second publication: %v", err)
+	}
+	secondWorkspace.Aggregate.Revision = 2
+	secondWorkspace.Aggregate.PublishedRevision = 2
+	secondHistory := domain.Publication{ID: uuid.NewString(), Locale: locale, ContentRevision: 2, CreatedAt: time.Now().UTC(),
+		Records: []domain.Record{}, Selections: []domain.Selection{}}
+	secondIntent := domain.PublicationIntent{Locale: locale, ContentRevision: 2, SystemModelRevision: 2,
+		WorkflowKey: "publication-concurrent-" + env.runID, State: "pending"}
+	secondWorkspace.PublicationIntent = &secondIntent
+	if _, err := queue.Commit(ctx, secondWorkspace.StoreRevision, secondWorkspace, &secondHistory); err != nil {
+		t.Fatalf("commit second Content publication: %v", err)
+	}
 	trigger := publication.Trigger{Locale: intent.Locale, ContentPublicationRevision: intent.ContentRevision,
 		SystemModelRevision: intent.SystemModelRevision, IdempotencyKey: intent.WorkflowKey}
-	if _, err := publisher.Publish(ctx, trigger); !errors.Is(err, errPublicationStartReplyLost) || !lost.receipt.Created {
-		t.Fatalf("expected persisted workflow and lost reply, got %v (created=%v)", err, lost.receipt.Created)
+	_, err = publisher.Publish(ctx, trigger)
+	lostReceipt, _ := lost.snapshots()
+	if !errors.Is(err, errPublicationStartReplyLost) || !lostReceipt.Created {
+		t.Fatalf("expected persisted workflow and lost reply, got %v (created=%v)", err, lostReceipt.Created)
 	}
 	if err := first.CloseContext(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	_, queue, publisher, recovered := start(false)
+	_, queue, publisher, recovered, publicationStore := start(false)
 	items, _, err := queue.ListPendingPublicationIntents(ctx, "", 8)
-	if err != nil || len(items) != 1 || items[0].Intent != intent {
+	if err != nil || len(items) != 2 {
 		t.Fatalf("pending after restart: items=%d err=%v", len(items), err)
 	}
-	item := items[0]
+	var item, secondItem domain.StoredPublicationIntent
+	for _, pending := range items {
+		switch pending.Intent.ContentRevision {
+		case intent.ContentRevision:
+			item = pending
+		case secondIntent.ContentRevision:
+			secondItem = pending
+		}
+	}
+	if item.Intent != intent || secondItem.Intent != secondIntent {
+		t.Fatalf("pending intents were not both preserved: %+v", items)
+	}
 	result, err := publisher.Publish(ctx, publication.Trigger{Locale: item.Intent.Locale, ContentPublicationRevision: item.Intent.ContentRevision,
 		SystemModelRevision: item.Intent.SystemModelRevision, IdempotencyKey: item.Intent.WorkflowKey})
-	if err != nil || !result.WorkflowStarted || recovered.receipt.Created ||
-		recovered.receipt.WorkflowID != lost.receipt.WorkflowID || recovered.receipt.RootTaskID != lost.receipt.RootTaskID {
-		t.Fatalf("expected reuse of original durable workflow and root: started=%v created=%v err=%v", result.WorkflowStarted, recovered.receipt.Created, err)
+	recoveredReceipt, _ := recovered.snapshots()
+	if err != nil || !result.WorkflowStarted || recoveredReceipt.Created ||
+		recoveredReceipt.WorkflowID != lostReceipt.WorkflowID || recoveredReceipt.RootTaskID != lostReceipt.RootTaskID {
+		t.Fatalf("expected reuse of original durable workflow and root: started=%v created=%v err=%v", result.WorkflowStarted, recoveredReceipt.Created, err)
 	}
 	for i := 0; i < 2; i++ {
 		if err := queue.MarkPublicationIntentDelivered(ctx, locale, intent.ContentRevision, item.StoreRevision, result.RunID); err != nil {
@@ -156,11 +223,68 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 		}
 	}
 	items, _, err = queue.ListPendingPublicationIntents(ctx, "", 8)
-	if err != nil || len(items) != 0 {
-		t.Fatalf("pending after acknowledgement: items=%d err=%v", len(items), err)
+	if err != nil || len(items) != 1 || items[0].Intent != secondIntent {
+		t.Fatalf("pending after older-intent acknowledgement: items=%d err=%v", len(items), err)
 	}
 	persisted, err := queue.GetHistoryByContentRevision(ctx, locale, intent.ContentRevision)
 	if err != nil || persisted.ID != history.ID {
 		t.Fatalf("publication history changed: %v", err)
+	}
+
+	// A concurrent first delivery for a later revision must converge through
+	// the real Core module-data CAS and Coordinator idempotency contract.
+	secondTrigger := publication.Trigger{Locale: locale, ContentPublicationRevision: secondItem.Intent.ContentRevision,
+		SystemModelRevision: secondItem.Intent.SystemModelRevision, IdempotencyKey: secondItem.Intent.WorkflowKey}
+	barrierStore := &concurrentPublicationGetBarrier{RecordDataStore: publicationStore, ready: make(chan struct{})}
+	concurrentPublisher, err := publication.NewService(publication.Config{
+		Store: barrierStore, Starter: recovered, MaxAttempts: 3,
+		Targets: []publication.Target{{Locale: locale, RouteID: routeID, PageSnapshotID: snapshotID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type publishResult struct {
+		result publication.Result
+		err    error
+	}
+	concurrent := make(chan publishResult, 2)
+	for range 2 {
+		go func() {
+			result, err := concurrentPublisher.Publish(ctx, secondTrigger)
+			concurrent <- publishResult{result: result, err: err}
+		}()
+	}
+	firstConcurrent, secondConcurrent := <-concurrent, <-concurrent
+	if firstConcurrent.err != nil || secondConcurrent.err != nil ||
+		firstConcurrent.result.RunID == "" || firstConcurrent.result.RunID != secondConcurrent.result.RunID ||
+		!firstConcurrent.result.WorkflowStarted || !secondConcurrent.result.WorkflowStarted {
+		t.Fatalf("concurrent durable publication did not converge: first=%+v second=%+v", firstConcurrent, secondConcurrent)
+	}
+	_, allReceipts := recovered.snapshots()
+	if len(allReceipts) < 2 {
+		t.Fatalf("expected at least one fresh coordinator start, got %d receipts", len(allReceipts))
+	}
+	concurrentReceipts := allReceipts[1:]
+	if len(concurrentReceipts) > 2 || concurrentReceipts[0].WorkflowID != concurrentReceipts[len(concurrentReceipts)-1].WorkflowID ||
+		concurrentReceipts[0].RootTaskID != concurrentReceipts[len(concurrentReceipts)-1].RootTaskID {
+		t.Fatalf("concurrent starts produced different workflow receipts: %+v", concurrentReceipts)
+	}
+	created := 0
+	for _, receipt := range concurrentReceipts {
+		if receipt.Created {
+			created++
+		}
+	}
+	if created != 1 {
+		t.Fatalf("Coordinator created %d workflows for one idempotency identity", created)
+	}
+	for i := 0; i < 2; i++ {
+		if err := queue.MarkPublicationIntentDelivered(ctx, locale, secondItem.Intent.ContentRevision, secondItem.StoreRevision, firstConcurrent.result.RunID); err != nil {
+			t.Fatalf("acknowledge newer intent attempt %d: %v", i, err)
+		}
+	}
+	items, _, err = queue.ListPendingPublicationIntents(ctx, "", 8)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("pending after reconciliation: items=%d err=%v", len(items), err)
 	}
 }

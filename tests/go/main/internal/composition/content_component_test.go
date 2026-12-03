@@ -21,9 +21,20 @@ type contentTestContextKey struct{}
 type fakeContentProjectionWebsite struct {
 	snapshot    websiteapi.Snapshot
 	snapshotErr error
+	pageRecord  websiteapi.Page
 	model       websiteapi.ContentModel
 	page        websiteapi.PagePlacementProjection
 	features    map[string]websiteapi.FeatureVersion
+}
+
+func (fake *fakeContentProjectionWebsite) GetPage(ctx context.Context, id string) (websiteapi.Page, error) {
+	if err := contentTestTrustedContext(ctx); err != nil {
+		return websiteapi.Page{}, err
+	}
+	if id != fake.pageRecord.ID {
+		return websiteapi.Page{}, websiteapi.ErrNotFound
+	}
+	return fake.pageRecord, nil
 }
 
 func (fake *fakeContentProjectionWebsite) GetSnapshot(ctx context.Context, id string) (websiteapi.Snapshot, error) {
@@ -133,7 +144,7 @@ func contentTestManifest() []byte {
 		"arguments": {},
 		"dataInputs": [
 			{"key": "title", "kind": "scalar", "type": "text"},
-			{"key": "items", "kind": "collection", "type": "text", "fields": [{"path": "title", "type": "text"}]}
+			{"key": "items", "kind": "collection", "type": "text", "fields": [{"path": "/title", "type": "text"}]}
 		],
 		"runtime": {"abi": "static-lifecycle", "entry": "assets/app.js", "styles": ["assets/app.css"]}
 	}`)
@@ -164,6 +175,31 @@ func TestContentProjectionProviderConvertsTrustedWebsiteProjection(t *testing.T)
 	}
 	if _, err := provider.GetContentProjectionsForLocale(context.Background(), contentTestSnapshotID, "fr-FR"); err != nil {
 		t.Fatalf("explicit locale projection failed: %v", err)
+	}
+}
+
+func TestContentProjectionProviderResolvesPageSelectionsFromLatestReadySnapshot(t *testing.T) {
+	serviceCtx := context.WithValue(context.Background(), contentTestContextKey{}, "trusted")
+	fake := contentTestFixture()
+	pageID := "22222222-2222-4222-8222-222222222222"
+	fake.snapshot.PageID = pageID
+	fake.page.PageID = pageID
+	fake.page.Placements[0].PageID = pageID
+	fake.pageRecord = websiteapi.Page{ID: pageID, LifecycleState: "active", LatestSnapshotID: contentTestSnapshotID, LatestSnapshotState: "ready"}
+	provider, err := newWebsiteContentProjectionProvider(fake, serviceCtx, "en-US")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projection, err := provider.GetContentProjectionsForPage(context.Background(), pageID, "fr-FR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projection.Page.PageID != pageID || projection.Page.PageSnapshotID != contentTestSnapshotID || projection.Locale != "fr-FR" {
+		t.Fatalf("page selection projection = %+v", projection)
+	}
+	fake.pageRecord.LatestSnapshotState = "provisioning"
+	if _, err := provider.GetContentProjectionsForPage(context.Background(), pageID, "fr-FR"); !errors.Is(err, contentapi.ErrNotFound) {
+		t.Fatalf("projection for non-ready latest structure error = %v", err)
 	}
 }
 
@@ -282,7 +318,7 @@ func TestPublishedContentReaderUsesSealedBusOperation(t *testing.T) {
 func TestContentProjectionIncludesPinnedMediaRequirements(t *testing.T) {
 	fixture := contentTestFixture()
 	feature := fixture.features["hero@1.2.3"]
-	feature.Manifest = []byte(strings.Replace(string(feature.Manifest), `{"path": "title", "type": "text"}`, `{"path":"title","type":"media","profile":{"x-media":{"accept":"raster-image","renditions":[{"name":"card","width":100,"height":100,"fit":"cover"}]}}}`, 1))
+	feature.Manifest = []byte(strings.Replace(string(feature.Manifest), `{"path": "/title", "type": "text"}`, `{"path":"/title","type":"media","profile":{"x-media":{"accept":"raster-image","renditions":[{"name":"card","width":100,"height":100,"fit":"cover"}]}}}`, 1))
 	fixture.features["hero@1.2.3"] = feature
 	provider, err := newWebsiteContentProjectionProvider(fixture, context.WithValue(context.Background(), contentTestContextKey{}, "trusted"), "en-US")
 	if err != nil {

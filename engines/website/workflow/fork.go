@@ -15,7 +15,6 @@ import (
 const (
 	ForkOperationID          = "snapshot.fork.start"
 	ForkContractVersion      = 1
-	ForkCopyOperationID      = "snapshot.fork.copy-content"
 	ForkFinalizeOperationID  = "snapshot.fork.finalize"
 	ForkChildContractVersion = 1
 	ForkRootFormat           = "website.snapshot-fork/v1"
@@ -45,7 +44,6 @@ type ForkResult struct {
 	Format              string `json:"format"`
 	SourceSnapshotID    string `json:"source_snapshot_id"`
 	TargetSnapshotID    string `json:"target_snapshot_id"`
-	CopyEmissionKey     string `json:"copy_emission_key"`
 	FinalizeEmissionKey string `json:"finalize_emission_key"`
 }
 
@@ -57,9 +55,8 @@ type ForkFinalizeResult struct {
 	Revision   int64  `json:"revision"`
 }
 
-// WorkerHandler only declares the durable child tasks. Content copying and
-// snapshot finalization execute in separate, class-isolated workers; this
-// handler never calls another engine or component directly.
+// WorkerHandler declares only the Website-owned durable finalization task.
+// Content is independent from Website snapshot lifecycle.
 func (h *ForkHandler) WorkerHandler(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
 	if h == nil || ctx == nil || task.TaskID == "" {
 		return contracts.OperationOutcome{}, errInvalidForkTask
@@ -74,13 +71,8 @@ func (h *ForkHandler) WorkerHandler(ctx context.Context, task contracts.Operatio
 	if err != nil {
 		return contracts.OperationOutcome{}, err
 	}
-	copyEmissionKey := forkEmissionKey("fork-copy", payload.TargetSnapshotID)
 	finalizeEmissionKey := forkEmissionKey("fork-finalize", payload.TargetSnapshotID)
-	if !emissionPattern.MatchString(copyEmissionKey) || !emissionPattern.MatchString(finalizeEmissionKey) {
-		return contracts.OperationOutcome{}, ErrInvalidPayload
-	}
-	copyPayload, err := json.Marshal(payload)
-	if err != nil || len(copyPayload) == 0 || len(copyPayload) > maxPayloadBytes {
+	if !emissionPattern.MatchString(finalizeEmissionKey) {
 		return contracts.OperationOutcome{}, ErrInvalidPayload
 	}
 	finalizePayload, err := json.Marshal(ForkFinalizePayload{
@@ -92,7 +84,7 @@ func (h *ForkHandler) WorkerHandler(ctx context.Context, task contracts.Operatio
 	result, err := json.Marshal(ForkResult{
 		Format: ForkRootFormat, SourceSnapshotID: payload.SourceSnapshotID,
 		TargetSnapshotID: payload.TargetSnapshotID,
-		CopyEmissionKey:  copyEmissionKey, FinalizeEmissionKey: finalizeEmissionKey,
+		FinalizeEmissionKey: finalizeEmissionKey,
 	})
 	if err != nil {
 		return contracts.OperationOutcome{}, ErrInvalidPayload
@@ -101,13 +93,8 @@ func (h *ForkHandler) WorkerHandler(ctx context.Context, task contracts.Operatio
 		Result: result,
 		Children: []contracts.OperationTaskChild{
 			{
-				OperationID: ForkCopyOperationID, Version: ForkChildContractVersion,
-				EmissionKey: copyEmissionKey, Payload: copyPayload, MaxAttempts: h.maxAttempts,
-			},
-			{
 				OperationID: ForkFinalizeOperationID, Version: ForkChildContractVersion,
 				EmissionKey: finalizeEmissionKey, Payload: finalizePayload, MaxAttempts: h.maxAttempts,
-				DependsOnEmissions: []string{copyEmissionKey},
 			},
 		},
 	}, nil
@@ -140,16 +127,8 @@ func decodeForkPayload(raw json.RawMessage) (websiteapi.SnapshotForkWorkflowPayl
 	if _, err := uuid.Parse(payload.TargetSnapshotID); err != nil {
 		return websiteapi.SnapshotForkWorkflowPayload{}, ErrInvalidPayload
 	}
-	if payload.ExpectedSourceContentRevision < 0 || payload.TargetSnapshotRevision < 1 || payload.ContentCopyIdempotencyKey == "" || len(payload.ContentCopyIdempotencyKey) > 256 {
+	if payload.TargetSnapshotRevision < 1 {
 		return websiteapi.SnapshotForkWorkflowPayload{}, ErrInvalidPayload
-	}
-	switch payload.SelectionPolicy {
-	case "copy", "reset", "":
-	default:
-		return websiteapi.SnapshotForkWorkflowPayload{}, ErrInvalidPayload
-	}
-	if payload.SelectionPolicy == "" {
-		payload.SelectionPolicy = "copy"
 	}
 	return payload, nil
 }

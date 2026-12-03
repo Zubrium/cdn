@@ -116,7 +116,7 @@ func RegisterAdminIdentity(dispatcher *Dispatcher, operations AdminIdentityOpera
 		if err := module(ctx); err != nil {
 			return struct{}{}, err
 		}
-		return struct{}{}, operations.SetGroupAccess(ctx, request.Subject, request.PrincipalID, request.Group, request.Level)
+		return struct{}{}, operations.SetGroupAccess(ctx, request.Subject, request.PrincipalID, request.Group, *request.Level)
 	}); err != nil {
 		return err
 	}

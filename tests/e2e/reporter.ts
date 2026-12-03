@@ -1,6 +1,6 @@
 import type { FullResult, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 
-const SCENARIO_ID = /E2E-[A-Z0-9]+(?:-[A-Z0-9]+)*-\d{3}/;
+const SCENARIO_ID = /(?:E2E-[A-Z0-9]+(?:-[A-Z0-9]+)*|UI-POL|CONTENT|FORMS-LIVE|FORMS|WEB|DESIGN)-\d{3}/;
 
 class E2ELineReporter implements Reporter {
   private readonly results: string[] = [];

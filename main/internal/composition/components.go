@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -95,7 +96,7 @@ func mergeProfileAccessGroups(configured map[string]platform.AccessLevel, descri
 	return groups, nil
 }
 
-func moduleCoreAccessGroups(descriptors []contracts.ComponentDescriptor, selected map[string]struct{}, groups map[string]platform.AccessLevel, workflowGroup string) map[string][]string {
+func moduleCoreAccessGroups(descriptors []contracts.ComponentDescriptor, selected map[string]struct{}, groups map[string]platform.AccessLevel, workflowGroup string, uploadGroups []string) map[string][]string {
 	moduleGroups := make(map[string][]string)
 	for _, descriptor := range descriptors {
 		if moduleUsesCoreAccess(descriptor.ID, selected) && len(descriptor.AccessGroups) > 0 {
@@ -105,6 +106,15 @@ func moduleCoreAccessGroups(descriptors []contracts.ComponentDescriptor, selecte
 	if websiteGroups, enabled := moduleGroups["engine.website"]; enabled {
 		if _, configured := groups[workflowGroup]; configured {
 			moduleGroups["engine.website"] = append(websiteGroups, workflowGroup)
+		}
+	}
+	if _, enabled := selected["public.form-upload"]; enabled {
+		for _, module := range []string{"engine.router", "engine.forms"} {
+			if current, enabled := moduleGroups[module]; enabled {
+				scope := append(current, uploadGroups...)
+				slices.Sort(scope)
+				moduleGroups[module] = slices.Compact(scope)
+			}
 		}
 	}
 	for _, alias := range []string{"engine.website.import", "admin.api", "main.publication", "composition.retirement"} {
@@ -128,13 +138,14 @@ func (c *coreComponent) Start(ctx context.Context) error {
 	}
 	descriptors := profileRegistry.ComponentDescriptors()
 	coreConfig := c.config.Core
+	uploadGroups := configuredGroupNames(coreConfig.AccessGroups)
 	groups, err := mergeProfileAccessGroups(coreConfig.AccessGroups, descriptors)
 	if err != nil {
 		return err
 	}
 	coreConfig.AccessGroups = groups
 	c.config.Core.AccessGroups = groups
-	c.accessGroups = moduleCoreAccessGroups(descriptors, c.selected, groups, c.config.Coordinator.WorkflowAccessGroup)
+	c.accessGroups = moduleCoreAccessGroups(descriptors, c.selected, groups, c.config.Coordinator.WorkflowAccessGroup, uploadGroups)
 	if c.observer == nil {
 		return errors.New("core cache observer is not configured")
 	}
@@ -327,7 +338,7 @@ func (c *coreComponent) configureMedia(ctx context.Context, runtime *platform.Ru
 	return nil
 }
 
-// configurePrerender issues only a Core file-writing capability to the
+// configurePrerender issues scoped Core file capabilities to the
 // sandboxed renderer. The container image, limits, and staging path are
 // trusted startup configuration; the in-container preflight is mandatory.
 func (c *coreComponent) configurePrerender(ctx context.Context, runtime *platform.Runtime) error {
@@ -337,6 +348,11 @@ func (c *coreComponent) configurePrerender(ctx context.Context, runtime *platfor
 		secret = c.config.Core.BootstrapSecret
 	}
 	session, _, err := runtime.Identity().Authenticate(ctx, secret)
+	if err != nil {
+		return err
+	}
+	dispatcher := bus.NewModuleDispatcher(c.dispatcher, prerender.DataModuleID)
+	inputs, err := contracts.NewCoreFilesClient(dispatcher, func() contracts.StreamRegistrar { return bus.NewScopedStreams() })
 	if err != nil {
 		return err
 	}
@@ -351,7 +367,8 @@ func (c *coreComponent) configurePrerender(ctx context.Context, runtime *platfor
 			MaxPlanBytes: settings.MaxPlanBytes, MaxArtifacts: settings.MaxArtifacts,
 			MaxArtifactBytes: settings.MaxArtifactBytes, MaxTotalBytes: settings.MaxTotalBytes,
 		},
-		Files: corePrerenderArtifactWriter{dispatcher: bus.NewModuleDispatcher(c.dispatcher, prerender.DataModuleID)},
+		Files:  corePrerenderArtifactWriter{dispatcher: dispatcher},
+		Inputs: inputs,
 	})
 	if err != nil {
 		return err
@@ -906,7 +923,8 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	}
 	_, publicationSelected := selected["engine.publication"]
 	_, retirementSelected := selected["composition.retirement"]
-	keys = append(keys, orchestrationEngineKeys(publicationSelected, retirementSelected)...)
+	websiteBuildRouteSelected := websiteBuildRouteEnabledFor(selected, resolved)
+	keys = append(keys, orchestrationEngineKeys(publicationSelected, retirementSelected, websiteBuildRouteSelected)...)
 	if _, enabled := selected["engine.publication"]; enabled {
 		keys = append(keys, contracts.PublicationPublishOperation().Key, contracts.ListContentPublicationIntentsOperation().Key, contracts.AcknowledgeContentPublicationIntentOperation().Key)
 	}
@@ -1036,7 +1054,7 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	}
 	var websiteEngine *websiteEngineComponent
 	if _, enabled := selected["engine.website"]; enabled && !fileAPI.developmentFixtures {
-		websiteEngine = newWebsiteEngineComponent(core, resolved)
+		websiteEngine = newWebsiteEngineComponent(core, resolved, websiteBuildRouteSelected)
 		fileAPI.websiteEngine = websiteEngine
 		if err := register(platform.RuntimeComponent{ID: "engine.website", Requires: []string{"core"}, New: func(context.Context) (platform.ManagedComponent, error) { return websiteEngine, nil }}); err != nil {
 			return nil, nil, nil, nil, err
@@ -1172,8 +1190,9 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		website: websiteEngine, router: routerEngine,
 		publicationWebsiteSecret: resolved.Publication.WebsiteCredential, publicationRouterSecret: resolved.Publication.RouterCredential,
 		retirementWebsiteSecret: resolved.Retirement.WebsiteCredential, retirementRouterSecret: resolved.Retirement.RouterCredential,
+		buildRouterSecret: resolved.RouterAPI.ServiceCredential,
 	}
-	if err := workflowEngines.register(dispatcher, publicationSelected, retirementSelected); err != nil {
+	if err := workflowEngines.register(dispatcher, publicationSelected, retirementSelected, websiteBuildRouteSelected); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("register orchestration engine operations: %w", err)
 	}
 	if _, enabled := selected["engine.publication"]; enabled {
@@ -1288,6 +1307,18 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		}
 	}
 	return registry, core, loader, fileAPI, nil
+}
+
+func websiteBuildRouteEnabledFor(selected map[string]struct{}, config appconfig.Resolved) bool {
+	if !websiteBuildEnabled || !config.Prerender.Enabled {
+		return false
+	}
+	for _, id := range []string{"core", "engine.website", "engine.content", "engine.router", "worker.prerender"} {
+		if _, ok := selected[id]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func validateRunnableComposition(selected map[string]struct{}) error {

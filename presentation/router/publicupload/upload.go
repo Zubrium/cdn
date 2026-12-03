@@ -314,7 +314,7 @@ func (operation *Operation) Execute(ctx context.Context, raw json.RawMessage, re
 	stream, hasStream := contracts.PublicStreamReference(request.Body)
 	if request.Method != "POST" || err != nil || !contains(config.AllowedContentTypes, strings.ToLower(mediaType)) ||
 		request.ContentLength < -1 || request.ContentLength > config.MaxBytes || !contracts.ValidPublicIdempotencyKey(request.IdempotencyKey) ||
-		request.Host == "" || len(request.Host) > 512 || strings.ContainsAny(request.Host, "\r\n") || len(request.EscapedPath) > 8192 ||
+		len(request.EscapedPath) > 8192 ||
 		!hasStream || request.Streams == nil {
 		if request.ContentLength > config.MaxBytes {
 			return contracts.DeliveryResponse{}, contracts.ErrPublicTooLarge
@@ -547,7 +547,7 @@ func (operation *Operation) addToFileSet(ctx context.Context, setID, fileID stri
 }
 
 func scopedIdempotencyKey(request contracts.PublicOperationRequest, config routeConfig) string {
-	value := strings.Join([]string{OperationID, request.Method, strings.ToLower(request.Host), request.EscapedPath,
+	value := strings.Join([]string{OperationID, request.Method, request.EscapedPath,
 		config.AccessGroup, config.FileSetID, request.IdempotencyKey}, "\x00")
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])

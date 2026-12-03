@@ -48,6 +48,7 @@ func (s *fakeWorkflowControlStore) RetryTask(_ context.Context, _ uuid.UUID, wor
 }
 
 func TestWorkflowControlScopesListDetailAndRetry(t *testing.T) {
+	// acceptance-scenario: CC-023
 	owner := uuid.New()
 	store := &fakeWorkflowControlStore{}
 	control, err := NewWorkflowControl(WorkflowControlConfig{Store: store, Owner: owner, ConfigEpoch: 7})

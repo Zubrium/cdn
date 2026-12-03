@@ -12,12 +12,15 @@ import (
 var (
 	ErrRenderUnavailable = errors.New("prerender_render_unavailable")
 	ErrInvalidContext    = errors.New("prerender_invalid_context")
+	ErrInputUnavailable  = errors.New("prerender_input_unavailable")
+	ErrInputMismatch     = errors.New("prerender_input_mismatch")
 )
 
 const (
 	RenderPlanVersion = prerendercontract.PlanVersion
 	DataModuleID      = "worker.prerender"
-	OperationID       = "render-page"
+	OperationID       = prerendercontract.WorkerOperationID
+	ContractVersion   = prerendercontract.WorkerContractVersion
 )
 
 type Request struct {
@@ -56,5 +59,5 @@ var (
 
 func ComponentDescriptor() contracts.ComponentDescriptor {
 	return contracts.ComponentDescriptor{ID: DataModuleID, Kind: "worker", Version: 1,
-		Operations: []contracts.ComponentOperation{{ID: OperationID, ContractVersion: 1}}}
+		Operations: []contracts.ComponentOperation{{ID: OperationID, ContractVersion: ContractVersion}}}
 }

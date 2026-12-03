@@ -34,7 +34,6 @@ type ApplicationPreview = {
   template: WebsitePageTemplate;
   page: WebsitePage;
   snapshot: SiteSnapshot;
-  contentRevision: number;
   before: string;
   after: string;
   idempotencyKey: string;
@@ -285,11 +284,6 @@ export default function PageTemplatesPage() {
       if (detail.snapshot.pageId !== page.id || detail.snapshot.state !== "ready" || detail.snapshot.revision === undefined) {
         throw new Error("Последний снапшот изменился или ещё не готов. Обновите список страниц.");
       }
-      const localeConfig = await api.contentEngine.localeConfig();
-      const content = await api.contentEngine.workspace(detail.snapshot.id, localeConfig.default_locale);
-      if (content.pageSnapshotId !== detail.snapshot.id || !Number.isSafeInteger(content.revision) || content.revision < 0) {
-        throw new Error("Не удалось проверить текущую ревизию контента. Повторите подготовку применения.");
-      }
       const beforeConfiguration: WebsitePageTemplateConfiguration = {
         schema_version: 1,
         payload: { config: detail.payload.config, metadata: detail.payload.metadata ?? { formatVersion: 1, siteName: page.name } },
@@ -302,7 +296,6 @@ export default function PageTemplatesPage() {
         template,
         page,
         snapshot: detail.snapshot,
-        contentRevision: content.revision,
         before: readableConfiguration(beforeConfiguration, page.id),
         after: readableConfiguration(afterConfiguration, page.id),
         idempotencyKey: `template-apply-${crypto.randomUUID()}`,
@@ -324,7 +317,6 @@ export default function PageTemplatesPage() {
         template_revision: applicationPreview.template.revision,
         expected_snapshot_id: applicationPreview.snapshot.id,
         expected_snapshot_revision: applicationPreview.snapshot.revision!,
-        expected_content_revision: applicationPreview.contentRevision,
         confirmed: true,
       }, applicationPreview.idempotencyKey);
       if (created.page_id !== applicationPreview.page.id || created.parent_id !== applicationPreview.snapshot.id) {
@@ -451,7 +443,7 @@ export default function PageTemplatesPage() {
             <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm leading-6">
               <p className="font-medium">Будет создан дочерний снапшот; текущий останется нетронутым.</p>
               <p className="mt-1 text-muted-foreground">Конфигурация страницы заменится целиком. Выборы записей для размещений будут сброшены; сами модель, записи и черновики контента остаются вне шаблона. Проверьте привязки после применения.</p>
-              <p className="mt-1 text-xs text-muted-foreground">CAS: шаблон ревизии {applicationPreview.template.revision}; снапшот {applicationPreview.snapshot.id}, ревизия {applicationPreview.snapshot.revision}; контентная ревизия {applicationPreview.contentRevision}.</p>
+              <p className="mt-1 text-xs text-muted-foreground">CAS: шаблон ревизии {applicationPreview.template.revision}; снапшот {applicationPreview.snapshot.id}, ревизия {applicationPreview.snapshot.revision}.</p>
             </div>
             <div className="grid gap-4 lg:grid-cols-2">
               <section className="min-w-0 space-y-2" aria-labelledby="website-apply-before"><h3 id="website-apply-before" className="text-sm font-semibold">Сейчас · {applicationPreview.page.name}</h3><pre className="max-h-80 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs leading-5"><code>{applicationPreview.before}</code></pre></section>

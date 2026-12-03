@@ -8,7 +8,7 @@ import (
 const PayloadVersion = 1
 
 // GlobalScopeID is the canonical ScopeID for system-wide Content records.
-// Page-scoped selections use page snapshot IDs as their ScopeID instead.
+// Page-scoped selections use stable Website page IDs as their ScopeID.
 const GlobalScopeID = "global"
 
 // Aggregate holds the system-wide mutable state for exactly one configured locale.
@@ -30,7 +30,7 @@ type Aggregate struct {
 type StoredWorkspace struct {
 	Aggregate     Aggregate
 	StoreRevision int64
-	// PageSelections is keyed by page snapshot ID and canonical locale.
+	// PageSelections is keyed by stable Website page ID and canonical locale.
 	PageSelections map[string]StoredPageSelections
 	// ChangedPageSelectionIDs is transient: repository writes only these pages.
 	ChangedPageSelectionIDs []string
@@ -134,6 +134,7 @@ type PlacementView struct {
 type Schema struct {
 	State                 string
 	PageSnapshotID        string
+	PageID                string
 	Locale                string
 	LocaleCatalogRevision int64
 	ModelRevision         int64

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	website "github.com/Zubrium/cdn/pkg/contracts"
+	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	httpjson "github.com/Zubrium/cdn/pkg/json"
 	adminhttpauth "github.com/Zubrium/cdn/presentation/httpauth"
 )
@@ -85,6 +86,8 @@ func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
 	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots", h.listSnapshots)
 	h.mux.HandleFunc("POST "+apiPrefix+"/snapshots", h.createSnapshot)
 	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots/{snapshotID}", h.getSnapshot)
+	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots/{snapshotID}/design-system", h.getSnapshotDesignSystem)
+	h.mux.HandleFunc("POST "+apiPrefix+"/snapshots/{snapshotID}/design-system", h.saveSnapshotDesignSystem)
 	h.mux.HandleFunc("DELETE "+apiPrefix+"/snapshots/{snapshotID}", h.deleteSnapshot)
 	h.mux.HandleFunc("POST "+apiPrefix+"/builds", h.buildSnapshot)
 	h.mux.HandleFunc("GET "+apiPrefix+"/builds/{jobID}", h.getBuild)
@@ -627,7 +630,7 @@ func (h *Handler) applyPageTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validUUID(input.TemplateID) || input.TemplateRevision < 1 || !validUUID(input.ExpectedSnapshotID) ||
-		input.ExpectedSnapshotRevision < 1 || input.ExpectedContentRevision < 0 || !input.Confirmed {
+		input.ExpectedSnapshotRevision < 1 || !input.Confirmed {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
@@ -647,9 +650,7 @@ func (h *Handler) applyPageTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, marshalErr := json.Marshal(website.AdminWebsiteSnapshotForkWorkflowPayload{
 		SourceSnapshotID: input.ExpectedSnapshotID, TargetSnapshotID: snapshot.ID,
-		ExpectedSourceContentRevision: input.ExpectedContentRevision, TargetSnapshotRevision: snapshot.Revision,
-		ContentCopyIdempotencyKey: "content-reset:" + digestText(snapshot.ID),
-		SelectionPolicy:           "reset",
+		TargetSnapshotRevision: snapshot.Revision,
 	})
 	if marshalErr != nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
@@ -675,7 +676,7 @@ func validPageTemplate(value website.AdminWebsitePageTemplate, templateID string
 }
 
 func validPageTemplateConfiguration(value website.AdminWebsitePageTemplateConfiguration) bool {
-	if value.SchemaVersion != 1 || value.FeaturePins == nil || !validSnapshotPayload(value.Payload) {
+	if value.SchemaVersion != 1 || value.FeaturePins == nil || value.Payload.DesignSystem != nil || !validSnapshotPayload(value.Payload) {
 		return false
 	}
 	for key, version := range value.FeaturePins {
@@ -837,17 +838,21 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validPageID(input.PageID) || (input.ParentID != "" && !validUUID(input.ParentID)) ||
-		(input.ParentID == "" && (input.ExpectedRevision != 0 || input.ExpectedContentRevision != 0)) ||
-		(input.ParentID != "" && (input.ExpectedRevision < 1 || input.ExpectedContentRevision < 0)) ||
+		(input.ParentID == "" && input.ExpectedRevision != 0) ||
+		(input.ParentID != "" && input.ExpectedRevision < 1) ||
 		!validSnapshotName(input.Name) || !validSnapshotPayload(input.Payload) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
+	input.IdempotencyKey = key
+	h.writeCreatedSnapshot(w, r, ctx, input)
+}
+
+func (h *Handler) writeCreatedSnapshot(w http.ResponseWriter, r *http.Request, ctx context.Context, input website.AdminWebsiteCreateSnapshotRequest) {
 	if input.ParentID != "" && nilInterface(h.cfg.SnapshotForkWorkflow) {
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	input.IdempotencyKey = key
 	value, err := h.website.CreateSnapshot(ctx, input)
 	if err != nil {
 		writeEngineError(w, err)
@@ -857,19 +862,16 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request) {
 	if input.ParentID != "" {
 		expectedState = "provisioning"
 	}
-	if !validUUID(value.ID) || value.PageID != input.PageID || value.ParentID != input.ParentID || value.Name != input.Name || value.Sequence < 1 || value.Revision < 1 || value.State != expectedState ||
+	if !validUUID(value.ID) || value.PageID != input.PageID || value.ParentID != input.ParentID || value.Name != input.Name || value.Sequence < 1 || value.Revision < 1 || (value.State != expectedState && value.State != "ready") ||
 		value.Payload == nil || !validSnapshotPayload(*value.Payload) {
 		writeError(w, http.StatusBadGateway, "unavailable")
 		return
 	}
 	status := http.StatusCreated
-	if input.ParentID != "" {
-		copyKey := "content-copy:" + digestText(value.ID)
+	if value.State == "provisioning" {
 		payload, marshalErr := json.Marshal(website.AdminWebsiteSnapshotForkWorkflowPayload{
 			SourceSnapshotID: input.ParentID, TargetSnapshotID: value.ID,
-			ExpectedSourceContentRevision: input.ExpectedContentRevision, TargetSnapshotRevision: value.Revision,
-			ContentCopyIdempotencyKey: copyKey,
-			SelectionPolicy:           "copy",
+			TargetSnapshotRevision: value.Revision,
 		})
 		if marshalErr != nil {
 			writeError(w, http.StatusServiceUnavailable, "unavailable")
@@ -877,7 +879,7 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request) {
 		}
 		_, err := h.cfg.SnapshotForkWorkflow.Start(r.Context(), contracts.WorkflowStartInput{
 			OperationID: "snapshot.fork.start", ContractVersion: 1,
-			IdempotencyKey: "snapshot-fork:" + digestText(key), Payload: payload,
+			IdempotencyKey: "snapshot-fork:" + digestText(input.IdempotencyKey), Payload: payload,
 		})
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "unavailable")
@@ -982,18 +984,23 @@ func (h *Handler) buildSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		SnapshotID string `json:"snapshot_id"`
-		Locale     string `json:"locale"`
+		SnapshotID               string `json:"snapshot_id"`
+		ExpectedSnapshotRevision int64  `json:"expected_snapshot_revision"`
+		RouteID                  string `json:"route_id"`
+		Locale                   string `json:"locale"`
 	}
 	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
-	if !validID(input.SnapshotID) || !validBuildLocale(input.Locale) {
+	if !validID(input.SnapshotID) || input.ExpectedSnapshotRevision < 1 || !validID(input.RouteID) || !validBuildLocale(input.Locale) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	job, err := h.website.BuildSnapshot(ctx, website.AdminWebsiteBuildSnapshotRequest{SnapshotID: input.SnapshotID, Locale: input.Locale, IdempotencyKey: key})
+	job, err := h.website.BuildSnapshot(ctx, website.AdminWebsiteBuildSnapshotRequest{
+		SnapshotID: input.SnapshotID, ExpectedSnapshotRevision: input.ExpectedSnapshotRevision,
+		RouteID: input.RouteID, Locale: input.Locale, IdempotencyKey: key,
+	})
 	if err != nil {
 		writeEngineError(w, err)
 		return
@@ -1039,7 +1046,8 @@ func (h *Handler) createMediaDerivative(w http.ResponseWriter, r *http.Request) 
 		writeDecodeError(w, err)
 		return
 	}
-	if !validUUID(input.SnapshotID) || !validID(input.PlacementID) || (input.SchemaKind != "arguments" && input.SchemaKind != "dataInputs") || !validFieldPath(input.FieldPath) || !validUUID(input.SourceFileID) {
+	if !mediaprofile.ValidPreparationTarget(input.SnapshotID, input.PlacementID, input.FeatureKey, input.FeatureVersion) ||
+		(input.SchemaKind != "arguments" && input.SchemaKind != "dataInputs") || !validFieldPath(input.FieldPath) || !validUUID(input.SourceFileID) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}

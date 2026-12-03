@@ -35,7 +35,7 @@ for name in TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL; do
 done
 
 printf '%s\n' "==> running Core integration scenario: TestDisposableOwnerScopedTaskResult/CORE-001"
-if ! (cd "$root/core" && GOCACHE="$work_dir/go-build" go test -count=1 -v -overlay="$overlay" \
+if ! (cd "$root/core" && GOCACHE="${GOCACHE:-$work_dir/go-build}" go test -count=1 -v -overlay="$overlay" \
 	-run '^TestDisposableOwnerScopedTaskResult$' ./infrastructure/postgres) > "$log" 2>&1; then
 	cat "$log" >&2
 	exit 1

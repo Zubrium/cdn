@@ -22,23 +22,66 @@ func buildTask() contracts.OperationTask {
 
 func buildPayload(t *testing.T) json.RawMessage {
 	t.Helper()
+	records := []contracts.PublishedContentRecord{{ID: "record-1", TranslationID: "translation-1", Locale: "en-US", EntityID: "product", SortOrder: 1, Values: map[string]any{"title": "Published item"}}}
+	selections := []contracts.PublishedContentSelection{{PageID: "page-1", PlacementID: "placement-1", InputKey: "items", Mode: "ids", RecordIDs: []string{"record-1"}}}
+	contentDigest, err := contracts.ContentDataDigest(records, selections)
+	if err != nil {
+		t.Fatal(err)
+	}
 	input := prerendercontract.TrustedInput{
 		Version: prerendercontract.TrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
 		SnapshotRevision: 3, SnapshotDigest: strings.Repeat("a", 64), SystemModelRevision: 1,
 		SystemModelDigest: strings.Repeat("c", 64), Locale: "en-US", LocaleCatalogRevision: 7,
-		ContentPublicationRevision: 2, LocaleSelectionDigest: strings.Repeat("d", 64),
+		ContentPublicationRevision: 2, LocaleSelectionDigest: strings.Repeat("d", 64), ContentDataDigest: contentDigest,
 		FeaturePackageDigest: strings.Repeat("e", 64), DependencyLockDigest: strings.Repeat("f", 64),
 		RuntimeABI: prerendercontract.RuntimeABI, RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
+		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog/item", RouteRevision: 4,
+	}
+	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	feature := prerendercontract.FeaturePackage{Key: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("1", 64), Manifest: manifest,
+		Files: []prerendercontract.FeatureFile{{Path: "entry.mjs", FileID: "33333333-3333-4333-8333-333333333333", MediaType: "text/javascript", SHA256: strings.Repeat("2", 64), Size: 128}}}
+	fileIDs := []string{feature.Files[0].FileID}
+	packageDigest, err := prerendercontract.FeatureManifestDigest(feature.Manifest, fileIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileMap := map[string]string{feature.Files[0].Path: feature.Files[0].FileID}
+	lockPayload, err := json.Marshal(struct {
+		FeatureID string            `json:"feature_id"`
+		Version   string            `json:"version"`
+		Digest    string            `json:"digest"`
+		Files     map[string]string `json:"files"`
+	}{feature.Key, feature.Version, feature.Digest, fileMap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.FeaturePackageDigest, err = prerendercontract.MergeInputDigests(map[string]string{feature.Key: packageDigest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.DependencyLockDigest, err = prerendercontract.MergeInputDigests(map[string]string{feature.Key: prerendercontract.HexDigest(lockPayload)})
+	if err != nil {
+		t.Fatal(err)
 	}
 	digest, err := prerendercontract.InputDigest(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload, err := json.Marshal(websiteworkflow.Request{
-		Version:     2,
-		BuildID:     uuid.MustParse("11111111-1111-4111-8111-111111111111"),
-		Input:       input,
-		Page:        prerendercontract.PagePlan{Title: "en-US", BodyHTML: "<html><body>test</body></html>"},
+		Version: 3,
+		BuildID: uuid.MustParse("11111111-1111-4111-8111-111111111111"),
+		Input:   input,
+		Page: prerendercontract.PagePlan{Title: "Catalog", Placements: []prerendercontract.PlacementPlan{{
+			ID: "placement-1", Slot: "main", FeatureKey: feature.Key, Version: feature.Version,
+			Context: prerendercontract.FeatureContextPlan{
+				Arguments: map[string]any{}, Content: map[string]any{"title": "Published item"},
+				Route: prerendercontract.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
+				SDK:   []string{}, Locale: input.Locale,
+			},
+		}}},
+		Features: []prerendercontract.FeaturePackage{feature},
+		Content: prerendercontract.ContentProjection{Revision: input.ContentPublicationRevision, Digest: contentDigest,
+			Records: records, Selections: selections},
 		InputDigest: digest,
 	})
 	if err != nil {
@@ -54,6 +97,15 @@ func TestWebsiteBuildPageHandlerEmitsPinnedPrerenderChild(t *testing.T) {
 	}
 	task := buildTask()
 	task.Payload = buildPayload(t)
+	// Coordinator persistence can reorder the nested manifest's object keys.
+	var persisted map[string]any
+	if err := json.Unmarshal(task.Payload, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	task.Payload, err = json.Marshal(persisted)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	outcome, err := handler.WorkerHandler(context.Background(), task)
 	if err != nil {
@@ -63,7 +115,7 @@ func TestWebsiteBuildPageHandlerEmitsPinnedPrerenderChild(t *testing.T) {
 		t.Fatalf("children = %d, want 1", len(outcome.Children))
 	}
 	child := outcome.Children[0]
-	if child.OperationID != "render-page" || child.Version != 1 {
+	if child.OperationID != "render-page" || child.Version != 3 {
 		t.Fatalf("child operation = %#v", child)
 	}
 	if child.MaxAttempts != 3 || child.EmissionKey == "" || len(child.Payload) == 0 {
@@ -95,7 +147,9 @@ func TestWebsiteBuildPageHandlerEmitsPinnedPrerenderChild(t *testing.T) {
 	if err := json.Unmarshal(childRequest.Plan, &plan); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan) != 4 || string(plan["version"]) != `"render-plan/v2"` || string(plan["input_digest"]) != `"`+childRequest.InputDigest+`"` {
+	var planVersion string
+	if len(plan) != 7 || json.Unmarshal(plan["version"], &planVersion) != nil || planVersion != prerendercontract.PlanVersion ||
+		string(plan["input_digest"]) != `"`+childRequest.InputDigest+`"` {
 		t.Fatalf("render plan = %s", childRequest.Plan)
 	}
 

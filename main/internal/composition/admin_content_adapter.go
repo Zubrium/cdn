@@ -106,6 +106,24 @@ func (adapter *adminContentAdapter) SaveWorkspaceDraft(ctx context.Context, proj
 	return response.Workspace, nil
 }
 
+func (adapter *adminContentAdapter) SavePageSelections(ctx context.Context, projections contracts.AdminContentProjections, request contracts.AdminContentSavePageSelectionsRequest) (contracts.AdminContentWorkspace, error) {
+	subject, err := adapter.subject(ctx)
+	if err != nil {
+		return contracts.AdminContentWorkspace{}, err
+	}
+	if adapter == nil || adapter.dispatcher == nil {
+		return contracts.AdminContentWorkspace{}, contracts.ErrAdminContentUnavailable
+	}
+	message := contracts.AdminContentSavePageSelectionsRequestMessage{
+		Subject: subject, Projections: projections, Request: request, SnapshotID: request.SnapshotID, IdempotencyKey: request.IdempotencyKey,
+	}
+	response, err := contracts.Call(ctx, adapter.dispatcher, contracts.AdminContentSavePageSelectionsOperation(), message)
+	if err != nil {
+		return contracts.AdminContentWorkspace{}, err
+	}
+	return response.Workspace, nil
+}
+
 func (adapter *adminContentAdapter) PublishWorkspace(ctx context.Context, projections contracts.AdminContentProjections, request contracts.AdminContentPublishWorkspaceRequest) (contracts.AdminContentWorkspace, error) {
 	subject, err := adapter.subject(ctx)
 	if err != nil {

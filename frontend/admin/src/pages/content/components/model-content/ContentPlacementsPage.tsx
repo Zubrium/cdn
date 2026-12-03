@@ -70,7 +70,7 @@ export function ContentPlacementsPage({
 
   const inputCount = workspace.placements.reduce((sum, placement) => sum + placement.inputs.length, 0);
   return <div className="space-y-6">
-    <Link to={contentHref("/content", workspace.snapshot.id)} className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+    <Link to={contentHref("/content", "")} className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft className="size-4" />Контент
     </Link>
 

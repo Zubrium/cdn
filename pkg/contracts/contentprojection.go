@@ -1,17 +1,20 @@
 package contracts
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 )
 
 var ErrInvalidContentProjectionRequest = errors.New("invalid content projection request")
 
 var contentProjectionLocalePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 
-// ContentProjection is the transport-neutral projection of Website's ready
-// page snapshot. It contains no engine type, Core identity or storage handle.
+// ContentProjection carries the system model and, when requested for a page,
+// its ready snapshot projection. Global Content workspace reads carry no page.
 type ContentProjection struct {
 	ContentModel ContentModelProjection  `json:"content_model"`
 	Page         PagePlacementProjection `json:"page_placement_projection"`
@@ -66,6 +69,7 @@ type ContentPlacementLookup struct {
 
 type ContentProjectionRequest struct {
 	PageSnapshotID    string `json:"page_snapshot_id"`
+	PageID            string `json:"page_id,omitempty"`
 	Locale            string `json:"locale"`
 	AllowProvisioning bool   `json:"allow_provisioning"`
 }
@@ -82,8 +86,76 @@ type ContentBuildProjectionRequest struct {
 }
 
 type ContentBuildProjectionResponse struct {
-	PublicationRevision int64  `json:"publication_revision"`
-	SelectionDigest     string `json:"selection_digest"`
+	PublicationRevision int64                       `json:"publication_revision"`
+	SelectionDigest     string                      `json:"selection_digest"`
+	ContentDigest       string                      `json:"content_digest"`
+	Records             []PublishedContentRecord    `json:"records"`
+	Selections          []PublishedContentSelection `json:"selections"`
+}
+
+func ContentSelectionDigest(selections []PublishedContentSelection) (string, error) {
+	if selections == nil {
+		return "", ErrInvalidContentProjectionRequest
+	}
+	encoded, err := json.Marshal(selections)
+	if err != nil {
+		return "", ErrInvalidContentProjectionRequest
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func ContentDataDigest(records []PublishedContentRecord, selections []PublishedContentSelection) (string, error) {
+	if records == nil || selections == nil {
+		return "", ErrInvalidContentProjectionRequest
+	}
+	encoded, err := json.Marshal(struct {
+		Records    []PublishedContentRecord    `json:"records"`
+		Selections []PublishedContentSelection `json:"selections"`
+	}{records, selections})
+	if err != nil {
+		return "", ErrInvalidContentProjectionRequest
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func (response ContentBuildProjectionResponse) Validate(locale string) error {
+	if !contentProjectionLocalePattern.MatchString(locale) || response.PublicationRevision < 0 ||
+		response.Records == nil || response.Selections == nil {
+		return ErrInvalidContentProjectionRequest
+	}
+	digest, err := ContentSelectionDigest(response.Selections)
+	if err != nil || digest != response.SelectionDigest {
+		return ErrInvalidContentProjectionRequest
+	}
+	contentDigest, err := ContentDataDigest(response.Records, response.Selections)
+	if err != nil || contentDigest != response.ContentDigest {
+		return ErrInvalidContentProjectionRequest
+	}
+	for _, record := range response.Records {
+		if strings.TrimSpace(record.ID) == "" || strings.TrimSpace(record.TranslationID) == "" ||
+			record.Locale != locale || strings.TrimSpace(record.EntityID) == "" || record.SortOrder < 0 || record.Values == nil {
+			return ErrInvalidContentProjectionRequest
+		}
+	}
+	for _, selection := range response.Selections {
+		if strings.TrimSpace(selection.PageID) == "" || strings.TrimSpace(selection.PlacementID) == "" ||
+			strings.TrimSpace(selection.InputKey) == "" || (selection.Mode != "all" && selection.Mode != "ids") {
+			return ErrInvalidContentProjectionRequest
+		}
+		seen := make(map[string]struct{}, len(selection.RecordIDs))
+		for _, id := range selection.RecordIDs {
+			if strings.TrimSpace(id) == "" {
+				return ErrInvalidContentProjectionRequest
+			}
+			if _, duplicate := seen[id]; duplicate {
+				return ErrInvalidContentProjectionRequest
+			}
+			seen[id] = struct{}{}
+		}
+	}
+	return nil
 }
 
 type ContentLocaleCatalogRequest struct{}
@@ -120,6 +192,7 @@ const (
 // owner, class and worker identity stay server-side.
 type ContentProjectionWorkflowPayload struct {
 	PageSnapshotID    string `json:"page_snapshot_id"`
+	PageID            string `json:"page_id,omitempty"`
 	Locale            string `json:"locale"`
 	AllowProvisioning bool   `json:"allow_provisioning"`
 }
@@ -150,6 +223,10 @@ func ContentProjectionEmissionKey(pageSnapshotID, locale string) string {
 	return "content-bridge-projection:" + pageSnapshotID + ":" + locale
 }
 
+func ContentPageProjectionEmissionKey(pageID, locale string) string {
+	return "content-bridge-page-projection:" + pageID + ":" + locale
+}
+
 func ContentBuildEmissionKey(pageSnapshotID, locale string) string {
 	return "content-bridge-build:" + pageSnapshotID + ":" + locale
 }
@@ -161,7 +238,9 @@ func ContentBuildProjectionEmissionKey(pageSnapshotID, locale string) string {
 const ContentLocaleEmissionKey = "content-bridge-locale:catalog"
 
 func ValidateContentProjectionWorkflowPayload(payload ContentProjectionWorkflowPayload) error {
-	if !validCanonicalUUID(payload.PageSnapshotID) || !contentProjectionLocalePattern.MatchString(payload.Locale) {
+	if (payload.PageSnapshotID != "" && !validCanonicalUUID(payload.PageSnapshotID)) ||
+		(payload.PageID != "" && !validCanonicalUUID(payload.PageID)) ||
+		(payload.PageID != "" && payload.PageSnapshotID != "") || !contentProjectionLocalePattern.MatchString(payload.Locale) {
 		return ErrInvalidContentProjectionRequest
 	}
 	return nil
@@ -180,7 +259,9 @@ func ValidateBuildWorkflowPayload(payload ContentBuildWorkflowPayload) error {
 // AllowProvisioning is set by composition, never by a request, so it is not a
 // caller privilege flag at this boundary.
 func ValidateWebsiteProjectionPayload(request ContentProjectionRequest) error {
-	if !validCanonicalUUID(request.PageSnapshotID) || !contentProjectionLocalePattern.MatchString(request.Locale) {
+	if (request.PageSnapshotID != "" && !validCanonicalUUID(request.PageSnapshotID)) ||
+		(request.PageID != "" && !validCanonicalUUID(request.PageID)) ||
+		(request.PageID != "" && request.PageSnapshotID != "") || !contentProjectionLocalePattern.MatchString(request.Locale) {
 		return ErrInvalidContentProjectionRequest
 	}
 	return nil
@@ -209,7 +290,8 @@ func validCanonicalUUID(value string) bool {
 }
 
 func validateContentProjectionRequest(request ContentProjectionRequest, allowProvisioning bool) error {
-	if !validCanonicalUUID(request.PageSnapshotID) ||
+	if (request.PageSnapshotID != "" && !validCanonicalUUID(request.PageSnapshotID)) ||
+		(request.PageID != "" && !validCanonicalUUID(request.PageID)) || (request.PageID != "" && request.PageSnapshotID != "") ||
 		!contentProjectionLocalePattern.MatchString(request.Locale) ||
 		(request.AllowProvisioning && !allowProvisioning) {
 		return ErrInvalidContentProjectionRequest

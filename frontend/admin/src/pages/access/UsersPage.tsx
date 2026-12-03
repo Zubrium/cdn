@@ -309,10 +309,10 @@ export default function UsersPage() {
                 <td>{person.active ? <Badge variant="success">Активна</Badge> : <Badge variant="destructive">Отключена</Badge>}</td>
                 <td>{person.can_manage_administrators ? <Badge variant="info"><ShieldCheck />Есть</Badge> : <span className="text-sm text-muted-foreground">Нет</span>}</td>
                 <td><div className="flex flex-wrap justify-end gap-1">
-                  <Button size="sm" variant="outline" onClick={() => setGroupPrincipal(person)} disabled={writableGroups.length === 0}>Группы</Button>
-                  <Button size="sm" variant="outline" onClick={() => setCredentialsPrincipal(person)}><KeyRound />Ключи</Button>
-                  <Button size="sm" variant="ghost" disabled={managerMutation.isPending} onClick={() => managerMutation.mutate({ id: person.id, enabled: !person.can_manage_administrators })}>{person.can_manage_administrators ? "Снять управление" : "Выдать управление"}</Button>
-                  {person.active && <Button size="sm" variant="ghost" className="text-destructive" disabled={deactivateMutation.isPending} onClick={() => void deactivate(person)}>Отключить</Button>}
+                  <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => setGroupPrincipal(person)} disabled={writableGroups.length === 0}>Группы</Button>
+                  <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => setCredentialsPrincipal(person)}><KeyRound />Ключи</Button>
+                  <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-9" disabled={managerMutation.isPending} onClick={() => managerMutation.mutate({ id: person.id, enabled: !person.can_manage_administrators })}>{person.can_manage_administrators ? "Снять управление" : "Выдать управление"}</Button>
+                  {person.active && <Button size="sm" variant="ghost" className="min-h-11 text-destructive sm:min-h-9" disabled={deactivateMutation.isPending} onClick={() => void deactivate(person)}>Отключить</Button>}
                 </div></td>
               </tr>
             ))}</tbody>

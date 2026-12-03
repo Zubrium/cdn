@@ -146,7 +146,7 @@ func TestWebsiteScenarioSiteEditorBindings(t *testing.T) {
 		validPayload := scenarioPagePayload(t, page.ID, "Catalog", []any{map[string]any{
 			"id": "catalog-1", "build": map[string]any{"featureKey": "catalog", "version": "1.2.0"},
 			"arguments":    map[string]any{"label": "Products"},
-			"dataBindings": []any{map[string]any{"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "title", "fieldId": fieldID}}}},
+			"dataBindings": []any{map[string]any{"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "/title", "fieldId": fieldID}}}},
 		}})
 		valid := scenarioSnapshotRequest(t, page.ID, parent.ID, parent.Revision, "Catalog", "scenario-bindings-valid-001", validPayload)
 		if _, err := service.CreateSnapshot(ctx, valid); err != nil {
@@ -161,7 +161,7 @@ func TestWebsiteScenarioSiteEditorBindings(t *testing.T) {
 		invalidPayload := scenarioPagePayload(t, invalidPage.ID, "Invalid catalog", []any{map[string]any{
 			"id": "catalog-2", "build": map[string]any{"featureKey": "catalog", "version": "1.2.0"},
 			"dataBindings": []any{map[string]any{
-				"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "title", "fieldId": fieldID}},
+				"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "/title", "fieldId": fieldID}},
 				"relationIds": []string{"retired-relation"},
 			}},
 		}})
@@ -365,7 +365,7 @@ func createScenarioPageFromTemplate(t *testing.T, service interface {
 
 func scenarioSnapshotRequest(t *testing.T, pageID, parentID string, revision int64, name, idempotencyKey string, payload websiteapi.SnapshotPayload) websiteapi.CreateSnapshotRequest {
 	t.Helper()
-	return websiteapi.CreateSnapshotRequest{PageID: pageID, ParentID: parentID, ExpectedRevision: revision, ExpectedContentRevision: 0, Name: name, IdempotencyKey: idempotencyKey, Payload: payload}
+	return websiteapi.CreateSnapshotRequest{PageID: pageID, ParentID: parentID, ExpectedRevision: revision, Name: name, IdempotencyKey: idempotencyKey, Payload: payload}
 }
 
 func scenarioPagePayload(t *testing.T, pageID, name string, placements []any) websiteapi.SnapshotPayload {

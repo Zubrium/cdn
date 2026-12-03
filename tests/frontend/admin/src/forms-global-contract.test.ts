@@ -10,7 +10,6 @@ import {
   routeSuggestions,
   staleFormBindingWarning,
   validFormKey,
-  validRouterHost,
 } from "../../../../frontend/admin/src/domains/forms/publication";
 import type { FormSchema, RouterPublicOperation, RouterRoute } from "../../../../frontend/admin/src/types";
 
@@ -34,7 +33,6 @@ function existingRoute(operationId: string, path: string, version = 1): RouterRo
   return {
     id: `route-${operationId}`,
 
-    host: "forms.example.test",
     path,
     match: "exact",
     target: {
@@ -54,14 +52,6 @@ function publicRoute(id: string, path: string, target: RouterRoute["target"]): R
 }
 
 describe("global forms publication helpers", () => {
-  it("rejects a route host with a port before publishing", () => {
-    expect(validRouterHost("forms.example.test")).toBe(true);
-    expect(validRouterHost("127.0.0.1")).toBe(true);
-    expect(validRouterHost("127.0.0.1:49268")).toBe(false);
-    expect(validRouterHost("forms example.test")).toBe(false);
-    expect(validRouterHost("")).toBe(false);
-  });
-
   it("normalizes the default base path from a globally unique key", () => {
     expect(normalizedFormBasePath("contact_request")).toBe("/forms/contact_request");
     expect(normalizedFormBasePath("contact_request", "contact/") ).toBe("/forms/contact_request");
@@ -88,7 +78,7 @@ describe("global forms publication helpers", () => {
   });
 
   it("plans only session and submit routes for a form without file fields", () => {
-    const steps = formPublicationSteps({ schema, host: "forms.example.test", basePath: "/forms/contact_request", operations });
+    const steps = formPublicationSteps({ schema, basePath: "/forms/contact_request", operations });
 
     expect(steps.map((step) => [step.operationId, step.path, step.action])).toEqual([
       ["public.form-session", "/forms/contact_request", "create"],
@@ -107,7 +97,6 @@ describe("global forms publication helpers", () => {
     } };
     const steps = formPublicationSteps({
       schema: withFile,
-      host: "forms.example.test",
       basePath: "/forms/contact_request",
       operations,
       upload: { accessGroup: "uploads", fileSetID: "01938f7a-68af-7c10-a51d-78b6ca125399", maxBytes: 1024, allowedContentTypes: ["application/pdf"] },
@@ -132,7 +121,7 @@ describe("global forms publication helpers", () => {
 
   it("does not create an upload route until all backend-required settings are provided", () => {
     const withFile: FormSchema = { ...schema, fields: { attachment: { type: "file", required: false, max_files: 1, max_file_bytes: 1024, allowed_content_types: ["application/pdf"] } } };
-    const steps = formPublicationSteps({ schema: withFile, host: "forms.example.test", basePath: "/forms/contact_request", operations });
+    const steps = formPublicationSteps({ schema: withFile, basePath: "/forms/contact_request", operations });
 
     const uploadStep = steps.find((step) => step.operationId === "public.form-upload");
     expect(uploadStep).toMatchObject({ action: "skip" });
@@ -146,7 +135,6 @@ describe("global forms publication helpers", () => {
     const basePath = "/forms/contact_request";
     const input = {
       schema,
-      host: "forms.example.test",
       basePath,
       operations,
       existingRoutes: [existingRoute("public.form-session", basePath, 1)],
@@ -161,6 +149,18 @@ describe("global forms publication helpers", () => {
     expect(updated[0]?.target).toMatchObject({ operation_config: { schema_version: 2 } });
   });
 
+  it("blocks publication when another route already owns the same global path", () => {
+    const path = "/forms/contact_request";
+    const occupied = publicRoute("file-route", path, {
+      kind: "core-file",
+      file_id: "22222222-2222-4222-8222-222222222222",
+      disposition: "inline",
+    });
+    const steps = formPublicationSteps({ schema, basePath: path, operations, existingRoutes: [occupied] });
+
+    expect(steps[0]).toMatchObject({ action: "skip", reason: expect.stringContaining("Путь уже занят") });
+  });
+
   it("warns about unpublished and stale pinned versions without blocking the plan", () => {
     expect(staleFormBindingWarning(1, 2, true)).toContain("версии 1");
     expect(staleFormBindingWarning(2, 2, true)).toBeNull();
@@ -171,7 +171,6 @@ describe("global forms publication helpers", () => {
     const basePath = "/forms/contact_request";
     const steps = formPublicationSteps({
       schema,
-      host: "forms.example.test",
       basePath,
       operations,
       existingRoutes: [existingRoute("public.form-session", basePath, 1)],
@@ -203,7 +202,6 @@ describe("global forms publication helpers", () => {
     });
     const steps = formPublicationSteps({
       schema: withFile,
-      host: "forms.example.test",
       basePath,
       operations,
       upload: { accessGroup: "uploads", fileSetID: "01938f7a-68af-7c10-a51d-78b6ca125399", maxBytes: 1024, allowedContentTypes: ["application/pdf"] },
@@ -218,7 +216,8 @@ describe("global forms publication helpers", () => {
 
   it("explains a globally duplicated form key as a validation error", () => {
     expect(formSaveErrorMessage(new ApiError(409, "conflict", "conflict"))).toContain("уже используется");
-    expect(formSaveErrorMessage(new ApiError(400, "invalid_request", "invalid_request"))).toContain("Некорректный запрос");
+    expect(formSaveErrorMessage(new ApiError(400, "invalid_request", "invalid_request"))).toContain("Go RE2");
+    expect(formSaveErrorMessage(new ApiError(400, "invalid_request", "invalid_request"))).toContain("ключ формы");
     expect(formSaveErrorMessage(new Error("network"))).toBe("network");
   });
 
@@ -256,21 +255,21 @@ describe("route argument resolution for snapshot payloads", () => {
     };
   }
 
-  it("replaces structured route bindings with strings before the Website payload is sent", () => {
-    const original = configWith({ mode: "absolute", host: "forms.example.test", path: "/forms/contact_request" });
+  it("replaces structured route bindings with relative paths before the Website payload is sent", () => {
+    const original = configWith({ mode: "path", path: "/forms/contact_request" });
     const resolved = resolveSiteConfigRouteArguments(original) as typeof original;
 
     expect(resolved).not.toBe(original);
     expect(resolved.pages[0]?.placements[0]?.arguments).toEqual({
       relative: { source: "literal", value: "/forms/contact_request" },
-      absolute: { source: "literal", value: "https://forms.example.test/forms/contact_request" },
+      absolute: { source: "literal", value: "/forms/contact_request" },
       query: { source: "query", queryKey: "page" },
     });
     expect(JSON.stringify(resolved)).not.toContain("schemaVersion");
   });
 
   it("rejects malformed route bindings instead of sending an object to a feature", () => {
-    expect(() => resolveSiteConfigRouteArguments(configWith({ mode: "absolute", path: "/forms/contact_request" })))
+    expect(() => resolveSiteConfigRouteArguments(configWith({ mode: "absolute", host: "forms.example.test", path: "/forms/contact_request" })))
       .toThrowError(expect.objectContaining({ status: 400, code: "invalid_snapshot_payload" }));
   });
 });

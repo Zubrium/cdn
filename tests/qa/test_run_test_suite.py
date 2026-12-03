@@ -7,6 +7,7 @@ import argparse
 import importlib.util
 import json
 import tempfile
+from types import SimpleNamespace
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -64,6 +65,39 @@ class GateSelectionTests(unittest.TestCase):
                 ["ledger", "core-integration"],
             )
 
+    def test_core_cache_integration_gate_is_opt_in_and_requires_disposable_database(self) -> None:
+        config = json.loads(Path(__file__).with_name("gates.json").read_text(encoding="utf-8"))
+        args = argparse.Namespace(
+            with_build=False, integration=True, only=["core-cache-integration"], skip=[]
+        )
+        with patch.object(RUNNER, "workspace_modules", return_value=[]):
+            gates = RUNNER.build_gate_list(config, args)
+        self.assertEqual([gate["id"] for gate in gates], ["core-cache-integration"])
+        self.assertEqual(
+            gates[0]["requires_env"], ["TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL"]
+        )
+
+    def test_obs_integration_gate_is_opt_in_and_requires_live_stack(self) -> None:
+        config = json.loads(Path(__file__).with_name("gates.json").read_text(encoding="utf-8"))
+        args = argparse.Namespace(
+            with_build=False, integration=False, only=["obs-integration"], skip=[]
+        )
+        with patch.object(RUNNER, "workspace_modules", return_value=[]):
+            self.assertEqual(RUNNER.build_gate_list(config, args), [])
+        args.integration = True
+        with patch.object(RUNNER, "workspace_modules", return_value=[]):
+            gates = RUNNER.build_gate_list(config, args)
+        self.assertEqual([gate["id"] for gate in gates], ["obs-integration"])
+        self.assertEqual(
+            gates[0]["requires_env"],
+            [
+                "OBS_TEST_OTEL_ENDPOINT",
+                "OBS_TEST_OTEL_FAILURE_ENDPOINT",
+                "OBS_TEST_OQ_SEARCH_URL",
+                "OBS_TEST_OQ_AUTH",
+            ],
+        )
+
     def test_only_and_skip_prefixes_are_exact_filters(self) -> None:
         config = {
             "gates": [
@@ -78,6 +112,16 @@ class GateSelectionTests(unittest.TestCase):
         with patch.object(RUNNER, "workspace_modules", return_value=[]):
             gates = RUNNER.build_gate_list(config, args)
         self.assertEqual([gate["id"] for gate in gates], ["website-unit"])
+
+
+class WorkspaceModuleDiscoveryTests(unittest.TestCase):
+    def test_normalizes_go_module_paths_before_relativizing_them(self) -> None:
+        result = SimpleNamespace(returncode=0, stdout="/tmp/project/core|example/core\n", stderr="")
+        with patch.object(RUNNER, "ROOT", Path("/private/tmp/project")), patch(
+            "subprocess.run", return_value=result
+        ):
+            modules = RUNNER.workspace_modules()
+        self.assertEqual(modules[0]["dir"], "core")
 
 
 class LedgerAggregationTests(unittest.TestCase):
@@ -111,6 +155,16 @@ class ScenarioReportTests(unittest.TestCase):
         with patch.object(RUNNER, "observed_scenario_statuses", return_value={"TestOther/WEB-004": "pass"}):
             records, _ = RUNNER.scenario_report(scenarios, [])
         self.assertEqual(records[0]["status"], "not_run")
+
+    def test_top_level_test_result_proves_an_annotated_scenario(self) -> None:
+        record = scenario("CC-014", "unit", "covered", "not_run")
+        record["test_symbol"] = "TestCoordinatorStoreOutage"
+        log = "    --- PASS: TestCoordinatorStoreOutage (0.01s)\n"
+        gate = {"id": "coordinator-unit", "status": "pass", "log": "test-logs/coordinator-unit.log"}
+        with patch("pathlib.Path.is_file", return_value=True), patch("pathlib.Path.read_text", return_value=log):
+            records, counts = RUNNER.scenario_report([record], [gate])
+        self.assertEqual(records[0]["status"], "pass")
+        self.assertEqual(counts["pass"], 1)
 
     def test_individual_results_from_failed_gate_are_preserved(self) -> None:
         log = (

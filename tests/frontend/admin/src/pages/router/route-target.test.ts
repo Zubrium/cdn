@@ -90,7 +90,16 @@ describe("Router target builder", () => {
     const fileDraft = { ...draft, targetKind: "core-file" as const, file: { id: "file-id" } };
     const attachment = Object.assign({}, fileDraft, { disposition: "attachment" });
     const inline = Object.assign({}, fileDraft, { disposition: "inline" });
-    const artifact = Object.assign({}, draft, { targetKind: "static-site-artifact" as const, file: { id: "01938f7a-68af-7c10-a51d-78b6ca125399" }, disposition: "attachment" });
+    const artifact = {
+      ...draft, targetKind: "static-site-artifact" as const, file: null,
+      defaultLocale: "en-US",
+      localeTargets: [
+        { locale: "en-US", file: { id: "01938f7a-68af-7c10-a51d-78b6ca125399" } },
+        { locale: "de-DE", file: { id: "01938f7a-68af-7c10-a51d-78b6ca125398" } },
+      ],
+      configuredLocales: ["en-US", "de-DE"],
+      disposition: "attachment" as const,
+    };
 
     expect(buildRouterTarget(attachment, [uploadOperation])).toEqual({
       kind: "core-file", file_id: "file-id", disposition: "attachment",
@@ -100,14 +109,37 @@ describe("Router target builder", () => {
     });
     expect(buildRouterTarget(fileDraft, [uploadOperation])).toBeNull();
     expect(buildRouterTarget(artifact, [uploadOperation])).toEqual({
-      kind: "static-site-artifact", file_id: "01938f7a-68af-7c10-a51d-78b6ca125399",
+      kind: "static-site-artifact",
+      default_locale: "en-US",
+      locale_targets: [
+        { locale: "en-US", artifact_manifest_file_id: "01938f7a-68af-7c10-a51d-78b6ca125399" },
+        { locale: "de-DE", artifact_manifest_file_id: "01938f7a-68af-7c10-a51d-78b6ca125398" },
+      ],
     });
   });
 
-  it("binds a static artifact without a fallback policy", () => {
-    expect(buildRouterTarget({ ...draft, targetKind: "static-site-artifact", file: { id: "01938f7a-68af-7c10-a51d-78b6ca125399" } }, [uploadOperation])).toEqual({
+  it("requires every configured locale and a selected default for a static artifact", () => {
+    const value = {
+      ...draft,
+      targetKind: "static-site-artifact" as const,
+      file: null,
+      defaultLocale: "en-US",
+      localeTargets: [
+        { locale: "en-US", file: { id: "01938f7a-68af-7c10-a51d-78b6ca125399" } },
+        { locale: "de-DE", file: { id: "01938f7a-68af-7c10-a51d-78b6ca125398" } },
+      ],
+      configuredLocales: ["en-US", "de-DE"],
+    };
+    expect(buildRouterTarget(value, [uploadOperation])).toEqual({
       kind: "static-site-artifact",
-      file_id: "01938f7a-68af-7c10-a51d-78b6ca125399",
+      default_locale: "en-US",
+      locale_targets: [
+        { locale: "en-US", artifact_manifest_file_id: "01938f7a-68af-7c10-a51d-78b6ca125399" },
+        { locale: "de-DE", artifact_manifest_file_id: "01938f7a-68af-7c10-a51d-78b6ca125398" },
+      ],
     });
+    expect(buildRouterTarget({ ...value, localeTargets: [value.localeTargets[0], { locale: "de-DE", file: null }] }, [uploadOperation])).toBeNull();
+    expect(buildRouterTarget({ ...value, defaultLocale: "fr-FR" }, [uploadOperation])).toBeNull();
+    expect(buildRouterTarget({ ...value, configuredLocales: ["en-US"] }, [uploadOperation])).toBeNull();
   });
 });

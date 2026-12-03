@@ -71,9 +71,34 @@ func TestWebsiteCanRequestOnlyFeatureAndConfiguredWorkflowGrants(t *testing.T) {
 	configured := map[string]platform.AccessLevel{
 		"features": platform.AccessLevelWrite, "site_jobs": platform.AccessLevelRead, "unrelated": platform.AccessLevelWrite,
 	}
-	groups := moduleCoreAccessGroups(descriptors, selected, configured, "site_jobs")
+	groups := moduleCoreAccessGroups(descriptors, selected, configured, "site_jobs", nil)
 	if got := groups["engine.website"]; !slices.Equal(got, []string{"features", "site_jobs"}) {
 		t.Fatalf("Website access groups = %v, want features and site_jobs", got)
+	}
+}
+
+func TestPublicUploadUsesOnlyStartupDeclaredDestinationGroups(t *testing.T) {
+	descriptors := []contracts.ComponentDescriptor{
+		{ID: "engine.router", AccessGroups: []string{"router_routes"}},
+		{ID: "engine.forms", AccessGroups: []string{"forms_schemas", "forms_submissions"}},
+		{ID: "engine.website", AccessGroups: []string{"features"}},
+	}
+	selected := map[string]struct{}{"engine.router": {}, "engine.forms": {}, "engine.website": {}}
+	groups := map[string]platform.AccessLevel{"attachments": platform.AccessLevelWrite, "features": platform.AccessLevelWrite}
+	destinations := []string{"attachments"}
+	for _, enabled := range []bool{false, true} {
+		if enabled {
+			selected["public.form-upload"] = struct{}{}
+		}
+		scopes := moduleCoreAccessGroups(descriptors, selected, groups, "unused", destinations)
+		for _, module := range []string{"engine.router", "engine.forms"} {
+			if allowed := scopes[module]; slices.Contains(allowed, "attachments") != enabled || slices.Contains(allowed, "features") {
+				t.Errorf("%s access groups with public upload %v: %v", module, enabled, allowed)
+			}
+		}
+		if allowed := scopes["engine.website"]; !slices.Equal(allowed, []string{"features"}) {
+			t.Errorf("Website access scope changed: %v", allowed)
+		}
 	}
 }
 

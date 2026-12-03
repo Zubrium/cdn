@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "ROUTER-PATH-001",
+      "source": "spec/engines/router/SPEC-router-engine.md §4-5; public HTTP adapter and route cache",
+      "level": "unit",
+      "preconditions": [
+        "A single path-only Router route points to a valid immutable artifact.",
+        "The public HTTP adapter and CoreDelivery route cache are configured."
+      ],
+      "input": "GET the same configured path with two Host values and different Forwarded and X-Forwarded-Host values.",
+      "action": "Deliver both requests through the public HTTP adapter and shared route cache.",
+      "expected_result": "Both responses have the same artifact body; the route resolves once for the shared path and is validated for both requests; Router emits no public CORS headers.",
+      "expected_state": "Host and forwarded-host headers do not enter route identity, matching or cache selection.",
+      "test_file": "tests/go/presentation/router/cache_scenarios_test.go",
+      "test_symbol": "TestPublicDeliveryUsesPathAcrossDifferentHosts/ROUTER-PATH-001",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "ROUTER-PATH-002",
+      "source": "spec/engines/router/SPEC-router-engine.md §4; Router route storage global path index",
+      "level": "unit",
+      "preconditions": [
+        "The shared path namespace starts empty.",
+        "Two concurrent create requests use distinct route IDs and idempotency keys but the same canonical path."
+      ],
+      "input": "Release both create operations at the route-set CAS boundary for `/same`.",
+      "action": "Persist both requests concurrently through the revisioned Router repository.",
+      "expected_result": "Exactly one request succeeds and the other receives a revision conflict; only one path record remains.",
+      "expected_state": "The route namespace is global and path-only; no Host value can create a second route for the same path.",
+      "test_file": "tests/go/engines/router/features/routes/repository/module_data_test.go",
+      "test_symbol": "TestConcurrentSamePathRouteCreates/ROUTER-PATH-002",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 # Website Engine test runner
 
 `run-test-suite.py` — единая точка запуска проверок с машинно-читаемым отчётом,
-статусами `WEB-001..WEB-029` и `CORE-001`, диагностикой падений и CI-гейтами. Runner не имеет
+статусами всех module ledgers (включая `WEB-001..WEB-039`, `CORE-001` и
+`ROUTER-PATH-001..002`), диагностикой падений и CI-гейтами. Runner не имеет
 fallback на живой API, PostgreSQL или S3: интеграционные проверки включаются
 только явным `--integration` и только с подтверждёнными disposable-переменными.
 
@@ -25,9 +26,13 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
   `core-integration`; каждый гейт требует свои переменные из `requires_env`.
   `website-integration` принимает `WEBSITE_TEST_S3_MOCK=1` вместо endpoint/keys,
   но по-прежнему требует run-specific PostgreSQL DSN, bucket и
-  `WEBSITE_TEST_DISPOSABLE=1`.
-- Диспозитивный стек поднимается через `tests/qa/docker/up.sh` и удаляется
-  только через `tests/qa/docker/down.sh` для того же `WEBSITE_TEST_RUN_ID`.
+  `WEBSITE_TEST_DISPOSABLE=1`. Для WEB-020 задайте `WEBSITE_QA_PRERENDER_IMAGE`
+  с локальным образом Prerender и его digest. `run-website-router-e2e.sh`
+  также требует `WEBSITE_QA_MEDIA_IMAGE` с локальным digest-pinned media image;
+  этот сценарий проверяет подготовку приватного Content media перед locale fan-out.
+- Disposable стек поднимается через `tests/qa/docker/up.sh` только с явным
+  `DOCKER_CONTEXT` проверенной изолированной среды и удаляется через
+  `tests/qa/docker/down.sh` для того же context и `WEBSITE_TEST_RUN_ID`.
   Browser QA использует отдельный checkout и `tests/qa/browser/prepare-checkout.sh`;
   перед write-сценариями обязателен `tests/qa/browser/verify-target.sh`.
 - `--only PREFIX` / `--skip PREFIX` фильтруют гейты по префиксу ID.
@@ -44,14 +49,28 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
   (`tests/e2e`) и требует точные строки `PASS E2E-PUB-001`, `PASS E2E-LOC-001` и
   `PASS E2E-RET-001`; locale-preference выполняется до retirement, пока route
   targets ещё активны.
+  `WEBSITE_E2E_CACHE_PROXY_PORT` дополнительно включает `CACHE-009` через
+  установленный nginx. Runner использует отдельный loopback-порт, проверяет
+  gzip и cookie-варианты и хранит кэш в каталоге текущего прогона.
   Логи и артефакты прогона остаются в `output/e2e/<run-id>/`; Docker-стек,
   приватный env-файл и временная копия удаляются только для этого run ID.
+  Docker CLI, Compose и Atlas используют этот же явный context; `default`
+  автоматически не выбирается.
   MinIO не реализует S3 public access block, поэтому runner поднимает
   `tests/e2e/s3-boundary-proxy.py`: он отвечает только на проверку приватности
   bucket и прозрачно проксирует остальные S3-запросы в MinIO, сохраняя
   подписанные Host/path/query/body. Каждое перехваченное обращение пишется в
   `output/e2e/<run-id>/s3-proxy.log`. Версия Atlas проверяется через
   run-specific wrapper, который использует закреплённый `arigaio/atlas:1.3.0`.
+- `tests/qa/run-router-path-red.sh` исполняет unit-сценарии `ROUTER-PATH-001..002`
+  с Go race detector: одинаковая path-доставка через разные Host/Forwarded headers
+  и конкурентная запись одного глобального path. Disposable ресурсы не требуются.
+- `tests/qa/run-router-cas-red.sh unit` проверяет replay committed locale CAS после
+  потерянного acknowledgement с race detector. `integration` запускает отдельный
+  `ROUTER-CAS-001` на run-specific disposable PostgreSQL/S3 и требует обычные
+  `WEBSITE_TEST_*` переменные, но не требует Prerender image; выбирайте только
+  изолированный Docker context. Сценарий проверяет конкурентное обновление target,
+  reconstruction repository и recovery по durable idempotency receipt.
 - `status` печатает краткую сводку последнего отчёта, `diagnose` — причины
   провалов и заблокированные сценарии.
 
@@ -62,13 +81,24 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
 
 Runner комбинирует три источника:
 
-1. `tests/qa/website-scenarios.json`, `tests/qa/core-scenarios.json` и
-   `tests/qa/e2e-scenarios.json` — объявленное покрытие и статусы ledger.
+1. `tests/qa/*-scenarios.json` — объявленное покрытие и статусы module ledgers,
+   включая `router-path-scenarios.json`.
 2. Логи гейтов `website-*` и `core-*`: `--- PASS/FAIL/SKIP: TestX/WEB-NNN` (или
    `CORE-NNN`) из `go test -v` переопределяют ledger-статус, поэтому отчёт отражает
    реальный прогон.
-3. Наличие успешно выполненного гейта `website-integration` или `core-integration`:
-   без `--integration` все integration-сценарии получают `blocked`, а не `pass`/`fail`.
+3. Если для сценария нет свежей строки `PASS/FAIL/SKIP`, runner не принимает
+   сохранённый из прошлого прогона `pass`: сценарий получает `not_run`. Явный
+   ledger `blocked` остаётся `blocked`. Для integration-сценариев свежий вывод
+   появляется только при `--integration` и настроенных disposable ресурсах;
+   для E2E требуется отдельный browser harness.
+
+Большинство mappings используют `TestName` или точный путь Go subtest и требуют
+совпадающий `acceptance-scenario` marker. Для сценария, исполняемого отдельным
+shell/browser runner, допустим `Script/<SCENARIO-ID>`. Валидатор требует, чтобы
+путь был repository-relative `.sh` файлом, содержал точный комментарий
+`# acceptance-scenario: <SCENARIO-ID>` и печатал строку
+`<SCENARIO-ID> PASS:`. Это фиксирует владельца исполняемого сценария, не выдавая
+его за Go-тест; результат берётся из evidence соответствующего runner.
 
 `tests/qa/run-website-red.sh integration` исполняет каждый integration-символ в
 том Go-модуле, где лежит centralized test file, и требует реальную строку

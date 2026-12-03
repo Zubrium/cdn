@@ -15,3 +15,7 @@ type Engine = engine.AdminContentAPI
 type SchemaSnapshots interface {
 	GetContentProjections(context.Context, string) (engine.AdminContentProjections, error)
 }
+
+type PageSelectionProjections interface {
+	GetContentProjectionsForPage(context.Context, string, string) (engine.AdminContentProjections, error)
+}

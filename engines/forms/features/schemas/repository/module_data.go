@@ -105,7 +105,7 @@ func (repo *Repository) Create(ctx context.Context, schema model.Schema) (int64,
 	}); err != nil {
 		return 0, err
 	}
-	return 1, nil
+	return repo.revisionAfterBatch(ctx, schema)
 }
 
 func (repo *Repository) Update(ctx context.Context, oldRecordKey string, schema model.Schema, expectedRevision int64) (int64, error) {
@@ -156,14 +156,30 @@ func (repo *Repository) Update(ctx context.Context, oldRecordKey string, schema 
 		return 0, recorddata.ErrRecordLimit
 	}
 	mutations := []recorddata.RecordMutation{
-		{Key: oldIndexKey, ExpectedRevision: 1},
+		{Key: oldIndexKey, ExpectedRevision: oldIndex.Revision},
 		{Key: newIndexKey, ExpectedRevision: 0, Value: &keyIndex},
 		{Key: schemaKey, ExpectedRevision: expectedRevision, Value: &value},
 	}
 	if err := repo.store.Batch(ctx, mutations); err != nil {
 		return 0, err
 	}
-	return expectedRevision + 1, nil
+	return repo.revisionAfterBatch(ctx, schema)
+}
+
+// Core assigns opaque revisions to every batch mutation independently. A
+// newer schema version observed here belongs to another save.
+func (repo *Repository) revisionAfterBatch(ctx context.Context, submitted model.Schema) (int64, error) {
+	stored, err := repo.GetByID(ctx, submitted.ID)
+	if err != nil {
+		return 0, err
+	}
+	if stored.Schema.Version != submitted.Version || stored.Schema.Key != submitted.Key {
+		return 0, recorddata.ErrRecordConflict
+	}
+	if stored.Revision < 1 {
+		return 0, recorddata.ErrRecordUnavailable
+	}
+	return stored.Revision, nil
 }
 
 func (repo *Repository) List(ctx context.Context, after string, limit int) ([]model.StoredSchema, string, error) {

@@ -35,10 +35,6 @@ func ValidPublicOperationID(value string) bool { return contracts.ValidPublicOpe
 
 func CanonicalLocale(value string) (string, error) { return contracts.CanonicalLocale(value) }
 
-func NormalizeHost(value string) (string, error) { return contracts.NormalizeHost(value) }
-
-func NormalizeRequestHost(value string) (string, error) { return contracts.NormalizeRequestHost(value) }
-
 func NormalizePath(value string) (string, error) { return contracts.NormalizePath(value) }
 
 func PathPrefixes(value string) ([]string, error) { return contracts.PathPrefixes(value) }
@@ -53,6 +49,6 @@ func NewStaticArtifactTarget(defaultLocale string, items []LocaleArtifactTarget)
 	return contracts.NewStaticArtifactTarget(defaultLocale, items)
 }
 
-func NewRoute(id, host, routePath, match string, target Target, now time.Time) (Route, error) {
-	return contracts.NewRoute(id, host, routePath, match, target, now)
+func NewRoute(id, routePath, match string, target Target, now time.Time) (Route, error) {
+	return contracts.NewRoute(id, routePath, match, target, now)
 }

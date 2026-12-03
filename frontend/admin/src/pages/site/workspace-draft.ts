@@ -1,4 +1,5 @@
 import type { SiteEditorDraft, SiteMetadata } from "@/types";
+import { stripDomainMetadata } from "@/domains/site/metadata";
 
 export interface LocalSiteDraft {
   version: 1;
@@ -6,6 +7,15 @@ export interface LocalSiteDraft {
   config: SiteEditorDraft;
   baselineMetadata?: SiteMetadata;
   metadata?: SiteMetadata;
+}
+
+export function siteWorkspaceSaveAction(input: {
+  hasSnapshot: boolean;
+  modelDirty: boolean;
+  draftDirty: boolean;
+}): "snapshot" | "model" | null {
+  if (input.hasSnapshot) return input.modelDirty || input.draftDirty ? "snapshot" : null;
+  return input.modelDirty && !input.draftDirty ? "model" : null;
 }
 
 export function siteDraftKey(userId: string, snapshotId: string): string {
@@ -36,7 +46,11 @@ export function parseSiteDraft(raw: string | null): LocalSiteDraft | null {
     if (!value || typeof value !== "object") return null;
     const draft = value as Partial<LocalSiteDraft>;
     if (draft.version !== 1 || !isSiteEditorDraft(draft.baseline) || !isSiteEditorDraft(draft.config)) return null;
-    return draft as LocalSiteDraft;
+    return {
+      ...draft,
+      ...(draft.baselineMetadata ? { baselineMetadata: stripDomainMetadata(draft.baselineMetadata) } : {}),
+      ...(draft.metadata ? { metadata: stripDomainMetadata(draft.metadata) } : {}),
+    } as LocalSiteDraft;
   } catch {
     return null;
   }

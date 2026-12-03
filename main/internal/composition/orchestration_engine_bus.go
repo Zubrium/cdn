@@ -23,9 +23,10 @@ type orchestrationEngines struct {
 	publicationRouterSecret  string
 	retirementWebsiteSecret  string
 	retirementRouterSecret   string
+	buildRouterSecret        string
 }
 
-func orchestrationEngineKeys(publicationEnabled, retirementEnabled bool) []contracts.Key {
+func orchestrationEngineKeys(publicationEnabled, retirementEnabled, websiteBuildRouteEnabled bool) []contracts.Key {
 	var keys []contracts.Key
 	if publicationEnabled || retirementEnabled {
 		keys = append(keys, contracts.OrchestrationRouteReadOperation().Key)
@@ -38,10 +39,13 @@ func orchestrationEngineKeys(publicationEnabled, retirementEnabled bool) []contr
 		keys = append(keys, contracts.RetirementRouteDeleteOperation().Key, contracts.RetirementWebsiteReadOperation().Key,
 			contracts.RetirementWebsiteTransitionOperation().Key)
 	}
+	if websiteBuildRouteEnabled {
+		keys = append(keys, contracts.WebsiteBuildRouteReadOperation().Key)
+	}
 	return keys
 }
 
-func (engines orchestrationEngines) register(dispatcher *bus.Dispatcher, publicationEnabled, retirementEnabled bool) error {
+func (engines orchestrationEngines) register(dispatcher *bus.Dispatcher, publicationEnabled, retirementEnabled, websiteBuildRouteEnabled bool) error {
 	if publicationEnabled || retirementEnabled {
 		if err := bus.Register(dispatcher, contracts.OrchestrationRouteReadOperation(), engines.readRoute); err != nil {
 			return err
@@ -72,6 +76,11 @@ func (engines orchestrationEngines) register(dispatcher *bus.Dispatcher, publica
 			return err
 		}
 	}
+	if websiteBuildRouteEnabled {
+		if err := bus.Register(dispatcher, contracts.WebsiteBuildRouteReadOperation(), engines.readBuildRoute); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -92,6 +101,8 @@ func (engines orchestrationEngines) routerContext(ctx context.Context) (context.
 		secret = engines.publicationRouterSecret
 	case retirementCaller:
 		secret = engines.retirementRouterSecret
+	case "engine.website":
+		secret = engines.buildRouterSecret
 	default:
 		return nil, bus.ErrInvalidModuleIdentity
 	}
@@ -120,7 +131,10 @@ func (engines orchestrationEngines) publicationInput(ctx context.Context, reques
 	if err != nil || revision < 1 {
 		return contracts.PublicationInputResponse{}, publication.ErrUnavailable
 	}
-	input, err := resolvePinnedBuildInput(engines.website.inputResolver, website, snapshot, request.Locale, revision, request.ContentRevision)
+	if request.RouteID == "" {
+		return contracts.PublicationInputResponse{}, publication.ErrInvalid
+	}
+	input, err := resolvePinnedBuildInput(engines.website.inputResolver, website, snapshot, request.RouteID, request.Locale, revision, request.ContentRevision)
 	if err != nil {
 		return contracts.PublicationInputResponse{}, err
 	}
@@ -132,22 +146,25 @@ func (engines orchestrationEngines) publicationInput(ctx context.Context, reques
 	if err != nil {
 		return contracts.PublicationInputResponse{}, err
 	}
-	return contracts.PublicationInputResponse{Digest: digest, SystemModelRevision: input.SystemModelRevision}, nil
+	return contracts.PublicationInputResponse{
+		Digest: digest, SystemModelRevision: input.SystemModelRevision,
+		RoutePath: input.RoutePath, RouteRevision: input.RouteRevision,
+	}, nil
 }
 
 func resolvePinnedBuildInput(resolver websiteapp.BuildInputResolver, ctx context.Context, snapshot websiteapi.Snapshot,
-	locale string, catalogRevision, contentRevision int64) (prerendercontract.TrustedInput, error) {
+	routeID, locale string, catalogRevision, contentRevision int64) (prerendercontract.TrustedInput, error) {
 	if contentRevision < 0 {
 		return prerendercontract.TrustedInput{}, publication.ErrInvalid
 	}
 	if contentRevision == 0 {
-		return resolver.ResolveBuildInput(ctx, snapshot, locale, catalogRevision)
+		return resolver.ResolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision)
 	}
 	pinned, ok := resolver.(websiteapp.PinnedBuildInputResolver)
 	if !ok {
 		return prerendercontract.TrustedInput{}, publication.ErrUnavailable
 	}
-	return pinned.ResolveBuildInputPinned(ctx, snapshot, locale, catalogRevision, contentRevision)
+	return pinned.ResolveBuildInputPinned(ctx, snapshot, routeID, locale, catalogRevision, contentRevision)
 }
 
 func (engines orchestrationEngines) startBuild(ctx context.Context, request contracts.PublicationWebsiteBuildRequest) (contracts.AdminWebsiteBuildJob, error) {
@@ -155,8 +172,12 @@ func (engines orchestrationEngines) startBuild(ctx context.Context, request cont
 	if err != nil {
 		return contracts.AdminWebsiteBuildJob{}, err
 	}
+	snapshot, err := engines.website.service.GetSnapshot(website, request.SnapshotID)
+	if err != nil {
+		return contracts.AdminWebsiteBuildJob{}, err
+	}
 	return engines.website.service.BuildSnapshot(website, websiteapi.BuildSnapshotRequest{
-		SnapshotID: request.SnapshotID, Locale: request.Locale,
+		SnapshotID: request.SnapshotID, ExpectedSnapshotRevision: snapshot.Revision, RouteID: request.RouteID, Locale: request.Locale,
 		ExpectedContentRevision: request.ContentRevision, IdempotencyKey: request.IdempotencyKey,
 	})
 }
@@ -181,6 +202,21 @@ func (engines orchestrationEngines) readRoute(ctx context.Context, request contr
 	return orchestrationRouteState(route, request.Locale), nil
 }
 
+func (engines orchestrationEngines) readBuildRoute(ctx context.Context, request contracts.OrchestrationRouteRequest) (contracts.OrchestrationRouteState, error) {
+	if bus.ModuleIDFromContext(ctx) != "engine.website" || request.RouteID == "" {
+		return contracts.OrchestrationRouteState{}, bus.ErrInvalidModuleIdentity
+	}
+	router, err := engines.routerContext(ctx)
+	if err != nil {
+		return contracts.OrchestrationRouteState{}, err
+	}
+	route, err := engines.router.api.GetRoute(router, request.RouteID)
+	if err != nil {
+		return contracts.OrchestrationRouteState{}, err
+	}
+	return orchestrationRouteState(route, ""), nil
+}
+
 func (engines orchestrationEngines) activate(ctx context.Context, request contracts.PublicationRouteCASRequest) (contracts.OrchestrationRouteState, error) {
 	if bus.ModuleIDFromContext(ctx) != publicationCaller {
 		return contracts.OrchestrationRouteState{}, bus.ErrInvalidModuleIdentity
@@ -199,7 +235,7 @@ func (engines orchestrationEngines) activate(ctx context.Context, request contra
 }
 
 func orchestrationRouteState(route contracts.Route, locale string) contracts.OrchestrationRouteState {
-	state := contracts.OrchestrationRouteState{ID: route.ID, State: route.State, Revision: route.Revision}
+	state := contracts.OrchestrationRouteState{ID: route.ID, Path: route.Path, State: route.State, Revision: route.Revision}
 	if slot, found := route.Target.LocaleTarget(locale); found {
 		state.Slot = &contracts.OrchestrationLocaleState{
 			Locale: slot.Locale, Revision: slot.Revision, ArtifactManifestFileID: slot.ArtifactManifestFileID,
@@ -237,6 +273,21 @@ func (engines orchestrationEngines) transitionPage(ctx context.Context, request 
 
 type retirementWebsite struct {
 	dispatcher contracts.Dispatcher
+}
+
+type websiteBuildRouteProjectionClient struct {
+	dispatcher contracts.Dispatcher
+}
+
+func (client websiteBuildRouteProjectionClient) ResolveBuildRouteProjection(ctx context.Context, routeID string) (websiteapp.BuildRouteProjection, error) {
+	if client.dispatcher == nil || routeID == "" {
+		return websiteapp.BuildRouteProjection{}, websiteapi.ErrUnavailable
+	}
+	state, err := contracts.Call(ctx, client.dispatcher, contracts.WebsiteBuildRouteReadOperation(), contracts.OrchestrationRouteRequest{RouteID: routeID})
+	if err != nil {
+		return websiteapp.BuildRouteProjection{}, err
+	}
+	return websiteapp.BuildRouteProjection{ID: state.ID, Path: state.Path, Revision: state.Revision, State: state.State}, nil
 }
 
 func (website retirementWebsite) page(ctx context.Context, id string) (websiteapi.Page, error) {

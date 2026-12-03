@@ -191,7 +191,8 @@ func TestFinishBuildRejectsConflictingExistingArtifactWithoutChangingTarget(t *t
 		t.Fatal(err)
 	}
 	result := workflow.PublicationBuildResult{Format: workflow.PublicationBuildResultFormat, RunID: run.RunID, RouteID: testRouteA,
-		Locale: testLocale, SnapshotID: testSnapshotID, InputDigest: "new-digest", ArtifactManifestFileID: artifact.ArtifactManifestFileID}
+		RoutePath: "/", RouteRevision: 1, Locale: testLocale, SnapshotID: testSnapshotID,
+		InputDigest: "new-digest", ArtifactManifestFileID: artifact.ArtifactManifestFileID}
 	if err := service.FinishBuild(ctx, payload, result); !errors.Is(err, ErrStale) {
 		t.Fatalf("conflicting artifact accepted: %v", err)
 	}
@@ -227,6 +228,25 @@ func TestPublishRecoversConcurrentIdenticalRunCreation(t *testing.T) {
 	}
 }
 
+func TestPublishLeavesNoRunWhenLocaleHasNoTrustedTargets(t *testing.T) {
+	store := newMemoryRecordStore()
+	starter := &recordingWorkflowStarter{}
+	service, err := NewService(Config{Store: store, Starter: starter, MaxAttempts: 3,
+		Targets: []Target{{RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: "fr-FR"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.Publish(context.Background(), Trigger{
+		Locale: testLocale, ContentPublicationRevision: 3, SystemModelRevision: 4, IdempotencyKey: "no-target-locale",
+	})
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("publish without locale target error = %v", err)
+	}
+	if len(store.records) != 0 || len(starter.inputs) != 0 {
+		t.Fatalf("no-target locale created records=%d workflows=%d", len(store.records), len(starter.inputs))
+	}
+}
+
 type rejectBuildBatchStore struct {
 	*memoryRecordStore
 	reject bool
@@ -257,7 +277,8 @@ func TestFinishBuildLeavesTargetUnchangedWhenAtomicBatchFails(t *testing.T) {
 	}
 	store.reject = true
 	result := workflow.PublicationBuildResult{Format: workflow.PublicationBuildResultFormat, RunID: run.RunID, RouteID: testRouteA,
-		Locale: testLocale, SnapshotID: testSnapshotID, InputDigest: "digest", ArtifactManifestFileID: workflow.PublicationArtifactFileID(run.RunID, testRouteA, testLocale)}
+		RoutePath: "/", RouteRevision: 1, Locale: testLocale, SnapshotID: testSnapshotID,
+		InputDigest: "digest", ArtifactManifestFileID: workflow.PublicationArtifactFileID(run.RunID, testRouteA, testLocale)}
 	if err := service.FinishBuild(ctx, payload, result); !errors.Is(err, ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
 	}
@@ -354,7 +375,8 @@ func TestBuildAndActivationRejectSubstitutedServerOwnedValues(t *testing.T) {
 	artifactID := workflow.PublicationArtifactFileID(result.RunID, testRouteA, testLocale)
 	buildResult := workflow.PublicationBuildResult{
 		Format: workflow.PublicationBuildResultFormat, RunID: result.RunID, RouteID: testRouteA,
-		Locale: testLocale, SnapshotID: testSnapshotID, InputDigest: "digest", ArtifactManifestFileID: artifactID,
+		RoutePath: "/", RouteRevision: 1, Locale: testLocale, SnapshotID: testSnapshotID,
+		InputDigest: "digest", ArtifactManifestFileID: artifactID,
 	}
 	if err := service.FinishBuild(context.Background(), build, buildResult); err != nil {
 		t.Fatalf("FinishBuild: %v", err)

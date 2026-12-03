@@ -46,7 +46,7 @@ var (
 )
 
 type RouteResolver interface {
-	ResolveRoute(context.Context, string, string) (contracts.Route, error)
+	ResolveRoute(context.Context, string) (contracts.Route, error)
 }
 
 type CoreFiles interface {
@@ -169,19 +169,18 @@ func (delivery *CoreDelivery) Deliver(ctx context.Context, request contracts.Del
 		request.Method != http.MethodPut && request.Method != http.MethodPatch && request.Method != http.MethodDelete {
 		return contracts.DeliveryResponse{}, contracts.ErrPublicInvalid
 	}
-	host, hostErr := contracts.NormalizeRequestHost(request.Host)
 	path, pathErr := contracts.NormalizePath(request.EscapedPath)
-	if hostErr != nil || pathErr != nil {
+	if pathErr != nil {
 		return contracts.DeliveryResponse{}, contracts.ErrPublicNotFound
 	}
-	route, err := delivery.resolveRoute(ctx, request, host, path)
+	route, err := delivery.resolveRoute(ctx, request, path)
 	if err != nil {
 		return contracts.DeliveryResponse{}, mapRouteError(err)
 	}
 	if route.State != contracts.StateActive || route.ValidateForStorage() != nil {
 		return contracts.DeliveryResponse{}, contracts.ErrPublicNotFound
 	}
-	if route.Host != host || !contracts.PathMatches(route.Path, path, route.Match) {
+	if !contracts.PathMatches(route.Path, path, route.Match) {
 		return contracts.DeliveryResponse{}, contracts.ErrPublicNotFound
 	}
 	switch route.Target.Kind {
@@ -200,7 +199,7 @@ func (delivery *CoreDelivery) Deliver(ctx context.Context, request contracts.Del
 			return contracts.DeliveryResponse{}, contracts.ErrPublicUnavailable
 		}
 		return DispatchPublicOperation(ctx, delivery.operations, route.Target, contracts.PublicOperationRequest{
-			Method: request.Method, Host: route.Host, EscapedPath: path, Query: request.Query,
+			Method: request.Method, EscapedPath: path, Query: request.Query,
 			ContentType: request.ContentType, ContentLength: request.ContentLength,
 			IdempotencyKey: request.IdempotencyKey, IfNoneMatch: request.IfNoneMatch,
 			Body: request.Body, FormSessionTokens: cloneFormSessionTokens(request.FormSessionTokens),
@@ -211,12 +210,12 @@ func (delivery *CoreDelivery) Deliver(ctx context.Context, request contracts.Del
 	}
 }
 
-func (delivery *CoreDelivery) resolveRoute(ctx context.Context, request contracts.DeliveryRequest, host, path string) (contracts.Route, error) {
+func (delivery *CoreDelivery) resolveRoute(ctx context.Context, request contracts.DeliveryRequest, path string) (contracts.Route, error) {
 	if delivery.routeCache == nil {
-		return delivery.routes.ResolveRoute(ctx, request.Host, request.EscapedPath)
+		return delivery.routes.ResolveRoute(ctx, request.EscapedPath)
 	}
-	key := routeCacheKey{host: host, path: path, method: request.Method}
-	return delivery.routeCache.resolve(ctx, key, request.Host, request.EscapedPath)
+	key := routeCacheKey{path: path, method: request.Method}
+	return delivery.routeCache.resolve(ctx, key, request.EscapedPath)
 }
 
 func cloneFormSessionTokens(source map[string]string) map[string]string {
@@ -310,8 +309,8 @@ const (
 // declared by the Router contract: a supported preference cookie, then RFC 4647
 // lookup over Accept-Language, then the configured default locale. Path and
 // query never participate. The source is returned so a cookie-selected
-// representation can be marked no-store and an Accept-Language representation
-// can carry an explicit Vary.
+// representation can be marked no-store. Shared variants need Vary even
+// when the request resolves to the configured default.
 func selectArtifactFileID(target contracts.Target, request contracts.DeliveryRequest) (string, localeSource, error) {
 	supported := make(map[string]string, len(target.LocaleTargets))
 	for _, item := range target.LocaleTargets {
@@ -419,11 +418,10 @@ func (delivery *CoreDelivery) deliverArtifact(ctx context.Context, route contrac
 		cacheControl = artifactCacheControl(asset)
 	}
 	var vary []string
-	switch source {
-	case localeFromCookie:
+	if source == localeFromCookie {
 		// Vary: Cookie would make every private cookie a shared-cache key.
 		cacheControl = "no-store"
-	case localeFromAcceptLanguage:
+	} else if source == localeFromAcceptLanguage || len(route.Target.LocaleTargets) > 1 {
 		vary = append(vary, "Accept-Language")
 	}
 	if request.Method == http.MethodHead || request.IfNoneMatch != "" {
@@ -616,9 +614,9 @@ func validArtifactContentType(value string) bool {
 		return false
 	}
 	switch mediaType {
-	case "text/html", "text/css", "text/javascript", "application/javascript", "application/json",
+	case "text/html", "text/css", "text/javascript", "application/javascript", "application/json", "application/octet-stream",
 		"image/jpeg", "image/png", "image/webp", "image/avif", "image/gif",
-		"font/woff", "font/woff2", "application/font-woff":
+		"font/woff", "font/woff2", "application/font-woff", "video/mp4", "video/webm":
 	default:
 		return false
 	}

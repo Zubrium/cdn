@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"regexp"
@@ -22,6 +23,13 @@ var (
 	digestPattern         = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	identifierPattern     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`)
 )
+
+// invalidResultAt adds a fixed, internal pipeline stage to the stable public
+// error class. Call sites pass only source-controlled stage names; never pass
+// feature output, file paths, or request data here.
+func invalidResultAt(stage string) error {
+	return fmt.Errorf("%w: %s", ErrInvalidResult, stage)
+}
 
 // Limits are required operator configuration, never silently defaulted.
 type Limits struct {
@@ -69,10 +77,39 @@ func ValidatePlan(request Request, limits Limits) error {
 	if err := typed.Decode(&trailing); err != io.EOF {
 		return ErrInvalidPlan
 	}
-	if plan.Version != RenderPlanVersion || plan.InputDigest != request.InputDigest || prerendercontract.ValidatePlan(plan) != nil {
+	if plan.Version != RenderPlanVersion || plan.InputDigest != request.InputDigest || prerendercontract.ValidatePlan(plan) != nil ||
+		!planReferencesWithinLimits(plan, limits) {
 		return ErrInvalidPlan
 	}
 	return nil
+}
+
+func planReferencesWithinLimits(plan prerendercontract.Plan, limits Limits) bool {
+	// Two slots are reserved for the document and its artifact manifest. Every
+	// referenced package/asset file is bounded before any Core read or staging.
+	count := 2
+	var total int64
+	add := func(size int64) bool {
+		if size <= 0 || size > limits.MaxArtifactBytes || size > limits.MaxTotalBytes-total {
+			return false
+		}
+		total += size
+		count++
+		return count <= limits.MaxArtifacts
+	}
+	for _, feature := range plan.Features {
+		for _, file := range feature.Files {
+			if !add(file.Size) {
+				return false
+			}
+		}
+	}
+	for _, asset := range plan.Assets {
+		if !add(asset.Size) {
+			return false
+		}
+	}
+	return true
 }
 
 // readUniqueJSONValue rejects duplicate object keys at every depth. Standard
@@ -141,7 +178,7 @@ func ValidateResult(limits Limits, expectedInputDigest string, result Result) er
 	if limits.Validate() != nil || !digestPattern.MatchString(expectedInputDigest) || !validIdentifier(result.Manifest.FileID) ||
 		result.Manifest.ContentType != prerendercontract.ArtifactMediaType ||
 		result.InputDigest != expectedInputDigest || len(result.Artifacts)+1 > limits.MaxArtifacts {
-		return ErrInvalidResult
+		return invalidResultAt("result_envelope")
 	}
 	seen := make(map[string]struct{}, len(result.Artifacts)+1)
 	artifacts := make([]Artifact, 0, len(result.Artifacts)+1)
@@ -150,21 +187,32 @@ func ValidateResult(limits Limits, expectedInputDigest string, result Result) er
 	var total int64
 	documentCount := 0
 	for _, artifact := range artifacts {
-		if !validIdentifier(artifact.FileID) || !digestPattern.MatchString(artifact.Checksum) || !validArtifactContentType(artifact.ContentType) || artifact.Size <= 0 || artifact.Size > limits.MaxArtifactBytes ||
-			artifact.Size > limits.MaxTotalBytes-total {
-			return ErrInvalidResult
+		if !validIdentifier(artifact.FileID) {
+			return invalidResultAt("artifact_file_id")
+		}
+		if !digestPattern.MatchString(artifact.Checksum) {
+			return invalidResultAt("artifact_checksum")
+		}
+		if !validArtifactContentType(artifact.ContentType) {
+			return invalidResultAt("artifact_content_type")
+		}
+		if artifact.Size <= 0 || artifact.Size > limits.MaxArtifactBytes {
+			return invalidResultAt("artifact_size")
+		}
+		if artifact.Size > limits.MaxTotalBytes-total {
+			return invalidResultAt("artifact_total_size")
 		}
 		if mediaType, _, _ := mime.ParseMediaType(artifact.ContentType); mediaType == "text/html" {
 			documentCount++
 		}
 		if _, duplicate := seen[artifact.FileID]; duplicate {
-			return ErrInvalidResult
+			return invalidResultAt("duplicate_file_id")
 		}
 		seen[artifact.FileID] = struct{}{}
 		total += artifact.Size
 	}
 	if documentCount != 1 {
-		return ErrInvalidResult
+		return invalidResultAt("document_count")
 	}
 	return nil
 }
@@ -179,7 +227,7 @@ func validArtifactContentType(value string) bool {
 	}
 	switch mediaType {
 	case "text/html", "text/css", "text/javascript", "application/javascript", "application/json",
-		prerendercontract.ArtifactMediaType,
+		"application/octet-stream", prerendercontract.ArtifactMediaType,
 		"image/jpeg", "image/png", "image/webp", "image/avif", "image/gif",
 		"font/woff", "font/woff2", "application/font-woff":
 	default:

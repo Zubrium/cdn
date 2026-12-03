@@ -9,7 +9,8 @@ import { useConfirm } from "@/components/common/confirm";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import type { ContentModel, DataModel, SiteConfig, SiteEditorDraft, SiteMetadata, SiteSnapshot } from "@/types";
-import { hasCompetingSiteDraftChange, parseSiteDraft, siteDraftKey } from "./workspace-draft";
+import { hasCompetingSiteDraftChange, parseSiteDraft, siteDraftKey, siteWorkspaceSaveAction } from "./workspace-draft";
+import { stripDomainMetadata } from "@/domains/site/metadata";
 import { featureVersionChanges, normalizeFeatureComposition } from "./feature-selection";
 import { siteContextQuery } from "./site-query";
 import { readySnapshots } from "@/domains/snapshots/lifecycle";
@@ -17,6 +18,7 @@ import { hasGroupAccess } from "@/lib/permissions";
 
 type Workspace = {
   config: SiteEditorDraft;
+  savedConfig: SiteEditorDraft | null;
   dataModel: DataModel | null;
   modelRevision: number;
   modelDirty: boolean;
@@ -25,6 +27,9 @@ type Workspace = {
   revision: number;
   snapshot: SiteSnapshot | null;
   dirty: boolean;
+  structureDirty: boolean;
+  setDesignDirty: (dirty: boolean) => void;
+  selectDesignChild: (child: SiteSnapshot) => void;
   saving: boolean;
   conflict: boolean;
   localSaveError: boolean;
@@ -43,6 +48,7 @@ const siteEditorModes = [
   ["/site/templates", "Шаблоны"],
   ["/site/features", "Версии"],
   ["/site/settings", "Настройки"],
+  ["/site/design-system", "Дизайн"],
   ["/site/data-model", "Модель данных"],
 ] as const;
 const siteEditorModePaths = new Set<string>(siteEditorModes.map(([path]) => path));
@@ -68,7 +74,7 @@ export function SnapshotStateNotice({ snapshot, onRefresh }: { snapshot: SiteSna
 
   return <div className="page-grid p-6">
     <h1 className="text-lg font-semibold">{provisioning ? "Снапшот готовится" : "Не удалось подготовить снапшот"}</h1>
-    <p role="status" className="text-sm text-muted-foreground">{provisioning ? "Копируются записи, публикации и выборы контента. Редактирование станет доступно после завершения." : "Этот snapshot нельзя редактировать; привязку к маршруту выполняет Router. Проверьте его состояние в дереве снапшотов."}</p>
+    <p role="status" className="text-sm text-muted-foreground">{provisioning ? "Готовится структура страницы. Редактирование станет доступно после завершения." : "Проверьте причину сбоя в дереве снапшотов."}</p>
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" className="w-fit" onClick={onRefresh}>Обновить состояние</Button>
       <Button asChild variant="outline" className="w-fit"><Link to={treeURL}>К дереву снапшотов</Link></Button>
@@ -135,6 +141,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [designDirty, setDesignDirty] = useState(false);
   const [localSaveError, setLocalSaveError] = useState(false);
   const currentConfig = useRef<SiteEditorDraft | null>(null);
   const currentDataModel = useRef<DataModel | null>(null);
@@ -186,7 +193,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
       ]);
       if (request !== requestNumber.current) return;
       let initial = detail ? editorDraftFromConfig(detail.payload.config) : emptyConfig();
-      const initialMetadata = detail?.payload.metadata ?? {formatVersion: 1 as const, siteName: detail?.snapshot.name ?? "Website", pages: {}};
+      const initialMetadata = stripDomainMetadata(detail?.payload.metadata ?? {formatVersion: 1 as const, siteName: detail?.snapshot.name ?? "Website", pages: {}});
       let restored = initial;
       let restoredMetadata = initialMetadata;
       try {
@@ -267,10 +274,16 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
     () => JSON.stringify(metadata) !== JSON.stringify(savedMetadata),
     [metadata, savedMetadata],
   );
-  const allDirty = dirty || modelDirty || metadataDirty;
+  const structureDirty = dirty || modelDirty || metadataDirty;
+  const allDirty = structureDirty || designDirty;
+  const saveAction = siteWorkspaceSaveAction({
+    hasSnapshot: Boolean(snapshot),
+    modelDirty,
+    draftDirty: dirty || metadataDirty,
+  });
   const guard = useUnsavedChangesGuard(allDirty, guardBypass, {
     allowPathChange: (current, next) => {
-      return isSiteEditorPath(current) && isSiteEditorPath(next);
+      return !designDirty && isSiteEditorPath(current) && isSiteEditorPath(next);
     },
     protectSearch: (current, next) => {
       const currentParams = new URLSearchParams(current);
@@ -278,6 +291,20 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
       return currentParams.get("snapshot") !== nextParams.get("snapshot") || currentParams.get("page_id") !== nextParams.get("page_id");
     },
   });
+
+  const selectDesignChild = useCallback((child: SiteSnapshot) => {
+    setDesignDirty(false);
+    setSnapshot(child);
+    createdSelection.current = child.id;
+    guardBypass.current = true;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("snapshot", child.id);
+      next.set("page_id", child.pageId);
+      return next;
+    }, { replace: true });
+    void queryClient.invalidateQueries({ queryKey: ["site", "snapshot-choices"] });
+  }, [queryClient, setParams]);
 
   const persistLocal = useCallback((updated: SiteEditorDraft, updatedMetadata: SiteMetadata) => {
     if (!principal || !savedConfigRef.current) return;
@@ -307,7 +334,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
     setModelConflict(false);
   };
   const updateMetadata: Workspace["updateMetadata"] = (next) => {
-    const updated = typeof next === "function" ? next(currentMetadata.current) : next;
+    const updated = stripDomainMetadata(typeof next === "function" ? next(currentMetadata.current) : next);
     currentMetadata.current = updated;
     persistLocal(currentConfig.current ?? emptyConfig(), updated);
     setMetadata(updated);
@@ -343,7 +370,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
     if (modelDirty && !(await saveDataModel())) return false;
     const current = currentConfig.current;
     const submitted = current ? normalizeFeatureComposition(current) : null;
-    const submittedMetadata = currentMetadata.current;
+    const submittedMetadata = stripDomainMetadata(currentMetadata.current);
     if (!submitted || saving) return false;
     if (submitted !== current) {
       currentConfig.current = submitted;
@@ -361,17 +388,12 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
     setSaving(true);
     setConflict(false);
     try {
-	  let parentSnapshotRequest: { parentSnapshotId: string; expectedParentRevision: number; expectedParentContentRevision: number } | undefined;
+	  let parentSnapshotRequest: { parentSnapshotId: string; expectedParentRevision: number } | undefined;
 	  if (snapshot) {
-	    const localeConfig = await api.contentEngine.localeConfig();
-	    const contentWorkspace = await api.contentEngine.workspace(snapshot.id, localeConfig.default_locale);
-	    if (snapshot.revision === undefined || !Number.isSafeInteger(contentWorkspace.revision) || contentWorkspace.revision < 0) {
-	      throw new Error("Не удалось проверить ревизии родительского снапшота. Обновите страницу и повторите действие.");
-	    }
+	    if (snapshot.revision === undefined) throw new Error("Не удалось проверить ревизию родительского снапшота. Обновите страницу и повторите действие.");
 	    parentSnapshotRequest = {
 	      parentSnapshotId: snapshot.id,
 	      expectedParentRevision: snapshot.revision,
-	      expectedParentContentRevision: contentWorkspace.revision,
 	    };
 	    if (changedDuringSave()) {
 	      toast.info("Настройки изменились во время проверки. Сохраните их ещё раз.");
@@ -382,7 +404,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
 	        title: "Изменить версии фич",
 	        description: (
 	          <div className="space-y-3 text-sm">
-	            <p>Будет создан дочерний снапшот. Модель, опубликованные записи, черновики и выборы размещений скопируются из родителя; их редактирование в дочернем снапшоте станет независимым.</p>
+	            <p>Будет создан дочерний структурный снапшот. Записи и публикации Content остаются общими для сайта; выборы страницы сохраняются для совпавших стабильных ID размещений и входов. Исчезнувшие выборы станут orphaned до восстановления ID.</p>
 	            <ul className="list-disc space-y-1 pl-5">{versionChanges.map((change) => <li key={change.featureKey}>{change.featureKey}: {change.fromVersion} → {change.toVersion}</li>)}</ul>
 	            <p>Engine не преобразует данные между версиями фич. Новые bindings проверяются по манифесту выбранной сборки.</p>
 	          </div>
@@ -470,7 +492,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
     ? siteEditorModes
     : siteEditorModes.filter(([path]) => path === "/site/pages" || path === "/site/templates");
   return (
-    <WorkspaceContext.Provider value={{ config, dataModel, modelRevision, modelDirty, modelConflict, metadata, revision: snapshot?.revision ?? 0, snapshot, dirty: allDirty, saving: saving || modelSaving, conflict, localSaveError, update, updateDataModel, updateMetadata, save, saveDataModel, reload }}>
+    <WorkspaceContext.Provider value={{ config, savedConfig, dataModel, modelRevision, modelDirty, modelConflict, metadata, revision: snapshot?.revision ?? 0, snapshot, dirty: allDirty, structureDirty, setDesignDirty, selectDesignChild, saving: saving || modelSaving, conflict, localSaveError, update, updateDataModel, updateMetadata, save, saveDataModel, reload }}>
       {guard.dialog}
       <div className={canvas ? "flex h-full min-h-0 flex-col" : "min-w-0"}>
         <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2">
@@ -523,7 +545,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
             if (allDirty && !(await confirm({ title: "Загрузить актуальную версию?", description: "Несохранённые изменения локальной рабочей копии будут заменены.", confirmLabel: "Загрузить", cancelLabel: "Остаться", destructive: true }))) return;
             await reload();
           }}>Загрузить актуальную версию</Button>}
-          {canManageSite && <Button type="button" size="sm" className="ml-auto h-11 sm:h-9" disabled={!allDirty || saving || !snapshot} onClick={() => void save()}>{saving ? "Сохраняем…" : "Сохранить"}</Button>}
+          {canManageSite && (location.pathname !== "/site/design-system" || structureDirty) && <Button type="button" size="sm" className="ml-auto h-11 sm:h-9" disabled={!saveAction || saving} onClick={() => void (saveAction === "model" ? saveDataModel() : save())}>{saving ? "Сохраняем…" : "Сохранить"}</Button>}
           {localSaveError && <span role="alert" className="text-xs text-destructive">Локальное автосохранение недоступно или копия изменена в другой вкладке. Сохраните изменения в снапшот.</span>}
         </div>
         {snapshot?.warnings && snapshot.warnings.length > 0 && (

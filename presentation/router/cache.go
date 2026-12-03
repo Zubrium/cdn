@@ -176,7 +176,6 @@ type manifestCache struct {
 }
 
 type routeCacheKey struct {
-	host   string
 	path   string
 	method string
 }
@@ -247,7 +246,7 @@ func newRouteCache(routes RouteResolver, fingerprints RouteFingerprintSource, se
 	}
 }
 
-func (cache *routeCache) resolve(ctx context.Context, key routeCacheKey, host, path string) (contracts.Route, error) {
+func (cache *routeCache) resolve(ctx context.Context, key routeCacheKey, path string) (contracts.Route, error) {
 	if entry, found := cache.cache.get(key); found {
 		current, err := cache.fingerprints.ResolveRouteFingerprint(ctx, entry.route.ID)
 		if err != nil {
@@ -258,7 +257,7 @@ func (cache *routeCache) resolve(ctx context.Context, key routeCacheKey, host, p
 		}
 		cache.cache.invalidate(key)
 	}
-	route, err := cache.routes.ResolveRoute(ctx, host, path)
+	route, err := cache.routes.ResolveRoute(ctx, path)
 	if err != nil {
 		return contracts.Route{}, err
 	}
@@ -271,7 +270,7 @@ func (cache *routeCache) resolve(ctx context.Context, key routeCacheKey, host, p
 }
 
 func routeCacheSize(key routeCacheKey, route contracts.Route) int64 {
-	size := int64(len(key.host) + len(key.path) + len(key.method) + len(route.ID) + 128)
+	size := int64(len(key.path) + len(key.method) + len(route.ID) + 128)
 	size += int64(len(route.Target.DefaultLocale))
 	for _, locale := range route.Target.LocaleTargets {
 		size += int64(len(locale.Locale) + len(locale.ArtifactManifestFileID) + 32)

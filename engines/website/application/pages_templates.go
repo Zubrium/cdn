@@ -168,7 +168,7 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 		if err != nil {
 			return websiteapi.Page{}, err
 		}
-		payload.Metadata, err = addTemplateMetadata(payload.Metadata, "template_source", template.ID, template.Revision, 0)
+		payload.Metadata, err = addTemplateMetadata(payload.Metadata, "template_source", template.ID, template.Revision)
 		if err != nil {
 			return websiteapi.Page{}, websiteapi.ErrUnavailable
 		}
@@ -540,7 +540,7 @@ func (s *Service) ApplyPageTemplate(ctx context.Context, request websiteapi.Appl
 	}
 	if !snapshotIDPattern.MatchString(request.PageID) || !snapshotIDPattern.MatchString(request.TemplateID) ||
 		!snapshotIDPattern.MatchString(request.ExpectedSnapshotID) || request.TemplateRevision < 1 || request.ExpectedSnapshotRevision < 1 ||
-		request.ExpectedContentRevision < 0 || !request.Confirmed || !snapshotIdempotencyKeyPattern.MatchString(request.IdempotencyKey) {
+		!request.Confirmed || !snapshotIdempotencyKeyPattern.MatchString(request.IdempotencyKey) {
 		return websiteapi.Snapshot{}, websiteapi.ErrInvalid
 	}
 	page, _, err := s.loadPage(ctx, request.PageID)
@@ -575,13 +575,13 @@ func (s *Service) ApplyPageTemplate(ctx context.Context, request websiteapi.Appl
 	if err != nil {
 		return websiteapi.Snapshot{}, err
 	}
-	payload.Metadata, err = addTemplateMetadata(payload.Metadata, "template_application", template.ID, template.Revision, request.ExpectedContentRevision)
+	payload.Metadata, err = addTemplateMetadata(payload.Metadata, "template_application", template.ID, template.Revision)
 	if err != nil {
 		return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
 	}
 	requestToCreate := websiteapi.CreateSnapshotRequest{PageID: request.PageID,
 		ParentID: parent.ID, Name: pageConfig.Name, ExpectedRevision: request.ExpectedSnapshotRevision,
-		ExpectedContentRevision: request.ExpectedContentRevision, IdempotencyKey: request.IdempotencyKey, Payload: payload}
+		IdempotencyKey: request.IdempotencyKey, Payload: payload}
 	requestToCreate.ParentID = strings.ToLower(requestToCreate.ParentID)
 	fingerprint, err := snapshotCreateFingerprint(requestToCreate)
 	if err != nil {
@@ -685,8 +685,8 @@ func (s *Service) validateTemplateConfiguration(ctx context.Context, configurati
 }
 
 func validatePageTemplateConfiguration(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
-	if configuration.SchemaVersion != 1 || !validJSONObjectWithin(configuration.Payload.Config, maxSnapshotConfigBytes) ||
-		!validJSONObjectWithin(configuration.Payload.Metadata, maxSnapshotMetadataBytes) {
+	if configuration.SchemaVersion != 1 || configuration.Payload.DesignSystem != nil || !validJSONObjectWithin(configuration.Payload.Config, maxSnapshotConfigBytes) ||
+		!validDomainIndependentMetadata(configuration.Payload.Metadata) {
 		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
 	}
 	canonical := configuration
@@ -767,7 +767,7 @@ func materializeTemplate(configuration websiteapi.PageTemplateConfiguration, pag
 	return websiteapi.SnapshotPayload{Config: encoded, Metadata: append(json.RawMessage(nil), configuration.Payload.Metadata...)}, nil
 }
 
-func addTemplateMetadata(raw json.RawMessage, field, templateID string, revision, contentRevision int64) (json.RawMessage, error) {
+func addTemplateMetadata(raw json.RawMessage, field, templateID string, revision int64) (json.RawMessage, error) {
 	if field != "template_source" && field != "template_application" {
 		return nil, websiteapi.ErrInvalid
 	}
@@ -777,8 +777,7 @@ func addTemplateMetadata(raw json.RawMessage, field, templateID string, revision
 	}
 	provenance := map[string]any{"template_id": templateID, "template_revision": revision}
 	if field == "template_application" {
-		provenance["expected_content_revision"] = contentRevision
-		provenance["selection_policy"] = "reset"
+		provenance["selection_policy"] = "preserve_stable_ids"
 	}
 	encoded, err := json.Marshal(provenance)
 	if err != nil {

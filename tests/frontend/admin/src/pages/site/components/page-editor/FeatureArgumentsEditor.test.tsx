@@ -80,16 +80,15 @@ describe("feature argument dynamic sources", () => {
     expect(plainMarkup).not.toContain('value="route"');
   });
 
-  it("shows Router route suggestions and keeps an absolute binding structured", () => {
+  it("shows hostless Router route suggestions and keeps a relative path binding structured", () => {
     const markup = renderArgument(
       { type: "string", format: "route", title: "Форма" },
-      { source: "route", route: { mode: "absolute", host: "forms.example.test", path: "/forms/contact", routeId: "route-1", formId: "form-1", schemaVersion: 2 } },
+      { source: "route", route: { mode: "path", path: "/forms/contact", routeId: "route-1", formId: "form-1", schemaVersion: 2 } },
       [],
       false,
       {
         routeSuggestions: [{
           id: "route-1",
-          host: "forms.example.test",
           path: "/forms/contact",
           operationId: "public.form-session",
           formId: "form-1",
@@ -99,8 +98,8 @@ describe("feature argument dynamic sources", () => {
       },
     );
 
-    expect(markup).toContain("https://forms.example.test/forms/contact");
-    expect(markup).toContain('value="forms.example.test"');
+    expect(markup).toContain("Относительный путь");
+    expect(markup).not.toContain("forms.example.test");
     expect(markup).toContain("Маршрут закреплён на версии 2, текущая версия формы 3");
     expect(markup).toContain("не блокирует сохранение страницы");
   });

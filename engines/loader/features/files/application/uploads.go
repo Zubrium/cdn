@@ -318,6 +318,9 @@ func (s *Service) commitUpload(ctx context.Context, id string) (api.File, error)
 	if upload.State != "uploading" && upload.State != "committing" {
 		return api.File{}, api.ErrConflict
 	}
+	if err := s.identity.RequireGroupLevel(ctx, request.subject, upload.Input.Groups, contracts.AccessLevelWrite); err != nil {
+		return api.File{}, mapCoreError(err)
+	}
 	if upload.State == "uploading" {
 		parts, listErr := s.partsForUpload(ctx, upload.ID)
 		if listErr != nil {
@@ -370,9 +373,6 @@ func (s *Service) commitUpload(ctx context.Context, id string) (api.File, error)
 	}
 	if err := validateParts(upload, parts, s.cfg.PartSize, s.cfg.MaxParts); err != nil {
 		return api.File{}, err
-	}
-	if err := s.identity.RequireGroupLevel(ctx, request.subject, upload.Input.Groups, contracts.AccessLevelWrite); err != nil {
-		return api.File{}, mapCoreError(err)
 	}
 	fileBody, release, err := s.commitReader(ctx, request, upload, parts)
 	if err != nil {

@@ -474,7 +474,7 @@ describe("Content workspace API", () => {
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
     stubAdminBrowser(fetchMock);
 
-    const workspace = await api.contentEngine.workspace(snapshotID, "ru");
+    const workspace = await api.contentEngine.workspace("ru");
 
     expect(workspace.placements[0]?.inputs[0]?.fields[0]?.type).toBe("media");
     expect(workspace.placements[0]?.inputs[0]?.fields[0]?.mediaAccept).toBe("raster-image");
@@ -491,11 +491,11 @@ describe("Content workspace API", () => {
     vi.stubGlobal("window", { location: { origin: "http://localhost" }, dispatchEvent: () => true });
     vi.stubGlobal("fetch", fetchMock);
 
-    const page = await api.contentEngine.history("11111111-1111-4111-8111-111111111111", "ru", "before", 25);
+    const page = await api.contentEngine.history("ru", "before", 25);
 
     const [input] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const url = new URL(input, "http://localhost");
-    expect(url.pathname).toBe("/api/admin/content/snapshots/11111111-1111-4111-8111-111111111111/history");
+    expect(url.pathname).toBe("/api/admin/content/history");
     expect(url.searchParams.get("locale")).toBe("ru");
     expect(url.searchParams.get("cursor")).toBe("before");
     expect(url.searchParams.get("limit")).toBe("25");
@@ -610,18 +610,21 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("uses the Website build contract with request idempotency and cookie CSRF", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      id: "build-1", snapshot_id: "snapshot-1", locale: "ru-RU", locale_catalog_revision: 4,
+      id: "build-1", snapshot_id: "snapshot-1", route_id: "route-1", route_revision: 2,
+      locale: "ru-RU", locale_catalog_revision: 4,
       input_digest: "a".repeat(64), state: "queued",
       created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z",
     }), { status: 202, headers: { "Content-Type": "application/json" } }));
     stubApi(fetchMock);
 
-    await api.website.buildSnapshot("snapshot-1", "ru-RU", "website-build:request-0001");
+    await api.website.buildSnapshot("snapshot-1", 3, "route-1", "ru-RU", "website-build:request-0001");
 
     const [input, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(input).toBe("/api/admin/builds");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({ snapshot_id: "snapshot-1", locale: "ru-RU" });
+    expect(JSON.parse(String(init.body))).toEqual({
+      snapshot_id: "snapshot-1", expected_snapshot_revision: 3, route_id: "route-1", locale: "ru-RU",
+    });
     expect(new Headers(init.headers).get("Idempotency-Key")).toBe("website-build:request-0001");
     expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("a".repeat(43));
     expect(new Headers(init.headers).get("Authorization")).toBeNull();
@@ -634,44 +637,36 @@ describe("modular Website, Content, Forms and Router clients", () => {
       created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z",
     }), { status: 202, headers: { "Content-Type": "application/json" } })));
 
-    await expect(api.website.buildSnapshot("snapshot-1", "ru-RU", "website-build:request-0002"))
+    await expect(api.website.buildSnapshot("snapshot-1", 3, "route-1", "ru-RU", "website-build:request-0002"))
       .rejects.toMatchObject({ code: "invalid_response", status: 502 });
   });
 
-  it("uses Content snapshot contracts and global Forms submission revisions", async () => {
+  it("uses global Content locale contracts and global Forms submission revisions", async () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(async () => new Response(JSON.stringify({
-        snapshot_id: "snapshot-1",
-        page_snapshot_id: "snapshot-1",
-        page_id: "home",
         model_revision: 1,
         model_digest: "a".repeat(64),
-        page_revision: 1,
-        page_digest: "b".repeat(64),
         locale: "ru",
         locale_catalog_revision: 1,
-        selection_revision: 0,
         data_model: null,
-        revision: 3, published_revision: 2, records: [], selections: [], placements: [],
+        revision: 3, published_revision: 2, records: [],
       }), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockImplementationOnce(async () => new Response(null, { status: 204 }));
     stubApi(fetchMock);
 
-    await api.contentEngine.saveWorkspaceDraft("snapshot-1", "ru", 2, 5, [
+    await api.contentEngine.saveWorkspaceDraft("ru", 2, [
       { clientKey: "draft-row-1", entityId: "model-1", sortOrder: 0, values: { title: "Draft" } },
-    ], [], "content-save:request-0001");
+    ], "content-save:request-0001");
     await api.formsEngine.deleteSubmission("submission-1", 7);
 
     const [contentInput, contentInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const contentURL = new URL(contentInput, "http://localhost");
-    expect(contentURL.pathname).toBe("/api/admin/content/snapshots/snapshot-1/workspace");
+    expect(contentURL.pathname).toBe("/api/admin/content/workspace");
     expect(contentURL.searchParams.get("locale")).toBe("ru");
     expect(contentInit.method).toBe("PUT");
     expect(JSON.parse(String(contentInit.body))).toEqual({
       expected_revision: 2,
-      expected_selection_revision: 5,
       records: [{ client_key: "draft-row-1", entity_id: "model-1", sort_order: 0, values: { title: "Draft" } }],
-      selections: [],
     });
     expect(new Headers(contentInit.headers).get("Idempotency-Key")).toBe("content-save:request-0001");
     expect(new Headers(contentInit.headers).get("X-CSRF-Token")).toBe("a".repeat(43));
@@ -683,6 +678,49 @@ describe("modular Website, Content, Forms and Router clients", () => {
     expect(formsInit.method).toBe("DELETE");
     expect(new Headers(formsInit.headers).get("If-Match")).toBe('"r7"');
     expect(new Headers(formsInit.headers).get("X-CSRF-Token")).toBe("a".repeat(43));
+  });
+
+  it("reads and saves selections by stable page ID with both locale and page CAS", async () => {
+    const pageID = "22222222-2222-4222-8222-222222222222";
+    const selection = { page_id: pageID, placement_id: "33333333-3333-4333-8333-333333333333", input_key: "items", mode: "ids", record_ids: ["44444444-4444-4444-8444-444444444444"] };
+    const response = (revision: number, selectionRevision: number) => ({
+      page_id: pageID,
+      page_snapshot_id: "55555555-5555-4555-8555-555555555555",
+      locale: "ru",
+      page_revision: 2,
+      page_digest: "a".repeat(64),
+      revision,
+      selection_revision: selectionRevision,
+      selections: [selection],
+      placements: [{ id: selection.placement_id, page_id: pageID, page_name: "Главная", feature_key: "hero", feature_name: "Hero", version: "1.0.0", inputs: [] }],
+      orphaned_selections: [],
+    });
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async () => new Response(JSON.stringify(response(7, 2)), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockImplementationOnce(async () => new Response(JSON.stringify(response(8, 3)), { status: 200, headers: { "Content-Type": "application/json" } }));
+    stubAdminBrowser(fetchMock);
+    const model = { modelRevision: 1, modelDigest: "b".repeat(64), dataModel: { formatVersion: 1 as const, entities: [] } };
+
+    const current = await api.contentEngine.pageSelections(pageID, "ru", model);
+    expect(current.pageId).toBe(pageID);
+    expect(current.revision).toBe(7);
+    expect(current.selections[0]?.recordIds).toEqual([selection.record_ids[0]]);
+    const saved = await api.contentEngine.savePageSelections(pageID, "ru", 7, 2, current.selections, "content-page-save:1", model);
+    expect(saved.revision).toBe(8);
+    expect(saved.selectionRevision).toBe(3);
+
+    const [readInput] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URL(readInput, "http://localhost").pathname).toBe(`/api/admin/content/pages/${pageID}/selections`);
+    const [saveInput, saveInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    const saveURL = new URL(saveInput, "http://localhost");
+    expect(saveURL.pathname).toBe(`/api/admin/content/pages/${pageID}/selections`);
+    expect(saveURL.searchParams.get("locale")).toBe("ru");
+    expect(JSON.parse(String(saveInit.body))).toEqual({
+      expected_revision: 7,
+      expected_selection_revision: 2,
+      selections: [{ placement_id: selection.placement_id, input_key: "items", mode: "ids", record_ids: selection.record_ids }],
+    });
+    expect(new Headers(saveInit.headers).get("Idempotency-Key")).toBe("content-page-save:1");
   });
 
   it("does not send Forms mutations with a zero revision", async () => {
@@ -756,7 +794,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
   it("creates and revises Router routes through idempotency and ETag contracts", async () => {
     const routeID = "01938f7a-68af-7c10-a51d-78b6ca125301";
     const route = {
-      id: routeID, host: "example.test", path: "/uploads/file",
+      id: routeID, path: "/uploads/file",
       match: "exact", target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125302", disposition: "inline" }, state: "active",
       revision: 4, created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z",
     } as const;
@@ -765,13 +803,13 @@ describe("modular Website, Content, Forms and Router clients", () => {
       .mockImplementationOnce(async () => new Response(JSON.stringify({ ...route, revision: 5 }), { status: 200, headers: { "Content-Type": "application/json" } }));
     stubApi(fetchMock);
 
-    await api.router.routes.create({ host: route.host, path: route.path, match: route.match, target: route.target }, "router-route:request-0001");
+    await api.router.routes.create({ path: route.path, match: route.match, target: route.target }, "router-route:request-0001");
     await api.router.routes.replaceTarget(routeID, { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125303", disposition: "inline" }, 4);
 
     const [createInput, createInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(createInput).toBe("/api/admin/router/routes");
     expect(new Headers(createInit.headers).get("Idempotency-Key")).toBe("router-route:request-0001");
-    expect(JSON.parse(String(createInit.body))).toEqual({ host: route.host, path: route.path, match: route.match, target: route.target });
+    expect(JSON.parse(String(createInit.body))).toEqual({ path: route.path, match: route.match, target: route.target });
     expect(new Headers(createInit.headers).get("X-CSRF-Token")).toBe("a".repeat(43));
 
     const [replaceInput, replaceInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
@@ -780,14 +818,46 @@ describe("modular Website, Content, Forms and Router clients", () => {
     expect(JSON.parse(String(replaceInit.body))).toEqual({ target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125303", disposition: "inline" } });
   });
 
+  it("previews and clears all Router routes with a typed confirmation contract", async () => {
+    const token = "a".repeat(64);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        token, route_count: 3, idempotency_receipt_count: 4, max_atomic_records: 20, can_clear: true,
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ route_count: 3, idempotency_receipt_count: 4,
+        remaining_route_count: 0, remaining_idempotency_receipt_count: 0, next_token: "b".repeat(64), complete: true }), {
+        status: 200, headers: { "Content-Type": "application/json" },
+      }));
+    stubApi(fetchMock);
+
+    await expect(api.router.routes.cleanupPreview()).resolves.toMatchObject({ route_count: 3, idempotency_receipt_count: 4, can_clear: true });
+    await expect(api.router.routes.clearBatch(token)).resolves.toMatchObject({ route_count: 3, idempotency_receipt_count: 4, complete: true });
+
+    const [previewURL] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(previewURL).toBe("/api/admin/router/routes/clear-preview");
+    const [clearURL, clearInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(clearURL).toBe("/api/admin/router/routes/clear");
+    expect(clearInit.method).toBe("POST");
+    expect(JSON.parse(String(clearInit.body))).toEqual({ expected_inventory: token, confirmation: "CLEAR ALL ROUTER ROUTES" });
+    expect(new Headers(clearInit.headers).get("X-CSRF-Token")).toBe("a".repeat(43));
+  });
+
+  it("rejects cleanup preview counts that disagree with the atomic bound", async () => {
+    stubApi(vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      token: "a".repeat(64), route_count: 2, idempotency_receipt_count: 3, max_atomic_records: 4, can_clear: true,
+    }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    await expect(api.router.routes.cleanupPreview()).rejects.toMatchObject({ status: 502, code: "invalid_response" });
+  });
+
   it("rejects malformed Router routes before UI code consumes them", async () => {
     const route = {
-      id: "01938f7a-68af-7c10-a51d-78b6ca125301", host: "example.test", path: "/uploads/file",
+      id: "01938f7a-68af-7c10-a51d-78b6ca125301", path: "/uploads/file",
       match: "exact", target: { kind: "core-file", file_id: "01938f7a-68af-7c10-a51d-78b6ca125302", disposition: "inline" }, state: "active",
       revision: 4, created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z",
     };
     const cases = [
       { name: "route ID", value: { ...route, id: "route-id" } },
+      { name: "legacy host-scoped route", value: { ...route, host: "old.example.test" } },
       { name: "unknown match mode", value: { ...route, match: "regex" } },
       { name: "prefix file route", value: { ...route, match: "prefix" } },
       { name: "missing disposition", value: { ...route, target: { kind: "core-file", file_id: route.target.file_id } } },
@@ -811,7 +881,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("accepts a Loader upload route with an optional FileSet search index", async () => {
     const route = {
-      id: "01938f7a-68af-7c10-a51d-78b6ca125301", host: "example.test", path: "/upload",
+      id: "01938f7a-68af-7c10-a51d-78b6ca125301", path: "/upload",
       match: "exact", target: { kind: "registered-operation", operation_id: "public.form-upload", operation_config: {
         enabled: true, access_group: "uploads", file_set_id: "01938f7a-68af-7c10-a51d-78b6ca125399",
         max_bytes: 1024, allowed_content_types: ["image/png", "application/pdf"],
@@ -829,12 +899,33 @@ describe("modular Website, Content, Forms and Router clients", () => {
     expect(page.next_cursor).toBeUndefined();
   });
 
+  it("accepts localized static artifact routes from the Router API", async () => {
+    const target = {
+      kind: "static-site-artifact" as const,
+      default_locale: "en-US",
+      locale_targets: [
+        { locale: "en-US", artifact_manifest_file_id: "01938f7a-68af-7c10-a51d-78b6ca125302" },
+        { locale: "de-DE", artifact_manifest_file_id: "01938f7a-68af-7c10-a51d-78b6ca125303" },
+      ],
+    };
+    const route = {
+      id: "01938f7a-68af-7c10-a51d-78b6ca125301", path: "/site",
+      match: "exact", target, state: "active", revision: 4,
+      created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z",
+    };
+    stubAdminBrowser(vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [route] }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    })));
+
+    await expect(api.router.routes.list()).resolves.toMatchObject({ items: [{ target }] });
+  });
+
   it("accepts global form bindings and rejects snapshot-scoped route configs", async () => {
     const target = { kind: "registered-operation" as const, operation_id: "public.form-session", operation_config: {
       enabled: true, form_id: "44444444-4444-4444-8444-444444444444", schema_version: 3,
     } };
     const route = {
-      id: "01938f7a-68af-7c10-a51d-78b6ca125301", host: "forms.example.test", path: "/forms/contact",
+      id: "01938f7a-68af-7c10-a51d-78b6ca125301", path: "/forms/contact",
       match: "exact", target, state: "active", revision: 4,
       created_at: "2026-11-18T10:00:00Z", updated_at: "2026-11-18T10:00:00Z",
     };
@@ -871,7 +962,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
         formatVersion: 3,
         pages: [{ id: "home", name: "Home", kind: "page", placements: [{
           id: "placement-1", build: { featureKey: "form", version: "1.0.0" }, slot: "main",
-          arguments: { formUrl: { source: "route", route: { mode: "absolute", host: "forms.example.test", path: "/forms/contact", formId: "form-1", schemaVersion: 1 } } },
+          arguments: { formUrl: { source: "route", route: { mode: "path", path: "/forms/contact", formId: "form-1", schemaVersion: 1 } } },
         }] }],
         routeTree: { id: "root", type: "site", children: [] },
       },
@@ -882,7 +973,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
     expect(input).toBe("/api/admin/snapshots");
     const body = JSON.parse(String(init.body));
     expect(body.payload.config.pages[0].placements[0].arguments.formUrl).toEqual({
-      source: "literal", value: "https://forms.example.test/forms/contact",
+        source: "literal", value: "/forms/contact",
     });
     expect(JSON.stringify(body)).not.toContain("schemaVersion");
     expect(JSON.stringify(body)).not.toContain("routeTree");

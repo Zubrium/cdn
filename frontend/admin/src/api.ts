@@ -6,6 +6,7 @@ import type {
   CoordinatorWorkflowPermissions,
   CoordinatorWorkflowSummary,
   CreatedPrincipal,
+  CreateMediaDerivativeInput,
   Credential,
   GroupLevel,
   IssuedCredential,
@@ -24,6 +25,8 @@ import type {
   MediaStatus,
   Principal,
   RouterRoute,
+  RouterRouteCleanupPreview,
+  RouterRouteCleanupResult,
   RouterRouteMatch,
   RouterRoutePage,
   RouterRouteTarget,
@@ -38,6 +41,7 @@ import type {
   ModelContentRecordInput,
   ModelContentSelection,
   ModelContentWorkspace,
+  ModelContentPageSelections,
   ModelContentHistoryItem,
   ContentLocaleConfig,
   ReplaceContentLocaleConfig,
@@ -62,6 +66,9 @@ import type {
 } from "./types";
 
 import { hasControlCharacters, isActiveFormContentType } from "@/domains/forms/schema-draft";
+import { stripDomainMetadata } from "@/domains/site/metadata";
+import { designWorkspaceSchema } from "@/domains/design-system/schema";
+import type { SnapshotDesignWorkspace, StructuredDesignSystem } from "@/domains/design-system/types";
 
 export const UNAUTHORIZED_EVENT = "we:unauthorized";
 const syntheticDataModeListeners = new Set<() => void>();
@@ -262,8 +269,7 @@ function validPublicUploadRouteConfig(config: Record<string, unknown>): boolean 
 
 function validateRouterRoute(value: unknown): RouterRoute {
   if (!isRecord(value) || typeof value.id !== "string" || !uuidValuePattern.test(value.id) ||
-    typeof value.host !== "string" || value.host.length === 0 || value.host.length > 253 ||
-    value.host.trim() !== value.host || hasWhitespaceOrAsciiControl(value.host) ||
+    Object.hasOwn(value, "host") ||
     typeof value.path !== "string" || !value.path.startsWith("/") || value.path.length > 2048 ||
     value.path.trim() !== value.path || hasAsciiControl(value.path) || value.path.includes("?") || value.path.includes("#") ||
     (value.match !== "exact" && value.match !== "prefix") || typeof value.state !== "string" || value.state.length === 0 ||
@@ -281,10 +287,23 @@ function validateRouterRoute(value: unknown): RouterRoute {
       throw invalidRouterRoute();
     }
   } else if (value.target.kind === "static-site-artifact") {
-    if (typeof value.target.file_id !== "string" || !uuidValuePattern.test(value.target.file_id) ||
-      !hasOnlyKeys(value.target, ["kind", "file_id"])) {
+    const targets = value.target.locale_targets;
+    if (typeof value.target.default_locale !== "string" || value.target.default_locale.length < 2 || value.target.default_locale.length > 64 ||
+      !Array.isArray(targets) || targets.length < 1 || targets.length > 256 ||
+      !hasOnlyKeys(value.target, ["kind", "default_locale", "locale_targets"])) {
       throw invalidRouterRoute();
     }
+    const locales = new Set<string>();
+    for (const item of targets) {
+      if (!isRecord(item) || !hasOnlyKeys(item, ["locale", "artifact_manifest_file_id"]) ||
+        typeof item.locale !== "string" || item.locale.length < 2 || item.locale.length > 64 ||
+        !/^[A-Za-z0-9_-]+$/.test(item.locale) || typeof item.artifact_manifest_file_id !== "string" ||
+        !uuidValuePattern.test(item.artifact_manifest_file_id) || locales.has(item.locale)) {
+        throw invalidRouterRoute();
+      }
+      locales.add(item.locale);
+    }
+    if (!locales.has(value.target.default_locale)) throw invalidRouterRoute();
   } else if (value.target.kind === "registered-operation") {
     if (typeof value.target.operation_id !== "string" || !/^public\.[A-Za-z0-9._-]{1,121}$/.test(value.target.operation_id) ||
       !isRecord(value.target.operation_config) || !hasOnlyKeys(value.target, ["kind", "operation_id", "operation_config"])) {
@@ -304,6 +323,32 @@ function validateRouterRoute(value: unknown): RouterRoute {
   return value as unknown as RouterRoute;
 }
 
+function validateRouterRouteCleanupPreview(value: unknown): RouterRouteCleanupPreview {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["token", "route_count", "idempotency_receipt_count", "max_atomic_records", "can_clear"]) ||
+    typeof value.token !== "string" || !/^[a-f0-9]{64}$/.test(value.token) ||
+    !Number.isSafeInteger(value.route_count) || Number(value.route_count) < 0 ||
+    !Number.isSafeInteger(value.idempotency_receipt_count) || Number(value.idempotency_receipt_count) < 0 ||
+    !Number.isSafeInteger(value.max_atomic_records) || Number(value.max_atomic_records) < 0 ||
+    typeof value.can_clear !== "boolean" || value.can_clear !== (Number(value.route_count) + Number(value.idempotency_receipt_count) <= Number(value.max_atomic_records))) {
+    throw new ApiError(502, "invalid_response", "Сервер вернул некорректную оценку очистки маршрутов");
+  }
+  return value as unknown as RouterRouteCleanupPreview;
+}
+
+function validateRouterRouteCleanupResult(value: unknown): RouterRouteCleanupResult {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["route_count", "idempotency_receipt_count", "remaining_route_count", "remaining_idempotency_receipt_count", "next_token", "complete"]) ||
+    !Number.isSafeInteger(value.route_count) || Number(value.route_count) < 0 ||
+    !Number.isSafeInteger(value.idempotency_receipt_count) || Number(value.idempotency_receipt_count) < 0 ||
+    !Number.isSafeInteger(value.remaining_route_count) || Number(value.remaining_route_count) < 0 ||
+    !Number.isSafeInteger(value.remaining_idempotency_receipt_count) || Number(value.remaining_idempotency_receipt_count) < 0 ||
+    typeof value.next_token !== "string" || !/^[a-f0-9]{64}$/.test(value.next_token) ||
+    typeof value.complete !== "boolean" ||
+    value.complete !== (Number(value.remaining_route_count) + Number(value.remaining_idempotency_receipt_count) === 0)) {
+    throw new ApiError(502, "invalid_response", "Сервер вернул некорректный результат очистки маршрутов");
+  }
+  return value as unknown as RouterRouteCleanupResult;
+}
+
 function hasOnlyKeys(value: Record<string, unknown>, allowed: string[]): boolean {
   const allow = new Set(allowed);
   return Object.keys(value).every((key) => allow.has(key));
@@ -315,22 +360,17 @@ function invalidRouteArgument(message: string): never {
 
 export function resolveRouteArgumentValue(route: unknown, invalid: (message: string) => never = invalidRouteArgument): string {
   const binding = route as Partial<FeatureArgumentRouteBinding> | null;
-  if (!isRecord(route) || !binding || (binding.mode !== "path" && binding.mode !== "absolute") ||
+  if (!isRecord(route) || !binding || binding.mode !== "path" ||
     typeof binding.path !== "string" || !binding.path.startsWith("/") || binding.path.includes("?") ||
     binding.path.includes("#") || hasAsciiControl(binding.path)) {
     return invalid("Некорректная привязка аргумента к маршруту");
   }
-  if (binding.mode === "path") return binding.path;
-  if (typeof binding.host !== "string" || binding.host.length === 0 || binding.host.length > 253 ||
-    hasWhitespaceOrAsciiControl(binding.host) || binding.host.includes("://") || binding.host.includes("/")) {
-    return invalid("Для абсолютного маршрута укажите корректный host");
-  }
-  return `https://${binding.host}${binding.path}`;
+  return binding.path;
 }
 
-/** Resolves structured `route` argument bindings to literal strings before a
- * Website snapshot payload is sent. The editor may keep the structure, but a
- * feature must only receive the final path or URL. */
+/** Resolves structured path bindings to literal strings before a Website
+ * snapshot payload is sent. The editor may keep the structure, but a feature
+ * receives only the final relative path. */
 export function resolveSiteConfigRouteArguments(config: unknown, invalid: (message: string) => never = invalidRouteArgument): unknown {
   if (!isRecord(config)) return config;
   let changed = false;
@@ -421,6 +461,8 @@ function validateWebsiteSnapshot(value: unknown): WebsiteSnapshot {
 function validateWebsiteBuild(value: unknown): WebsiteBuild {
   if (!isRecord(value) || typeof value.id !== "string" || !value.id ||
     typeof value.snapshot_id !== "string" || !value.snapshot_id ||
+    typeof value.route_id !== "string" || !value.route_id ||
+    !Number.isSafeInteger(value.route_revision) || Number(value.route_revision) < 1 ||
     typeof value.locale !== "string" || value.locale.length < 2 || value.locale.length > 64 || hasWhitespaceOrAsciiControl(value.locale) ||
     typeof value.locale_catalog_revision !== "number" || !Number.isSafeInteger(value.locale_catalog_revision) || value.locale_catalog_revision < 1 ||
     typeof value.input_digest !== "string" || !/^[a-f0-9]{64}$/.test(value.input_digest) ||
@@ -462,7 +504,7 @@ function snapshotPayloadFromWebsite(payload: { config: unknown; metadata: unknow
   ));
   return {
     config: { ...cleanConfig, format_version: Number(formatVersion), pages: [page] } as unknown as SiteConfig,
-    metadata: payload.metadata as unknown as SiteMetadata,
+    metadata: stripDomainMetadata(payload.metadata as unknown as SiteMetadata),
   };
 }
 
@@ -550,13 +592,19 @@ function parseContentModel(value: unknown): ContentModel {
   };
 }
 
-function parseContentWorkspace(value: unknown, snapshotID: string): ModelContentWorkspace {
-  if (!isRecord(value) || value.page_snapshot_id !== snapshotID ||
-    typeof value.page_id !== "string" || !value.page_id || !Number.isSafeInteger(value.model_revision) || Number(value.model_revision) < 1 ||
-    typeof value.model_digest !== "string" || !Number.isSafeInteger(value.page_revision) || Number(value.page_revision) < 1 ||
-    typeof value.page_digest !== "string" || !Number.isSafeInteger(value.revision) || Number(value.revision) < 0 ||
+function parseContentWorkspace(value: unknown): ModelContentWorkspace {
+  if (!isRecord(value) ||
+    (value.page_snapshot_id !== undefined && typeof value.page_snapshot_id !== "string") ||
+    (value.page_id !== undefined && typeof value.page_id !== "string") ||
+    !Number.isSafeInteger(value.model_revision) || Number(value.model_revision) < 1 ||
+    typeof value.model_digest !== "string" ||
+    (value.page_revision !== undefined && !Number.isSafeInteger(value.page_revision)) ||
+    (value.page_digest !== undefined && typeof value.page_digest !== "string") ||
+    !Number.isSafeInteger(value.revision) || Number(value.revision) < 0 ||
     !Number.isSafeInteger(value.published_revision) || Number(value.published_revision) < 0 ||
-    !Array.isArray(value.records) || !Array.isArray(value.selections) || !Array.isArray(value.placements)) {
+    !Array.isArray(value.records) ||
+    (value.selections !== undefined && !Array.isArray(value.selections)) ||
+    (value.placements !== undefined && !Array.isArray(value.placements))) {
     throw new ApiError(502, "invalid_response", "Сервер вернул некорректную рабочую область контента");
   }
   let dataModel: DataModel | null = null;
@@ -571,7 +619,7 @@ function parseContentWorkspace(value: unknown, snapshotID: string): ModelContent
     for (const field of entity.fields) modelFieldTypes.set(field.id, field.type);
   }
   if (typeof value.locale !== "string" || !value.locale || !Number.isSafeInteger(value.locale_catalog_revision) || Number(value.locale_catalog_revision) < 1 ||
-    !Number.isSafeInteger(value.selection_revision) || Number(value.selection_revision) < 0) {
+    (value.selection_revision !== undefined && (!Number.isSafeInteger(value.selection_revision) || Number(value.selection_revision) < 0))) {
     throw new ApiError(502, "invalid_response", "Сервер вернул некорректные ревизии или локаль контента");
   }
   const records = value.records.map((record): ModelContentRecord => {
@@ -582,7 +630,7 @@ function parseContentWorkspace(value: unknown, snapshotID: string): ModelContent
     }
     return { id: record.id, translationId: record.translation_id, locale: record.locale, entityId: record.entity_id, sortOrder: Number(record.sort_order), values: record.values as ModelContentRecord["values"] };
   });
-  const selections = value.selections.map((selection): ModelContentSelection => {
+  const selections = arrayOrEmpty(value.selections as unknown[] | undefined).map((selection): ModelContentSelection => {
     if (!isRecord(selection) || typeof selection.placement_id !== "string" || typeof selection.input_key !== "string" ||
       (selection.mode !== "all" && selection.mode !== "ids") ||
       (selection.record_ids !== undefined && (!Array.isArray(selection.record_ids) || selection.record_ids.some((id) => typeof id !== "string")))) {
@@ -590,7 +638,7 @@ function parseContentWorkspace(value: unknown, snapshotID: string): ModelContent
     }
     return { placementId: selection.placement_id, inputKey: selection.input_key, mode: selection.mode, recordIds: arrayOrEmpty(selection.record_ids as string[] | undefined) };
   });
-  const placements = value.placements.map((placement): ModelContentPlacement => {
+  const placements = arrayOrEmpty(value.placements as unknown[] | undefined).map((placement): ModelContentPlacement => {
     if (!isRecord(placement) || typeof placement.id !== "string" || typeof placement.page_id !== "string" ||
       typeof placement.page_name !== "string" || typeof placement.feature_key !== "string" ||
       typeof placement.feature_name !== "string" || typeof placement.version !== "string" || !Array.isArray(placement.inputs)) {
@@ -639,24 +687,81 @@ function parseContentWorkspace(value: unknown, snapshotID: string): ModelContent
     throw new ApiError(502, "invalid_response", "Сервер вернул некорректные идентификаторы переводов");
   }
   return {
-    snapshot: { id: snapshotID, page_id: value.page_id },
-    pageSnapshotId: snapshotID,
-    pageId: value.page_id,
+    snapshot: { id: "", page_id: typeof value.page_id === "string" ? value.page_id : "" },
+    pageSnapshotId: typeof value.page_snapshot_id === "string" ? value.page_snapshot_id : "",
+    pageId: typeof value.page_id === "string" ? value.page_id : "",
     locale: value.locale,
     localeCatalogRevision: Number(value.locale_catalog_revision),
     modelRevision: Number(value.model_revision),
     modelDigest: value.model_digest,
-    pageRevision: Number(value.page_revision),
-    pageDigest: value.page_digest,
+    pageRevision: Number(value.page_revision ?? 0),
+    pageDigest: typeof value.page_digest === "string" ? value.page_digest : "",
     dataModel,
     revision: Number(value.revision),
-    selectionRevision: Number(value.selection_revision),
+    selectionRevision: Number(value.selection_revision ?? 0),
     publishedRevision: Number(value.published_revision),
     records,
     selections,
     placements,
     ...(clientRecordIDs ? { clientRecordIDs } : {}),
     ...(clientTranslationIDs ? { clientTranslationIDs } : {}),
+  };
+}
+
+function parseContentPageSelections(value: unknown, model: Pick<ModelContentWorkspace, "modelRevision" | "modelDigest" | "dataModel">): ModelContentPageSelections {
+  if (!isRecord(value) || typeof value.page_id !== "string" || !value.page_id ||
+    typeof value.page_snapshot_id !== "string" || !value.page_snapshot_id || typeof value.locale !== "string" || !value.locale ||
+    !Number.isSafeInteger(value.page_revision) || Number(value.page_revision) < 1 || typeof value.page_digest !== "string" ||
+    !Number.isSafeInteger(value.revision) || Number(value.revision) < 0 || !Number.isSafeInteger(value.selection_revision) ||
+    Number(value.selection_revision) < 0 || !Array.isArray(value.selections) || !Array.isArray(value.placements) ||
+    !Array.isArray(value.orphaned_selections)) {
+    throw new ApiError(502, "invalid_response", "Сервер вернул некорректные выборы страницы");
+  }
+  const workspace = parseContentWorkspace({
+    page_snapshot_id: value.page_snapshot_id,
+    page_id: value.page_id,
+    locale: value.locale,
+    locale_catalog_revision: 1,
+    model_revision: model.modelRevision,
+    model_digest: model.modelDigest,
+    page_revision: value.page_revision,
+    page_digest: value.page_digest,
+    selection_revision: value.selection_revision,
+    data_model: model.dataModel,
+    revision: value.revision,
+    published_revision: 0,
+    records: [],
+    selections: value.selections,
+    placements: value.placements,
+  });
+  const orphanWorkspace = parseContentWorkspace({
+    page_snapshot_id: value.page_snapshot_id,
+    page_id: value.page_id,
+    locale: value.locale,
+    locale_catalog_revision: 1,
+    model_revision: model.modelRevision,
+    model_digest: model.modelDigest,
+    page_revision: value.page_revision,
+    page_digest: value.page_digest,
+    selection_revision: value.selection_revision,
+    data_model: model.dataModel,
+    revision: value.revision,
+    published_revision: 0,
+    records: [],
+    selections: value.orphaned_selections,
+    placements: [],
+  });
+  return {
+    pageId: value.page_id,
+    pageSnapshotId: value.page_snapshot_id,
+    locale: value.locale,
+    pageRevision: Number(value.page_revision),
+    pageDigest: value.page_digest,
+    revision: Number(value.revision),
+    selectionRevision: Number(value.selection_revision),
+    selections: workspace.selections,
+    placements: workspace.placements,
+    orphanedSelections: orphanWorkspace.selections,
   };
 }
 
@@ -1007,7 +1112,7 @@ export const api = {
         method: "DELETE", headers: { "If-Match": `"${revision}"` },
       });
     },
-    applyPageTemplate(pageID: string, input: { template_id: string; template_revision: number; expected_snapshot_id: string; expected_snapshot_revision: number; expected_content_revision: number; confirmed: true }, idempotencyKey: string): Promise<WebsiteSnapshot> {
+    applyPageTemplate(pageID: string, input: { template_id: string; template_revision: number; expected_snapshot_id: string; expected_snapshot_revision: number; confirmed: true }, idempotencyKey: string): Promise<WebsiteSnapshot> {
       return request<unknown>(`${ADMIN_ROOT}/pages/${encoded(pageID)}/template-applications`, {
         method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: input,
       }).then((value) => {
@@ -1050,7 +1155,25 @@ export const api = {
         return snapshot;
       });
     },
-    createSnapshot(input: { page_id: string; parent_id?: string; name: string; expected_revision: number; expected_content_revision: number; payload: WebsiteSnapshotPayload }, idempotencyKey: string): Promise<WebsiteSnapshot> {
+    snapshotDesignSystem(id: string, signal?: AbortSignal): Promise<SnapshotDesignWorkspace> {
+      return request<unknown>(`${ADMIN_ROOT}/snapshots/${encoded(id)}/design-system`, { signal }).then((value) => {
+        const result = designWorkspaceSchema.safeParse(value);
+        if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректную дизайн-систему");
+        const snapshot = siteSnapshotFromWebsite(validateWebsiteSnapshot(result.data.snapshot));
+        if (snapshot.id !== id) throw new ApiError(502, "invalid_response", "Сервер вернул другой снапшот");
+        return { ...result.data, snapshot };
+      });
+    },
+    async saveSnapshotDesignSystem(id: string, revision: number, input: { name: string; designSystem: StructuredDesignSystem }, key: string): Promise<SiteSnapshot> {
+      if (!Number.isSafeInteger(revision) || revision < 1) throw new ApiError(400, "invalid_revision", "Для сохранения требуется ревизия снапшота");
+      const value = await request<unknown>(`${ADMIN_ROOT}/snapshots/${encoded(id)}/design-system`, {
+        method: "POST", headers: { "Idempotency-Key": key, "If-Match": `"${revision}"` }, body: input,
+      });
+      const child = siteSnapshotFromWebsite(validateWebsiteSnapshot(value));
+      if (child.parentSnapshotId !== id || child.state === "failed") throw new ApiError(502, "invalid_response", "Сервер вернул некорректного потомка");
+      return child;
+    },
+    createSnapshot(input: { page_id: string; parent_id?: string; name: string; expected_revision: number; payload: WebsiteSnapshotPayload }, idempotencyKey: string): Promise<WebsiteSnapshot> {
       const payload = snapshotPayloadFromWebsite(input.payload, input.page_id, true);
       return request<unknown>(`${ADMIN_ROOT}/snapshots`, {
         method: "POST",
@@ -1062,21 +1185,19 @@ export const api = {
       if (!Number.isSafeInteger(revision) || revision < 1) throw new ApiError(400, "invalid_revision", "Для удаления требуется актуальная ревизия снапшота");
       return request<void>(`${ADMIN_ROOT}/snapshots/${encoded(id)}`, { method: "DELETE", headers: { "If-Match": `"${revision}"` } });
     },
-    buildSnapshot(snapshotID: string, locale: string, idempotencyKey: string): Promise<WebsiteBuild> {
+    buildSnapshot(snapshotID: string, expectedSnapshotRevision: number, routeID: string, locale: string, idempotencyKey: string): Promise<WebsiteBuild> {
+      if (!Number.isSafeInteger(expectedSnapshotRevision) || expectedSnapshotRevision < 1 || !routeID) {
+        throw new ApiError(400, "invalid_build_target", "Для сборки нужны актуальная ревизия снапшота и выбранный маршрут");
+      }
       return request<unknown>(`${ADMIN_ROOT}/builds`, {
-        method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: { snapshot_id: snapshotID, locale },
+        method: "POST", headers: { "Idempotency-Key": idempotencyKey },
+        body: { snapshot_id: snapshotID, expected_snapshot_revision: expectedSnapshotRevision, route_id: routeID, locale },
       }).then(validateWebsiteBuild);
     },
     build(id: string, signal?: AbortSignal): Promise<WebsiteBuild> {
       return request<unknown>(`${ADMIN_ROOT}/builds/${encoded(id)}`, { signal }).then(validateWebsiteBuild);
     },
-    createMediaDerivative(input: {
-      snapshot_id: string;
-      placement_id: string;
-      schema_kind: "arguments" | "dataInputs";
-      field_path: string;
-      source_file_id: string;
-    }, idempotencyKey: string, signal?: AbortSignal): Promise<WebsiteMediaJob> {
+    createMediaDerivative(input: CreateMediaDerivativeInput, idempotencyKey: string, signal?: AbortSignal): Promise<WebsiteMediaJob> {
       return request<WebsiteMediaJob>(`${ADMIN_ROOT}/media/derivatives`, {
         method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: input, signal,
       });
@@ -1123,22 +1244,18 @@ export const api = {
         method: "PUT", headers: { "Idempotency-Key": idempotencyKey }, body: input,
       }).then(parseContentLocaleConfig);
     },
-    workspace(snapshotID: string, locale: string, signal?: AbortSignal): Promise<ModelContentWorkspace> {
-      return request<unknown>(`${ADMIN_ROOT}/content/snapshots/${encoded(snapshotID)}/workspace`, { signal, query: { locale } })
-        .then((value) => parseContentWorkspace(value, snapshotID));
+    workspace(locale: string, signal?: AbortSignal): Promise<ModelContentWorkspace> {
+      return request<unknown>(`${ADMIN_ROOT}/content/workspace`, { signal, query: { locale } })
+        .then(parseContentWorkspace);
     },
     saveWorkspaceDraft(
-      snapshotID: string,
       locale: string,
       expectedRevision: number,
-      expectedSelectionRevision: number,
       records: ModelContentRecordInput[],
-      selections: ModelContentSelection[],
       idempotencyKey: string,
     ): Promise<ModelContentWorkspace> {
       const body = {
         expected_revision: expectedRevision,
-        expected_selection_revision: expectedSelectionRevision,
         records: records.map((record) => ({
           ...(record.id ? { id: record.id } : {}),
           ...(record.clientKey ? { client_key: record.clientKey } : {}),
@@ -1147,30 +1264,53 @@ export const api = {
           sort_order: record.sortOrder,
           values: record.values,
         })),
-        selections: selections.map((selection) => ({
-          placement_id: selection.placementId,
-          input_key: selection.inputKey,
-          mode: selection.mode,
-          ...(selection.mode === "ids" ? { record_ids: selection.recordIds } : {}),
-        })),
       };
-      return request<unknown>(`${ADMIN_ROOT}/content/snapshots/${encoded(snapshotID)}/workspace`, {
+      return request<unknown>(`${ADMIN_ROOT}/content/workspace`, {
         method: "PUT", headers: { "Idempotency-Key": idempotencyKey }, body, query: { locale },
-      }).then((value) => parseContentWorkspace(value, snapshotID));
+      }).then(parseContentWorkspace);
     },
-    publishWorkspace(snapshotID: string, locale: string, expectedRevision: number, expectedSelectionRevision: number, idempotencyKey: string): Promise<ModelContentWorkspace> {
-      return request<unknown>(`${ADMIN_ROOT}/content/snapshots/${encoded(snapshotID)}/workspace/publish`, {
-        method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: { expected_revision: expectedRevision, expected_selection_revision: expectedSelectionRevision }, query: { locale },
-      }).then((value) => parseContentWorkspace(value, snapshotID));
+    publishWorkspace(locale: string, expectedRevision: number, idempotencyKey: string): Promise<ModelContentWorkspace> {
+      return request<unknown>(`${ADMIN_ROOT}/content/workspace/publish`, {
+        method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: { expected_revision: expectedRevision }, query: { locale },
+      }).then(parseContentWorkspace);
     },
-    history(snapshotID: string, locale: string, cursor?: string, limit?: number, signal?: AbortSignal): Promise<ModelContentHistoryResponse> {
-      return request<unknown>(`${ADMIN_ROOT}/content/snapshots/${encoded(snapshotID)}/history`, { signal, query: { locale, cursor, limit } })
+    history(locale: string, cursor?: string, limit?: number, signal?: AbortSignal): Promise<ModelContentHistoryResponse> {
+      return request<unknown>(`${ADMIN_ROOT}/content/history`, { signal, query: { locale, cursor, limit } })
         .then(parseContentHistory);
     },
-    restoreHistory(snapshotID: string, locale: string, historyID: string, expectedRevision: number, expectedSelectionRevision: number, idempotencyKey: string): Promise<ModelContentWorkspace> {
-      return request<unknown>(`${ADMIN_ROOT}/content/snapshots/${encoded(snapshotID)}/history/${encoded(historyID)}/restore`, {
-        method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: { expected_revision: expectedRevision, expected_selection_revision: expectedSelectionRevision }, query: { locale },
-      }).then((value) => parseContentWorkspace(value, snapshotID));
+    restoreHistory(locale: string, historyID: string, expectedRevision: number, idempotencyKey: string): Promise<ModelContentWorkspace> {
+      return request<unknown>(`${ADMIN_ROOT}/content/history/${encoded(historyID)}/restore`, {
+        method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: { expected_revision: expectedRevision }, query: { locale },
+      }).then(parseContentWorkspace);
+    },
+    pageSelections(pageID: string, locale: string, model: Pick<ModelContentWorkspace, "modelRevision" | "modelDigest" | "dataModel">, signal?: AbortSignal): Promise<ModelContentPageSelections> {
+      return request<unknown>(`${ADMIN_ROOT}/content/pages/${encoded(pageID)}/selections`, { signal, query: { locale } })
+        .then((value) => parseContentPageSelections(value, model));
+    },
+    savePageSelections(
+      pageID: string,
+      locale: string,
+      expectedRevision: number,
+      expectedSelectionRevision: number,
+      selections: ModelContentSelection[],
+      idempotencyKey: string,
+      model: Pick<ModelContentWorkspace, "modelRevision" | "modelDigest" | "dataModel">,
+    ): Promise<ModelContentPageSelections> {
+      return request<unknown>(`${ADMIN_ROOT}/content/pages/${encoded(pageID)}/selections`, {
+        method: "PUT",
+        headers: { "Idempotency-Key": idempotencyKey },
+        query: { locale },
+        body: {
+          expected_revision: expectedRevision,
+          expected_selection_revision: expectedSelectionRevision,
+          selections: selections.map((selection) => ({
+            placement_id: selection.placementId,
+            input_key: selection.inputKey,
+            mode: selection.mode,
+            ...(selection.mode === "ids" ? { record_ids: selection.recordIds } : {}),
+          })),
+        },
+      }).then((value) => parseContentPageSelections(value, model));
     },
   },
 
@@ -1230,9 +1370,21 @@ export const api = {
       },
     },
     routes: {
-      async list(params: { host?: string; cursor?: string; limit?: number } = {}, signal?: AbortSignal): Promise<RouterRoutePage> {
+      async list(params: { cursor?: string; limit?: number } = {}, signal?: AbortSignal): Promise<RouterRoutePage> {
         const page = await requestList<unknown>(`${ADMIN_ROOT}/router/routes`, { signal, query: params });
         return { items: page.items.map(validateRouterRoute), next_cursor: page.next_cursor ?? undefined };
+      },
+      cleanupPreview(signal?: AbortSignal): Promise<RouterRouteCleanupPreview> {
+        return request<unknown>(`${ADMIN_ROOT}/router/routes/clear-preview`, { signal }).then(validateRouterRouteCleanupPreview);
+      },
+      clearBatch(expectedInventory: string): Promise<RouterRouteCleanupResult> {
+        if (!/^[a-f0-9]{64}$/.test(expectedInventory)) {
+          throw new ApiError(400, "invalid_request", "Для очистки требуется актуальная оценка маршрутов");
+        }
+        return request<unknown>(`${ADMIN_ROOT}/router/routes/clear`, {
+          method: "POST",
+          body: { expected_inventory: expectedInventory, confirmation: "CLEAR ALL ROUTER ROUTES" },
+        }).then(validateRouterRouteCleanupResult);
       },
       get(id: string, signal?: AbortSignal): Promise<RouterRoute> {
         return request<unknown>(`${ADMIN_ROOT}/router/routes/${encoded(id)}`, { signal }).then((value) => {
@@ -1241,7 +1393,7 @@ export const api = {
           return route;
         });
       },
-      create(input: { host: string; path: string; match: RouterRouteMatch; target: RouterRouteTarget }, idempotencyKey: string): Promise<RouterRoute> {
+      create(input: { path: string; match: RouterRouteMatch; target: RouterRouteTarget }, idempotencyKey: string): Promise<RouterRoute> {
         return request<unknown>(`${ADMIN_ROOT}/router/routes`, { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: input }).then(validateRouterRoute);
       },
       replaceTarget(id: string, target: RouterRouteTarget, revision: number): Promise<RouterRoute> {
@@ -1400,17 +1552,17 @@ export const api = {
       pageID?: string;
       parentSnapshotId?: string;
       expectedParentRevision?: number;
-      expectedParentContentRevision?: number;
       idempotencyKey?: string;
       config?: SiteConfig | SiteEditorDraft;
       metadata?: SiteMetadata;
     }): Promise<SiteSnapshot> {
       const parent = input.parentSnapshotId ? await api.website.snapshot(input.parentSnapshotId) : undefined;
-      if (input.parentSnapshotId && (!parent?.payload || input.expectedParentRevision === undefined || input.expectedParentContentRevision === undefined)) {
+      if (input.parentSnapshotId && (!parent?.payload || input.expectedParentRevision === undefined)) {
         throw new ApiError(400, "invalid_snapshot_parent", "Для создания потомка обновите снапшот и повторите действие");
       }
       const config = input.config ?? parent?.payload?.config;
-      const metadata = input.metadata ?? parent?.payload?.metadata;
+      const rawMetadata = input.metadata ?? parent?.payload?.metadata;
+      const metadata = rawMetadata ? stripDomainMetadata(rawMetadata) : undefined;
       const pageID = input.pageID ?? parent?.page_id;
       if (!pageID || !config || !metadata) {
         throw new ApiError(400, "invalid_snapshot_scope", "Для корневого снапшота нужен page_id из конфигурации запуска");
@@ -1422,7 +1574,6 @@ export const api = {
         ...(input.parentSnapshotId ? { parent_id: input.parentSnapshotId } : {}),
         name: snapshotName,
         expected_revision: input.expectedParentRevision ?? 0,
-        expected_content_revision: input.expectedParentContentRevision ?? 0,
         payload: { config: payload.config, metadata },      }, input.idempotencyKey ?? `snapshot-${crypto.randomUUID()}`);
       if (created.page_id !== pageID || created.parent_id !== input.parentSnapshotId || created.name !== snapshotName || !created.payload) {
         throw new ApiError(502, "invalid_response", "Сервер создал снапшот с неожиданными данными");

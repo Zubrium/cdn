@@ -73,7 +73,11 @@ func (client *Client) idempotencyKey(kind string, parts ...string) string {
 // payload differs by allow_provisioning, and Core rejects a reused key with a
 // different input.
 func (client *Client) contentProjectionIdempotencyKey(request contracts.ContentProjectionRequest) string {
-	key := client.idempotencyKey("projection", request.PageSnapshotID, request.Locale)
+	scopeID := request.PageSnapshotID
+	if request.PageID != "" {
+		scopeID = "page:" + request.PageID
+	}
+	key := client.idempotencyKey("projection", scopeID, request.Locale)
 	if request.AllowProvisioning {
 		key += "/provisioning"
 	}
@@ -88,7 +92,7 @@ func (client *Client) ReadProjection(ctx context.Context, request contracts.Cont
 		return contracts.ContentProjectionResponse{}, err
 	}
 	payload, err := json.Marshal(contracts.ContentProjectionWorkflowPayload{
-		PageSnapshotID: request.PageSnapshotID, Locale: request.Locale,
+		PageSnapshotID: request.PageSnapshotID, PageID: request.PageID, Locale: request.Locale,
 		AllowProvisioning: request.AllowProvisioning,
 	})
 	if err != nil {
@@ -96,6 +100,9 @@ func (client *Client) ReadProjection(ctx context.Context, request contracts.Cont
 	}
 	idempotencyKey := client.contentProjectionIdempotencyKey(request)
 	emission := contracts.ContentProjectionEmissionKey(request.PageSnapshotID, request.Locale)
+	if request.PageID != "" {
+		emission = contracts.ContentPageProjectionEmissionKey(request.PageID, request.Locale)
+	}
 	result, err := client.run(ctx, contracts.ContentProjectionOperationID, idempotencyKey, payload,
 		emission, "", contracts.ContentProjectionWorkflowFormat, "engine.content", "engine.website", contracts.WebsiteProjectionOperationID)
 	if err != nil {
@@ -103,7 +110,8 @@ func (client *Client) ReadProjection(ctx context.Context, request contracts.Cont
 	}
 	response, err := contracts.DecodePayload[contracts.ContentProjectionResponse](result)
 	if err != nil || response.Format != contracts.WebsiteProjectionResultFormat ||
-		response.Projection.Page.PageSnapshotID != request.PageSnapshotID || response.Projection.Locale != request.Locale {
+		(request.PageSnapshotID != "" && response.Projection.Page.PageSnapshotID != request.PageSnapshotID) ||
+		(request.PageID != "" && response.Projection.Page.PageID != request.PageID) || response.Projection.Locale != request.Locale {
 		return contracts.ContentProjectionResponse{}, ErrInvalid
 	}
 	return response, nil
@@ -136,7 +144,7 @@ func (client *Client) ReadBuild(ctx context.Context, request contracts.ContentBu
 		return contracts.ContentBuildProjectionResponse{}, err
 	}
 	response, err := contracts.DecodePayload[contracts.ContentBuildProjectionResponse](result)
-	if err != nil || response.PublicationRevision < 0 || !validSelectionDigest(response.SelectionDigest) {
+	if err != nil || response.Validate(request.Locale) != nil || !validSelectionDigest(response.SelectionDigest) {
 		return contracts.ContentBuildProjectionResponse{}, ErrInvalid
 	}
 	if request.ExpectedPublicationRevision > 0 && response.PublicationRevision != request.ExpectedPublicationRevision {
@@ -176,6 +184,9 @@ func (client *Client) run(ctx context.Context, operationID, idempotencyKey strin
 	if !contracts.ValidContentBridgeEmissionKey(emission) || idempotencyKey == "" || len(payload) == 0 {
 		return nil, ErrInvalid
 	}
+	// Each read observes current module data. Reusing a completed workflow
+	// would return its earlier result after a model or publication changes.
+	idempotencyKey += "/" + uuid.NewString()
 	receipt, err := client.workflows.Start(ctx, contracts.WorkflowStartInput{
 		OperationID: operationID, ContractVersion: contracts.ContentBridgeRootVersion,
 		IdempotencyKey: idempotencyKey, Payload: payload,

@@ -20,7 +20,7 @@ const (
 	namespace     = "content/workspaces"
 	scopeType     = "global"
 	globalScopeID = domain.GlobalScopeID
-	pageScopeType = "page_snapshot"
+	pageScopeType = "page"
 	rootKey       = "workspace"
 	copyKey       = "copy"
 )
@@ -88,6 +88,7 @@ func (repo *Repository) ReplaceLocaleConfig(ctx context.Context, request domain.
 	}
 	key := localeConfigKey()
 	current, getErr := repo.store.Get(ctx, key)
+	storeRevision := int64(0)
 	if getErr == nil {
 		stored, decodeErr := decodeLocaleConfig(current)
 		if decodeErr != nil {
@@ -99,7 +100,7 @@ func (repo *Repository) ReplaceLocaleConfig(ctx context.Context, request domain.
 			}
 			return stored.Config, nil
 		}
-		if current.Revision != request.ExpectedRevision {
+		if stored.Config.Revision != request.ExpectedRevision {
 			return domain.LocaleConfig{}, domain.ErrConflict
 		}
 		// Until locale-scoped records/history and Router targets are auditable,
@@ -109,6 +110,7 @@ func (repo *Repository) ReplaceLocaleConfig(ctx context.Context, request domain.
 				return domain.LocaleConfig{}, domain.ErrConflict
 			}
 		}
+		storeRevision = current.Revision
 	} else if !errors.Is(getErr, recorddata.ErrRecordNotFound) {
 		return domain.LocaleConfig{}, mapStoreError(getErr)
 	} else if request.ExpectedRevision != 0 {
@@ -118,7 +120,7 @@ func (repo *Repository) ReplaceLocaleConfig(ctx context.Context, request domain.
 	if err != nil {
 		return domain.LocaleConfig{}, err
 	}
-	if _, err := repo.store.Put(ctx, key, value, request.ExpectedRevision); err != nil {
+	if _, err := repo.store.Put(ctx, key, value, storeRevision); err != nil {
 		if errors.Is(err, recorddata.ErrRecordConflict) {
 			latest, latestErr := repo.store.Get(ctx, key)
 			if latestErr == nil {
@@ -140,7 +142,7 @@ type localeConfigPayload struct {
 }
 
 func decodeLocaleConfig(record recorddata.Record) (localeConfigPayload, error) {
-	if record.PayloadVersion != domain.PayloadVersion {
+	if record.PayloadVersion != domain.PayloadVersion || record.Revision < 1 {
 		return localeConfigPayload{}, domain.ErrUnavailable
 	}
 	var stored localeConfigPayload
@@ -148,7 +150,7 @@ func decodeLocaleConfig(record recorddata.Record) (localeConfigPayload, error) {
 		return localeConfigPayload{}, domain.ErrUnavailable
 	}
 	var index recordIndex
-	if err := json.Unmarshal(record.IndexData, &index); err != nil || index.RecordType != "locale-catalog" || index.ContentRevision != stored.Config.Revision || record.Revision != stored.Config.Revision {
+	if err := json.Unmarshal(record.IndexData, &index); err != nil || index.RecordType != "locale-catalog" || index.ContentRevision != stored.Config.Revision {
 		return localeConfigPayload{}, domain.ErrUnavailable
 	}
 	normalized, err := domain.NormalizeLocaleConfig(domain.ReplaceLocaleConfigRequest{
@@ -363,6 +365,75 @@ func (repo *Repository) CommitPageSelections(ctx context.Context, pageID, locale
 		return domain.StoredPageSelections{}, err
 	}
 	return domain.StoredPageSelections{Draft: actualDraft, Published: actualPublished, StoreRevision: stored.Revision, LastMutation: actualReceipt}, nil
+}
+
+// ResetLegacySnapshotSelections removes only the former page-snapshot selection
+// records and their global page-index rows. The old index was written atomically
+// with every legacy selection, so it is the bounded discovery set for the clean
+// transition. Locale workspaces, history, publications, and delivery intents are
+// never selected for deletion.
+func (repo *Repository) ResetLegacySnapshotSelections(ctx context.Context) (int, error) {
+	if repo == nil || repo.store == nil || ctx == nil {
+		return 0, domain.ErrInvalid
+	}
+	removed := 0
+	after := ""
+	for {
+		keys, records, next, err := repo.store.List(ctx, namespace, scopeType, globalScopeID, after,
+			[]recorddata.RecordSelector{{Field: "record_type", Operator: recorddata.RecordSelectorEqual, Values: []any{"page-index"}}}, repo.MaxPageSize())
+		if err != nil {
+			return removed, mapStoreError(err)
+		}
+		if len(keys) != len(records) {
+			return removed, domain.ErrUnavailable
+		}
+		for i, key := range keys {
+			if err := ctx.Err(); err != nil {
+				return removed, err
+			}
+			var legacy struct {
+				PageSnapshotID string `json:"page_snapshot_id"`
+				Locale         string `json:"locale"`
+			}
+			var index recordIndex
+			if decodeStrict(records[i].Payload, &legacy) != nil || legacy.PageSnapshotID == "" {
+				// New page-ID indexes use `page_id`; leave them untouched.
+				continue
+			}
+			if json.Unmarshal(records[i].IndexData, &index) != nil || index.RecordType != "page-index" || index.ContentRevision != 0 || index.Locale != legacy.Locale {
+				return removed, domain.ErrUnavailable
+			}
+			canonical, localeErr := domain.CanonicalLocale(legacy.Locale)
+			prefix := "page-index/" + legacy.Locale + "/"
+			if localeErr != nil || canonical != legacy.Locale || key.RecordKey != prefix+legacy.PageSnapshotID || !domain.ValidID(legacy.PageSnapshotID) {
+				return removed, domain.ErrUnavailable
+			}
+			selectionKey := recorddata.RecordKey{Namespace: namespace, ScopeType: "page_snapshot", ScopeID: legacy.PageSnapshotID, RecordKey: "page-selections/" + legacy.Locale}
+			mutations := make([]recorddata.RecordMutation, 0, 2)
+			selection, getErr := repo.store.Get(ctx, selectionKey)
+			if getErr == nil {
+				var selectionIndex recordIndex
+				if json.Unmarshal(selection.IndexData, &selectionIndex) != nil || selectionIndex.RecordType != "page-selections" {
+					return removed, domain.ErrUnavailable
+				}
+				mutations = append(mutations, recorddata.RecordMutation{Key: selectionKey, ExpectedRevision: selection.Revision})
+			} else if !errors.Is(getErr, recorddata.ErrRecordNotFound) {
+				return removed, mapStoreError(getErr)
+			}
+			mutations = append(mutations, recorddata.RecordMutation{Key: key, ExpectedRevision: records[i].Revision})
+			if err := repo.store.Batch(ctx, mutations); err != nil {
+				return removed, mapStoreError(err)
+			}
+			removed++
+		}
+		if next == "" {
+			return removed, nil
+		}
+		if next == after {
+			return removed, domain.ErrUnavailable
+		}
+		after = next
+	}
 }
 
 func (repo *Repository) GetHistoryByID(ctx context.Context, locale, historyID string) (domain.Publication, error) {
@@ -600,17 +671,17 @@ func (repo *Repository) CompleteCopy(ctx context.Context, markerRevision int64, 
 func workspaceKey(locale string) recorddata.RecordKey {
 	return recorddata.RecordKey{Namespace: namespace, ScopeType: scopeType, ScopeID: globalScopeID, RecordKey: "workspace/" + locale}
 }
-func pageSelectionKey(pageSnapshotID, locale string) recorddata.RecordKey {
-	return recorddata.RecordKey{Namespace: namespace, ScopeType: pageScopeType, ScopeID: pageSnapshotID, RecordKey: "page-selections/" + locale}
+func pageSelectionKey(pageID, locale string) recorddata.RecordKey {
+	return recorddata.RecordKey{Namespace: namespace, ScopeType: pageScopeType, ScopeID: pageID, RecordKey: "page-selections/" + locale}
 }
-func pageIndexKey(pageSnapshotID, locale string) recorddata.RecordKey {
-	return recorddata.RecordKey{Namespace: namespace, ScopeType: scopeType, ScopeID: globalScopeID, RecordKey: "page-index/" + locale + "/" + pageSnapshotID}
+func pageIndexKey(pageID, locale string) recorddata.RecordKey {
+	return recorddata.RecordKey{Namespace: namespace, ScopeType: scopeType, ScopeID: globalScopeID, RecordKey: "page-index/" + locale + "/" + pageID}
 }
-func pageIndexValue(pageSnapshotID, locale string) *recorddata.RecordValue {
+func pageIndexValue(pageID, locale string) *recorddata.RecordValue {
 	value, _ := encodePayload(struct {
-		PageSnapshotID string `json:"page_snapshot_id"`
-		Locale         string `json:"locale"`
-	}{pageSnapshotID, locale}, map[string]any{"record_type": "page-index", "content_revision": 0, "locale": locale})
+		PageID string `json:"page_id"`
+		Locale string `json:"locale"`
+	}{pageID, locale}, map[string]any{"record_type": "page-index", "content_revision": 0, "locale": locale})
 	return &value
 }
 func (repo *Repository) listPageSelectionIDs(ctx context.Context, locale string) ([]string, error) {
@@ -632,11 +703,11 @@ func (repo *Repository) listPageSelectionIDs(ctx context.Context, locale string)
 			}
 			pageID := key.RecordKey[len(prefix):]
 			var payload struct {
-				PageSnapshotID string `json:"page_snapshot_id"`
-				Locale         string `json:"locale"`
+				PageID string `json:"page_id"`
+				Locale string `json:"locale"`
 			}
 			var index recordIndex
-			if !domain.ValidID(pageID) || decodeStrict(records[i].Payload, &payload) != nil || payload.PageSnapshotID != pageID || payload.Locale != locale ||
+			if !domain.ValidID(pageID) || decodeStrict(records[i].Payload, &payload) != nil || payload.PageID != pageID || payload.Locale != locale ||
 				json.Unmarshal(records[i].IndexData, &index) != nil || index.RecordType != "page-index" || index.ContentRevision != 0 || index.Locale != locale {
 				return nil, domain.ErrUnavailable
 			}
@@ -661,7 +732,7 @@ func storedPageIDs(stored domain.StoredWorkspace) []string {
 	sort.Strings(ids)
 	return ids
 }
-func encodePageSelections(pageSnapshotID, locale string, draft, published []domain.Selection, receipt *domain.MutationReceipt) (recorddata.RecordValue, error) {
+func encodePageSelections(pageID, locale string, draft, published []domain.Selection, receipt *domain.MutationReceipt) (recorddata.RecordValue, error) {
 	if draft == nil {
 		draft = []domain.Selection{}
 	}
@@ -672,9 +743,9 @@ func encodePageSelections(pageSnapshotID, locale string, draft, published []doma
 		Draft        []domain.Selection      `json:"draft"`
 		Published    []domain.Selection      `json:"published"`
 		LastMutation *domain.MutationReceipt `json:"last_mutation,omitempty"`
-	}{draft, published, receipt}, map[string]any{"record_type": "page-selections", "content_revision": 0, "page_snapshot_id": pageSnapshotID, "locale": locale})
+	}{draft, published, receipt}, map[string]any{"record_type": "page-selections", "content_revision": 0, "page_id": pageID, "locale": locale})
 }
-func decodePageSelections(pageSnapshotID, locale string, record recorddata.Record) ([]domain.Selection, []domain.Selection, *domain.MutationReceipt, error) {
+func decodePageSelections(pageID, locale string, record recorddata.Record) ([]domain.Selection, []domain.Selection, *domain.MutationReceipt, error) {
 	if record.PayloadVersion != domain.PayloadVersion {
 		return nil, nil, nil, domain.ErrUnavailable
 	}
@@ -689,10 +760,10 @@ func decodePageSelections(pageSnapshotID, locale string, record recorddata.Recor
 	var index struct {
 		RecordType      string `json:"record_type"`
 		ContentRevision int64  `json:"content_revision"`
-		PageSnapshotID  string `json:"page_snapshot_id"`
+		PageID          string `json:"page_id"`
 		Locale          string `json:"locale"`
 	}
-	if err := json.Unmarshal(record.IndexData, &index); err != nil || index.RecordType != "page-selections" || index.ContentRevision != 0 || index.PageSnapshotID != pageSnapshotID || index.Locale != locale {
+	if err := json.Unmarshal(record.IndexData, &index); err != nil || index.RecordType != "page-selections" || index.ContentRevision != 0 || index.PageID != pageID || index.Locale != locale {
 		return nil, nil, nil, domain.ErrUnavailable
 	}
 	return payload.Draft, payload.Published, payload.LastMutation, nil

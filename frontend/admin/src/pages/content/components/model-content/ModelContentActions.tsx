@@ -85,13 +85,13 @@ export function ModelContentActions({
   return <>
     <header className="flex min-w-0 flex-col gap-3 border-b border-border pb-3 lg:flex-row lg:items-center lg:justify-between">
       <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center lg:w-auto">
-        <span className="col-span-2 text-xs text-muted-foreground sm:col-auto">Снапшот</span>
+        {snapshots.length > 0 && <><span className="col-span-2 text-xs text-muted-foreground sm:col-auto">Снапшот</span>
         <div className="col-span-2 min-w-0 sm:w-64">
           <Select value={selectedSnapshotId} onValueChange={onSnapshotChange} disabled={saveState === "saving" || publishPending}>
             <SelectTrigger aria-label="Выбрать снапшот" className="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>{snapshots.map((snapshot) => <SelectItem key={snapshot.id} value={snapshot.id}>{displaySnapshot(snapshot)}</SelectItem>)}</SelectContent>
           </Select>
-        </div>
+        </div></>}
         <Button variant="outline" className="w-full sm:w-auto" disabled={saveState === "saving" || publishPending} onClick={onOpenHistory}><Clock3 />История</Button>
         <Button variant="outline" className="w-full sm:w-auto" loading={saveState === "saving"} disabled={!dirty || saveState === "saving" || publishPending || invalidCount > 0 || saveState === "conflict"} onClick={onSave}>
           {saveState === "saving" ? "Сохранение…" : "Сохранить"}

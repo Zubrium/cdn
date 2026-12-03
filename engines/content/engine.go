@@ -68,6 +68,9 @@ func New(dependencies Dependencies) (*Engine, error) {
 	if err != nil {
 		return nil, mapError(err)
 	}
+	if _, err := repo.ResetLegacySnapshotSelections(context.Background()); err != nil {
+		return nil, mapError(err)
+	}
 	service, err := contentapp.New(repo, dependencies.Files)
 	if err != nil {
 		return nil, mapError(err)
@@ -193,6 +196,22 @@ func (engine *Engine) SaveWorkspaceDraft(ctx context.Context, projection content
 	return toAPIWorkspace(workspace), nil
 }
 
+func (engine *Engine) SavePageSelections(ctx context.Context, projection contentapi.Projections, request contentapi.SavePageSelectionsRequest) (contentapi.Workspace, error) {
+	state, err := engine.authorize(ctx, recorddata.AccessLevelWrite)
+	if err != nil {
+		return contentapi.Workspace{}, err
+	}
+	schema, err := engine.resolveSchema(ctx, projection, request.SnapshotID, false)
+	if err != nil {
+		return contentapi.Workspace{}, err
+	}
+	workspace, err := engine.service.SavePageSelections(ctx, state.session, schema, request)
+	if err != nil {
+		return contentapi.Workspace{}, mapError(err)
+	}
+	return toAPIWorkspace(workspace), nil
+}
+
 func (engine *Engine) PublishWorkspace(ctx context.Context, projection contentapi.Projections, request contentapi.PublishWorkspaceRequest) (contentapi.Workspace, error) {
 	state, err := engine.authorize(ctx, recorddata.AccessLevelWrite)
 	if err != nil {
@@ -250,11 +269,15 @@ func (engine *Engine) RestoreHistory(ctx context.Context, projection contentapi.
 // ReadPublishedContent is an in-process projection for trusted runtime
 // composition. Anonymous HTTP delivery is owned by Router and its route table.
 func (engine *Engine) ReadPublishedContent(ctx context.Context, projection contentapi.Projections) (contentapi.PublishedContent, error) {
+	return engine.ReadPublishedContentAt(ctx, projection, 0)
+}
+
+func (engine *Engine) ReadPublishedContentAt(ctx context.Context, projection contentapi.Projections, revision int64) (contentapi.PublishedContent, error) {
 	schema, err := engine.resolveSchema(ctx, projection, projection.Page.PageSnapshotID, false)
 	if err != nil {
 		return contentapi.PublishedContent{}, err
 	}
-	content, err := engine.service.ReadPublishedContent(ctx, schema, projection.Page.PageSnapshotID)
+	content, err := engine.service.ReadPublishedContentAt(ctx, schema, projection.Page.PageSnapshotID, revision)
 	if err != nil {
 		return contentapi.PublishedContent{}, mapError(err)
 	}
@@ -300,10 +323,10 @@ func (engine *Engine) CopySnapshotContent(ctx context.Context, request contentap
 
 func (engine *Engine) resolveSchema(ctx context.Context, projections contentapi.Projections, pageSnapshotID string, allowProvisioning bool) (domain.Schema, error) {
 	page := projections.Page
-	if engine == nil || !domain.ValidID(pageSnapshotID) || !projections.VerifyScope(pageSnapshotID) {
+	if engine == nil || (pageSnapshotID != "" && !domain.ValidID(pageSnapshotID)) || !projections.VerifyScope(pageSnapshotID) {
 		return domain.Schema{}, contentapi.ErrInvalid
 	}
-	if page.State != "ready" && !(allowProvisioning && page.State == "provisioning") {
+	if pageSnapshotID != "" && page.State != "ready" && !(allowProvisioning && page.State == "provisioning") {
 		return domain.Schema{}, contentapi.ErrNotFound
 	}
 	locale, localeErr := domain.CanonicalLocale(projections.Locale)
@@ -345,7 +368,11 @@ func (engine *Engine) resolveSchema(ctx context.Context, projections contentapi.
 		}
 		placements[index] = domain.PlacementView{ID: placement.ID, PageID: placement.PageID, FeatureKey: placement.FeatureKey, FeatureName: placement.FeatureName, Version: placement.Version, Inputs: inputs}
 	}
-	return domain.Schema{State: page.State, PageSnapshotID: pageSnapshotID, Locale: locale, LocaleCatalogRevision: localeConfig.Revision,
+	state := page.State
+	if pageSnapshotID == "" {
+		state = "global"
+	}
+	return domain.Schema{State: state, PageSnapshotID: pageSnapshotID, PageID: page.PageID, Locale: locale, LocaleCatalogRevision: localeConfig.Revision,
 		ModelRevision: projections.ContentModel.ModelRevision, ModelDigest: projections.ContentModel.Digest,
 		PageRevision: page.Revision, PageDigest: page.Digest, DataModel: dataModel, Model: model, Placements: placements}, nil
 }
@@ -395,7 +422,7 @@ func toAPIRecords(records []domain.Record) []contentapi.Record {
 func toAPISelections(selections []domain.Selection) []contentapi.Selection {
 	result := make([]contentapi.Selection, len(selections))
 	for index, selection := range selections {
-		result[index] = contentapi.Selection{PlacementID: selection.PlacementID, InputKey: selection.InputKey, Mode: selection.Mode, RecordIDs: append([]string(nil), selection.RecordIDs...)}
+		result[index] = contentapi.Selection{PageID: selection.PageID, PlacementID: selection.PlacementID, InputKey: selection.InputKey, Mode: selection.Mode, RecordIDs: append([]string(nil), selection.RecordIDs...)}
 	}
 	return result
 }

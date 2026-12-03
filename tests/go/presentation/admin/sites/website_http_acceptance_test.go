@@ -14,6 +14,7 @@ import (
 type mediaContractAPI struct {
 	contracts.AdminWebsiteAPI
 	requests []contracts.AdminWebsiteCreateDerivativeRequest
+	builds   []contracts.AdminWebsiteBuildSnapshotRequest
 }
 
 func (api *mediaContractAPI) Authenticate(ctx context.Context, credential string) (context.Context, error) {
@@ -28,20 +29,59 @@ func (api *mediaContractAPI) CreateMediaDerivative(_ context.Context, request co
 	return contracts.AdminWebsiteMediaJob{ID: "media-job", SourceFileID: request.SourceFileID, State: "queued"}, nil
 }
 
+func (api *mediaContractAPI) BuildSnapshot(_ context.Context, request contracts.AdminWebsiteBuildSnapshotRequest) (contracts.AdminWebsiteBuildJob, error) {
+	api.builds = append(api.builds, request)
+	return contracts.AdminWebsiteBuildJob{ID: "c73fd73d-8c93-4926-9f27-2f73fcfe2047", SnapshotID: request.SnapshotID, RouteID: request.RouteID, RouteRevision: 7}, nil
+}
+
+func TestWebsiteBuildHTTPUsesRegisteredRouteAndRejectsCallerPath(t *testing.T) {
+	api := &mediaContractAPI{}
+	handler, err := NewHandler(api, Config{
+		MaxJSONBytes: 4096, DefaultPageSize: 20, MaxPageSize: 100,
+		AllowedOrigins: []string{"https://admin.example.test"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const body = `{"snapshot_id":"a53fd73d-8c93-4926-9f27-2f73fcfe2047","expected_snapshot_revision":3,"route_id":"b63fd73d-8c93-4926-9f27-2f73fcfe2047","locale":"en-US"}`
+	request := func(payload string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/builds", strings.NewReader(payload))
+		req.Header.Set("Authorization", "Bearer fixture-website-credential")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "fixture-build-idempotency-key")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		return response
+	}
+
+	valid := request(body)
+	if valid.Code != http.StatusAccepted || len(api.builds) != 1 || api.builds[0].RouteID != "b63fd73d-8c93-4926-9f27-2f73fcfe2047" {
+		t.Fatalf("registered route request: status=%d builds=%+v body=%s", valid.Code, api.builds, valid.Body.String())
+	}
+
+	spoofed := strings.TrimSuffix(body, "}") + `,"route_path":"/caller-selected"}`
+	invalid := request(spoofed)
+	if invalid.Code != http.StatusBadRequest || len(api.builds) != 1 {
+		t.Fatalf("caller-selected path was accepted: status=%d builds=%+v body=%s", invalid.Code, api.builds, invalid.Body.String())
+	}
+}
+
 func TestWebsiteAdminHTTPAcceptanceWEB017(t *testing.T) {
 	const snapshotID = "a53fd73d-8c93-4926-9f27-2f73fcfe2047"
 	const sourceID = "f0cb48a1-295d-44b0-8da0-89b92e5aead0"
 	const idempotencyKey = "fixture-media-idempotency-key"
 
 	for _, tc := range []struct {
-		name string
-		kind string
-		want int
+		name  string
+		kind  string
+		scope string
+		want  int
 	}{
-		{"arguments", "arguments", http.StatusAccepted},
-		{"data inputs", "dataInputs", http.StatusAccepted},
-		{"missing schema kind", "", http.StatusBadRequest},
-		{"unknown schema kind", "content", http.StatusBadRequest},
+		{"saved placement arguments", "arguments", "saved", http.StatusAccepted},
+		{"saved placement data inputs", "dataInputs", "saved", http.StatusAccepted},
+		{"unsaved catalog arguments", "arguments", "catalog", http.StatusAccepted},
+		{"missing schema kind", "", "saved", http.StatusBadRequest},
+		{"unknown schema kind", "content", "saved", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := &mediaContractAPI{}
@@ -52,8 +92,11 @@ func TestWebsiteAdminHTTPAcceptanceWEB017(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			body := map[string]string{
-				"snapshot_id": snapshotID, "placement_id": "hero", "field_path": "/image", "source_file_id": sourceID,
+			body := map[string]string{"field_path": "/image", "source_file_id": sourceID}
+			if tc.scope == "saved" {
+				body["snapshot_id"], body["placement_id"] = snapshotID, "hero"
+			} else {
+				body["feature_key"], body["feature_version"] = "hero", "1.2.3"
 			}
 			if tc.kind != "" {
 				body["schema_kind"] = tc.kind
@@ -78,8 +121,13 @@ func TestWebsiteAdminHTTPAcceptanceWEB017(t *testing.T) {
 				return
 			}
 			want := contracts.AdminWebsiteCreateDerivativeRequest{
-				SnapshotID: snapshotID, PlacementID: "hero", SchemaKind: tc.kind,
+				SchemaKind: tc.kind,
 				FieldPath: "/image", SourceFileID: sourceID, IdempotencyKey: idempotencyKey,
+			}
+			if tc.scope == "saved" {
+				want.SnapshotID, want.PlacementID = snapshotID, "hero"
+			} else {
+				want.FeatureKey, want.FeatureVersion = "hero", "1.2.3"
 			}
 			if len(api.requests) != 1 || api.requests[0] != want {
 				t.Fatalf("requests = %+v, want [%+v]", api.requests, want)

@@ -101,7 +101,7 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 		return result
 	}
 
-	t.Run("multi_instance_registration_and_renewal", func(t *testing.T) {
+	t.Run("CC-011", func(t *testing.T) {
 		fingerprint := strings.Repeat("a", 64)
 		first := uuid.New()
 		epoch, err := RegisterCoordinatorInstance(ctx, pool, first, fingerprint, time.Minute, time.Hour)
@@ -140,7 +140,7 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("concurrent_claims_single_winner", func(t *testing.T) {
+	t.Run("CC-012", func(t *testing.T) {
 		owner, epoch := register(t)
 		workflow := startWorkflow(t, owner, epoch, "claim-race", `{"input":"race"}`)
 		defer cancelWorkflow(owner, epoch, workflow.ID)
@@ -178,7 +178,7 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("parent_default_and_sibling_refs", func(t *testing.T) {
+	t.Run("CC-007", func(t *testing.T) {
 		owner, epoch := register(t)
 		workflow := startWorkflow(t, owner, epoch, "parent-refs", `{"input":"refs"}`)
 		defer cancelWorkflow(owner, epoch, workflow.ID)
@@ -210,7 +210,7 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("cycle_and_limits_roll_back", func(t *testing.T) {
+	t.Run("CC-008", func(t *testing.T) {
 		owner, epoch := register(t)
 		workflow := startWorkflow(t, owner, epoch, "cycle", `{"input":"cycle"}`)
 		defer cancelWorkflow(owner, epoch, workflow.ID)
@@ -245,7 +245,7 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("commit_outage_rolls_back", func(t *testing.T) {
+	t.Run("CC-009", func(t *testing.T) {
 		owner, epoch := register(t)
 		workflow := startWorkflow(t, owner, epoch, "commit-outage", `{"input":"outage"}`)
 		defer cancelWorkflow(owner, epoch, workflow.ID)
@@ -285,7 +285,7 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("join_barrier_with_failed_dependency", func(t *testing.T) {
+	t.Run("CC-010", func(t *testing.T) {
 		owner, epoch := register(t)
 		workflow := startWorkflow(t, owner, epoch, "join-failure", `{"input":"join"}`)
 		defer cancelWorkflow(owner, epoch, workflow.ID)
@@ -333,7 +333,7 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("retry_rejects_join_task", func(t *testing.T) {
+	t.Run("CC-013", func(t *testing.T) {
 		owner, epoch := register(t)
 		workflow := startWorkflow(t, owner, epoch, "retry-scope", `{"input":"retry"}`)
 		defer cancelWorkflow(owner, epoch, workflow.ID)
@@ -370,7 +370,7 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("canceled_context_store_outages", func(t *testing.T) {
+	t.Run("CC-031", func(t *testing.T) {
 		owner, epoch := register(t)
 		workflow := startWorkflow(t, owner, epoch, "store-outage", `{"input":"outage"}`)
 		defer cancelWorkflow(owner, epoch, workflow.ID)

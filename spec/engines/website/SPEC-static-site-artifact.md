@@ -1,8 +1,8 @@
 # Static Page Artifact v1 — нейтральный формат сборки
 
-> **Target:** Website page snapshot производит один prerendered HTML document и его immutable assets. Snapshot и artifact не содержат публичный URL; Router route указывает на manifest ID готового артефакта. Coordinator/Presentation переключает route после успешной проверки, не вызывая Router из Website.
+> **Target:** Для каждой пары `(Router route, locale)` Website production build производит отдельный prerendered HTML document и его immutable assets на основе route path из trusted Router projection. Snapshot, build artifact manifest и assets не содержат публичный URL или route ID; Router route указывает на manifest ID готового артефакта. Один snapshot, назначенный нескольким paths, не разделяет их build identity или артефакты. Coordinator/Presentation переключает route после успешной проверки, не вызывая Router из Website.
 
-Статус: целевой engine-neutral контракт для одной страницы. Он позволяет Website передать завершённую страницу независимому Router без вызова Router из Website. Router знает только manifest `static-page-artifact/v1` и Core file IDs; он не интерпретирует page snapshots, feature manifests, dependencies или Content.
+Статус: целевой engine-neutral контракт для одной route/locale страницы. Build identity включает trusted canonical path и revision Router route, но этот контекст остаётся вне manifest. Он позволяет Website передать завершённую страницу независимому Router без вызова Router из Website. Router знает только manifest `static-page-artifact/v1` и Core file IDs; он не интерпретирует page snapshots, feature manifests, dependencies или Content.
 
 Основной сценарий и сборка описаны в [SPEC-website-engine.md](SPEC-website-engine.md); назначение публичного route — в [SPEC-router-engine.md](../router/SPEC-router-engine.md).
 
@@ -36,7 +36,7 @@ flowchart LR
     Assets --> Manifest
     Manifest --> Admin
     Admin -->|explicit route target file_id| Settings
-    Browser -->|configured host/path| Delivery
+    Browser -->|configured path| Delivery
     Delivery -->|resolve relative path to file_id| Manifest
     Delivery --> Core
     Core --> HTML
@@ -88,7 +88,7 @@ Router route имеет собственный точный path и binding на
 
 ## 4. Построение, проверка и жизненный цикл
 
-Website создаёт страницы и ресурсы как Core files, собирает manifest последним, проверяет все ссылки и получает immutable Core file ID manifest. В build record сохраняются digest входов, manifest ID и результат проверки. Manifest artifact не может быть активирован, пока:
+Website создаёт страницы и ресурсы как Core files, собирает manifest последним, проверяет все ссылки и получает immutable Core file ID manifest. Runtime, hydration module и CSS темы получают `cache_class: immutable` только если их URL содержит полный проверенный SHA-256 файла. Остальные ресурсы production-артефакта выдаются с `no-store`. В build record сохраняются digest входов, manifest ID и результат проверки. Manifest artifact не может быть активирован, пока:
 
 1. `document` и все asset file IDs существуют и читаются Website build identity;
 2. asset paths каноничны и уникальны;
@@ -101,6 +101,14 @@ Website создаёт страницы и ресурсы как Core files, с�
 Проверка Router не создаёт зависимости на Website. Из artifact manifest нельзя получить Website snapshot ID и по нему запросить дополнительные данные.
 
 Artifact ID — Core file ID manifest. Успешное создание artifact не активирует публичный доступ. Клиент задаёт/обновляет Router binding отдельным вызовом. Смена route не удаляет старый artifact и его файлы. Очистку завершённых неиспользуемых сборок выполняет Website согласно своему сроку хранения и собственным ссылкам; Core не поддерживает глобальный reference registry.
+
+### Восстановление queued build после рестарта
+
+Build record и полный immutable plan должны быть сохранены через scoped Core capability до первого вызова Coordinator. В full-профиле с включённым prerender Website во время final activation, после запуска Coordinator, постранично читает все свои build records со `state=queued`. Этот профильный capability включается только при выборе Core, Website, Content, Router и `worker.prerender`; частичная композиция не регистрирует build operation и не запускает recovery hook. Recovery не требует HTTP-повтора, пользовательской сессии, текущего Content/Router projection или повторного разрешения feature inputs.
+
+Для каждого queued job Website проверяет, что исходный snapshot существует, имеет `state=ready`, содержит payload и совпадает с закреплёнными revision и digest. При отсутствии snapshot job переходит в `failed` с `snapshot_missing`; при другом состоянии — с `snapshot_not_ready`; при изменении revision или digest — с `snapshot_changed`. В этих случаях Coordinator не вызывается, а запись сохраняется для диагностики.
+
+Для валидного snapshot Website запускает только сохранённый plan с неизменным Coordinator idempotency key `build/<build_id>`, затем фиксирует workflow и root task IDs через CAS. Повтор после потерянного ответа и конкурентный replay используют тот же ключ и байты payload, поэтому Coordinator возвращает тот же workflow; CAS-конфликт перечитывает текущую build запись и не перезаписывает продвинувшееся состояние. Временная ошибка Core или Coordinator оставляет job в `queued` и прерывает final activation, поэтому приложение не объявляет готовность с необработанной очередью. Размер страниц ограничен Core `MaxPageSize`; скрытого лимита количества queued jobs нет. Профили без включённого prerender этот recovery hook не запускают.
 
 ## 5. Выдача
 

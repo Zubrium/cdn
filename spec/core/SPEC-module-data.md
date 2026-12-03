@@ -1,6 +1,6 @@
 # Единое JSON-хранилище данных движков
 
-Статус: contract JSON engine records. Целевая физическая таблица — `engine_data.records`; [SPEC-core-architecture.md](SPEC-core-architecture.md) задаёт её схему и границы Core. Go API пока сохраняет имя `ModuleData` из исторического контракта. В документе `module_id` означает scoped capability ID, а физическая колонка новой таблицы называется `engine_id`.
+Контракт JSON engine records. Физическая таблица — `engine_data.records`; [SPEC-core-architecture.md](SPEC-core-architecture.md) задаёт её схему и границы Core. Go API использует имя `ModuleData`; в этом документе `module_id` означает scoped capability ID, а физическая колонка называется `engine_id`.
 
 ## Владение и границы
 

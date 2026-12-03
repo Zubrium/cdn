@@ -135,6 +135,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/File' }
+        '404':
+          description: The upload is missing or the current actor no longer has write access to its groups.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /api/files/objects/{id}:
     parameters:

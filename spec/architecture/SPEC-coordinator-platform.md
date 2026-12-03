@@ -1,6 +1,6 @@
 # Core Coordinator и composition платформы
 
-Статус: согласованный целевой контракт; реализация ещё не соответствует ему полностью. Core остаётся независимым от классификации engines, workers и Presentation. Полноту подтверждают только текущие evidence в [QA_REPORT.md](../../docs/QA_REPORT.md) и [ACCEPTANCE-MATRIX.md](../../tests/ACCEPTANCE-MATRIX.md).
+Core remains independent of engine, worker, and Presentation classifications. Current implementation evidence and open acceptance are tracked in [QA_REPORT.md](../../docs/QA_REPORT.md), [ACCEPTANCE-MATRIX.md](../../tests/ACCEPTANCE-MATRIX.md), and [TODO](../../docs/TODO-admin-snapshots-content-files.md).
 
 ## Границы и термины
 

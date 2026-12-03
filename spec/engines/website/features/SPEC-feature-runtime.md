@@ -18,7 +18,12 @@ export type FeatureContext = Readonly<{
     collectionEndpoint?: string;
     detailLink?: Readonly<{ routeId: string; field: string; pathTemplate: string }>;
     sdk: FeatureSDK;
+    media: MediaSDK;
     signal: AbortSignal;
+}>;
+
+export type MediaSDK = Readonly<{
+    variant(primaryUrl: string, name: string): string | undefined;
 }>;
 
 export type FeatureModule = {
@@ -33,7 +38,9 @@ export type FeatureModule = {
 
 На одном root выполняется не более одной lifecycle-операции одновременно. При новом `update` runtime отменяет signal прежнего контекста, ждёт завершения текущей операции и применяет только самый новый ожидающий context. Замена placement отменяет текущий context, ожидает текущую операцию в пределах настроенного lifecycle timeout, вызывает `dispose` и только затем удаляет root. Ошибка или timeout одного placement не блокирует соседние. Feature прекращает работу по отменённому signal и не мутирует root после завершения операции.
 
-Context содержит только публичные проекции выбранной страницы и system-wide published Content, плюс scoped SDK; в нём нет секретов, credentials, приватных Core file data, произвольных callbacks или выбора engine/module namespace. Страница не задаёт route: runtime получает текущие `path` и `params` от Router как request projection.
+Context содержит только публичные проекции выбранной страницы и system-wide published Content, плюс scoped SDK; в нём нет секретов, credentials, приватных Core file data, произвольных callbacks или выбора engine/module namespace. Страница не задаёт route: runtime получает текущие `path` и `params` от Router как request projection. Для prerender Composition закрепляет зарегистрированный `route_id`, его canonical path и route revision; path нельзя передать из feature arguments или Admin body. Каждый route prerender-ится отдельно, хотя path не входит в page snapshot или artifact manifest.
+
+Поля `x-media` в arguments и `dataInputs` хранят в Admin/Content исходный Core file ID. Перед render Website заменяет его на публичный URL главного подготовленного варианта: для `raster-image` это первая rendition в порядке manifest, для `video` — `video`, для `image` и `file` — `original`. Один и тот же URL остаётся строковым значением поля. Для остальных объявленных вариантов placement получает только scoped `context.media.variant(primaryUrl, name)`, который синхронно возвращает URL того же media-поля либо `undefined`, если URL или имя не принадлежат placement. SDK не читает сеть, не возвращает Core IDs и не позволяет обращаться к вариантам соседних placements. Browser hydration и server prerender получают одинаковые значения и таблицу вариантов. Для нового unsaved placement подготовка адресуется точными `feature_key` и `feature_version` из ready-каталога; для сохранённого placement — snapshot и placement ID. Запрос всегда указывает `schema_kind` со значением arguments или dataInputs.
 
 Единый аргумент-маршрут для контента, форм и внешних бэкендов объявляется в manifest как обычный строковый аргумент с `format: "route"`; backend-валидация форматов аргументов не отвергает это значение. Admin разрешает выбранный маршрут в итоговую строку до публикации snapshot, а runtime получает только эту строку: объект binding во внешний контракт фичи не передаётся.
 
@@ -47,9 +54,9 @@ Feature manifest объявляет сетевые возможности: то�
 
 В manifest, аргументах и опубликованном Content запрещены secrets и credentials. Внешний вызов выполняется напрямую из браузера, зависит от CORS backend и не проходит через Website. Публичный runtime и prerender worker никогда не получают credentials. `context.signal` распространяется на запросы placement и вызванные им provider methods; отменённый запрос не должен менять DOM/state или блокировать соседние placements. При невалидном ответе feature показывает контролируемое состояние; внешний ответ не сохраняется как редакционный Content.
 
-Prerender worker не имеет внешней сети и не выполняет browser-only API requests. Его HTML и cache identity не зависят от ответов, получаемых только после browser hydration. Значения Content для начальной серверной разметки учитываются обычными model/content revisions. Включение внешнего API-ответа в prerender требует отдельного target-контракта.
+Prerender worker не имеет внешней сети и не выполняет browser-only API requests. Его HTML и cache identity не зависят от ответов, получаемых только после browser hydration. Значения Content для начальной серверной разметки учитываются обычными model/content revisions. Включение внешнего API-ответа в prerender не поддерживается этим ABI и потребует отдельного согласованного target-контракта.
 
-Design tokens — часть feature-provider manifest, namespaced по `feature_id`; только provider объявляет token schema и value. Consumers и Admin не переопределяют их. Общей базовой дизайн-системы, системных tokens и пользовательских overrides нет.
+Фича объявляет виды и значения по умолчанию design tokens в закреплённом manifest. Тема снапшота задаёт типизированные значения или ссылки на базовые токены того же вида. Website компилирует итоговые CSS custom properties `--feature-<featureKey>-<key>` в артефакт по [контракту темы](../SPEC-design-tokens.md). Значения общие для всех placements закреплённой фичи и не передаются отдельными полями `FeatureContext`.
 
 System-wide `dataModel` and records are shared across the single logical system; translated Content records are separate locale-specific records linked by `translation_id`. Page snapshots contain placements and typed bindings to that model. Prerender receives the selected locale, locale-catalog revision, immutable trusted projections and includes all revisions/digests in build identity. A publication rebuilds only affected locale targets according to [SPEC-website-engine.md](../SPEC-website-engine.md) and [SPEC-router-engine.md](../../router/SPEC-router-engine.md).
 
@@ -57,13 +64,14 @@ System-wide `dataModel` and records are shared across the single logical system;
 
 A media field declares `x-media` in its pinned feature manifest, in either the arguments schema or `dataInputs`. Supported profiles are `accept: image | raster-image | video | file`; optional `renditions` are allowed only for `raster-image`, with unique names, bounded positive `width`/`height` and `fit: contain | cover`. A `video` profile instead declares bounded `maxWidth`/`maxHeight` and a `poster` rendition. Unknown properties, invalid combinations and unbounded rendition counts are rejected before the feature version becomes ready. Profiles contain no command, executable, path, URL, filter expression or resource limit.
 
-The editor submits the original Core file ID, manifest-bound placement/field identity and required `schema_kind` (`arguments` or `dataInputs`); Website resolves the profile from that area of the snapshot's exact feature version and rejects client-supplied profile overrides. The editor waits until every declared output is ready before replacing the field's previous value. On processing error or cancellation the previous value remains unchanged. The original file remains the stored Content value and is never replaced by a derivative; prerender resolves only outputs matching canonical profile digest and processor version. Derivatives are immutable Core files in the original's FileSet memberships and inherit its current access groups; membership never grants access. See [SPEC-workers.md](../../../workers/SPEC-workers.md) for worker retry and resource-isolation guarantees.
+The editor submits the original Core file ID, manifest-bound placement/field identity and required `schema_kind` (`arguments` or `dataInputs`); Website resolves the profile from that area of the snapshot's exact feature version and rejects client-supplied profile overrides. `field_path` is an RFC 6901 JSON Pointer: each segment encodes `~` as `~0` and `/` as `~1`, and malformed escape sequences are rejected. For `arguments`, decoded segments address the argument schema; the literal `items` segment traverses an array schema. For `dataInputs`, the first decoded segment selects the exact input key and the remaining decoded segments must equal the declared field path. The input key is escaped as one pointer segment, while the declared field path retains its own pointer segmentation; implementations must compare decoded segments rather than split or rebuild an unescaped string. The editor waits until every declared output is ready before replacing the field's previous value. On processing error or cancellation the previous value remains unchanged. The original file remains the stored Content value and is never replaced by a derivative; prerender resolves only outputs matching canonical profile digest and processor version. Derivatives are immutable Core files in the original's FileSet memberships and inherit its current access groups; membership never grants access. See [SPEC-workers.md](../../../workers/SPEC-workers.md) for worker retry and resource-isolation guarantees.
 
 ZIP проверяются на build/export boundary. Импортёр не угадывает и не подменяет ABI. Website build создаёт HTML для initial paint; browser runtime вызывает `hydrate` поверх готовой разметки. UI-kit — обычная feature-provider, используемая через публичный runtime API и dependency lock; Admin fallback остаётся отдельной встроенной возможностью и не участвует в provider rollout страниц.
 
 ## Проверяемые требования
 
 - Проверить, что неизвестные ABI и некорректные/неполные lifecycle exports отклоняются до импорта сборки.
+- Проверить media resolution с обязательным `schema_kind` для arguments/dataInputs, включая ключи и имена полей с `/` и `~`, декодирование RFC 6901 и отказ при ошибочном escaping или несовпадающей сегментации.
 - Проверить `render` и `hydrate` на initial paint, сериализацию публичного context и изоляцию ошибок одного placement.
 - Проверить конкурентные `update`, cancellation, timeout, dispose и замену placement без мутации DOM после отмены.
 - Проверить фиксирование dependency version/digest/API version и отказ на циклах, неразрешённых диапазонах и конфликтующих provider versions.

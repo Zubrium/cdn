@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,7 +50,7 @@ func TestSessionTokenIsRetainedOnlyAsDataBusAuthorizationSubject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := service.ListRoutes(ctx, "", "", 0); err != nil {
+	if _, _, err := service.ListRoutes(ctx, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	want := contracts.AuthorizationSubject{SessionToken: "opaque-token"}
@@ -88,7 +89,7 @@ func (repository *fakeRouteRepository) Create(_ context.Context, route model.Rou
 		return saved, nil
 	}
 	for _, current := range repository.items {
-		if current.Host == route.Host && current.Path == route.Path {
+		if current.Path == route.Path {
 			return model.Route{}, repository.ErrConflict()
 		}
 	}
@@ -103,10 +104,10 @@ func (repo *fakeRouteRepository) GetByID(_ context.Context, id string) (model.Ro
 	}
 	return route, nil
 }
-func (repo *fakeRouteRepository) List(_ context.Context, host, cursor string, limit int) ([]model.Route, string, error) {
+func (repo *fakeRouteRepository) List(_ context.Context, cursor string, limit int) ([]model.Route, string, error) {
 	ids := make([]string, 0, len(repo.items))
-	for id, route := range repo.items {
-		if (host == "" || route.Host == host) && id > cursor {
+	for id := range repo.items {
+		if id > cursor {
 			ids = append(ids, id)
 		}
 	}
@@ -122,10 +123,10 @@ func (repo *fakeRouteRepository) List(_ context.Context, host, cursor string, li
 	}
 	return items, next, nil
 }
-func (repo *fakeRouteRepository) FindMatch(_ context.Context, host, path string) (model.Route, error) {
+func (repo *fakeRouteRepository) FindMatch(_ context.Context, path string) (model.Route, error) {
 	var best model.Route
 	for _, route := range repo.items {
-		if route.Host != host || !model.PathMatches(route.Path, path, route.Match) {
+		if !model.PathMatches(route.Path, path, route.Match) {
 			continue
 		}
 		if best.ID == "" || route.Match == model.MatchExact || (best.Match != model.MatchExact && len(route.Path) > len(best.Path)) {
@@ -182,6 +183,19 @@ func (repo *fakeRouteRepository) Delete(_ context.Context, id string, revision i
 	delete(repo.items, id)
 	return nil
 }
+func (repo *fakeRouteRepository) PreviewRouteCleanup(context.Context) (repository.RouteCleanupPreview, error) {
+	return repository.RouteCleanupPreview{Token: strings.Repeat("a", 64), RouteCount: len(repo.items),
+		IdempotencyReceiptCount: len(repo.idempotency), MaxAtomicRecords: 10}, nil
+}
+func (repo *fakeRouteRepository) ClearRouteData(_ context.Context, token string) (repository.RouteCleanupResult, error) {
+	if token != strings.Repeat("a", 64) {
+		return repository.RouteCleanupResult{}, repository.ErrConflict
+	}
+	result := repository.RouteCleanupResult{RouteCount: len(repo.items), IdempotencyReceiptCount: len(repo.idempotency), Complete: true}
+	repo.items = make(map[string]model.Route)
+	repo.idempotency = make(map[string]struct{ fingerprint, routeID string })
+	return result, nil
+}
 func (*fakeRouteRepository) ErrConflict() error { return repository.ErrConflict }
 func (*fakeRouteRepository) ErrNotFound() error { return repository.ErrNotFound }
 
@@ -208,10 +222,10 @@ func uploadTarget() model.Target {
 
 func TestGroupLevelOneReadsButCannotChangeRoutes(t *testing.T) {
 	service, _, authorizer, ctx := newTestService(t, contracts.AccessLevelRead, fakeTargetValidator{})
-	if _, _, err := service.ListRoutes(ctx, "", "", 0); err != nil {
+	if _, _, err := service.ListRoutes(ctx, "", 0); err != nil {
 		t.Fatalf("read at level 1 failed: %v", err)
 	}
-	_, err := service.CreateRoute(ctx, CreateRouteInput{Host: "example.com", Path: "/upload", Match: model.MatchExact, Target: uploadTarget(), IdempotencyKey: "router-route-create-001"})
+	_, err := service.CreateRoute(ctx, CreateRouteInput{Path: "/upload", Match: model.MatchExact, Target: uploadTarget(), IdempotencyKey: "router-route-create-001"})
 	if !errors.Is(err, ErrForbidden) {
 		t.Fatalf("write at level 1 = %v, want forbidden", err)
 	}
@@ -223,15 +237,43 @@ func TestGroupLevelOneReadsButCannotChangeRoutes(t *testing.T) {
 	}
 }
 
+func TestRouteCleanupRequiresWriteAccessAndExactConfirmation(t *testing.T) {
+	reader, _, _, readerContext := newTestService(t, contracts.AccessLevelRead, fakeTargetValidator{})
+	if _, err := reader.PreviewRouteCleanup(readerContext); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("read-only cleanup preview = %v, want forbidden", err)
+	}
+	service, repo, authorizer, ctx := newTestService(t, contracts.AccessLevelWrite, fakeTargetValidator{})
+	preview, err := service.PreviewRouteCleanup(ctx)
+	if err != nil || preview.Token != strings.Repeat("a", 64) || preview.CanClear {
+		t.Fatalf("cleanup preview = %+v, %v", preview, err)
+	}
+	if _, err := service.ClearRoutes(ctx, contracts.RouteCleanupRequest{ExpectedInventory: preview.Token, Confirmation: "clear"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("inexact confirmation = %v, want invalid", err)
+	}
+	if len(repo.items) != 0 || len(repo.idempotency) != 0 {
+		t.Fatal("invalid confirmation changed route data")
+	}
+	result, err := service.ClearRoutes(ctx, contracts.RouteCleanupRequest{
+		ExpectedInventory: preview.Token, Confirmation: contracts.RouteCleanupConfirmationPhrase,
+	})
+	if err != nil || result.RouteCount != 0 || result.IdempotencyReceiptCount != 0 || !result.Complete {
+		t.Fatalf("confirmed empty cleanup = %+v, %v", result, err)
+	}
+	if len(authorizer.levels) != 3 || authorizer.levels[0] != contracts.AccessLevelWrite ||
+		authorizer.levels[1] != contracts.AccessLevelWrite || authorizer.levels[2] != contracts.AccessLevelWrite {
+		t.Fatalf("cleanup access checks = %v", authorizer.levels)
+	}
+}
+
 func TestCreateNormalizesRouteAndIdempotentlyReplaysRequest(t *testing.T) {
 	service, repo, _, ctx := newTestService(t, contracts.AccessLevelWrite, fakeTargetValidator{})
-	input := CreateRouteInput{Host: "EXAMPLE.COM.", Path: "/uploads/a%20b", Match: model.MatchExact,
+	input := CreateRouteInput{Path: "/uploads/a%20b", Match: model.MatchExact,
 		Target: uploadTarget(), IdempotencyKey: "router-route-create-002"}
 	first, err := service.CreateRoute(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Host != "example.com" || first.Path != "/uploads/a%20b" || first.Revision != 1 {
+	if first.Path != "/uploads/a%20b" || first.Revision != 1 {
 		t.Fatalf("route was not normalized: %+v", first)
 	}
 	replayed, err := service.CreateRoute(ctx, input)
@@ -247,7 +289,7 @@ func TestCreateNormalizesRouteAndIdempotentlyReplaysRequest(t *testing.T) {
 
 func TestCreateRejectsTraversalAndUnavailableTarget(t *testing.T) {
 	service, repo, _, ctx := newTestService(t, contracts.AccessLevelWrite, fakeTargetValidator{})
-	base := CreateRouteInput{Host: "example.com", Path: "/safe", Match: model.MatchExact, Target: uploadTarget(), IdempotencyKey: "router-route-create-003"}
+	base := CreateRouteInput{Path: "/safe", Match: model.MatchExact, Target: uploadTarget(), IdempotencyKey: "router-route-create-003"}
 	for name, input := range map[string]CreateRouteInput{
 		"traversal":             func() CreateRouteInput { value := base; value.Path = "/assets/%2e%2e/private"; return value }(),
 		"short idempotency key": func() CreateRouteInput { value := base; value.IdempotencyKey = "short"; return value }(),
@@ -267,7 +309,7 @@ func TestCreateRejectsTraversalAndUnavailableTarget(t *testing.T) {
 
 func TestReplaceAndDeleteRequireCurrentRevision(t *testing.T) {
 	service, _, _, ctx := newTestService(t, contracts.AccessLevelWrite, fakeTargetValidator{})
-	created, err := service.CreateRoute(ctx, CreateRouteInput{Host: "example.com", Path: "/upload", Match: model.MatchExact,
+	created, err := service.CreateRoute(ctx, CreateRouteInput{Path: "/upload", Match: model.MatchExact,
 		Target: uploadTarget(), IdempotencyKey: "router-route-create-004"})
 	if err != nil {
 		t.Fatal(err)
@@ -287,7 +329,7 @@ func TestReplaceAndDeleteRequireCurrentRevision(t *testing.T) {
 	}
 }
 
-func TestPublicResolutionNormalizesRequestAndSeparatesHosts(t *testing.T) {
+func TestPublicResolutionUsesGlobalPathAndMatchingPrecedence(t *testing.T) {
 	service, _, _, ctx := newTestService(t, contracts.AccessLevelWrite, fakeTargetValidator{})
 	baseTarget, err := model.NewStaticArtifactTarget("en-US", []model.LocaleArtifactTarget{
 		{Locale: "en-US", ArtifactManifestFileID: "01938f7a-68af-7c10-a51d-78b6ca125301", Revision: 1},
@@ -295,46 +337,42 @@ func TestPublicResolutionNormalizesRequestAndSeparatesHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := service.CreateRoute(ctx, CreateRouteInput{Host: "example.com", Path: "/assets", Match: model.MatchPrefix,
+	base, err := service.CreateRoute(ctx, CreateRouteInput{Path: "/assets", Match: model.MatchPrefix,
 		Target: baseTarget, IdempotencyKey: "router-route-resolve-001"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	deep, err := service.CreateRoute(ctx, CreateRouteInput{Host: "example.com", Path: "/assets/icons/", Match: model.MatchPrefix,
+	deep, err := service.CreateRoute(ctx, CreateRouteInput{Path: "/assets/icons/", Match: model.MatchPrefix,
 		Target: baseTarget, IdempotencyKey: "router-route-resolve-002"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fileTarget := model.Target{Kind: model.TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125399", Disposition: model.DispositionInline}
-	exact, err := service.CreateRoute(ctx, CreateRouteInput{Host: "example.com", Path: "/assets/icons/logo.svg", Match: model.MatchExact,
+	exact, err := service.CreateRoute(ctx, CreateRouteInput{Path: "/assets/icons/logo.svg", Match: model.MatchExact,
 		Target: fileTarget, IdempotencyKey: "router-route-resolve-003"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := service.CreateRoute(ctx, CreateRouteInput{Host: "other.example", Path: "/assets/icons/logo.svg", Match: model.MatchExact,
-		Target: fileTarget, IdempotencyKey: "router-route-resolve-004"})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := service.CreateRoute(ctx, CreateRouteInput{Path: "/assets/icons/logo.svg", Match: model.MatchExact,
+		Target: fileTarget, IdempotencyKey: "router-route-resolve-004"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate global path = %v, want conflict", err)
 	}
-	if matched, err := service.ResolveRoute(context.Background(), "other.example", "/assets/icons/logo.svg"); err != nil || matched.ID != other.ID {
-		t.Fatalf("other host mapping = %+v, %v; want %q", matched, err, other.ID)
-	}
-	got, err := service.ResolveRoute(context.Background(), "EXAMPLE.COM:443", "/assets/icons/logo.svg")
+	got, err := service.ResolveRoute(context.Background(), "/assets/icons/logo.svg")
 	if err != nil || got.ID != exact.ID {
 		t.Fatalf("exact public mapping = %+v, %v; want %q", got, err, exact.ID)
 	}
-	got, err = service.ResolveRoute(context.Background(), "example.com", "/assets/icons/other.svg")
+	got, err = service.ResolveRoute(context.Background(), "/assets/icons/other.svg")
 	if err != nil || got.ID != deep.ID {
 		t.Fatalf("longest public prefix = %+v, %v; want %q", got, err, deep.ID)
 	}
-	got, err = service.ResolveRoute(context.Background(), "example.com", "/assets/other.svg")
+	got, err = service.ResolveRoute(context.Background(), "/assets/other.svg")
 	if err != nil || got.ID != base.ID {
 		t.Fatalf("base public prefix = %+v, %v; want %q", got, err, base.ID)
 	}
-	if _, err := service.ResolveRoute(context.Background(), "example.com", "/assets-old/other.svg"); !errors.Is(err, ErrNotFound) {
+	if _, err := service.ResolveRoute(context.Background(), "/assets-old/other.svg"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("partial-segment path = %v, want not found", err)
 	}
-	if _, err := service.ResolveRoute(context.Background(), "example.com", "/invalid//path"); !errors.Is(err, ErrNotFound) {
+	if _, err := service.ResolveRoute(context.Background(), "/invalid//path"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ambiguous path = %v, want not found", err)
 	}
 }

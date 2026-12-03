@@ -95,6 +95,45 @@ func TestFixtureReadsRequireCurrentDirectGroupAccess(t *testing.T) {
 	}
 }
 
+func TestSnapshotDesignSystemFixtureRequiresWriteAccessAndReturnsV2Theme(t *testing.T) {
+	configured := configuredGroups()
+	configured["features"] = core.AccessLevelWrite
+	fixtures, err := New(fakeCore{access: configured}, Config{ConfiguredGroups: configured})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := fixtures.Website.Authenticate(context.Background(), "valid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := fixtures.Website.GetSnapshotDesignSystem(ctx, syntheticSnapshotID)
+	if err != nil {
+		t.Fatalf("get synthetic snapshot design system: %v", err)
+	}
+	if result.Snapshot.ID != syntheticSnapshotID || result.DesignSystem.FormatVersion != 2 ||
+		result.DesignSystem.Groups == nil || result.DesignSystem.BaseTokens == nil ||
+		result.DesignSystem.FeatureValues == nil || result.DesignSystem.Breakpoints == nil ||
+		result.DesignSystem.Fonts == nil || result.FeatureTokens == nil {
+		t.Fatalf("design system fixture is not a complete v2 response: %+v", result)
+	}
+	if _, err := fixtures.Website.GetSnapshotDesignSystem(ctx, "missing-snapshot"); !errors.Is(err, website.ErrNotFound) {
+		t.Fatalf("unknown snapshot did not return not found: %v", err)
+	}
+
+	readOnly := configuredGroups()
+	readFixtures, err := New(fakeCore{access: readOnly}, Config{ConfiguredGroups: readOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readCtx, err := readFixtures.Website.Authenticate(context.Background(), "valid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFixtures.Website.GetSnapshotDesignSystem(readCtx, syntheticSnapshotID); !errors.Is(err, website.ErrForbidden) {
+		t.Fatalf("design system fixture bypassed write access: %v", err)
+	}
+}
+
 func TestFixtureWritesNeverClaimPersistence(t *testing.T) {
 	groups := configuredGroups()
 	groups["features"] = core.AccessLevelWrite
@@ -121,6 +160,9 @@ func TestFixtureWritesNeverClaimPersistence(t *testing.T) {
 	}
 	if _, err := fixtures.Content.SaveWorkspaceDraft(contentContext, content.Projections{}, content.SaveWorkspaceDraftRequest{Records: []content.RecordInput{{ClientKey: "request", EntityID: "request-entity", Values: map[string]any{"title": "not persisted"}}}}); !errors.Is(err, content.ErrUnavailable) {
 		t.Fatalf("Content fixture reported a successful write: %v", err)
+	}
+	if _, err := fixtures.Content.SavePageSelections(contentContext, content.Projections{}, content.SavePageSelectionsRequest{}); !errors.Is(err, content.ErrUnavailable) {
+		t.Fatalf("Content fixture reported a successful page-selection write: %v", err)
 	}
 	formsContext, err := fixtures.Forms.Authenticate(context.Background(), "valid")
 	if err != nil {

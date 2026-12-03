@@ -127,6 +127,7 @@ func allowedKeysForModule(moduleID string) []contracts.Key {
 		contracts.GetPageRetirementOperation().Key,
 	}
 	publishedContent := []contracts.Key{contracts.PublishedContentReadOperation().Key}
+	websiteBuildRoute := []contracts.Key{contracts.WebsiteBuildRouteReadOperation().Key}
 	adminIdentity := AdminIdentityOperationKeys()
 
 	join := func(groups ...[]contracts.Key) []contracts.Key {
@@ -139,7 +140,7 @@ func allowedKeysForModule(moduleID string) []contracts.Key {
 
 	switch moduleID {
 	case "engine.website":
-		return join(core, access, files, records, workflow)
+		return join(core, access, files, records, workflow, websiteBuildRoute)
 	case "engine.website.import":
 		return join(core, access, files, records, workflow)
 	case "engine.content":

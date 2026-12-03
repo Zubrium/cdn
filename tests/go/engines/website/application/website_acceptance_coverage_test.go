@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
+	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 )
@@ -135,7 +135,7 @@ func TestWebsiteScenarioModelCASHardeningCoverage(t *testing.T) {
 		}
 		payload := scenarioPagePayload(t, page.ID, "Catalog", []any{map[string]any{
 			"id": "catalog-1", "build": map[string]any{"featureKey": "catalog", "version": "1.2.0"},
-			"dataBindings": []any{map[string]any{"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "title", "fieldId": fieldID}}}},
+			"dataBindings": []any{map[string]any{"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "/title", "fieldId": fieldID}}}},
 		}})
 		child, err := service.CreateSnapshot(ctx, scenarioSnapshotRequest(t, page.ID, parent.ID, parent.Revision, "Catalog child", "web005-cas-child-0001", payload))
 		if err != nil {
@@ -256,7 +256,7 @@ func TestWebsiteScenarioTemplateApplicationCoverage(t *testing.T) {
 		}
 		apply := websiteapi.ApplyPageTemplateRequest{
 			PageID: page.ID, TemplateID: template.ID, TemplateRevision: template.Revision,
-			ExpectedSnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision, ExpectedContentRevision: 0,
+			ExpectedSnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision,
 			Confirmed: true, IdempotencyKey: "web009-template-apply-0001",
 		}
 
@@ -292,7 +292,7 @@ func TestWebsiteScenarioTemplateApplicationCoverage(t *testing.T) {
 		}
 		var metadata map[string]map[string]any
 		if err := json.Unmarshal(child.Payload.Metadata, &metadata); err != nil ||
-			metadata["template_application"]["selection_policy"] != "reset" ||
+			metadata["template_application"]["selection_policy"] != "preserve_stable_ids" ||
 			metadata["template_application"]["template_revision"] != float64(template.Revision) {
 			t.Fatalf("replacement provenance = %#v, %v", metadata, err)
 		}
@@ -319,7 +319,7 @@ func TestWebsiteScenarioTemplateApplicationCoverage(t *testing.T) {
 		}
 		boundPayload := scenarioPagePayload(t, "", "Bound replacement", []any{map[string]any{
 			"id": "bound-1", "build": map[string]any{"featureKey": "catalog", "version": "1.2.0"},
-			"dataBindings": []any{map[string]any{"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "title", "fieldId": fieldID}}}},
+			"dataBindings": []any{map[string]any{"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "/title", "fieldId": fieldID}}}},
 		}})
 		boundConfig := configuration
 		boundConfig.FeaturePins = map[string]string{"catalog": "1.2.0"}
@@ -384,7 +384,8 @@ func TestWebsiteScenarioStructuralBoundaryCoverage(t *testing.T) {
 		}
 
 		job, err := service.BuildSnapshot(ctx, websiteapi.BuildSnapshotRequest{
-			SnapshotID: root.ID, Locale: "en-US", IdempotencyKey: "web010-build-key-000001",
+			SnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision,
+			RouteID: "11111111-1111-4111-8111-111111111111", Locale: "en-US", IdempotencyKey: "web010-build-key-000001",
 		})
 		if !errors.Is(err, websiteapi.ErrUnavailable) {
 			t.Fatalf("build without durable workflow = %#v, %v, want unavailable", job, err)

@@ -32,10 +32,7 @@ export default function SnapshotsPage() {
     setBusy(true);
     try {
       const parent = await api.siteBuilder.snapshot(parentSnapshotId);
-      const localeConfig = await api.contentEngine.localeConfig();
-      const parentContent = await api.contentEngine.workspace(parentSnapshotId, localeConfig.default_locale);
-      if (parent.snapshot.state !== "ready" || parent.snapshot.revision === undefined ||
-        !Number.isSafeInteger(parentContent.revision) || parentContent.revision < 0) {
+      if (parent.snapshot.state !== "ready" || parent.snapshot.revision === undefined) {
         throw new Error("Не удалось проверить ревизии родительского снапшота. Обновите страницу и повторите действие.");
       }
       const input = {
@@ -43,7 +40,6 @@ export default function SnapshotsPage() {
         name: trimmedName,
         parentSnapshotId,
         expectedParentRevision: parent.snapshot.revision,
-        expectedParentContentRevision: parentContent.revision,
       };
       const fingerprint = JSON.stringify(input);
       if (!createAttempt.current || createAttempt.current.fingerprint !== fingerprint) {

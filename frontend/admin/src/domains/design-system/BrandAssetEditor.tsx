@@ -107,7 +107,7 @@ export function BrandAssetEditor({ theme, update }: Props) {
       <MediaPickerDialog
         open={picker === "logo"}
         onClose={() => setPicker(null)}
-        accept="image"
+        accept="raster-image"
         title="Выбрать логотип"
         onSelect={([file]) => {
           if (file) update((current) => ({ ...current, brandLogoMediaId: file.id }));

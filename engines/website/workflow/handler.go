@@ -19,12 +19,12 @@ import (
 const (
 	ComponentID      = "engine.website"
 	OperationID      = "build-page"
-	ContractVersion  = 1
-	RootFormat       = "website.build-root/v2"
+	ContractVersion  = prerendercontract.BuildContractVersion
+	RootFormat       = "website.build-root/v3"
 	RenderPlanFormat = prerendercontract.PlanVersion
 
-	prerenderOperationID     = "render-page"
-	prerenderContractVersion = 1
+	prerenderOperationID     = prerendercontract.WorkerOperationID
+	prerenderContractVersion = prerendercontract.WorkerContractVersion
 	maxPayloadBytes          = 1 << 20
 )
 
@@ -38,14 +38,17 @@ var (
 )
 
 // Request is the immutable, typed workflow input created by Website
-// application. It deliberately contains no route, URL, record value,
-// executable, command or storage path.
+// application. Its route path is trusted Router projection data, never caller
+// input; it contains no record value, executable, command or storage path.
 type Request struct {
-	Version     int                            `json:"version"`
-	BuildID     uuid.UUID                      `json:"build_id"`
-	Input       prerendercontract.TrustedInput `json:"input"`
-	Page        prerendercontract.PagePlan     `json:"page"`
-	InputDigest string                         `json:"input_digest"`
+	Version     int                                 `json:"version"`
+	BuildID     uuid.UUID                           `json:"build_id"`
+	Input       prerendercontract.TrustedInput      `json:"input"`
+	Page        prerendercontract.PagePlan          `json:"page"`
+	Features    []prerendercontract.FeaturePackage  `json:"features"`
+	Content     prerendercontract.ContentProjection `json:"content"`
+	Assets      []prerendercontract.InputAsset      `json:"assets"`
+	InputDigest string                              `json:"input_digest"`
 }
 
 // RootResult carries only the stable emission identity needed to reconcile the
@@ -71,13 +74,6 @@ func NewHandler(config Config) (*Handler, error) {
 		return nil, ErrInvalidConfiguration
 	}
 	return &Handler{config: config}, nil
-}
-
-type renderPlan struct {
-	Version     string                         `json:"version"`
-	InputDigest string                         `json:"input_digest"`
-	Input       prerendercontract.TrustedInput `json:"input"`
-	Page        prerendercontract.PagePlan     `json:"page"`
 }
 
 type prerenderRequest struct {
@@ -111,9 +107,10 @@ func (h *Handler) WorkerHandler(ctx context.Context, task contracts.OperationTas
 		return contracts.OperationOutcome{}, err
 	}
 
-	plan, err := json.Marshal(renderPlan{
+	plan, err := prerendercontract.MarshalPlan(prerendercontract.Plan{
 		Version: RenderPlanFormat, InputDigest: request.InputDigest,
-		Input: request.Input, Page: request.Page,
+		Input: request.Input, Page: request.Page, Features: request.Features,
+		Content: request.Content, Assets: request.Assets,
 	})
 	if err != nil || len(plan) == 0 || len(plan) > maxPayloadBytes {
 		return contracts.OperationOutcome{}, ErrInvalidPayload
@@ -163,13 +160,20 @@ func decodeRequest(raw json.RawMessage) (Request, error) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return Request{}, ErrInvalidPayload
 	}
-	if request.Version != 2 || request.BuildID == uuid.Nil || !digestPattern.MatchString(request.InputDigest) ||
+	if request.Version != prerendercontract.BuildPayloadVersion || request.BuildID == uuid.Nil || !digestPattern.MatchString(request.InputDigest) ||
 		prerendercontract.ValidateTrustedInput(request.Input) != nil ||
-		request.Input.Locale != request.Page.Title || request.Page.BodyHTML == "" || len(request.Page.BodyHTML) > 1<<20 {
+		strings.TrimSpace(request.Page.Title) == "" || len(request.Page.Title) > 1024 {
 		return Request{}, ErrInvalidPayload
 	}
 	expected, err := prerendercontract.InputDigest(request.Input)
 	if err != nil || expected != request.InputDigest {
+		return Request{}, ErrInvalidPayload
+	}
+	plan := prerendercontract.Plan{
+		Version: RenderPlanFormat, InputDigest: request.InputDigest, Input: request.Input,
+		Page: request.Page, Features: request.Features, Content: request.Content, Assets: request.Assets,
+	}
+	if prerendercontract.ValidatePlan(plan) != nil {
 		return Request{}, ErrInvalidPayload
 	}
 	if strings.ContainsAny(request.Input.Locale+request.InputDigest, "\x00\r\n") {

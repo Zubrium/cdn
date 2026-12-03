@@ -22,6 +22,8 @@ type SettingsAPI interface {
 	ReplaceRouteTarget(context.Context, ReplaceRouteTargetRequest) (Route, error)
 	ReplaceLocaleTarget(context.Context, ReplaceLocaleTargetRequest) (Route, error)
 	DeleteRoute(context.Context, DeleteRouteRequest) error
+	PreviewRouteCleanup(context.Context) (RouteCleanupPreview, error)
+	ClearRoutes(context.Context, RouteCleanupRequest) (RouteCleanupResponse, error)
 }
 
 type DeliveryAPI interface {
@@ -39,7 +41,6 @@ const RouteStateActive = StateActive
 func ValidateRoute(route Route) error { return route.ValidateForStorage() }
 
 type ListRoutesRequest struct {
-	Host   string
 	Cursor string
 	Limit  int
 }
@@ -50,7 +51,6 @@ type RoutePage struct {
 }
 
 type CreateRouteRequest struct {
-	Host           string      `json:"host"`
 	Path           string      `json:"path"`
 	Match          string      `json:"match"`
 	Target         RouteTarget `json:"target"`
@@ -70,6 +70,7 @@ type ReplaceLocaleTargetRequest struct {
 	RouteID                string `json:"route_id"`
 	Locale                 string `json:"locale"`
 	ArtifactManifestFileID string `json:"artifact_manifest_file_id"`
+	ExpectedRouteRevision  int64  `json:"expected_route_revision"`
 	ExpectedRevision       int64  `json:"expected_revision"`
 	IdempotencyKey         string `json:"-"`
 }
@@ -79,8 +80,31 @@ type DeleteRouteRequest struct {
 	ExpectedRevision int64  `json:"expected_revision"`
 }
 
+const RouteCleanupConfirmationPhrase = "CLEAR ALL ROUTER ROUTES"
+
+type RouteCleanupPreview struct {
+	Token                   string `json:"token"`
+	RouteCount              int    `json:"route_count"`
+	IdempotencyReceiptCount int    `json:"idempotency_receipt_count"`
+	MaxAtomicRecords        int    `json:"max_atomic_records"`
+	CanClear                bool   `json:"can_clear"`
+}
+
+type RouteCleanupRequest struct {
+	ExpectedInventory string `json:"expected_inventory"`
+	Confirmation      string `json:"confirmation"`
+}
+
+type RouteCleanupResponse struct {
+	RouteCount                       int    `json:"route_count"`
+	IdempotencyReceiptCount          int    `json:"idempotency_receipt_count"`
+	RemainingRouteCount              int    `json:"remaining_route_count"`
+	RemainingIdempotencyReceiptCount int    `json:"remaining_idempotency_receipt_count"`
+	NextToken                        string `json:"next_token"`
+	Complete                         bool   `json:"complete"`
+}
+
 type DeliveryRequest struct {
-	Host              string
 	Method            string
 	EscapedPath       string
 	Query             string

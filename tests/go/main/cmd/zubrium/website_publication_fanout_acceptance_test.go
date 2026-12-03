@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +41,22 @@ import (
 )
 
 const web021Locale = "en-US"
+
+type web021RouteProjectionResolver struct {
+	api routerapi.Contract
+	ctx context.Context
+}
+
+func (resolver *web021RouteProjectionResolver) ResolveBuildRouteProjection(_ context.Context, routeID string) (websiteapp.BuildRouteProjection, error) {
+	if resolver == nil || resolver.api == nil || resolver.ctx == nil {
+		return websiteapp.BuildRouteProjection{}, websiteapi.ErrUnavailable
+	}
+	route, err := resolver.api.GetRoute(resolver.ctx, routeID)
+	if err != nil {
+		return websiteapp.BuildRouteProjection{}, err
+	}
+	return websiteapp.BuildRouteProjection{ID: route.ID, Path: route.Path, Revision: route.Revision, State: route.State}, nil
+}
 
 // TestWebsitePublicationFanoutAcceptance is the executable WEB-021 check. It
 // uses disposable Core/PostgreSQL/S3 persistence and the real Router CAS while
@@ -143,10 +161,18 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		})
 		featureKey := websiterepo.FeatureVersionKey("web021page", "1.0.0")
 		owned.add(featureKey)
+		featureEntry := []byte("export function render() {}\n")
+		featureFileID, err := trackedFiles.CreateFileVerified(ctx, serviceSession, uuid.NewString(),
+			[]string{"features"}, map[string]string{}, "text/javascript", int64(len(featureEntry)),
+			prerendercontract.HexDigest(featureEntry), bytes.NewReader(featureEntry))
+		if err != nil {
+			t.Fatalf("seed pinned feature entry: %v", err)
+		}
 		featurePayload := web020JSON(map[string]any{
 			"record_type": "feature_version", "feature_id": "web021page", "version": "1.0.0",
-			"manifest": featureManifest, "files": map[string]string{"assets/app.js": uuid.NewString()},
-			"digest": prerendercontract.HexDigest(featureManifest), "artifact_size": len(featureManifest),
+			"manifest": featureManifest, "files": map[string]string{"assets/app.js": featureFileID},
+			"file_set_id": uuid.NewString(),
+			"digest":      prerendercontract.HexDigest(featureManifest), "artifact_size": len(featureEntry),
 			"state": "ready", "created_at": time.Now().UTC(),
 		})
 		if _, err := websiteData.Put(ctx, featureKey, contracts.RecordValue{
@@ -196,11 +222,20 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 			publicationRevision: atomic.Int64{}, selectionDigest: atomic.Value{},
 		}
 		projection.publicationRevision.Store(4)
-		projection.selectionDigest.Store(strings.Repeat("a", 64))
+		selectionDigest, err := contracts.ContentSelectionDigest([]contracts.PublishedContentSelection{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		projection.selectionDigest.Store(selectionDigest)
 		imageHash := strings.SplitN(web020ImageDigest, "@", 2)[1]
-		resolver, err := websiteapp.NewModuleBuildInputResolver(websiteData, projection, imageHash)
+		routeProjection := &web021RouteProjectionResolver{}
+		resolver, err := websiteapp.NewModuleBuildInputResolver(websiteData, projection, routeProjection, imageHash)
 		if err != nil {
 			t.Fatalf("construct trusted build input resolver: %v", err)
+		}
+		planResolver, err := websiteapp.NewModuleBuildPlanResolver(websiteData, projection, ports.Files, "")
+		if err != nil {
+			t.Fatalf("construct trusted build plan resolver: %v", err)
 		}
 		workflow := &web021Workflow{
 			writer:           web020CoreArtifactWriter{files: trackedFiles, session: serviceSession},
@@ -211,7 +246,7 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		}
 		websiteService, err := websiteapp.NewService(websiteapp.Config{
 			AccessGroup: "features", CoordinatorAccessGroup: "features",
-			BuildWorkflow: workflow, LocaleCatalog: catalog, BuildInputResolver: resolver,
+			BuildWorkflow: workflow, LocaleCatalog: catalog, BuildInputResolver: resolver, BuildPlanResolver: planResolver,
 			BuildFiles: ports.Files, BuildOperationID: websiteworkflow.OperationID,
 			BuildContractVersion: websiteworkflow.ContractVersion, PrerenderImageDigest: web020ImageDigest,
 		}, websiteData, ports.Authority, ports.Sessions)
@@ -253,8 +288,10 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("authenticate Router facade: %v", err)
 		}
+		routeProjection.api, routeProjection.ctx = trackedRouter, routerCtx
 
 		for index, name := range names {
+			routePath := fmt.Sprintf("/web021-%d", index)
 			routeTarget, err := routermodel.NewStaticArtifactTarget(web021Locale, []routermodel.LocaleArtifactTarget{{
 				Locale: web021Locale, Revision: 1, ArtifactManifestFileID: seedManifests[name],
 			}})
@@ -263,14 +300,14 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 			}
 			idempotency := scenarioID + "-route-" + name
 			route, err := trackedRouter.CreateRoute(routerCtx, routerapi.CreateRouteRequest{
-				Host: fmt.Sprintf("web021-%d.example", index), Path: "/",
+				Path:  routePath,
 				Match: routermodel.MatchExact, Target: routeTarget, IdempotencyKey: idempotency,
 			})
 			if err != nil || route.ID == "" {
 				t.Fatalf("create route %s: %+v, %v", name, route, err)
 			}
 			targets = append(targets, publication.Target{RouteID: route.ID, PageSnapshotID: snapshots[name], Locale: web021Locale})
-			routerOwned.add(web021RouteKey(fmt.Sprintf("web021-%d.example", index), "/"))
+			routerOwned.add(web021RouteKey(routePath))
 			routerOwned.add(web021IdempotencyKey(idempotency))
 		}
 
@@ -368,6 +405,162 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		if catalog.revision.Load() != 8 {
 			t.Fatalf("trusted input revision was not advanced: %d", catalog.revision.Load())
 		}
+
+		// WEB-033 binds two independently rendered paths to the same snapshot.
+		// During the first route's build, the old route is retired and a new path
+		// is registered with a competing artifact. The in-flight build must not
+		// attach itself to that replacement route; the sibling route must still
+		// publish its own path-specific result.
+		projection.publicationRevision.Store(4)
+		t.Run("WEB-033", func(t *testing.T) {
+			sharedSnapshot := snapshots[names[0]]
+			paths := []string{"/web033/first", "/web033/second"}
+			initialManifests := []string{seedManifests[names[0]], seedManifests[names[1]]}
+			raceRoutes := make([]routerapi.Route, len(paths))
+			raceTargets := make([]publication.Target, len(paths))
+			for index, path := range paths {
+				target, targetErr := routermodel.NewStaticArtifactTarget(web021Locale, []routermodel.LocaleArtifactTarget{{
+					Locale: web021Locale, Revision: 1, ArtifactManifestFileID: initialManifests[index],
+				}})
+				if targetErr != nil {
+					t.Fatalf("construct initial target for %s: %v", path, targetErr)
+				}
+				idempotency := scenarioID + "-web033-route-" + fmt.Sprint(index)
+				raceRoutes[index], targetErr = trackedRouter.CreateRoute(routerCtx, routerapi.CreateRouteRequest{
+					Path: path, Match: routermodel.MatchPrefix, Target: target, IdempotencyKey: idempotency,
+				})
+				if targetErr != nil || raceRoutes[index].ID == "" {
+					t.Fatalf("create route %s: %+v, %v", path, raceRoutes[index], targetErr)
+				}
+				routerOwned.add(web021RouteKey(path), web021IdempotencyKey(idempotency))
+				raceTargets[index] = publication.Target{RouteID: raceRoutes[index].ID, PageSnapshotID: sharedSnapshot, Locale: web021Locale}
+			}
+
+			racePublication, raceBindings, raceCleanup, fixtureErr := fixture.Publication(ctx, publicationData, raceTargets)
+			if fixtureErr != nil {
+				t.Fatalf("construct WEB-033 publication workflow: %v", fixtureErr)
+			}
+			_ = raceBindings // The already-running Coordinator uses the same static operation identities.
+			t.Cleanup(raceCleanup)
+			newRoutePath := "/web033/first-replaced"
+			newRouteIdempotency := scenarioID + "-web033-route-first-replaced"
+			routerOwned.add(web021RouteKey(newRoutePath), web021IdempotencyKey(newRouteIdempotency))
+			mutationResult := make(chan web021RouteMutationResult, 1)
+			workflow.mu.Lock()
+			workflow.staleSnapshotID = sharedSnapshot
+			workflow.staleRouteID = raceRoutes[0].ID
+			workflow.staleAdvance = func() {
+				current, readErr := trackedRouter.GetRoute(routerCtx, raceRoutes[0].ID)
+				if readErr != nil {
+					mutationResult <- web021RouteMutationResult{err: fmt.Errorf("read route before replacement: %w", readErr)}
+					return
+				}
+				if deleteErr := trackedRouter.DeleteRoute(routerCtx, routerapi.DeleteRouteRequest{
+					RouteID: raceRoutes[0].ID, ExpectedRevision: current.Revision,
+				}); deleteErr != nil {
+					mutationResult <- web021RouteMutationResult{err: fmt.Errorf("retire path %s: %w", current.Path, deleteErr)}
+					return
+				}
+				replacementTarget, targetErr := routermodel.NewStaticArtifactTarget(web021Locale, []routermodel.LocaleArtifactTarget{{
+					Locale: web021Locale, Revision: 1, ArtifactManifestFileID: seedManifests[names[2]],
+				}})
+				if targetErr != nil {
+					mutationResult <- web021RouteMutationResult{err: targetErr}
+					return
+				}
+				replacement, createErr := trackedRouter.CreateRoute(routerCtx, routerapi.CreateRouteRequest{
+					Path: newRoutePath, Match: routermodel.MatchPrefix, Target: replacementTarget,
+					IdempotencyKey: newRouteIdempotency,
+				})
+				if createErr != nil || replacement.ID == "" {
+					mutationResult <- web021RouteMutationResult{err: fmt.Errorf("create replacement route: route=%+v error=%v", replacement, createErr)}
+					return
+				}
+				mutationResult <- web021RouteMutationResult{route: replacement}
+			}
+			workflow.mu.Unlock()
+
+			raceTrigger := publication.Trigger{Locale: web021Locale, ContentPublicationRevision: 4,
+				SystemModelRevision: model.ModelRevision, IdempotencyKey: scenarioID + "-web033-route-race"}
+			raceResult := web021AwaitPublication(t, ctx, func() (publication.Result, error) {
+				return racePublication.Publish(ctx, raceTrigger)
+			})
+			var routeMutation web021RouteMutationResult
+			select {
+			case mutation := <-mutationResult:
+				if mutation.err != nil {
+					t.Fatalf("replace route path during the build: %v", mutation.err)
+				}
+				routeMutation = mutation
+			case <-time.After(5 * time.Second):
+				t.Fatal("route replacement was not reached during the in-flight build")
+			}
+			if len(raceResult.Targets) != 2 || raceResult.State != "failed" {
+				t.Fatalf("route race result = %+v, want one stale route and one successful sibling", raceResult)
+			}
+			outcomes := make(map[string]publication.TargetResult, len(raceResult.Targets))
+			for _, outcome := range raceResult.Targets {
+				outcomes[outcome.RouteID] = outcome
+			}
+			first, second := outcomes[raceRoutes[0].ID], outcomes[raceRoutes[1].ID]
+			if first.State != "failed" || first.BuildID == "" || second.State != "success" || second.BuildID == "" || first.BuildID == second.BuildID {
+				t.Fatalf("route-specific outcomes = first %+v, second %+v", first, second)
+			}
+			if firstPath, ok := workflow.routePathForRoute(raceRoutes[0].ID); !ok || firstPath != paths[0] {
+				t.Fatalf("first route build path = %q, found=%t; want %q", firstPath, ok, paths[0])
+			}
+			if secondPath, ok := workflow.routePathForRoute(raceRoutes[1].ID); !ok || secondPath != paths[1] {
+				t.Fatalf("second route build path = %q, found=%t; want %q", secondPath, ok, paths[1])
+			}
+			if _, getErr := trackedRouter.GetRoute(routerCtx, raceRoutes[0].ID); !errors.Is(getErr, routerapi.ErrNotFound) {
+				t.Fatalf("retired route is still addressable: %v", getErr)
+			}
+			replacement := routeMutation.route
+			if replacement.Path != newRoutePath {
+				t.Fatalf("replacement route path = %q, want %q", replacement.Path, newRoutePath)
+			}
+			replacementSlot, ok := replacement.Target.LocaleTarget(web021Locale)
+			if !ok || replacementSlot.Revision != 1 || replacementSlot.ArtifactManifestFileID != seedManifests[names[2]] {
+				t.Fatalf("stale build changed the replacement route target: %+v", replacementSlot)
+			}
+			secondRoute, getErr := trackedRouter.GetRoute(routerCtx, raceRoutes[1].ID)
+			if getErr != nil {
+				t.Fatalf("read independent second route: %v", getErr)
+			}
+			secondSlot, ok := secondRoute.Target.LocaleTarget(web021Locale)
+			if !ok || secondSlot.Revision != 2 || secondSlot.ArtifactManifestFileID != second.ArtifactManifestFileID {
+				t.Fatalf("second route did not receive its own artifact: %+v, outcome=%+v", secondSlot, second)
+			}
+
+			routeResolver := web033RouteResolver{api: trackedRouter, ctx: routerCtx,
+				routeIDs: []string{raceRoutes[0].ID, raceRoutes[1].ID, replacement.ID}}
+			delivery, deliveryErr := routerpresent.NewCoreDelivery(
+				testCoreFilesAdapter{files: trackedFiles, session: serviceSession}, routeResolver, nil)
+			if deliveryErr != nil {
+				t.Fatalf("construct public artifact delivery: %v", deliveryErr)
+			}
+			httpAPI := web033RouterHTTPAPI{Contract: trackedRouter, delivery: delivery}
+			handler, handlerErr := routerpresent.NewHandler(httpAPI, routerpresent.Config{
+				MaxJSONBytes: 1 << 20, DefaultPageSize: 10, MaxPageSize: 100,
+			})
+			if handlerErr != nil {
+				t.Fatalf("construct Router public HTTP handler: %v", handlerErr)
+			}
+			request := func(path string) (int, string) {
+				recorder := httptest.NewRecorder()
+				handler.PublicHTTPHandler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://public.example"+path, nil))
+				return recorder.Code, recorder.Body.String()
+			}
+			if status, body := request(paths[0]); status != http.StatusNotFound {
+				t.Fatalf("old path delivery status=%d body=%q; want 404", status, body)
+			}
+			if status, body := request(newRoutePath); status != http.StatusOK || !strings.Contains(body, "web021</body>") || strings.Contains(body, paths[0]) {
+				t.Fatalf("replacement path served stale build: status=%d body=%q", status, body)
+			}
+			if status, body := request(paths[1]); status != http.StatusOK || !strings.Contains(body, "route="+paths[1]) || strings.Contains(body, paths[0]) {
+				t.Fatalf("second route did not serve its route-specific artifact: status=%d body=%q", status, body)
+			}
+		})
 	})
 }
 
@@ -407,14 +600,34 @@ type web021ContentProjection struct {
 }
 
 func (p *web021ContentProjection) ResolveContentBuildProjection(context.Context, string, string) (websiteapp.ContentBuildProjection, error) {
+	records := []contracts.PublishedContentRecord{}
+	selections := []contracts.PublishedContentSelection{}
+	digest, err := contracts.ContentDataDigest(records, selections)
+	if err != nil {
+		return websiteapp.ContentBuildProjection{}, err
+	}
 	return websiteapp.ContentBuildProjection{
 		PublicationRevision: p.publicationRevision.Load(),
-		SelectionDigest:     p.selectionDigest.Load().(string),
+		SelectionDigest:     p.selectionDigest.Load().(string), ContentDigest: digest,
+		Records: records, Selections: selections,
 	}, nil
+}
+
+func (p *web021ContentProjection) ResolveContentBuildProjectionPinned(ctx context.Context, snapshot, locale string, revision int64) (websiteapp.ContentBuildProjection, error) {
+	projection, err := p.ResolveContentBuildProjection(ctx, snapshot, locale)
+	if err != nil {
+		return websiteapp.ContentBuildProjection{}, err
+	}
+	if projection.PublicationRevision != revision {
+		return websiteapp.ContentBuildProjection{}, websiteapi.ErrConflict
+	}
+	return projection, nil
 }
 
 type web021WorkflowState struct {
 	buildID     string
+	routeID     string
+	routePath   string
 	locale      string
 	snapshotID  string
 	inputDigest string
@@ -430,15 +643,24 @@ type web021Workflow struct {
 	results          map[uuid.UUID]json.RawMessage
 	buildsBySnapshot map[string]int
 	staleSnapshotID  string
+	staleRouteID     string
 	staleAdvance     func()
+}
+
+type web021RouteMutationResult struct {
+	route routerapi.Route
+	err   error
 }
 
 func (w *web021Workflow) Start(ctx context.Context, request contracts.WorkflowStartInput) (contracts.WorkflowStartReceipt, error) {
 	var payload struct {
-		BuildID     uuid.UUID                      `json:"build_id"`
-		Input       prerendercontract.TrustedInput `json:"input"`
-		Page        prerendercontract.PagePlan     `json:"page"`
-		InputDigest string                         `json:"input_digest"`
+		BuildID     uuid.UUID                           `json:"build_id"`
+		Input       prerendercontract.TrustedInput      `json:"input"`
+		Page        prerendercontract.PagePlan          `json:"page"`
+		Features    []prerendercontract.FeaturePackage  `json:"features"`
+		Content     prerendercontract.ContentProjection `json:"content"`
+		Assets      []prerendercontract.InputAsset      `json:"assets"`
+		InputDigest string                              `json:"input_digest"`
 	}
 	if err := json.Unmarshal(request.Payload, &payload); err != nil ||
 		prerendercontract.ValidateTrustedInput(payload.Input) != nil || payload.BuildID == uuid.Nil {
@@ -446,9 +668,9 @@ func (w *web021Workflow) Start(ctx context.Context, request contracts.WorkflowSt
 	}
 	plan := prerendercontract.Plan{
 		Version: prerendercontract.PlanVersion, InputDigest: payload.InputDigest,
-		Input: payload.Input, Page: payload.Page,
+		Input: payload.Input, Page: payload.Page, Features: payload.Features, Content: payload.Content, Assets: payload.Assets,
 	}
-	artifacts, err := prerendercontract.BuildArtifactSet(plan, []byte("<html><body>web021</body></html>"), prerendercontract.RenderProof{
+	artifacts, err := prerendercontract.BuildArtifactSet(plan, []byte(fmt.Sprintf("<!doctype html><html><body>web021 route=%s</body></html>", payload.Input.RoutePath)), prerendercontract.RenderProof{
 		Backend: "docker-linux", Image: web020ImageDigest, SeccompMode: 2,
 		CapEff: "0000000000000000", NoNewPrivs: true, ReadOnlyRootFS: true, NetworkDenied: true,
 		CPUQuota: "100000", MemoryLimitBytes: 268435456, PIDsLimit: 64,
@@ -492,15 +714,17 @@ func (w *web021Workflow) Start(ctx context.Context, request contracts.WorkflowSt
 	w.mu.Lock()
 	w.states[workflowID] = &web021WorkflowState{
 		buildID: payload.BuildID.String(), locale: payload.Input.Locale,
+		routeID: payload.Input.RouteID, routePath: payload.Input.RoutePath,
 		snapshotID: payload.Input.SnapshotID, inputDigest: payload.InputDigest, taskID: taskID,
 		manifest: workerprerender.Artifact{FileID: manifestID, Checksum: prerendercontract.HexDigest(manifestBytes),
 			ContentType: prerendercontract.ArtifactMediaType, Size: int64(len(manifestBytes))},
 	}
 	w.results[taskID] = workerResult
 	w.buildsBySnapshot[payload.Input.SnapshotID]++
-	if w.staleSnapshotID == payload.Input.SnapshotID {
+	if w.staleSnapshotID == payload.Input.SnapshotID && (w.staleRouteID == "" || w.staleRouteID == payload.Input.RouteID) {
 		w.staleAdvance()
 		w.staleSnapshotID = ""
+		w.staleRouteID = ""
 	}
 	w.mu.Unlock()
 	return contracts.WorkflowStartReceipt{WorkflowID: workflowID, RootTaskID: taskID, State: "succeeded"}, nil
@@ -518,7 +742,7 @@ func (w *web021Workflow) Get(_ context.Context, id uuid.UUID) (contracts.Workflo
 		BuildID         string `json:"build_id"`
 		InputDigest     string `json:"input_digest"`
 		PrerenderTaskID string `json:"prerender_task_id"`
-	}{"website.build-root/v2", state.buildID, state.inputDigest, state.taskID.String()})
+	}{"website.build-root/v3", state.buildID, state.inputDigest, state.taskID.String()})
 	if err != nil {
 		return contracts.WorkflowState{}, err
 	}
@@ -536,7 +760,7 @@ func (w *web021Workflow) GetTaskResult(_ context.Context, workflowID, taskID uui
 		return contracts.WorkflowTaskResult{}, errors.New("injected build failure")
 	}
 	return contracts.WorkflowTaskResult{TaskID: taskID, WorkflowID: workflowID, State: "succeeded",
-		Operation: &contracts.WorkflowOperationRef{ClassID: "worker.prerender", ID: "render-page", Version: 1},
+		Operation: &contracts.WorkflowOperationRef{ClassID: "worker.prerender", ID: "render-page", Version: 3},
 		Result:    w.results[taskID]}, nil
 }
 
@@ -550,10 +774,54 @@ func (w *web021Workflow) buildCount(snapshotID string) int {
 	return w.buildsBySnapshot[snapshotID]
 }
 
+func (w *web021Workflow) routePathForRoute(routeID string) (string, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, state := range w.states {
+		if state.routeID == routeID {
+			return state.routePath, true
+		}
+	}
+	return "", false
+}
+
 type web021Router struct {
 	contracts.Contract
 	mu      sync.Mutex
 	casFail map[string]bool
+}
+
+type web033RouteResolver struct {
+	api interface {
+		GetRoute(context.Context, string) (routerapi.Route, error)
+	}
+	ctx      context.Context
+	routeIDs []string
+}
+
+func (resolver web033RouteResolver) ResolveRoute(ctx context.Context, requestPath string) (contracts.Route, error) {
+	if resolver.api == nil || resolver.ctx == nil || ctx == nil {
+		return contracts.Route{}, contracts.ErrPublicNotFound
+	}
+	for _, routeID := range resolver.routeIDs {
+		route, err := resolver.api.GetRoute(resolver.ctx, routeID)
+		if err != nil {
+			continue
+		}
+		if route.State == contracts.RouteStateActive && contracts.PathMatches(route.Path, requestPath, route.Match) {
+			return route, nil
+		}
+	}
+	return contracts.Route{}, contracts.ErrPublicNotFound
+}
+
+type web033RouterHTTPAPI struct {
+	routerapi.Contract
+	delivery contracts.DeliveryAPI
+}
+
+func (api web033RouterHTTPAPI) Deliver(ctx context.Context, request contracts.DeliveryRequest) (contracts.DeliveryResponse, error) {
+	return api.delivery.Deliver(ctx, request)
 }
 
 func (r *web021Router) ReplaceLocaleTarget(ctx context.Context, request routerapi.ReplaceLocaleTargetRequest) (routerapi.Route, error) {
@@ -566,8 +834,8 @@ func (r *web021Router) ReplaceLocaleTarget(ctx context.Context, request routerap
 	return r.Contract.ReplaceLocaleTarget(ctx, request)
 }
 
-func web021RouteKey(host, path string) contracts.RecordKey {
-	digest := sha256.Sum256([]byte(host + "\x00" + path))
+func web021RouteKey(path string) contracts.RecordKey {
+	digest := sha256.Sum256([]byte(path))
 	return contracts.RecordKey{Namespace: "router/routes", ScopeType: "global", ScopeID: "global", RecordKey: "route:" + hex.EncodeToString(digest[:])}
 }
 

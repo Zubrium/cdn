@@ -40,7 +40,7 @@ func TestManifestRejectsDuplicateUnknownAndSecretFields(t *testing.T) {
 		"secret argument":    strings.Replace(string(mustValidManifest(t)), `"title": "text"`, `"api_key": "text"`, 1),
 		"invalid version":    strings.Replace(string(mustValidManifest(t)), `"version": "1.2.3"`, `"version": "v2"`, 1),
 		"invalid data kind":  strings.Replace(string(mustValidManifest(t)), `"kind": "collection"`, `"kind": "relation"`, 1),
-		"invalid field type": strings.Replace(string(mustValidManifest(t)), `"path": "title", "type": "text"`, `"path": "title", "type": "script"`, 1),
+		"invalid field type": strings.Replace(string(mustValidManifest(t)), `"path": "/title", "type": "text"`, `"path": "/title", "type": "script"`, 1),
 	}
 	for name, manifest := range cases {
 		t.Run(name, func(t *testing.T) {

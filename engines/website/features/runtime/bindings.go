@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 var ErrBinding = errors.New("invalid model binding")
@@ -92,12 +94,60 @@ func parseDataInput(raw []byte) (dataInputPort, error) {
 	}
 	fields := make(map[string]string, len(input.Fields))
 	for _, field := range input.Fields {
-		if field.Path == "" || !validDataFieldType(field.Type) {
+		if _, ok := DataInputPathSegments(field.Path); !ok || !validDataFieldType(field.Type) {
 			return dataInputPort{}, fmt.Errorf("%w: port field", ErrManifest)
 		}
 		fields[field.Path] = field.Type
 	}
 	return dataInputPort{Key: input.Key, Kind: input.Kind, Type: input.Type, Fields: fields}, nil
+}
+
+// DataInputPathSegments parses the JSON Pointer contract used by manifest
+// dataInput fields and /site structural bindings.
+func DataInputPathSegments(value string) ([]string, bool) {
+	if len(value) < 2 || len(value) > 512 || value[0] != '/' || !utf8.ValidString(value) {
+		return nil, false
+	}
+	rawSegments := strings.Split(value[1:], "/")
+	if len(rawSegments) == 0 || len(rawSegments) > 16 {
+		return nil, false
+	}
+	segments := make([]string, 0, len(rawSegments))
+	for _, raw := range rawSegments {
+		if raw == "" {
+			return nil, false
+		}
+		var decoded strings.Builder
+		for index := 0; index < len(raw); index++ {
+			if raw[index] != '~' {
+				decoded.WriteByte(raw[index])
+				continue
+			}
+			if index+1 >= len(raw) {
+				return nil, false
+			}
+			index++
+			switch raw[index] {
+			case '0':
+				decoded.WriteByte('~')
+			case '1':
+				decoded.WriteByte('/')
+			default:
+				return nil, false
+			}
+		}
+		segment := decoded.String()
+		if segment == "" || segment == "*" || strings.TrimSpace(segment) != segment || secretKeyPart.MatchString(segment) {
+			return nil, false
+		}
+		for _, character := range segment {
+			if unicode.IsControl(character) {
+				return nil, false
+			}
+		}
+		segments = append(segments, segment)
+	}
+	return segments, true
 }
 
 func portMatchesField(port dataInputPort, field, outputType string) bool {

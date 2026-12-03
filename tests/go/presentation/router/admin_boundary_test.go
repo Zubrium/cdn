@@ -69,6 +69,40 @@ func (api adminRouteContractAPI) ReplaceRouteTarget(context.Context, contracts.R
 	return api.route, nil
 }
 
+func (api adminRouteContractAPI) PreviewRouteCleanup(context.Context) (contracts.RouteCleanupPreview, error) {
+	return contracts.RouteCleanupPreview{Token: strings.Repeat("a", 64), RouteCount: 2, IdempotencyReceiptCount: 3, MaxAtomicRecords: 10, CanClear: true}, nil
+}
+
+func (api adminRouteContractAPI) ClearRoutes(_ context.Context, input contracts.RouteCleanupRequest) (contracts.RouteCleanupResponse, error) {
+	if input.ExpectedInventory != strings.Repeat("a", 64) || input.Confirmation != contracts.RouteCleanupConfirmationPhrase {
+		return contracts.RouteCleanupResponse{}, contracts.ErrPublicInvalid
+	}
+	return contracts.RouteCleanupResponse{RouteCount: 2, IdempotencyReceiptCount: 3,
+		NextToken: strings.Repeat("b", 64), Complete: true}, nil
+}
+
+func TestRouterAdminRouteCleanupHTTPContract(t *testing.T) {
+	handler, err := NewHandler(adminRouteContractAPI{}, Config{MaxJSONBytes: 1024, DefaultPageSize: 1, MaxPageSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewRequest := httptest.NewRequest(http.MethodGet, routesPath+"/clear-preview", nil)
+	previewRequest.Header.Set("Authorization", "Bearer route-contract-test")
+	previewResponse := httptest.NewRecorder()
+	handler.AdminHTTPHandler().ServeHTTP(previewResponse, previewRequest)
+	if previewResponse.Code != http.StatusOK || !strings.Contains(previewResponse.Body.String(), `"route_count":2`) {
+		t.Fatalf("cleanup preview = %d, %s", previewResponse.Code, previewResponse.Body.String())
+	}
+	clearRequest := httptest.NewRequest(http.MethodPost, routesPath+"/clear", strings.NewReader(`{"expected_inventory":"`+strings.Repeat("a", 64)+`","confirmation":"CLEAR ALL ROUTER ROUTES"}`))
+	clearRequest.Header.Set("Authorization", "Bearer route-contract-test")
+	clearRequest.Header.Set("Content-Type", "application/json")
+	clearResponse := httptest.NewRecorder()
+	handler.AdminHTTPHandler().ServeHTTP(clearResponse, clearRequest)
+	if clearResponse.Code != http.StatusOK || !strings.Contains(clearResponse.Body.String(), `"idempotency_receipt_count":3`) {
+		t.Fatalf("clear routes = %d, %s", clearResponse.Code, clearResponse.Body.String())
+	}
+}
+
 func TestRouterAdminRouteResponsesUseSingleListenerContract(t *testing.T) {
 	const routeID = "01938f7a-68af-7c10-a51d-78b6ca125301"
 	const target = `"target":{"kind":"core-file","file_id":"01938f7a-68af-7c10-a51d-78b6ca125302","disposition":"inline"}`
@@ -86,11 +120,12 @@ func TestRouterAdminRouteResponsesUseSingleListenerContract(t *testing.T) {
 	}{
 		{http.MethodGet, "", "", http.StatusOK},
 		{http.MethodGet, "/" + routeID, "", http.StatusOK},
-		{http.MethodPost, "", `{"host":"example.test","path":"/","match":"exact",` + target + `}`, http.StatusCreated},
+		{http.MethodPost, "", `{"path":"/","match":"exact",` + target + `}`, http.StatusCreated},
 		{http.MethodPut, "/" + routeID + "/target", `{` + target + `}`, http.StatusOK},
-		{http.MethodPost, "", `{"host":"example.test","path":"/","match":"exact",` + legacyTarget + `}`, http.StatusBadRequest},
+		{http.MethodPost, "", `{"path":"/","match":"exact",` + legacyTarget + `}`, http.StatusBadRequest},
 		{http.MethodPut, "/" + routeID + "/target", `{` + legacyTarget + `}`, http.StatusBadRequest},
-		{http.MethodPost, "", `{"unexpected_field":"value","host":"example.test","path":"/","match":"exact",` + target + `}`, http.StatusBadRequest},
+		{http.MethodPost, "", `{"unexpected_field":"value","path":"/","match":"exact",` + target + `}`, http.StatusBadRequest},
+		{http.MethodPost, "", `{"host":"example.test","path":"/","match":"exact",` + target + `}`, http.StatusBadRequest},
 	} {
 		t.Run(scenario.method+scenario.suffix, func(t *testing.T) {
 			request := httptest.NewRequest(scenario.method, routesPath+scenario.suffix, strings.NewReader(scenario.body))

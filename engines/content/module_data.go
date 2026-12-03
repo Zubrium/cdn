@@ -7,12 +7,13 @@ const moduleID = "content"
 func RecordDescriptor() recorddata.RecordDescriptor {
 	return recorddata.RecordDescriptor{
 		OwnerID: moduleID,
-		// System-wide records/history and page-snapshot selections use distinct scopes.
-		// Mutation batches preserve atomicity across both records.
+		// Locale workspaces/history use global scope; selections are keyed by stable
+		// page ID. page_snapshot remains registered only for the one-time legacy
+		// selection cleanup performed by the Content repository migration.
 		Namespaces: []recorddata.RecordNamespace{
-			{Name: "content/workspaces", ScopeTypes: []string{"global", "page_snapshot"}, Fields: map[string]recorddata.RecordSelectorField{
+			{Name: "content/workspaces", ScopeTypes: []string{"global", "page", "page_snapshot"}, Fields: map[string]recorddata.RecordSelectorField{
 				"record_type": {Type: recorddata.RecordSelectorString}, "content_revision": {Type: recorddata.RecordSelectorNumber},
-				"locale": {Type: recorddata.RecordSelectorString}, "page_snapshot_id": {Type: recorddata.RecordSelectorString},
+				"locale": {Type: recorddata.RecordSelectorString}, "page_id": {Type: recorddata.RecordSelectorString}, "page_snapshot_id": {Type: recorddata.RecordSelectorString},
 			}},
 		},
 	}

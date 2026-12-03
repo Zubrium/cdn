@@ -99,7 +99,7 @@ section 'frontend assets (required by embedded Admin UI tests)'
 run pnpm --dir frontend build
 
 section 'architecture and Go sweep'
-run make lint-core-boundary
+run make -C main lint-core-boundary
 run make vet
 run make test
 run make test-full

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Database, Route, Trash2 } from "lucide-react";
 import { api } from "@/api";
 import { Button } from "@/components/ui/button";
-import type { DataModel, FeatureArgumentBinding, FeatureBuild, SiteEditorDraft, SitePage, SitePlacement } from "@/types";
+import type { DataModel, FeatureArgumentBinding, FeatureBuild, MediaRenditionScope, SiteEditorDraft, SitePage, SitePlacement } from "@/types";
 import { routeCapturesForPage, detailRoutes as getDetailRoutes } from "../../route-tree";
 import { FeatureArgumentsEditor } from "./FeatureArgumentsEditor";
 import { DetailLinkEditor, StructuralBindingsEditor } from "./StructuralBindingsEditor";
@@ -12,7 +12,7 @@ import { buildFor } from "./schema";
 import { siteContextQuery } from "../../site-query";
 import { routeSuggestions } from "@/domains/forms/publication";
 
-export function PlacementEditor({ page, placement, builds, config, dataModel, snapshotId, buildsLoading = false, onChange, onRemove }: { page: SitePage; placement: SitePlacement; builds: FeatureBuild[]; config: SiteEditorDraft; dataModel: DataModel | null; snapshotId: string; buildsLoading?: boolean; onChange: (value: SitePlacement) => void; onRemove: () => void }) {
+export function PlacementEditor({ page, placement, builds, config, dataModel, snapshotId, preparation, buildsLoading = false, onChange, onRemove }: { page: SitePage; placement: SitePlacement; builds: FeatureBuild[]; config: SiteEditorDraft; dataModel: DataModel | null; snapshotId: string; preparation: MediaRenditionScope; buildsLoading?: boolean; onChange: (value: SitePlacement) => void; onRemove: () => void }) {
   const build = buildFor(builds, placement);
   const manifest = build?.manifest;
   const fields = Object.fromEntries(Object.entries(properties(manifest?.arguments)).filter(([, schema]) => schema["x-editor-managed-by-site"] !== true)) as Record<string, SchemaField>;
@@ -71,7 +71,7 @@ export function PlacementEditor({ page, placement, builds, config, dataModel, sn
       {(pageInputs > 0 || uniqueCaptures.length > 0) && <details open className="border-t border-border/70 pt-4">
         <summary className="cursor-pointer text-sm font-medium">Параметры страницы и постоянные значения</summary>
         <p className="mt-1 text-xs text-muted-foreground">Значения можно взять из параметров маршрута или query, либо задать вручную. Для каждого источника показан пример использования.</p>
-        <div className="mt-3">{Object.entries(fields).length > 0 && <FeatureArgumentsEditor fields={fields} requiredKeys={requiredArgumentKeys} arguments={placement.arguments} captures={uniqueCaptures} preparation={build && snapshotId ? { snapshotId, placementId: placement.id, schemaKind: "arguments" } : undefined} routeSuggestions={routeHints} formSchemas={formSchemasQuery.data?.items ?? []} onChange={(key, binding) => patchBinding(key, binding)} />}</div>
+        <div className="mt-3">{Object.entries(fields).length > 0 && <FeatureArgumentsEditor fields={fields} requiredKeys={requiredArgumentKeys} arguments={placement.arguments} captures={uniqueCaptures} preparation={preparation} routeSuggestions={routeHints} formSchemas={formSchemasQuery.data?.items ?? []} onChange={(key, binding) => patchBinding(key, binding)} />}</div>
       </details>}
 
       {contentInputs > 0 && <details open className="border-t border-border/70 pt-4">

@@ -149,6 +149,7 @@ func TestOrchestrationOperationsHaveNarrowCallerScopes(t *testing.T) {
 	}{
 		{"main.publication", contracts.PublicationInputOperation().Key},
 		{"main.publication", contracts.PublicationRouteCASOperation().Key},
+		{"engine.website", contracts.WebsiteBuildRouteReadOperation().Key},
 		{"composition.retirement", contracts.RetirementRouteDeleteOperation().Key},
 		{"composition.retirement", contracts.RetirementWebsiteTransitionOperation().Key},
 	} {

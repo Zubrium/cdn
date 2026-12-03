@@ -1,18 +1,16 @@
 package runtime
 
 import (
-	_ "embed"
 	"errors"
 	"strings"
-)
 
-//go:embed runtime.mjs
-var embeddedRuntime string
+	"github.com/Zubrium/cdn/pkg/featurehost"
+)
 
 // EmbeddedRuntimeSource returns the browser host source. A prerender or browser
 // adapter loads this module verbatim; it is never generated from host strings.
 func EmbeddedRuntimeSource() string {
-	return embeddedRuntime
+	return featurehost.Source()
 }
 
 // ValidateEmbeddedRuntime is a fail-closed static check used by build/test code
@@ -22,7 +20,7 @@ func ValidateEmbeddedRuntime() error {
 		"createFeatureHost", "'render'", "'hydrate'", "'update'", "'dispose'",
 		"AbortController", "assertExports", "serializableContext", "lifecycle timeout",
 	} {
-		if !strings.Contains(embeddedRuntime, required) {
+		if !strings.Contains(featurehost.Source(), required) {
 			return errors.New("embedded static-lifecycle host is incomplete")
 		}
 	}

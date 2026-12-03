@@ -77,7 +77,7 @@ func registerContentBridgeWorkerHandlers(
 			return err
 		}
 		if err := register(contentBridgeTaskClassWebsite, contracts.ContentBuildProjectionOperationID,
-			contracts.ContentBridgeChildVersion, enabled, websiteProjectionWorker{core: core}.WorkerHandler); err != nil {
+			contracts.ContentBridgeChildVersion, enabled, websiteProjectionWorker{core: core, buildProjection: true}.WorkerHandler); err != nil {
 			return err
 		}
 	}

@@ -27,6 +27,7 @@ const PageDetailPage = lazy(() => import("@/pages/site/PageDetailPage"));
 const FeatureEditorPage = lazy(() => import("@/pages/site/FeatureEditorPage"));
 const FeatureRegistryPage = lazy(() => import("@/pages/site/FeatureRegistryPage"));
 const DataModelPage = lazy(() => import("@/pages/site/DataModelPage"));
+const DesignSystemPage = lazy(() => import("@/pages/site/DesignSystemPage"));
 const DataModelEntityPage = lazy(() => import("@/pages/site/DataModelEntityPage"));
 const SnapshotManagementLayout = lazy(() => import("@/pages/site/SnapshotManagementLayout"));
 const FeatureBuildRegistryPage = lazy(() => import("@/pages/site/FeatureBuildRegistryPage"));
@@ -165,6 +166,7 @@ export const router = createBrowserRouter(
                   { path: "pages/:pageId", element: <RequireSiteManager><PageDetailPage /></RequireSiteManager> },
                   { path: "pages/:pageId/features/:placementId", element: <RequireSiteManager><FeatureEditorPage /></RequireSiteManager> },
                   { path: "settings", element: <RequireSiteManager><SiteMetadataPage /></RequireSiteManager> },
+                  { path: "design-system", element: <RequireSiteManager><DesignSystemPage /></RequireSiteManager> },
                   { path: "data-model", element: <RequireSiteManager><DataModelPage /></RequireSiteManager> },
                   { path: "data-model/:model", element: <RequireSiteManager><DataModelEntityPage /></RequireSiteManager> },
                 ],

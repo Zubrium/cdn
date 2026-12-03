@@ -8,6 +8,16 @@ compose_file="$script_dir/compose.yaml"
 bucket_helper="$script_dir/ensure-bucket.py"
 tmp_root=${TMPDIR:-/tmp}
 wait_timeout=${WEBSITE_QA_WAIT_TIMEOUT:-120}
+docker_context=${DOCKER_CONTEXT:-}
+case "$docker_context" in
+	''|*[!a-zA-Z0-9._-]*) printf '%s\n' "up: set DOCKER_CONTEXT to the verified disposable Docker context" >&2; exit 1 ;;
+esac
+[ "$docker_context" != default ] || { printf '%s\n' "up: default Docker context is forbidden for destructive QA" >&2; exit 1; }
+export DOCKER_CONTEXT="$docker_context"
+
+docker_cmd() {
+	docker --context "$docker_context" "$@"
+}
 
 usage() {
 	printf '%s\n' "usage: $0" >&2
@@ -57,14 +67,31 @@ all_env_keys="WEBSITE_TEST_RUN_ID COMPOSE_PROJECT_NAME WEBSITE_TEST_DISPOSABLE \
 QA_PG_PORT QA_S3_API_PORT QA_S3_CONSOLE_PORT \
 CORE_QA_POSTGRES_PASSWORD CORE_QA_RUNTIME_PASSWORD CORE_QA_MIGRATION_PASSWORD CORE_QA_ELEVATED_PASSWORD \
 CORE_QA_OWNER_RESULT_DATABASE TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL \
+CORE_QA_S3_MOCK \
 QA_S3_ACCESS_KEY QA_S3_SECRET_KEY WEBSITE_TEST_S3_ACCESS_KEY WEBSITE_TEST_S3_SECRET_KEY \
 WEBSITE_TEST_S3_ENDPOINT WEBSITE_TEST_S3_BUCKET WEBSITE_TEST_S3_REGION \
 WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN \
 TEST_ATLAS_BINARY \
+DOCKER_CONTEXT DOCKER_CONFIG WEBSITE_QA_DOCKER_CONTEXT \
 CORE_QA_POSTGRES_DSN CORE_QA_RUNTIME_DATABASE_URL CORE_QA_MIGRATION_DATABASE_URL \
 TEST_CORE_PLATFORM_DATABASE_URL TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL TEST_CORE_PLATFORM_ADMIN_DATABASE_URL \
 TEST_CORE_PLATFORM_S3_ENDPOINT TEST_CORE_PLATFORM_S3_BUCKET TEST_CORE_PLATFORM_S3_ACCESS_KEY TEST_CORE_PLATFORM_S3_SECRET_KEY \
 TEST_CORE_S3_ENDPOINT TEST_CORE_S3_BUCKET TEST_CORE_S3_ACCESS_KEY TEST_CORE_S3_SECRET_KEY"
+all_env_keys="$all_env_keys TEST_CORE_DATABASE_URL TEST_CORE_BOOTSTRAP_DATABASE_URL \
+TEST_CORE_MANAGER_RACE_DATABASE_URL TEST_CORE_CREDENTIAL_RACE_DATABASE_URL \
+TEST_CORE_GROUPS_DATABASE_URL TEST_CORE_SCHEMA_DATABASE_URL TEST_CORE_DIRTY_DATABASE_URL \
+TEST_CORE_ENGINE_DATA_DATABASE_URL TEST_CORE_RUNTIME_ROLE_DATABASE_URL \
+TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL \
+TEST_COORDINATOR_DATABASE_URL TEST_COORDINATOR_WORKFLOW_DATABASE_URL \
+TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL \
+TEST_COORDINATOR_CHILDREN_DATABASE_URL TEST_COORDINATOR_CANCEL_DATABASE_URL \
+TEST_COORDINATOR_STALE_CAPABILITY_DATABASE_URL TEST_COORDINATOR_RETRY_DATABASE_URL \
+TEST_COORDINATOR_JOIN_DATABASE_URL TEST_COORDINATOR_DELAYED_DATABASE_URL \
+TEST_COORDINATOR_RESTART_DATABASE_URL TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL \
+TEST_COORDINATOR_TAKEOVER_DATABASE_URL TEST_COORDINATOR_RETENTION_DATABASE_URL \
+TEST_COORDINATOR_DEPENDENCY_DATABASE_URL TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL \
+TEST_COORDINATOR_EXHAUSTED_DATABASE_URL TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL \
+TEST_COORDINATOR_LIFECYCLE_DATABASE_URL"
 
 raw_run_id=${WEBSITE_TEST_RUN_ID:-}
 if [ -z "$raw_run_id" ]; then
@@ -74,6 +101,8 @@ run_id=$(normalize_run_id "$raw_run_id")
 [ -n "$run_id" ] || fail "WEBSITE_TEST_RUN_ID has no usable characters"
 project_name="website-qa-$run_id"
 env_file="$tmp_root/website-qa-${run_id}.env"
+docker_config_dir="$tmp_root/website-qa-docker-config-$run_id"
+atlas_wrapper="$tmp_root/website-qa-atlas-wrapper-$run_id.py"
 [ ! -L "$env_file" ] || fail "refusing a symlinked private env file: $env_file"
 
 if [ -e "$env_file" ]; then
@@ -82,6 +111,15 @@ if [ -e "$env_file" ]; then
 	recorded_run_id=$(read_env_value WEBSITE_TEST_RUN_ID "$env_file")
 	[ "$recorded_run_id" = "$run_id" ] || fail "existing private env file belongs to another run"
 	require_env_keys "$env_file" $all_env_keys
+		recorded_context=$(read_env_value WEBSITE_QA_DOCKER_CONTEXT "$env_file")
+	[ "$recorded_context" = "$docker_context" ] || fail "DOCKER_CONTEXT does not match the existing disposable run"
+		recorded_docker_config=$(read_env_value DOCKER_CONFIG "$env_file")
+		[ "$recorded_docker_config" = "\"$docker_config_dir\"" ] || fail "DOCKER_CONFIG does not match the run-scoped Docker config"
+		recorded_atlas_wrapper=$(read_env_value TEST_ATLAS_BINARY "$env_file")
+		[ "$recorded_atlas_wrapper" = "\"$atlas_wrapper\"" ] || fail "TEST_ATLAS_BINARY does not match the run-scoped Atlas wrapper"
+	[ -d "$docker_config_dir" ] && [ ! -L "$docker_config_dir" ] || fail "run-scoped Docker config is missing or unsafe"
+	[ -x "$atlas_wrapper" ] && [ ! -L "$atlas_wrapper" ] || fail "run-scoped Atlas wrapper is missing or unsafe"
+	export DOCKER_CONFIG="$docker_config_dir"
 else
 	pg_port=${QA_PG_PORT:-55433}
 	s3_api_port=${QA_S3_API_PORT:-59000}
@@ -110,6 +148,70 @@ else
 	owner_result_db="zubrium_core_qa_owner_result_$run_id"
 	[ "${#owner_result_db}" -le 63 ] || fail "run ID is too long for the disposable owner-result database name"
 	repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd -P) || fail "cannot resolve repository root"
+	[ ! -e "$docker_config_dir" ] && [ ! -L "$docker_config_dir" ] || fail "run-scoped Docker config already exists"
+	[ ! -e "$atlas_wrapper" ] && [ ! -L "$atlas_wrapper" ] || fail "run-scoped Atlas wrapper already exists"
+	python3 - "$docker_config_dir" "$atlas_wrapper" "$repo_root/tests/qa/docker/atlas-wrapper.py" "$docker_context" <<'PY' || fail "cannot prepare a run-scoped Atlas Docker boundary"
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+config_dir = pathlib.Path(sys.argv[1])
+wrapper = pathlib.Path(sys.argv[2])
+bridge = pathlib.Path(sys.argv[3])
+context = sys.argv[4]
+created_config = False
+created_wrapper = False
+try:
+    config_dir.mkdir(mode=0o700)
+    created_config = True
+    target = config_dir / "config.json"
+    target.write_text(json.dumps({"auths": {}}), encoding="utf-8")
+    target.chmod(0o600)
+    docker_home = pathlib.Path.home() / ".docker"
+    for name in ("cli-plugins", "contexts"):
+        source = docker_home / name
+        if source.exists() or source.is_symlink():
+            (config_dir / name).symlink_to(source)
+
+    shim = f'''#!/usr/bin/env python3
+import os
+import runpy
+os.environ["DOCKER_CONTEXT"] = {context!r}
+os.environ["DOCKER_CONFIG"] = {str(config_dir)!r}
+runpy.run_path({str(bridge)!r}, run_name="__main__")
+'''
+    wrapper.write_text(shim, encoding="utf-8")
+    wrapper.chmod(0o700)
+    created_wrapper = True
+
+    child_env = os.environ.copy()
+    child_env["DOCKER_CONTEXT"] = context
+    child_env["DOCKER_CONFIG"] = str(config_dir)
+    checked = subprocess.run(
+        ["docker", "--context", context, "context", "inspect", context],
+        env=child_env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if checked.returncode:
+        raise RuntimeError(checked.stderr.strip() or "selected Docker context is unavailable")
+except Exception as error:
+    if created_wrapper and wrapper.exists():
+        wrapper.unlink()
+    if created_config and config_dir.exists() and not config_dir.is_symlink():
+        for child in list(config_dir.iterdir()):
+            if child.is_symlink() or child.is_file():
+                child.unlink()
+            else:
+                raise RuntimeError("unexpected child in failed Docker config setup: " + str(child))
+        config_dir.rmdir()
+    raise SystemExit(str(error))
+PY
+	export DOCKER_CONFIG="$docker_config_dir"
 
 	umask 077
 	tmp_env=$(mktemp "$tmp_root/website-qa-${run_id}.env.XXXXXX") || fail "cannot create a temporary env file"
@@ -127,6 +229,7 @@ CORE_QA_MIGRATION_PASSWORD=$migration_password
 CORE_QA_ELEVATED_PASSWORD=$elevated_password
 CORE_QA_OWNER_RESULT_DATABASE=$owner_result_db
 TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/$owner_result_db?sslmode=disable
+CORE_QA_S3_MOCK=1
 QA_S3_ACCESS_KEY=$s3_access_key
 QA_S3_SECRET_KEY=$s3_secret_key
 WEBSITE_TEST_S3_ACCESS_KEY=$s3_access_key
@@ -136,13 +239,46 @@ WEBSITE_TEST_S3_BUCKET=$bucket
 WEBSITE_TEST_S3_REGION=us-east-1
 WEBSITE_TEST_POSTGRES_DSN=postgres://core_qa_runtime:$runtime_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable
 WEBSITE_TEST_POSTGRES_MIGRATION_DSN=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable
-TEST_ATLAS_BINARY="$repo_root/tests/qa/docker/atlas-wrapper.py"
+DOCKER_CONTEXT=$docker_context
+DOCKER_CONFIG="$docker_config_dir"
+WEBSITE_QA_DOCKER_CONTEXT=$docker_context
+TEST_ATLAS_BINARY="$atlas_wrapper"
 CORE_QA_POSTGRES_DSN=postgres://core_qa_admin:$pg_password@127.0.0.1:$pg_port/postgres?sslmode=disable
 CORE_QA_RUNTIME_DATABASE_URL=postgres://core_qa_runtime:$runtime_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable
 CORE_QA_MIGRATION_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable
 TEST_CORE_PLATFORM_DATABASE_URL=postgres://core_qa_runtime:$runtime_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable
 TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable
-TEST_CORE_PLATFORM_ADMIN_DATABASE_URL=postgres://core_qa_elevated:$elevated_password@127.0.0.1:$pg_port/zubrium_core_qa_bootstrap?sslmode=disable
+TEST_CORE_PLATFORM_ADMIN_DATABASE_URL=postgres://core_qa_admin:$pg_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable
+TEST_CORE_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_core?sslmode=disable
+TEST_CORE_BOOTSTRAP_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_bootstrap?sslmode=disable
+TEST_CORE_MANAGER_RACE_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_manager_race?sslmode=disable
+TEST_CORE_CREDENTIAL_RACE_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_credential_race?sslmode=disable
+TEST_CORE_GROUPS_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_groups?sslmode=disable
+TEST_CORE_SCHEMA_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_schema?sslmode=disable
+TEST_CORE_DIRTY_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_dirty?sslmode=disable
+TEST_CORE_ENGINE_DATA_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_engine_data?sslmode=disable
+TEST_CORE_RUNTIME_ROLE_DATABASE_URL=postgres://core_qa_elevated:$elevated_password@127.0.0.1:$pg_port/zubrium_core_qa_runtime_role?sslmode=disable
+TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_runtime_role?sslmode=disable
+TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_cache_invalidation_reconnect?sslmode=disable
+TEST_COORDINATOR_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_coordinator?sslmode=disable
+TEST_COORDINATOR_WORKFLOW_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_coordinator_workflow?sslmode=disable
+TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_workflow_race?sslmode=disable
+TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_class_claim?sslmode=disable
+TEST_COORDINATOR_CHILDREN_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_children?sslmode=disable
+TEST_COORDINATOR_CANCEL_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_cancel?sslmode=disable
+TEST_COORDINATOR_STALE_CAPABILITY_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_stale_capability?sslmode=disable
+TEST_COORDINATOR_RETRY_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_retry?sslmode=disable
+TEST_COORDINATOR_JOIN_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_join?sslmode=disable
+TEST_COORDINATOR_DELAYED_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_delayed?sslmode=disable
+TEST_COORDINATOR_RESTART_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_restart?sslmode=disable
+TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_restart_pending?sslmode=disable
+TEST_COORDINATOR_TAKEOVER_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_takeover?sslmode=disable
+TEST_COORDINATOR_RETENTION_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_retention?sslmode=disable
+TEST_COORDINATOR_DEPENDENCY_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_dependency?sslmode=disable
+TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_dependency_wait?sslmode=disable
+TEST_COORDINATOR_EXHAUSTED_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_exhausted?sslmode=disable
+TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_isolated_pools?sslmode=disable
+TEST_COORDINATOR_LIFECYCLE_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_coordinator_lifecycle?sslmode=disable
 TEST_CORE_PLATFORM_S3_ENDPOINT=http://127.0.0.1:$s3_api_port
 TEST_CORE_PLATFORM_S3_BUCKET=$bucket
 TEST_CORE_PLATFORM_S3_ACCESS_KEY=$s3_access_key
@@ -171,7 +307,7 @@ cleanup_on_failure() {
 	status=$?
 	trap - EXIT HUP INT TERM
 	if [ "$status" -ne 0 ]; then
-		docker compose --env-file "$env_file" -f "$compose_file" \
+		docker_cmd compose --env-file "$env_file" -f "$compose_file" \
 			--project-name "$project_name" down --volumes --remove-orphans >/dev/null 2>&1 || true
 	fi
 	exit "$status"
@@ -183,7 +319,7 @@ trap 'exit 129' HUP
 
 printf '%s\n' "==> starting disposable QA stack (run: $run_id)"
 [ "$raw_run_id" = "$run_id" ] || printf '%s\n' "==> normalized run ID to: $run_id"
-docker compose --env-file "$env_file" -f "$compose_file" \
+docker_cmd compose --env-file "$env_file" -f "$compose_file" \
 	--project-name "$project_name" up -d --wait --wait-timeout "$wait_timeout"
 
 printf '%s\n' "==> preparing disposable MinIO bucket"

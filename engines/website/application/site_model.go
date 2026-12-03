@@ -9,9 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"regexp"
 
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
+	featureruntime "github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 )
@@ -54,23 +54,26 @@ func (s *Service) SaveContentModel(ctx context.Context, request websiteapi.SaveC
 	if readErr != nil && !errors.Is(readErr, recorddata.ErrRecordNotFound) {
 		return websiteapi.ContentModel{}, mapCoreError(readErr)
 	}
-	currentRevision := int64(0)
+	currentModelRevision := int64(0)
+	currentRecordRevision := int64(0)
 	if readErr == nil {
-		if _, err := decodeContentModelRecord(current); err != nil {
+		currentModel, err := decodeContentModelRecord(current)
+		if err != nil {
 			return websiteapi.ContentModel{}, err
 		}
-		currentRevision = current.Revision
+		currentModelRevision = currentModel.ModelRevision
+		currentRecordRevision = current.Revision
 	}
-	if request.ExpectedRevision != currentRevision {
+	if request.ExpectedRevision != currentModelRevision {
 		return websiteapi.ContentModel{}, websiteapi.ErrConflict
 	}
-	if currentRevision == math.MaxInt64 {
+	if currentModelRevision == math.MaxInt64 {
 		return websiteapi.ContentModel{}, websiteapi.ErrUnavailable
 	}
 	if err := s.validateModelBindings(ctx, model); err != nil {
 		return websiteapi.ContentModel{}, err
 	}
-	schema := websiteapi.ContentModel{Version: websiteapi.ContentProjectionVersion, ModelRevision: currentRevision + 1, DataModel: model}
+	schema := websiteapi.ContentModel{Version: websiteapi.ContentProjectionVersion, ModelRevision: currentModelRevision + 1, DataModel: model}
 	schema.Digest, err = contentModelDigest(schema)
 	if err != nil {
 		return websiteapi.ContentModel{}, websiteapi.ErrUnavailable
@@ -87,7 +90,7 @@ func (s *Service) SaveContentModel(ctx context.Context, request websiteapi.SaveC
 		return websiteapi.ContentModel{}, websiteapi.ErrUnavailable
 	}
 	if err := s.store.Batch(ctx, []recorddata.RecordMutation{{
-		Key: contentModelKey(), ExpectedRevision: currentRevision,
+		Key: contentModelKey(), ExpectedRevision: currentRecordRevision,
 		Value: &recorddata.RecordValue{Payload: payload, PayloadVersion: 1, IndexData: index},
 	}}); err != nil {
 		return websiteapi.ContentModel{}, mapCoreError(err)
@@ -116,8 +119,11 @@ func decodeContentModelRecord(record recorddata.Record) (websiteapi.ContentModel
 	}
 	if record.PayloadVersion != 1 || record.Revision < 1 || json.Unmarshal(record.Payload, &stored) != nil ||
 		json.Unmarshal(record.IndexData, &index) != nil || index.RecordType != "content_model" ||
-		index.Revision < 1 || !sha256HexPattern.MatchString(index.Digest) || index.Digest != stored.Digest ||
-		!validJSONObject(stored.DataModel) || validateDataModel(stored.DataModel) != nil {
+		index.Revision < 1 || !sha256HexPattern.MatchString(index.Digest) || index.Digest != stored.Digest {
+		return websiteapi.ContentModel{}, websiteapi.ErrUnavailable
+	}
+	dataModel, err := canonicalJSONObject(stored.DataModel)
+	if err != nil || validateDataModel(dataModel) != nil {
 		return websiteapi.ContentModel{}, websiteapi.ErrUnavailable
 	}
 	// Core revisions are opaque and advance for every module-data write, while
@@ -125,7 +131,7 @@ func decodeContentModelRecord(record recorddata.Record) (websiteapi.ContentModel
 	// contentModelDigest. Reading the globally assigned record revision here
 	// would invalidate the digest after unrelated writes.
 	schema := websiteapi.ContentModel{Version: websiteapi.ContentProjectionVersion, ModelRevision: index.Revision,
-		Digest: stored.Digest, DataModel: stored.DataModel}
+		Digest: stored.Digest, DataModel: dataModel}
 	expectedDigest, err := contentModelDigest(schema)
 	if err != nil || expectedDigest != schema.Digest {
 		return websiteapi.ContentModel{}, websiteapi.ErrUnavailable
@@ -293,9 +299,10 @@ func convertPlacementBinding(binding snapshotDataBinding, entities map[string]ma
 	return result, nil
 }
 
-var inputPathPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*){0,15}$`)
-
-func validInputPath(value string) bool { return inputPathPattern.MatchString(value) }
+func validInputPath(value string) bool {
+	_, valid := featureruntime.DataInputPathSegments(value)
+	return valid
+}
 
 func (s *Service) validateModelBindings(ctx context.Context, raw json.RawMessage) error {
 	entities, err := dataModelIndex(raw)

@@ -102,7 +102,8 @@ func (handler publicationBuildHandler) build(ctx context.Context, payload contra
 	}
 	dispatcher := bus.NewModuleDispatcher(handler.component.dispatcher, publicationCaller)
 	inputRequest := contracts.PublicationInputRequest{
-		SnapshotID: payload.PageSnapshotID, Locale: payload.Locale, ContentRevision: payload.ContentPublicationRevision,
+		SnapshotID: payload.PageSnapshotID, RouteID: payload.RouteID,
+		Locale: payload.Locale, ContentRevision: payload.ContentPublicationRevision,
 	}
 	input, err := contracts.Call(ctx, dispatcher, contracts.PublicationInputOperation(), inputRequest)
 	if err != nil {
@@ -113,6 +114,7 @@ func (handler publicationBuildHandler) build(ctx context.Context, payload contra
 	}
 	digest := input.Digest
 	result.InputDigest = digest
+	result.RoutePath, result.RouteRevision = input.RoutePath, input.RouteRevision
 	job, err := contracts.Call(ctx, dispatcher, contracts.PublicationWebsiteBuildStartOperation(), contracts.PublicationWebsiteBuildRequest{
 		PublicationInputRequest: inputRequest, IdempotencyKey: contracts.PublicationBuildIdempotencyKey(payload),
 	})
@@ -135,7 +137,7 @@ func (handler publicationBuildHandler) build(ctx context.Context, payload contra
 		}
 		return result, fmt.Errorf("publication build: %s", code)
 	}
-	if ready.SnapshotID != payload.PageSnapshotID || ready.Locale != payload.Locale ||
+	if ready.SnapshotID != payload.PageSnapshotID || ready.RouteID != payload.RouteID || ready.RouteRevision != input.RouteRevision || ready.Locale != payload.Locale ||
 		ready.InputDigest != digest || job.InputDigest != digest {
 		return result, publication.ErrStale
 	}
@@ -212,6 +214,14 @@ func (handler publicationBuildHandler) packageArtifact(ctx context.Context, payl
 		}
 		if artifact.Path == "" || strings.Contains(artifact.Path, "..") {
 			return "", publication.ErrInvalid
+		}
+		// Generated resources are cacheable only when the URL identifies the
+		// verified bytes. A new locale publication may reuse unversioned paths.
+		switch artifact.Path {
+		case "assets/runtime." + artifact.SHA256 + ".mjs",
+			"assets/hydrate." + artifact.SHA256 + ".mjs",
+			"theme." + artifact.SHA256 + ".css":
+			entry.CacheClass = "immutable"
 		}
 		manifest.Assets[artifact.Path] = entry
 	}
@@ -333,7 +343,7 @@ func (handler publicationActivateHandler) activate(ctx context.Context, payload 
 		return result, err
 	}
 	input, err := contracts.Call(ctx, dispatcher, contracts.PublicationInputOperation(), contracts.PublicationInputRequest{
-		SnapshotID: snapshotID, Locale: payload.Locale, ContentRevision: contentRevision,
+		SnapshotID: snapshotID, RouteID: payload.RouteID, Locale: payload.Locale, ContentRevision: contentRevision,
 	})
 	if err != nil {
 		return result, err
@@ -341,12 +351,20 @@ func (handler publicationActivateHandler) activate(ctx context.Context, payload 
 	if pinned == "" || input.Digest != pinned {
 		return result, publication.ErrStale
 	}
+	pinnedRoutePath, pinnedRouteRevision, err := service.ArtifactRouteProjection(ctx, payload.RunID, payload.RouteID, payload.Locale)
+	if err != nil {
+		return result, err
+	}
+	if input.RoutePath != pinnedRoutePath || input.RouteRevision != pinnedRouteRevision {
+		return result, publication.ErrStale
+	}
 	route, err := contracts.Call(ctx, dispatcher, contracts.OrchestrationRouteReadOperation(), contracts.OrchestrationRouteRequest{RouteID: payload.RouteID, Locale: payload.Locale})
 	if err != nil {
 		return result, fmt.Errorf("publication route read: %w", err)
 	}
 	slot := route.Slot
-	if route.ID != payload.RouteID || slot == nil || slot.Locale != payload.Locale || slot.Revision < 1 {
+	if route.ID != payload.RouteID || route.State != contracts.StateActive || route.Path != pinnedRoutePath ||
+		route.Revision != pinnedRouteRevision || slot == nil || slot.Locale != payload.Locale || slot.Revision < 1 {
 		return result, fmt.Errorf("publication route locale: %w", publication.ErrInvalid)
 	}
 	expectedRevision, err := service.ReserveActivationRevision(ctx, payload, slot.Revision)
@@ -356,7 +374,7 @@ func (handler publicationActivateHandler) activate(ctx context.Context, payload 
 	updated, err := contracts.Call(ctx, dispatcher, contracts.PublicationRouteCASOperation(), contracts.PublicationRouteCASRequest{
 		ReplaceLocaleTargetRequest: contracts.ReplaceLocaleTargetRequest{
 			RouteID: payload.RouteID, Locale: payload.Locale, ArtifactManifestFileID: payload.ArtifactManifestFileID,
-			ExpectedRevision: expectedRevision,
+			ExpectedRouteRevision: pinnedRouteRevision, ExpectedRevision: expectedRevision,
 		},
 		IdempotencyKey: contracts.PublicationActivateIdempotencyKey(payload),
 	})
@@ -366,7 +384,7 @@ func (handler publicationActivateHandler) activate(ctx context.Context, payload 
 		}
 		return result, fmt.Errorf("publication router cas: %w", err)
 	}
-	activatedRevision, err := publicationActivatedRevision(updated, payload, expectedRevision)
+	activatedRevision, err := publicationActivatedRevision(updated, payload, pinnedRouteRevision, expectedRevision)
 	if err != nil {
 		return result, err
 	}
@@ -374,9 +392,10 @@ func (handler publicationActivateHandler) activate(ctx context.Context, payload 
 	return result, nil
 }
 
-func publicationActivatedRevision(route contracts.OrchestrationRouteState, payload contracts.PublicationActivatePayload, expected int64) (int64, error) {
+func publicationActivatedRevision(route contracts.OrchestrationRouteState, payload contracts.PublicationActivatePayload, expectedRouteRevision, expectedSlotRevision int64) (int64, error) {
 	slot := route.Slot
-	if route.ID != payload.RouteID || slot == nil || slot.Locale != payload.Locale || slot.Revision != expected+1 || slot.ArtifactManifestFileID != payload.ArtifactManifestFileID {
+	if route.ID != payload.RouteID || route.Revision != expectedRouteRevision || slot == nil || slot.Locale != payload.Locale ||
+		slot.Revision != expectedSlotRevision+1 || slot.ArtifactManifestFileID != payload.ArtifactManifestFileID {
 		return 0, publication.ErrStale
 	}
 	return slot.Revision, nil

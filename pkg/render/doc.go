@@ -5,7 +5,7 @@
 //
 // The renderer is fail-closed. Every field that can influence markup is
 // validated before a template is executed. Visitor- or operator-controlled
-// strings (titles, metadata, robots, canonical URLs, attribute values and the
+// strings (titles, metadata, robots, attribute values and the
 // JSON bootstrap) remain plain strings or JSON and are escaped by
 // html/template in their output context. The single exception is ReadyHTML:
 // an explicit, validated wrapper for trusted prerender/feature output. Only

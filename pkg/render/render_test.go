@@ -22,10 +22,9 @@ func mustReadyHTML(t *testing.T, value string) ReadyHTML {
 func validView(t *testing.T) PageView {
 	t.Helper()
 	return PageView{
-		Title:        "Example page",
-		Description:  "A public page",
-		CanonicalURL: "https://example.com/page?view=full",
-		Robots:       "index, follow",
+		Title:       "Example page",
+		Description: "A public page",
+		Robots:      "index, follow",
 		OGMetadata: map[string]string{
 			"title": "Example",
 		},
@@ -254,9 +253,6 @@ func TestRenderPageFailClosed(t *testing.T) {
 	}{
 		{"status 201", func(v *PageView) { v.StatusCode = 201 }},
 		{"empty title", func(v *PageView) { v.Title = "  " }},
-		{"relative canonical", func(v *PageView) { v.CanonicalURL = "/relative" }},
-		{"canonical with userinfo", func(v *PageView) { v.CanonicalURL = "https://user@example.com/page" }},
-		{"canonical with fragment", func(v *PageView) { v.CanonicalURL = "https://example.com/page#frag" }},
 		{"inline CSS", func(v *PageView) { v.CSS = "body { color: red }" }},
 		{"inline JS", func(v *PageView) { v.JS = "alert(1)" }},
 		{"bootstrap with function", func(v *PageView) { v.Bootstrap = map[string]any{"fn": func() {}} }},
@@ -302,7 +298,6 @@ func TestRenderPageFailClosed(t *testing.T) {
 func TestRenderPageErrorStatusDocument(t *testing.T) {
 	view := validView(t)
 	view.StatusCode = 404
-	view.CanonicalURL = ""
 	view.Robots = "noindex, nofollow"
 	view.Identity = ""
 	view.RenderedAt = time.Time{}
@@ -315,6 +310,6 @@ func TestRenderPageErrorStatusDocument(t *testing.T) {
 		t.Errorf("error document must keep noindex robots")
 	}
 	if strings.Contains(string(output), `rel="canonical"`) {
-		t.Errorf("error document without canonical must not emit one")
+		t.Errorf("application documents must not emit a host-specific canonical URL")
 	}
 }

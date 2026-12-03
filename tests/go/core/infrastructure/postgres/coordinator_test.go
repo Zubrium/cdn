@@ -80,6 +80,7 @@ func TestTaskDependencyCycleDetection(t *testing.T) {
 }
 
 func TestDisposableCoordinatorFencesConfigurationEpoch(t *testing.T) {
+	// acceptance-scenario: CC-022
 	pool := openDisposablePool(t, "TEST_COORDINATOR_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -106,6 +107,7 @@ func TestDisposableCoordinatorFencesConfigurationEpoch(t *testing.T) {
 }
 
 func TestDisposableWorkflowIdempotencyIsScopedAndPayloadBound(t *testing.T) {
+	// acceptance-scenario: CC-006
 	pool := openDisposablePool(t, "TEST_COORDINATOR_WORKFLOW_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -184,6 +186,7 @@ func TestDisposableConcurrentWorkflowStartUsesOneIdempotentWorkflow(t *testing.T
 }
 
 func TestDisposableTaskClaimsAreScopedToAllowedComponents(t *testing.T) {
+	// acceptance-scenario: CC-030
 	pool := openDisposablePool(t, "TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -267,6 +270,7 @@ func TestDisposableDynamicWorkflowChildrenCommitAtomicallyAndFinish(t *testing.T
 }
 
 func TestDisposableWorkflowCancellationRejectsLateFencedCompletion(t *testing.T) {
+	// acceptance-scenario: CC-024
 	pool := openDisposablePool(t, "TEST_COORDINATOR_CANCEL_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -391,6 +395,7 @@ func TestDisposableRetryRequeuesTasksCancelledByWorkflowFailure(t *testing.T) {
 }
 
 func TestDisposableWorkflowJoinWaitsForEveryDependency(t *testing.T) {
+	// acceptance-scenario: CC-025
 	pool := openDisposablePool(t, "TEST_COORDINATOR_JOIN_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -461,6 +466,7 @@ func TestDisposableWorkflowJoinWaitsForEveryDependency(t *testing.T) {
 }
 
 func TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt(t *testing.T) {
+	// acceptance-scenario: CC-018
 	pool := openDisposablePool(t, "TEST_COORDINATOR_DELAYED_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -500,6 +506,7 @@ func TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt(t *testing.T) {
 }
 
 func TestDisposableCompletedWorkflowResultSurvivesInstanceRestart(t *testing.T) {
+	// acceptance-scenario: CC-016
 	pool := openDisposablePool(t, "TEST_COORDINATOR_RESTART_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -540,6 +547,7 @@ func TestDisposableCompletedWorkflowResultSurvivesInstanceRestart(t *testing.T) 
 }
 
 func TestDisposableRunningTaskResumesAfterInstanceRestart(t *testing.T) {
+	// acceptance-scenario: CC-017
 	pool := openDisposablePool(t, "TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -638,6 +646,7 @@ func TestDisposableExpiredTaskLeaseCanBeTakenOverWithNewFencingToken(t *testing.
 }
 
 func TestDisposableWorkflowRetentionPrunesExpiredResults(t *testing.T) {
+	// acceptance-scenario: CC-019
 	pool := openDisposablePool(t, "TEST_COORDINATOR_RETENTION_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -671,6 +680,7 @@ func TestDisposableWorkflowRetentionPrunesExpiredResults(t *testing.T) {
 }
 
 func TestDisposableCrossWorkflowDependencyIsRejectedAtomically(t *testing.T) {
+	// acceptance-scenario: CC-021
 	pool := openDisposablePool(t, "TEST_COORDINATOR_DEPENDENCY_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -718,6 +728,7 @@ func TestDisposableCrossWorkflowDependencyIsRejectedAtomically(t *testing.T) {
 }
 
 func TestDisposableTaskWaitsForItsExplicitDependency(t *testing.T) {
+	// acceptance-scenario: CC-020
 	pool := openDisposablePool(t, "TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -786,6 +797,7 @@ func TestDisposableTaskWaitsForItsExplicitDependency(t *testing.T) {
 }
 
 func TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow(t *testing.T) {
+	// acceptance-scenario: CC-015
 	pool := openDisposablePool(t, "TEST_COORDINATOR_EXHAUSTED_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -878,12 +890,26 @@ func claimWorkflowRoot(ctx context.Context, pool *pgxpool.Pool, owner uuid.UUID,
 }
 
 func TestDisposableIsolatedWorkerPoolsRunIndependently(t *testing.T) {
-	pool := openDisposablePool(t, "TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL")
+	// acceptance-scenario: CC-029
+	t.Run("CONC-008", disposableIsolatedWorkerPoolsRunIndependently)
+}
+
+func disposableIsolatedWorkerPoolsRunIndependently(t *testing.T) {
+	migrationPool := openDisposablePool(t, "TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if err := migrateForTest(t, ctx, pool); err != nil {
+	if err := migrateForTest(t, ctx, migrationPool); err != nil {
 		t.Fatal(err)
 	}
+	const connectionBudget = 12
+	poolConfig := migrationPool.Config()
+	poolConfig.MaxConns = connectionBudget
+	migrationPool.Close()
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
 	const (
 		mediaClass = "worker.media"
 		prerClass  = "worker.prerender"
@@ -1001,6 +1027,13 @@ func TestDisposableIsolatedWorkerPoolsRunIndependently(t *testing.T) {
 	}
 	waitSucceeded(prerClass, prerenderIDs)
 	waitSucceeded(pubClass, publicationIDs)
+	var connections int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()").Scan(&connections); err != nil {
+		t.Fatal(err)
+	}
+	if connections < 1 || connections > connectionBudget {
+		t.Fatalf("PostgreSQL connections = %d, budget = %d", connections, connectionBudget)
+	}
 	mu.Lock()
 	peak := peakMedia
 	mu.Unlock()

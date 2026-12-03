@@ -22,22 +22,67 @@ func trustedInput() prerendercontract.TrustedInput {
 		SystemModelRevision: 1, SystemModelDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		Locale: "en-US", LocaleCatalogRevision: 1, ContentPublicationRevision: 1,
 		LocaleSelectionDigest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+		ContentDataDigest:     "9999999999999999999999999999999999999999999999999999999999999999",
 		FeaturePackageDigest:  "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
 		DependencyLockDigest:  "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
 		RuntimeABI:            prerendercontract.RuntimeABI, RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
+		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog/item", RouteRevision: 4,
 	}
 }
 
 func validPlanBytes(t *testing.T) []byte {
 	t.Helper()
 	input := trustedInput()
+	records := []contracts.PublishedContentRecord{{ID: "record-1", TranslationID: "translation-1", Locale: input.Locale, EntityID: "product", SortOrder: 1, Values: map[string]any{"title": "Published item"}}}
+	selections := []contracts.PublishedContentSelection{{PageID: "page-1", PlacementID: "placement-1", InputKey: "items", Mode: "ids", RecordIDs: []string{"record-1"}}}
+	contentDigest, err := contracts.ContentDataDigest(records, selections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ContentDataDigest = contentDigest
+	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	feature := prerendercontract.FeaturePackage{Key: "catalog-card", Version: "1.0.0", Digest: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", Manifest: manifest,
+		Files: []prerendercontract.FeatureFile{{Path: "entry.mjs", FileID: "33333333-3333-4333-8333-333333333333", MediaType: "text/javascript", SHA256: "1111111111111111111111111111111111111111111111111111111111111111", Size: 128}}}
+	fileIDs := []string{feature.Files[0].FileID}
+	packageDigest, err := prerendercontract.FeatureManifestDigest(feature.Manifest, fileIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileMap := map[string]string{feature.Files[0].Path: feature.Files[0].FileID}
+	lockPayload, err := json.Marshal(struct {
+		FeatureID string            `json:"feature_id"`
+		Version   string            `json:"version"`
+		Digest    string            `json:"digest"`
+		Files     map[string]string `json:"files"`
+	}{feature.Key, feature.Version, feature.Digest, fileMap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.FeaturePackageDigest, err = prerendercontract.MergeInputDigests(map[string]string{feature.Key: packageDigest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.DependencyLockDigest, err = prerendercontract.MergeInputDigests(map[string]string{feature.Key: prerendercontract.HexDigest(lockPayload)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	digest, err := prerendercontract.InputDigest(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan, err := prerendercontract.MarshalPlan(prerendercontract.Plan{
 		Version: prerendercontract.PlanVersion, InputDigest: digest, Input: input,
-		Page: prerendercontract.PagePlan{Title: "en-US", BodyHTML: "<html><body>test</body></html>"},
+		Page: prerendercontract.PagePlan{Title: "Catalog", Placements: []prerendercontract.PlacementPlan{{
+			ID: "placement-1", Slot: "main", FeatureKey: feature.Key, Version: feature.Version,
+			Context: prerendercontract.FeatureContextPlan{
+				Arguments: map[string]any{}, Content: map[string]any{"title": "Published item"},
+				Route: prerendercontract.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
+				SDK:   []string{}, Locale: input.Locale,
+			},
+		}}},
+		Features: []prerendercontract.FeaturePackage{feature},
+		Content: prerendercontract.ContentProjection{Revision: input.ContentPublicationRevision, Digest: contentDigest,
+			Records: records, Selections: selections},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +121,31 @@ func TestValidatePlanRequiresVersionAndMatchingDigests(t *testing.T) {
 	}
 }
 
+func TestTrustedInputRequiresCanonicalRouterRouteProjection(t *testing.T) {
+	input := trustedInput()
+	input.RouteID = "11111111-1111-4111-8111-111111111111"
+	input.RoutePath = "/catalog/item"
+	input.RouteRevision = 4
+	if err := prerendercontract.ValidateTrustedInput(input); err != nil {
+		t.Fatalf("valid trusted route projection rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*prerendercontract.TrustedInput){
+		"missing route ID":  func(value *prerendercontract.TrustedInput) { value.RouteID = "" },
+		"missing path":      func(value *prerendercontract.TrustedInput) { value.RoutePath = "" },
+		"missing revision":  func(value *prerendercontract.TrustedInput) { value.RouteRevision = 0 },
+		"noncanonical path": func(value *prerendercontract.TrustedInput) { value.RoutePath = "/catalog/../item" },
+		"query in path":     func(value *prerendercontract.TrustedInput) { value.RoutePath = "/catalog?draft=1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := input
+			mutate(&candidate)
+			if err := prerendercontract.ValidateTrustedInput(candidate); !errors.Is(err, prerendercontract.ErrInvalidInput) {
+				t.Fatalf("invalid route projection accepted: %v", err)
+			}
+		})
+	}
+}
+
 func TestValidatePlanRejectsUnsupportedOrUnboundedEnvelope(t *testing.T) {
 	for _, plan := range [][]byte{
 		[]byte(`{"version":"render-plan/v1","input_digest":"` + web020InputDigest + `","payload":{}}`),
@@ -93,6 +163,28 @@ func TestValidatePlanRejectsUnsupportedOrUnboundedEnvelope(t *testing.T) {
 	}
 	if err := ValidatePlan(planRequest(validPlanBytes(t), web020InputDigest), Limits{}); !errors.Is(err, ErrInvalidPlan) {
 		t.Fatal("missing limits accepted")
+	}
+}
+
+func TestValidatePlanBoundsPinnedFeatureAndAssetReferences(t *testing.T) {
+	plan := validPlanBytes(t)
+	var envelope struct {
+		InputDigest string `json:"input_digest"`
+	}
+	if err := json.Unmarshal(plan, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	request := planRequest(plan, envelope.InputDigest)
+	limits := testLimits()
+	limits.MaxArtifacts = 2 // document + manifest leave no slot for the feature entry
+	if !errors.Is(ValidatePlan(request, limits), ErrInvalidPlan) {
+		t.Fatal("plan with too many pinned feature files was accepted")
+	}
+	limits = testLimits()
+	limits.MaxTotalBytes = 127
+	limits.MaxArtifactBytes = 127
+	if !errors.Is(ValidatePlan(request, limits), ErrInvalidPlan) {
+		t.Fatal("plan exceeding aggregate input bytes was accepted")
 	}
 }
 
@@ -210,7 +302,7 @@ func TestWorkerHandlerUsesRegisteredIdentityAndFailsClosed(t *testing.T) {
 	if outcome, err := worker.WorkerHandler(context.Background(), task); !errors.Is(err, ErrRenderUnavailable) || len(outcome.Result) != 0 {
 		t.Fatalf("task returned success without supervised renderer: outcome=%+v err=%v", outcome, err)
 	}
-	if descriptor := (Descriptor{}).ComponentDescriptor(); descriptor.ID != DataModuleID || len(descriptor.Operations) != 1 || descriptor.Operations[0].ID != OperationID || descriptor.Operations[0].ContractVersion != 1 {
+	if descriptor := (Descriptor{}).ComponentDescriptor(); descriptor.ID != DataModuleID || len(descriptor.Operations) != 1 || descriptor.Operations[0].ID != OperationID || descriptor.Operations[0].ContractVersion != 3 {
 		t.Fatalf("unexpected worker descriptor: %+v", descriptor)
 	}
 }

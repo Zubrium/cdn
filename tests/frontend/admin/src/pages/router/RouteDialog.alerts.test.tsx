@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   useState: vi.fn(),
   useInfiniteQuery: vi.fn(),
+  useQuery: vi.fn(),
   fileSets: vi.fn(),
   schemas: vi.fn(),
 }));
@@ -12,7 +13,7 @@ vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return { ...actual, useState: mocks.useState };
 });
-vi.mock("@tanstack/react-query", () => ({ useInfiniteQuery: mocks.useInfiniteQuery }));
+vi.mock("@tanstack/react-query", () => ({ useInfiniteQuery: mocks.useInfiniteQuery, useQuery: mocks.useQuery }));
 vi.mock("@/api", () => ({ api: { media: { fileSets: mocks.fileSets }, formsEngine: { schemas: mocks.schemas } } }));
 vi.mock("@/domains/media/MediaPickerDialog", () => ({ MediaPickerDialog: () => null }));
 vi.mock("@/components/ui/dialog", () => ({
@@ -27,7 +28,6 @@ vi.mock("@/components/ui/dialog", () => ({
 import { RouteDialog } from "../../../../../../frontend/admin/src/pages/router/RouterRoutesPage";
 
 type Draft = {
-  host: string;
   path: string;
   match: "exact" | "prefix";
   targetKind: "core-file" | "static-site-artifact" | "public.form-upload" | "public.form-session" | "public.form-submit";
@@ -50,7 +50,6 @@ const operations = [{
 }];
 
 const sessionDraft: Draft = {
-  host: "files.example.test",
   path: "/form",
   match: "exact",
   targetKind: "public.form-session",
@@ -66,7 +65,8 @@ const sessionDraft: Draft = {
 
 function renderDialog(draft: Draft, schemas: { error?: boolean; loading?: boolean } = {}) {
   mocks.useState.mockReset();
-  mocks.useState.mockReturnValueOnce([draft, vi.fn()]).mockReturnValueOnce([false, vi.fn()]);
+  mocks.useState.mockReturnValueOnce([draft, vi.fn()]).mockReturnValueOnce([false, vi.fn()]).mockReturnValueOnce([null, vi.fn()]);
+  mocks.useQuery.mockReturnValue({ data: undefined, error: null, isLoading: false, refetch: vi.fn() });
   mocks.useInfiniteQuery.mockImplementation((options: { queryKey: readonly unknown[] }) => {
     const base = {
       data: { pages: [{ items: [], next_cursor: null }], pageParams: [null] },
@@ -106,6 +106,7 @@ describe("router route dialog alerts", () => {
   beforeEach(() => {
     mocks.useState.mockReset();
     mocks.useInfiniteQuery.mockReset();
+    mocks.useQuery.mockReset();
   });
 
   it("announces a failed schema load with role alert", () => {

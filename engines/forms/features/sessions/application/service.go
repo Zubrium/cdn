@@ -381,7 +381,7 @@ func (service *Service) Submit(ctx context.Context, input SubmitInput) (Receipt,
 		return Receipt{}, recorddata.ErrRecordInvalid
 	}
 	for attempt := 0; attempt < 8; attempt++ {
-		stored, _, err := service.loadByHash(ctx, input.Binding, tokenHash, true)
+		stored, schema, err := service.loadByHash(ctx, input.Binding, tokenHash, true)
 		if err != nil {
 			return Receipt{}, err
 		}
@@ -408,6 +408,7 @@ func (service *Service) Submit(ctx context.Context, input SubmitInput) (Receipt,
 		if err != nil {
 			return Receipt{}, err
 		}
+		stored.Session.SubmissionFormKey = schema.Key
 		stored.Session.State = model.StateSubmitting
 		stored.Session.SubmissionID = deterministicSubmissionID(stored.Session.ID, keyHash)
 		stored.Session.SubmissionKeyHash = keyHash
@@ -447,12 +448,29 @@ func (service *Service) finishSubmission(ctx context.Context, tokenHash string, 
 		if stored.Session.State != model.StateSubmitting {
 			return model.Stored{}, recorddata.ErrRecordConflict
 		}
-		schema, _, err := service.schemas.Get(ctx, stored.Session.FormID)
-		if err != nil {
-			return model.Stored{}, mapStoreError(err)
+		if stored.Session.SubmissionFormKey == "" {
+			prior, _, priorErr := service.submissions.Get(ctx, stored.Session.SubmissionID)
+			if priorErr == nil {
+				if prior.ID != stored.Session.SubmissionID || prior.FormID != stored.Session.FormID ||
+					prior.SchemaVersion != stored.Session.SchemaVersion || prior.FormKey == "" {
+					return model.Stored{}, recorddata.ErrRecordUnavailable
+				}
+				stored.Session.SubmissionFormKey = prior.FormKey
+			} else if errors.Is(priorErr, recorddata.ErrRecordNotFound) {
+				schema, _, schemaErr := service.schemas.Get(ctx, stored.Session.FormID)
+				if schemaErr != nil {
+					return model.Stored{}, mapStoreError(schemaErr)
+				}
+				if schema.Version != stored.Session.SchemaVersion || schema.Key == "" {
+					return model.Stored{}, recorddata.ErrRecordUnavailable
+				}
+				stored.Session.SubmissionFormKey = schema.Key
+			} else {
+				return model.Stored{}, mapStoreError(priorErr)
+			}
 		}
 		submission, _, err := service.submissions.CreateAccepted(ctx, submissionapp.CreateInput{
-			ID: stored.Session.SubmissionID, FormID: stored.Session.FormID, FormKey: schema.Key, SchemaVersion: stored.Session.SchemaVersion,
+			ID: stored.Session.SubmissionID, FormID: stored.Session.FormID, FormKey: stored.Session.SubmissionFormKey, SchemaVersion: stored.Session.SchemaVersion,
 			Values: stored.Session.SubmissionValues, Attachments: stored.Session.SubmissionAttachments,
 			IdempotencyKeyHash: stored.Session.SubmissionKeyHash, IdempotencyFingerprint: stored.Session.SubmissionFingerprint,
 			CreatedAt: stored.Session.SubmissionCreatedAt,
@@ -562,6 +580,14 @@ func (service *Service) Cleanup(ctx context.Context) error {
 			if item.Session.State == model.StateSubmitting {
 				if _, err := service.finishSubmission(ctx, tokenHashFromRecord(item), item); err != nil {
 					return err
+				}
+				continue
+			}
+			if item.Session.State == model.StateSubmitted {
+				if !item.Session.ExpiresAt.After(time.Now().UTC()) {
+					if err := service.cleanupSession(ctx, item); err != nil {
+						return err
+					}
 				}
 				continue
 			}

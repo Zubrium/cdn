@@ -12,6 +12,8 @@ export interface ModelContentRecordDetailsPanelProps {
   validation: ModelContentRecordValidation[];
   mediaPreparationsByFieldId: Record<string, MediaRenditionContext[]>;
   mediaAcceptByFieldId: Record<string, "image" | "raster-image" | "video" | "all" | "none">;
+  mediaPreparationState: "ready" | "loading" | "error";
+  mediaPreparationError?: string;
   disabled: boolean;
   deletePending: boolean;
   onDeleteRecord: (record: ModelContentRecord) => void;
@@ -27,6 +29,8 @@ export function ModelContentRecordDetailsPanel({
   validation,
   mediaPreparationsByFieldId,
   mediaAcceptByFieldId,
+  mediaPreparationState,
+  mediaPreparationError,
   disabled,
   deletePending,
   onDeleteRecord,
@@ -53,6 +57,8 @@ export function ModelContentRecordDetailsPanel({
       fields={modelEntityFields(selectedEntity)}
       mediaPreparationsByFieldId={mediaPreparationsByFieldId}
       mediaAcceptByFieldId={mediaAcceptByFieldId}
+      mediaPreparationState={mediaPreparationState}
+      mediaPreparationError={mediaPreparationError}
       metadata={selectedRecord.values}
       onChange={onChangeField}
       onRemove={(key) => onChangeField(key, undefined)}

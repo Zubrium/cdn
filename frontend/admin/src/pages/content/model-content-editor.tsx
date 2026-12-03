@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button";
 import { useDocumentTitle } from "@/components/common/page";
 import { scrollToEntryField } from "@/domains/content-editor/EntryForm";
 import type { ModelContentRecord, ModelContentWorkspace, WebsiteSnapshot } from "@/types";
+import type { ContentMediaPageContext } from "./components/model-content-editor/content-media-contexts";
 import { ContentEntityPage } from "./components/model-content/ContentEntityPage";
 import { ContentOverview } from "./components/model-content/ContentOverview";
 import { ContentPlacementsPage } from "./components/model-content/ContentPlacementsPage";
+import { PageSelectionsWorkspace } from "./components/model-content/PageSelectionsWorkspace";
 import { ContentRecordNotFound, ContentRecordPage } from "./components/model-content/ContentRecordPage";
 import { ModelContentActions } from "./components/model-content/ModelContentActions";
 import { ModelContentHistoryDialog } from "./components/model-content/ModelContentHistoryDialog";
@@ -24,21 +26,34 @@ export { PlacementSelections, modelWorkspaceQueryKey };
 
 export type ModelContentEditorView = "overview" | "entity" | "record" | "placements";
 
-export function ModelContentEditor({
-  snapshots,
-  workspace,
-  view,
-  entityKey,
-  recordId: routeRecordId,
-  onSnapshotChange,
-}: {
+interface ModelContentEditorProps {
   snapshots: WebsiteSnapshot[];
   workspace: ModelContentWorkspace;
   view: ModelContentEditorView;
   entityKey: string;
   recordId: string;
+  mediaContextPages?: ContentMediaPageContext[];
+  mediaPreparationState?: "ready" | "loading" | "error";
+  mediaPreparationError?: string;
   onSnapshotChange: (snapshotId: string) => void;
-}) {
+}
+
+export function ModelContentEditor(props: ModelContentEditorProps) {
+  if (props.view === "placements") return <PageSelectionsWorkspace workspace={props.workspace} />;
+  return <GlobalContentEditor {...props} />;
+}
+
+function GlobalContentEditor({
+  snapshots,
+  workspace,
+  view,
+  entityKey,
+  recordId: routeRecordId,
+  mediaContextPages = [],
+  mediaPreparationState = "ready",
+  mediaPreparationError,
+  onSnapshotChange,
+}: ModelContentEditorProps) {
   const navigate = useNavigate();
   const {
     canPublish, model, entities, mediaEditorProps, draft, savedDraft, revision,
@@ -52,6 +67,7 @@ export function ModelContentEditor({
     changeField, cleanOrphanedSelections, downloadLocalDraft,
   } = useModelContentEditorController({
     workspace,
+    mediaContextPages,
     requestedEntityKey: entityKey,
     requestedRecordId: routeRecordId,
   });
@@ -180,6 +196,8 @@ export function ModelContentEditor({
           validation={validation}
           mediaPreparationsByFieldId={mediaEditorProps.preparations}
           mediaAcceptByFieldId={mediaEditorProps.accepts}
+          mediaPreparationState={mediaPreparationState}
+          mediaPreparationError={mediaPreparationError}
           disabled={disabled}
           deletePending={deletePending}
           onDeleteRecord={(record) => void removeRecord(record).then((deleted) => {

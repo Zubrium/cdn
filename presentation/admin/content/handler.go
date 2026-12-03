@@ -48,11 +48,13 @@ func NewHandler(api engine.AdminContentAPI, schemas SchemaSnapshots, config Conf
 	h := &Handler{api: api, schemas: schemas, cfg: config, transport: transport, mux: http.NewServeMux()}
 	h.mux.HandleFunc("GET "+apiPrefix+"/locales", h.getLocaleConfig)
 	h.mux.HandleFunc("PUT "+apiPrefix+"/locales", h.replaceLocaleConfig)
-	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots/{snapshotID}/workspace", h.getWorkspace)
-	h.mux.HandleFunc("PUT "+apiPrefix+"/snapshots/{snapshotID}/workspace", h.saveWorkspaceDraft)
-	h.mux.HandleFunc("POST "+apiPrefix+"/snapshots/{snapshotID}/workspace/publish", h.publishWorkspace)
-	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots/{snapshotID}/history", h.listHistory)
-	h.mux.HandleFunc("POST "+apiPrefix+"/snapshots/{snapshotID}/history/{historyID}/restore", h.restoreHistory)
+	h.mux.HandleFunc("GET "+apiPrefix+"/workspace", h.getWorkspace)
+	h.mux.HandleFunc("PUT "+apiPrefix+"/workspace", h.saveWorkspaceDraft)
+	h.mux.HandleFunc("POST "+apiPrefix+"/workspace/publish", h.publishWorkspace)
+	h.mux.HandleFunc("GET "+apiPrefix+"/history", h.listHistory)
+	h.mux.HandleFunc("POST "+apiPrefix+"/history/{historyID}/restore", h.restoreHistory)
+	h.mux.HandleFunc("GET "+apiPrefix+"/pages/{pageID}/selections", h.getPageSelections)
+	h.mux.HandleFunc("PUT "+apiPrefix+"/pages/{pageID}/selections", h.savePageSelections)
 	return h, nil
 }
 
@@ -77,6 +79,154 @@ func (h *Handler) projections(ctx context.Context, pageSnapshotID, locale string
 		return engine.AdminContentProjections{}, engine.ErrAdminContentUnavailable
 	}
 	return projections, nil
+}
+
+func (h *Handler) pageProjections(ctx context.Context, pageID, locale string) (engine.AdminContentProjections, error) {
+	provider, ok := h.schemas.(PageSelectionProjections)
+	if !ok || pageID == "" || locale == "" {
+		return engine.AdminContentProjections{}, engine.ErrAdminContentUnavailable
+	}
+	projections, err := provider.GetContentProjectionsForPage(ctx, pageID, locale)
+	if err != nil {
+		return engine.AdminContentProjections{}, err
+	}
+	if projections.Page.PageID != pageID || !projections.VerifyScope(projections.Page.PageSnapshotID) {
+		return engine.AdminContentProjections{}, engine.ErrAdminContentUnavailable
+	}
+	return projections, nil
+}
+
+func (h *Handler) getPageSelections(w http.ResponseWriter, r *http.Request) {
+	ctx, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	pageID := r.PathValue("pageID")
+	if !validID(pageID) {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	query, valid := readQuery(r, "locale")
+	if !valid || query["locale"] == "" {
+		writeError(w, http.StatusBadRequest, "invalid_query")
+		return
+	}
+	projections, err := h.pageProjections(ctx, pageID, query["locale"])
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	workspace, err := h.api.GetWorkspace(ctx, projections)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pageSelectionsResponse(workspace, projections))
+}
+
+func (h *Handler) savePageSelections(w http.ResponseWriter, r *http.Request) {
+	ctx, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	pageID := r.PathValue("pageID")
+	if !validID(pageID) {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	var body engine.AdminContentSavePageSelectionsRequest
+	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &body); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	key, valid := readIdempotencyKey(r)
+	if !valid || body.ExpectedRevision < 0 || body.ExpectedSelectionRevision < 0 || body.Selections == nil || len(body.Selections) > 50000 {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	query, valid := readQuery(r, "locale")
+	if !valid || query["locale"] == "" {
+		writeError(w, http.StatusBadRequest, "invalid_query")
+		return
+	}
+	projections, err := h.pageProjections(ctx, pageID, query["locale"])
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	selections := make([]engine.PublishedContentSelection, len(body.Selections))
+	for index, selection := range body.Selections {
+		if selection.PageID != "" && selection.PageID != pageID {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		if !validPageSelectionInput(selection) {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		selection.PageID = pageID
+		selections[index] = selection
+	}
+	request := engine.AdminContentSavePageSelectionsRequest{
+		SnapshotID: projections.Page.PageSnapshotID, IdempotencyKey: key,
+		ExpectedRevision: body.ExpectedRevision, ExpectedSelectionRevision: body.ExpectedSelectionRevision,
+		Selections: selections,
+	}
+	workspace, err := h.api.SavePageSelections(ctx, projections, request)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pageSelectionsResponse(workspace, projections))
+}
+
+func validPageSelectionInput(selection engine.PublishedContentSelection) bool {
+	if !validID(selection.PlacementID) || !validText(selection.InputKey, 128) || (selection.Mode != "all" && selection.Mode != "ids") {
+		return false
+	}
+	if selection.Mode == "all" && len(selection.RecordIDs) != 0 {
+		return false
+	}
+	seen := make(map[string]struct{}, len(selection.RecordIDs))
+	for _, recordID := range selection.RecordIDs {
+		if !validID(recordID) {
+			return false
+		}
+		if _, exists := seen[recordID]; exists {
+			return false
+		}
+		seen[recordID] = struct{}{}
+	}
+	return true
+}
+
+func pageSelectionsResponse(workspace engine.AdminContentWorkspace, projections engine.AdminContentProjections) engine.AdminContentPageSelections {
+	active := make(map[string]struct{}, len(projections.Page.Placements))
+	for _, placement := range projections.Page.Placements {
+		for _, input := range placement.Inputs {
+			active[placement.ID+"\x00"+input.InputKey] = struct{}{}
+		}
+	}
+	orphaned := make([]engine.PublishedContentSelection, 0)
+	for _, selection := range workspace.Selections {
+		if _, exists := active[selection.PlacementID+"\x00"+selection.InputKey]; !exists {
+			orphaned = append(orphaned, selection)
+		}
+	}
+	placements := append([]engine.AdminContentPlacement(nil), workspace.Placements...)
+	if placements == nil {
+		placements = []engine.AdminContentPlacement{}
+	}
+	selections := append([]engine.PublishedContentSelection(nil), workspace.Selections...)
+	if selections == nil {
+		selections = []engine.PublishedContentSelection{}
+	}
+	return engine.AdminContentPageSelections{
+		PageID: projections.Page.PageID, PageSnapshotID: projections.Page.PageSnapshotID,
+		Locale: workspace.Locale, PageRevision: projections.Page.Revision, PageDigest: projections.Page.Digest,
+		Revision: workspace.Revision, SelectionRevision: workspace.SelectionRevision,
+		Selections: selections, Placements: placements, OrphanedSelections: orphaned,
+	}
 }
 
 func (h *Handler) getLocaleConfig(w http.ResponseWriter, r *http.Request) {
@@ -127,13 +277,12 @@ func (h *Handler) getWorkspace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	snapshotID := r.PathValue("snapshotID")
 	query, valid := readQuery(r, "locale")
-	if !valid || query["locale"] == "" || !validID(snapshotID) {
+	if !valid || query["locale"] == "" {
 		writeError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
-	projection, err := h.projections(ctx, snapshotID, query["locale"])
+	projection, err := h.projections(ctx, "", query["locale"])
 	if err != nil {
 		writeEngineError(w, err)
 		return
@@ -143,7 +292,7 @@ func (h *Handler) getWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeEngineError(w, err)
 		return
 	}
-	if workspace.SnapshotID != snapshotID || workspace.Records == nil || workspace.Selections == nil || workspace.Placements == nil {
+	if workspace.SnapshotID != "" || workspace.PageSnapshotID != "" || workspace.Records == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -160,13 +309,15 @@ func (h *Handler) saveWorkspaceDraft(w http.ResponseWriter, r *http.Request) {
 		writeDecodeError(w, err)
 		return
 	}
-	request.SnapshotID = r.PathValue("snapshotID")
+	request.SnapshotID = ""
+	request.ExpectedSelectionRevision = 0
+	request.Selections = []engine.PublishedContentSelection{}
 	request.IdempotencyKey, ok = readIdempotencyKey(r)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid_idempotency_key")
 		return
 	}
-	if !validID(request.SnapshotID) || request.ExpectedRevision < 0 || request.ExpectedSelectionRevision < 0 || request.Records == nil || request.Selections == nil ||
+	if request.ExpectedRevision < 0 || request.Records == nil ||
 		len(request.Records) > 50000 || len(request.Selections) > 50000 || !validWorkspaceInput(request) {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
@@ -176,7 +327,7 @@ func (h *Handler) saveWorkspaceDraft(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
-	projection, err := h.projections(ctx, request.SnapshotID, query["locale"])
+	projection, err := h.projections(ctx, "", query["locale"])
 	if err != nil {
 		writeEngineError(w, err)
 		return
@@ -186,7 +337,7 @@ func (h *Handler) saveWorkspaceDraft(w http.ResponseWriter, r *http.Request) {
 		writeEngineError(w, err)
 		return
 	}
-	if workspace.SnapshotID != request.SnapshotID || workspace.Records == nil || workspace.Selections == nil {
+	if workspace.SnapshotID != "" || workspace.PageSnapshotID != "" || workspace.Records == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -199,16 +350,14 @@ func (h *Handler) publishWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ExpectedRevision          int64 `json:"expected_revision"`
-		ExpectedSelectionRevision int64 `json:"expected_selection_revision"`
+		ExpectedRevision int64 `json:"expected_revision"`
 	}
 	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &body); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
-	snapshotID := r.PathValue("snapshotID")
 	idempotencyKey, valid := readIdempotencyKey(r)
-	if !valid || !validID(snapshotID) || body.ExpectedRevision < 0 || body.ExpectedSelectionRevision < 0 {
+	if !valid || body.ExpectedRevision < 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
@@ -217,17 +366,17 @@ func (h *Handler) publishWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
-	projection, err := h.projections(ctx, snapshotID, query["locale"])
+	projection, err := h.projections(ctx, "", query["locale"])
 	if err != nil {
 		writeEngineError(w, err)
 		return
 	}
-	workspace, err := h.api.PublishWorkspace(ctx, projection, engine.AdminContentPublishWorkspaceRequest{SnapshotID: snapshotID, IdempotencyKey: idempotencyKey, ExpectedRevision: body.ExpectedRevision, ExpectedSelectionRevision: body.ExpectedSelectionRevision})
+	workspace, err := h.api.PublishWorkspace(ctx, projection, engine.AdminContentPublishWorkspaceRequest{IdempotencyKey: idempotencyKey, ExpectedRevision: body.ExpectedRevision})
 	if err != nil {
 		writeEngineError(w, err)
 		return
 	}
-	if workspace.SnapshotID != snapshotID {
+	if workspace.SnapshotID != "" || workspace.PageSnapshotID != "" {
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -240,7 +389,7 @@ func (h *Handler) listHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query, valid := readQuery(r, "cursor", "limit", "locale")
-	if !valid || query["locale"] == "" || len(query["cursor"]) > 1024 || !validID(r.PathValue("snapshotID")) {
+	if !valid || query["locale"] == "" || len(query["cursor"]) > 1024 {
 		writeError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
@@ -249,8 +398,7 @@ func (h *Handler) listHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
-	snapshotID := r.PathValue("snapshotID")
-	projection, err := h.projections(ctx, snapshotID, query["locale"])
+	projection, err := h.projections(ctx, "", query["locale"])
 	if err != nil {
 		writeEngineError(w, err)
 		return
@@ -272,16 +420,15 @@ func (h *Handler) restoreHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ExpectedRevision          int64 `json:"expected_revision"`
-		ExpectedSelectionRevision int64 `json:"expected_selection_revision"`
+		ExpectedRevision int64 `json:"expected_revision"`
 	}
 	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &body); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
-	snapshotID, historyID := r.PathValue("snapshotID"), r.PathValue("historyID")
+	historyID := r.PathValue("historyID")
 	idempotencyKey, valid := readIdempotencyKey(r)
-	if !valid || !validID(snapshotID) || !validID(historyID) || body.ExpectedRevision < 0 || body.ExpectedSelectionRevision < 0 {
+	if !valid || !validID(historyID) || body.ExpectedRevision < 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
@@ -290,17 +437,17 @@ func (h *Handler) restoreHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
-	projection, err := h.projections(ctx, snapshotID, query["locale"])
+	projection, err := h.projections(ctx, "", query["locale"])
 	if err != nil {
 		writeEngineError(w, err)
 		return
 	}
-	workspace, err := h.api.RestoreHistory(ctx, projection, engine.AdminContentRestoreHistoryRequest{SnapshotID: snapshotID, HistoryID: historyID, IdempotencyKey: idempotencyKey, ExpectedRevision: body.ExpectedRevision, ExpectedSelectionRevision: body.ExpectedSelectionRevision})
+	workspace, err := h.api.RestoreHistory(ctx, projection, engine.AdminContentRestoreHistoryRequest{HistoryID: historyID, IdempotencyKey: idempotencyKey, ExpectedRevision: body.ExpectedRevision})
 	if err != nil {
 		writeEngineError(w, err)
 		return
 	}
-	if workspace.SnapshotID != snapshotID {
+	if workspace.SnapshotID != "" || workspace.PageSnapshotID != "" {
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}

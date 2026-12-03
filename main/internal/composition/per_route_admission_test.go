@@ -10,6 +10,7 @@ import (
 	routemodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
 	routerapi "github.com/Zubrium/cdn/engines/router/presentation"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
+	"github.com/Zubrium/cdn/pkg/contracts"
 )
 
 type staticRouteUseCase struct {
@@ -24,7 +25,7 @@ func (useCase staticRouteUseCase) AuthenticateSession(context.Context, string) (
 	return context.Background(), nil
 }
 
-func (useCase staticRouteUseCase) ListRoutes(context.Context, string, string, int) ([]routemodel.Route, string, error) {
+func (useCase staticRouteUseCase) ListRoutes(context.Context, string, int) ([]routemodel.Route, string, error) {
 	items := make([]routemodel.Route, 0, len(useCase.routes))
 	for _, route := range useCase.routes {
 		items = append(items, route)
@@ -54,6 +55,14 @@ func (useCase staticRouteUseCase) ReplaceLocaleTarget(context.Context, routesapp
 
 func (useCase staticRouteUseCase) DeleteRoute(context.Context, routesapp.DeleteRouteInput) error {
 	return errors.New("not supported")
+}
+
+func (useCase staticRouteUseCase) PreviewRouteCleanup(context.Context) (contracts.RouteCleanupPreview, error) {
+	return contracts.RouteCleanupPreview{}, errors.New("not supported")
+}
+
+func (useCase staticRouteUseCase) ClearRoutes(context.Context, contracts.RouteCleanupRequest) (contracts.RouteCleanupResponse, error) {
+	return contracts.RouteCleanupResponse{}, errors.New("not supported")
 }
 
 func TestResolvePerRouteAdmissionUsesStartupRouteIDs(t *testing.T) {

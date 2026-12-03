@@ -42,6 +42,9 @@ module_for_test_file() {
 		tests/go/engines/forms/*)
 			printf '%s\n' "engines/forms"
 			;;
+		tests/go/presentation/router/*)
+			printf '%s\n' "presentation/router"
+			;;
 		*)
 			printf '%s\n' "unsupported centralized Forms test file: $1" >&2
 			return 1

@@ -3,8 +3,9 @@ info:
   title: Zubrium Content Admin API
   version: 2.0.0
   description: >-
-    System-wide records/drafts/publication/history with page-snapshot-scoped placement selections.
-    Trusted outer Presentation supplies separate system-model and page-placement projections.
+    System-wide locale workspaces and publications with stable page-scoped placement selections.
+    Global Content operations need no selected page or snapshot; page-selection operations use a
+    trusted projection of the latest ready structural snapshot for the selected page.
 servers: [{ url: / }]
 security:
   - AdminSession: []
@@ -34,14 +35,12 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
-  /api/admin/content/snapshots/{snapshotID}/workspace:
-    parameters:
-      - { $ref: '#/components/parameters/SnapshotID' }
-      - { $ref: '#/components/parameters/Locale' }
+  /api/admin/content/workspace:
+    parameters: [{ $ref: '#/components/parameters/Locale' }]
     get:
       operationId: getContentWorkspace
       responses:
-        '200': { description: Read-only Website schema and Content draft state., content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
+        '200': { description: Locale-wide Website model and records draft/publication state; no page or snapshot is selected., content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
@@ -55,36 +54,34 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/SaveWorkspaceDraft' } } }
       responses:
-        '200': { description: Saved complete draft; newly issued record IDs are returned in client_record_ids., content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
+        '200': { description: Saved locale record draft; newly issued record IDs are returned in client_record_ids., content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
-  /api/admin/content/snapshots/{snapshotID}/workspace/publish:
+  /api/admin/content/workspace/publish:
     post:
       operationId: publishContentWorkspace
       x-csrf-required-for-cookie-auth: true
       parameters:
-        - { $ref: '#/components/parameters/SnapshotID' }
         - { $ref: '#/components/parameters/Locale' }
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/RevisionCommand' } } }
       responses:
-        '200': { description: Atomically published records and placement selections., content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
+        '200': { description: Atomically published locale records and current selections for all pages as one immutable revision; starts one locale delivery workflow., content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
-  /api/admin/content/snapshots/{snapshotID}/history:
+  /api/admin/content/history:
     get:
       operationId: listContentHistory
       parameters:
-        - { $ref: '#/components/parameters/SnapshotID' }
         - { $ref: '#/components/parameters/Locale' }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
@@ -93,12 +90,11 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
-  /api/admin/content/snapshots/{snapshotID}/history/{historyID}/restore:
+  /api/admin/content/history/{historyID}/restore:
     post:
       operationId: restoreContentHistoryAsDraft
       x-csrf-required-for-cookie-auth: true
       parameters:
-        - { $ref: '#/components/parameters/SnapshotID' }
         - { $ref: '#/components/parameters/Locale' }
         - { name: historyID, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
         - { $ref: '#/components/parameters/IdempotencyKey' }
@@ -112,12 +108,40 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /api/admin/content/pages/{pageID}/selections:
+    parameters:
+      - { name: pageID, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Locale' }
+    get:
+      operationId: getContentPageSelections
+      responses:
+        '200': { description: Page selection draft, current placements and preserved orphaned selections., content: { application/json: { schema: { $ref: '#/components/schemas/PageSelections' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveContentPageSelections
+      x-csrf-required-for-cookie-auth: true
+      x-revision-source: [expected_revision, expected_selection_revision]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SavePageSelections' } } }
+      responses:
+        '200': { description: Saved selections for the stable page ID., content: { application/json: { schema: { $ref: '#/components/schemas/PageSelections' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     AdminSession: { type: apiKey, in: cookie, name: zubrium_admin_session }
     BearerCredential: { type: http, scheme: bearer }
   parameters:
-    SnapshotID: { name: snapshotID, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
     Locale: { name: locale, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 64, pattern: '^[A-Za-z0-9-]+$' } }
     Cursor: { name: cursor, in: query, schema: { type: string, maxLength: 1024 } }
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 } }
@@ -145,23 +169,16 @@ components:
         default_locale: { type: string, minLength: 2, maxLength: 64, description: Must be present in locales. }
     Workspace:
       type: object
-      required: [snapshot_id, page_snapshot_id, locale, locale_catalog_revision, model_revision, model_digest, page_revision, page_digest, data_model, revision, selection_revision, published_revision, records, selections, placements]
+      required: [locale, locale_catalog_revision, model_revision, model_digest, data_model, revision, published_revision, records]
       properties:
-        snapshot_id: { type: string, description: Selected page snapshot context. }
-        page_snapshot_id: { type: string, description: Page-scoped placement selection scope. }
         locale: { type: string, description: Requested locale. }
         locale_catalog_revision: { type: integer, minimum: 1 }
         model_revision: { type: integer, minimum: 1 }
         model_digest: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
-        page_revision: { type: integer, minimum: 1 }
-        page_digest: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
         data_model: { type: [object, 'null'], description: Website-owned read-only `config.dataModel`. }
         revision: { type: integer, minimum: 0 }
-        selection_revision: { type: integer, minimum: 0 }
         published_revision: { type: integer, minimum: 0 }
         records: { type: array, items: { $ref: '#/components/schemas/Record' } }
-        selections: { type: array, items: { $ref: '#/components/schemas/Selection' } }
-        placements: { type: array, items: { $ref: '#/components/schemas/Placement' } }
         client_record_ids:
           type: object
           description: Request-local client_key to generated record ID mapping; returned only after draft save.
@@ -200,6 +217,27 @@ components:
         input_key: { type: string }
         mode: { type: string, enum: [all, ids] }
         record_ids: { type: array, uniqueItems: true, items: { type: string } }
+    PageSelections:
+      type: object
+      required: [page_id, locale, page_revision, page_digest, revision, selection_revision, selections, placements, orphaned_selections]
+      properties:
+        page_id: { type: string, format: uuid }
+        locale: { type: string }
+        page_revision: { type: integer, minimum: 1 }
+        page_digest: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+        revision: { type: integer, minimum: 0, description: Current locale-wide workspace revision. }
+        selection_revision: { type: integer, minimum: 0 }
+        selections: { type: array, items: { $ref: '#/components/schemas/Selection' } }
+        placements: { type: array, items: { $ref: '#/components/schemas/Placement' } }
+        orphaned_selections: { type: array, items: { $ref: '#/components/schemas/Selection' }, description: Preserved selections whose placement/input is absent from the current projection. }
+    SavePageSelections:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, expected_selection_revision, selections]
+      properties:
+        expected_revision: { type: integer, minimum: 0, description: Current locale-wide workspace revision; all page mutations use this CAS. }
+        expected_selection_revision: { type: integer, minimum: 0, description: Independent CAS revision for this page and locale. }
+        selections: { type: array, items: { $ref: '#/components/schemas/Selection' } }
     Placement:
       type: object
       required: [id, page_id, page_name, feature_key, feature_name, version, inputs]
@@ -223,12 +261,10 @@ components:
     SaveWorkspaceDraft:
       type: object
       additionalProperties: false
-      required: [expected_revision, expected_selection_revision, records, selections]
+      required: [expected_revision, records]
       properties:
         expected_revision: { type: integer, minimum: 0 }
-        expected_selection_revision: { type: integer, minimum: 0 }
         records: { type: array, items: { $ref: '#/components/schemas/RecordInput' } }
-        selections: { type: array, items: { $ref: '#/components/schemas/Selection' } }
     HistoryItem:
       type: object
       required: [id, draft_revision, content_revision, created_at, record_count]
@@ -247,10 +283,9 @@ components:
     RevisionCommand:
       type: object
       additionalProperties: false
-      required: [expected_revision, expected_selection_revision]
+      required: [expected_revision]
       properties:
         expected_revision: { type: integer, minimum: 0 }
-        expected_selection_revision: { type: integer, minimum: 0 }
     Error:
       type: object
       required: [error]

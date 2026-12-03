@@ -68,6 +68,84 @@ func TestCommitStoresPublicationWithWorkspaceRevisionAtomically(t *testing.T) {
 	}
 }
 
+func TestPageSelectionsUseStablePageIDScope(t *testing.T) {
+	store := newMemoryStore()
+	repo, err := repository.New(store)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	pageID := "11111111-1111-4111-8111-111111111111"
+	_, err = repo.CommitPageSelections(context.Background(), pageID, "en-US", 0,
+		[]domain.Selection{}, []domain.Selection{}, nil)
+	if err != nil {
+		t.Fatalf("CommitPageSelections() error = %v", err)
+	}
+	var pageRecord, pageIndex bool
+	for key, row := range store.rows {
+		if key.ScopeType == "page" && key.ScopeID == pageID && key.RecordKey == "page-selections/en-US" {
+			pageRecord = true
+			var index map[string]any
+			if err := json.Unmarshal(row.IndexData, &index); err != nil || index["page_id"] != pageID {
+				t.Fatalf("page selection index = %s", row.IndexData)
+			}
+		}
+		if key.ScopeType == "global" && key.RecordKey == "page-index/en-US/"+pageID {
+			pageIndex = true
+		}
+	}
+	if !pageRecord || !pageIndex {
+		t.Fatalf("stable page selection records missing: page=%v index=%v", pageRecord, pageIndex)
+	}
+}
+
+func TestResetLegacySnapshotSelectionsPreservesGlobalContentAndUnrelatedRecords(t *testing.T) {
+	ctx := context.Background()
+	store := newMemoryStore()
+	repo, err := repository.New(store)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	if _, err := repo.Create(ctx, domain.StoredWorkspace{Aggregate: domain.Aggregate{
+		SnapshotID: domain.GlobalScopeID, Locale: "en-US", Records: []domain.Record{},
+	}}); err != nil {
+		t.Fatalf("create global workspace: %v", err)
+	}
+	pageSnapshotID := "11111111-1111-4111-8111-111111111111"
+	indexKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "global", ScopeID: "global", RecordKey: "page-index/en-US/" + pageSnapshotID}
+	selectionKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "page_snapshot", ScopeID: pageSnapshotID, RecordKey: "page-selections/en-US"}
+	if _, err := store.Put(ctx, indexKey, recorddata.RecordValue{PayloadVersion: domain.PayloadVersion,
+		Payload:   json.RawMessage(`{"page_snapshot_id":"` + pageSnapshotID + `","locale":"en-US"}`),
+		IndexData: json.RawMessage(`{"record_type":"page-index","content_revision":0,"locale":"en-US"}`)}, 0); err != nil {
+		t.Fatalf("create legacy page index: %v", err)
+	}
+	if _, err := store.Put(ctx, selectionKey, recorddata.RecordValue{PayloadVersion: domain.PayloadVersion,
+		Payload:   json.RawMessage(`{"draft":[],"published":[]}`),
+		IndexData: json.RawMessage(`{"record_type":"page-selections","content_revision":0,"page_snapshot_id":"` + pageSnapshotID + `","locale":"en-US"}`)}, 0); err != nil {
+		t.Fatalf("create legacy selection: %v", err)
+	}
+	unrelatedKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "page_snapshot", ScopeID: pageSnapshotID, RecordKey: "unrelated"}
+	if _, err := store.Put(ctx, unrelatedKey, recorddata.RecordValue{PayloadVersion: domain.PayloadVersion,
+		Payload: json.RawMessage(`{}`), IndexData: json.RawMessage(`{"record_type":"other"}`)}, 0); err != nil {
+		t.Fatalf("create unrelated record: %v", err)
+	}
+	removed, err := repo.ResetLegacySnapshotSelections(ctx)
+	if err != nil || removed != 1 {
+		t.Fatalf("ResetLegacySnapshotSelections() = %d, %v", removed, err)
+	}
+	if _, exists := store.rows[indexKey]; exists {
+		t.Fatal("legacy page index survived migration")
+	}
+	if _, exists := store.rows[selectionKey]; exists {
+		t.Fatal("legacy page selection survived migration")
+	}
+	if _, exists := store.rows[unrelatedKey]; !exists {
+		t.Fatal("unrelated record was deleted")
+	}
+	if _, err := repo.Get(ctx, "en-US"); err != nil {
+		t.Fatalf("global content workspace was not preserved: %v", err)
+	}
+}
+
 type failPublicationBatchStore struct {
 	*memoryStore
 	fail bool
@@ -213,12 +291,12 @@ func TestGlobalWorkspaceAndPageSelectionsUseDistinctCoreScopes(t *testing.T) {
 		t.Fatalf("Create() error = %v", err)
 	}
 	globalKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "global", ScopeID: domain.GlobalScopeID, RecordKey: "workspace/en-US"}
-	pageKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "page_snapshot", ScopeID: pageID, RecordKey: "page-selections/en-US"}
+	pageKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "page", ScopeID: pageID, RecordKey: "page-selections/en-US"}
 	if _, ok := store.rows[globalKey]; !ok {
 		t.Fatal("missing globally scoped workspace record")
 	}
 	if _, ok := store.rows[pageKey]; !ok {
-		t.Fatal("missing page-snapshot-scoped selections record")
+		t.Fatal("missing stable page-ID-scoped selections record")
 	}
 	stored, err := repo.Get(context.Background(), "en-US")
 	pageState, exists := stored.PageSelections[pageID]
@@ -329,7 +407,7 @@ func TestCommitUpdatesOnlyChangedPageSelectionRecords(t *testing.T) {
 	if committed.PageSelections[pageB].StoreRevision != 1 {
 		t.Fatalf("unchanged page revision = %d, want 1", committed.PageSelections[pageB].StoreRevision)
 	}
-	pageRecord, err := store.Get(ctx, recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "page_snapshot", ScopeID: pageB, RecordKey: "page-selections/en-US"})
+	pageRecord, err := store.Get(ctx, recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "page", ScopeID: pageB, RecordKey: "page-selections/en-US"})
 	if err != nil || pageRecord.Revision != 1 {
 		t.Fatalf("unchanged page record = %#v, err %v", pageRecord, err)
 	}
@@ -375,6 +453,39 @@ func TestReplaceLocaleConfigCanonicalizesAndGuardsCatalog(t *testing.T) {
 	loaded, err := repo.GetLocaleConfig(ctx)
 	if err != nil || !reflect.DeepEqual(loaded, config) {
 		t.Fatalf("GetLocaleConfig() = %#v, err %v", loaded, err)
+	}
+}
+
+func TestLocaleConfigSeparatesLogicalRevisionFromOpaqueCoreRevision(t *testing.T) {
+	store := &sequenceRevisionStore{memoryStore: newMemoryStore(), sequence: 30}
+	repo, err := repository.New(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	request := domain.ReplaceLocaleConfigRequest{ExpectedRevision: 0, Locales: []string{"en-US"}, DefaultLocale: "en-US"}
+	created, err := repo.ReplaceLocaleConfig(ctx, request, "locale-key-one", "locale-fingerprint-one")
+	if err != nil || created.Revision != 1 {
+		t.Fatalf("initial locale catalog = %+v, %v", created, err)
+	}
+	if _, err := store.Put(ctx, recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "global",
+		ScopeID: domain.GlobalScopeID, RecordKey: "unrelated"}, recorddata.RecordValue{
+		Payload: json.RawMessage(`{}`), PayloadVersion: domain.PayloadVersion, IndexData: json.RawMessage(`{"record_type":"unrelated"}`),
+	}, 0); err != nil {
+		t.Fatalf("write unrelated Core record: %v", err)
+	}
+	loaded, err := repo.GetLocaleConfig(ctx)
+	if err != nil || !reflect.DeepEqual(loaded, created) {
+		t.Fatalf("read locale catalog after unrelated Core write = %+v, %v", loaded, err)
+	}
+	update := domain.ReplaceLocaleConfigRequest{ExpectedRevision: 1, Locales: []string{"en-US", "fr"}, DefaultLocale: "en-US"}
+	updated, err := repo.ReplaceLocaleConfig(ctx, update, "locale-key-two", "locale-fingerprint-two")
+	if err != nil || updated.Revision != 2 || !reflect.DeepEqual(updated.Locales, []string{"en-US", "fr"}) {
+		t.Fatalf("locale catalog update with logical revision = %+v, %v", updated, err)
+	}
+	loaded, err = repo.GetLocaleConfig(ctx)
+	if err != nil || !reflect.DeepEqual(loaded, updated) {
+		t.Fatalf("read updated locale catalog = %+v, %v", loaded, err)
 	}
 }
 
@@ -455,6 +566,18 @@ func (store *sequenceRevisionStore) Batch(_ context.Context, mutations []recordd
 		store.rows[mutation.Key] = recorddata.Record{Payload: append(json.RawMessage(nil), mutation.Value.Payload...), PayloadVersion: mutation.Value.PayloadVersion, IndexData: append(json.RawMessage(nil), mutation.Value.IndexData...), Revision: store.sequence}
 	}
 	return nil
+}
+
+func (store *sequenceRevisionStore) Put(_ context.Context, key recorddata.RecordKey, value recorddata.RecordValue, expected int64) (recorddata.Record, error) {
+	current, exists := store.rows[key]
+	if (!exists && expected != 0) || (exists && current.Revision != expected) {
+		return recorddata.Record{}, recorddata.ErrRecordConflict
+	}
+	store.sequence++
+	row := recorddata.Record{Payload: append(json.RawMessage(nil), value.Payload...), PayloadVersion: value.PayloadVersion,
+		IndexData: append(json.RawMessage(nil), value.IndexData...), Revision: store.sequence}
+	store.rows[key] = row
+	return cloneRow(row), nil
 }
 
 func newMemoryStore() *memoryStore {

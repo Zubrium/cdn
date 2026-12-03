@@ -2,6 +2,7 @@ package forms_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	forms "github.com/Zubrium/cdn/engines/forms"
+	sessionpkg "github.com/Zubrium/cdn/engines/forms/features/sessions/pkg"
 	submissionpkg "github.com/Zubrium/cdn/engines/forms/features/submissions/pkg"
 	formapi "github.com/Zubrium/cdn/engines/forms/presentation"
 )
@@ -375,6 +377,144 @@ func TestDeleteSubmissionResumesAfterPartialAttachmentCleanup(t *testing.T) {
 	}
 }
 
+func TestCleanupRetriesExpiredSubmittedSessionAndPreservesUsedAttachment(t *testing.T) {
+	checksum := func(value string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(value))) }
+	usedChecksum, unusedChecksum := checksum("used"), checksum("unused")
+	files := &fakeFiles{files: map[string]recorddata.File{
+		"file-used":   {ID: "file-used", Groups: []string{"uploads"}, ContentType: "application/pdf", SHA256: usedChecksum, Revision: 1, Size: 4},
+		"file-unused": {ID: "file-unused", Groups: []string{"uploads"}, ContentType: "application/pdf", SHA256: unusedChecksum, Revision: 1, Size: 6},
+	}, failOnce: map[string]error{"file-unused": errors.New("temporary Core deletion failure")}}
+	engine, data, _, _ := newEngine(t, recorddata.AccessLevelWrite, files)
+	admin := authenticatedContext(t, engine)
+	schema, err := engine.SaveSchema(admin, formapi.SaveSchemaRequest{
+		Key: "cleanup-retry", Fields: map[string]any{
+			"document": map[string]any{"type": "file", "required": true, "max_files": 2, "max_file_bytes": 1024, "allowed_content_types": []any{"application/pdf"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version}
+	session, err := engine.CreateVisitorSession(context.Background(), formapi.CreateVisitorSessionRequest{PublicFormBinding: binding})
+	if err != nil {
+		t.Fatal(err)
+	}
+	completeUpload := func(fileID, hash, idempotencyKey, contents string) formapi.VisitorAttachment {
+		t.Helper()
+		reservation, err := engine.BeginVisitorUpload(context.Background(), formapi.BeginVisitorUploadRequest{
+			PublicFormBinding: binding, Token: session.Token, FieldID: "document", IdempotencyKey: idempotencyKey,
+			ContentType: "application/pdf", DeclaredSize: int64(len(contents)), RouteMaxBytes: 1024,
+			RouteContentTypes: []string{"application/pdf"}, AccessGroup: "uploads",
+		})
+		if err != nil {
+			t.Fatalf("reserve %s: %v", fileID, err)
+		}
+		returned, err := engine.CompleteVisitorUpload(context.Background(), formapi.CompleteVisitorUploadRequest{
+			PublicFormBinding: binding, Token: session.Token, ReservationID: reservation.ID, FileID: fileID,
+			SHA256: hash, ContentType: "application/pdf", Size: int64(len(contents)), AccessGroup: "uploads",
+		})
+		if err != nil {
+			t.Fatalf("complete %s: %v", fileID, err)
+		}
+		return returned
+	}
+	used := completeUpload("file-used", usedChecksum, "upload-used-key-001", "used")
+	_ = completeUpload("file-unused", unusedChecksum, "upload-unused-key-01", "unused")
+	receipt, err := engine.SubmitVisitorResponse(context.Background(), formapi.SubmitVisitorResponseRequest{
+		PublicFormBinding: binding, Token: session.Token, IdempotencyKey: "submit-used-only-001",
+		Values: map[string]any{"document": []any{used.ID}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var sessionKey recorddata.RecordKey
+	data.mu.Lock()
+	for key, record := range data.records {
+		if key.Namespace != "forms/sessions" {
+			continue
+		}
+		var payload sessionpkg.PayloadV3
+		if err := json.Unmarshal(record.Payload, &payload); err != nil {
+			data.mu.Unlock()
+			t.Fatalf("decode submitted session: %v", err)
+		}
+		if payload.ID != session.Session.ID {
+			continue
+		}
+		payload.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+		record.Payload, err = json.Marshal(payload)
+		if err != nil {
+			data.mu.Unlock()
+			t.Fatalf("expire submitted session fixture: %v", err)
+		}
+		data.records[key] = record
+		sessionKey = key
+		break
+	}
+	data.mu.Unlock()
+	if sessionKey.RecordKey == "" {
+		t.Fatal("submitted session was not persisted")
+	}
+
+	cleanupContext, cancel := context.WithCancel(context.Background())
+	cleanupErrors := engine.RunVisitorSessionCleanup(cleanupContext, 5*time.Millisecond)
+	defer func() {
+		cancel()
+		for range cleanupErrors {
+		}
+	}()
+
+	deadline := time.NewTimer(time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	sawRetryableError := false
+	for {
+		files.mu.Lock()
+		_, usedRemains := files.files["file-used"]
+		_, unusedRemains := files.files["file-unused"]
+		files.mu.Unlock()
+		data.mu.Lock()
+		_, sessionRemains := data.records[sessionKey]
+		data.mu.Unlock()
+		if usedRemains && !unusedRemains && !sessionRemains {
+			break
+		}
+		select {
+		case cleanupErr, ok := <-cleanupErrors:
+			if !ok {
+				t.Fatal("visitor cleanup worker stopped unexpectedly")
+			}
+			if cleanupErr != nil {
+				if !errors.Is(cleanupErr, formapi.ErrUnavailable) {
+					t.Fatalf("cleanup error = %v, want retryable unavailable", cleanupErr)
+				}
+				sawRetryableError = true
+			}
+		case <-ticker.C:
+		case <-deadline.C:
+			t.Fatalf("cleanup did not resume; used=%t unused=%t session=%t", usedRemains, unusedRemains, sessionRemains)
+		}
+	}
+	if !sawRetryableError {
+		t.Fatal("cleanup did not expose and retry the injected Core deletion failure")
+	}
+	page, err := engine.ListSubmissions(admin, formapi.ListSubmissionsRequest{FormID: schema.ID, Limit: 10})
+	values, valuesOK := []any(nil), false
+	if err == nil && len(page.Items) == 1 {
+		values, valuesOK = page.Items[0].Values["document"].([]any)
+	}
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != receipt.ID || !valuesOK || len(values) != 1 || values[0] != "file-used" {
+		t.Fatalf("immutable submission or its referenced attachment changed: page=%#v err=%v", page, err)
+	}
+	files.mu.Lock()
+	defer files.mu.Unlock()
+	if len(files.files) != 1 || files.files["file-used"].ID == "" {
+		t.Fatalf("cleanup did not preserve exactly the submitted attachment: %#v", files.files)
+	}
+}
+
 func authenticatedContext(t *testing.T, api formapi.API) context.Context {
 	t.Helper()
 	ctx, err := api.Authenticate(context.Background(), "forms-admin")
@@ -397,6 +537,7 @@ func newEngine(t *testing.T, level recorddata.AccessLevel, files *fakeFiles) (*f
 		Authorization:     authorization,
 		Files:             files,
 		Data:              data,
+		FileSession:       recorddata.AuthorizationSubject{Credential: "forms-file-service"},
 		VisitorSessionTTL: 30 * time.Minute,
 	})
 	if err != nil {
@@ -442,6 +583,7 @@ func (fakeSessions) RevokeSession(context.Context, string) error { return nil }
 type fakeAuthorization struct {
 	level         recorddata.AccessLevel
 	levels        map[string]recorddata.AccessLevel
+	checkedSubject recorddata.AuthorizationSubject
 	checkedGroups []string
 	checkedLevel  recorddata.AccessLevel
 }
@@ -449,7 +591,8 @@ type fakeAuthorization struct {
 func (authorization *fakeAuthorization) Authenticate(context.Context, string) (recorddata.AuthorizationSubject, recorddata.Principal, error) {
 	return recorddata.AuthorizationSubject{}, recorddata.Principal{ID: "admin-1", Active: true}, nil
 }
-func (authorization *fakeAuthorization) RequireGroupLevel(_ context.Context, _ recorddata.AuthorizationSubject, groups []string, required recorddata.AccessLevel) error {
+func (authorization *fakeAuthorization) RequireGroupLevel(_ context.Context, subject recorddata.AuthorizationSubject, groups []string, required recorddata.AccessLevel) error {
+	authorization.checkedSubject = subject
 	authorization.checkedGroups = append([]string(nil), groups...)
 	authorization.checkedLevel = required
 	level := authorization.level
@@ -496,8 +639,9 @@ func (files *fakeFiles) DeleteFile(_ context.Context, _ recorddata.Authorization
 }
 
 type fakeDataStore struct {
-	mu      sync.Mutex
-	records map[recorddata.RecordKey]recorddata.Record
+	mu             sync.Mutex
+	records        map[recorddata.RecordKey]recorddata.Record
+	afterNextBatch func()
 }
 
 func newFakeDataStore() *fakeDataStore {
@@ -542,7 +686,13 @@ func (data *fakeDataStore) Delete(_ context.Context, key recorddata.RecordKey, e
 
 func (data *fakeDataStore) Batch(_ context.Context, mutations []recorddata.RecordMutation) error {
 	data.mu.Lock()
-	defer data.mu.Unlock()
+	var afterBatch func()
+	defer func() {
+		data.mu.Unlock()
+		if afterBatch != nil {
+			afterBatch()
+		}
+	}()
 	if len(mutations) == 0 || len(mutations) > data.MaxBatchSize() {
 		return recorddata.ErrRecordInvalid
 	}
@@ -582,6 +732,8 @@ func (data *fakeDataStore) Batch(_ context.Context, mutations []recorddata.Recor
 		}
 		data.records[mutation.Key] = record
 	}
+	afterBatch = data.afterNextBatch
+	data.afterNextBatch = nil
 	return nil
 }
 

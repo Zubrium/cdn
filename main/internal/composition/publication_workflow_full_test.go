@@ -6,10 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	platform "github.com/Zubrium/cdn/core/presentation"
+	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
+	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/google/uuid"
@@ -20,21 +24,22 @@ func TestPublicationActivatedRevisionChecksExactLocaleCASResult(t *testing.T) {
 	route := contracts.OrchestrationRouteState{ID: "route", Revision: 99, Slot: &contracts.OrchestrationLocaleState{
 		Locale: "en-US", Revision: 8, ArtifactManifestFileID: "artifact",
 	}}
-	if revision, err := publicationActivatedRevision(route, payload, 7); err != nil || revision != 8 {
+	if revision, err := publicationActivatedRevision(route, payload, 99, 7); err != nil || revision != 8 {
 		t.Fatalf("valid locale CAS: revision=%d err=%v", revision, err)
 	}
 	for name, mutate := range map[string]func(*contracts.OrchestrationRouteState){
-		"other route":    func(r *contracts.OrchestrationRouteState) { r.ID = "other" },
-		"later revision": func(r *contracts.OrchestrationRouteState) { r.Slot.Revision = 9 },
-		"other artifact": func(r *contracts.OrchestrationRouteState) { r.Slot.ArtifactManifestFileID = "other" },
-		"missing locale": func(r *contracts.OrchestrationRouteState) { r.Slot = nil },
+		"other route":          func(r *contracts.OrchestrationRouteState) { r.ID = "other" },
+		"stale route revision": func(r *contracts.OrchestrationRouteState) { r.Revision++ },
+		"later revision":       func(r *contracts.OrchestrationRouteState) { r.Slot.Revision = 9 },
+		"other artifact":       func(r *contracts.OrchestrationRouteState) { r.Slot.ArtifactManifestFileID = "other" },
+		"missing locale":       func(r *contracts.OrchestrationRouteState) { r.Slot = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := route
 			slot := *route.Slot
 			candidate.Slot = &slot
 			mutate(&candidate)
-			if _, err := publicationActivatedRevision(candidate, payload, 7); !errors.Is(err, publication.ErrStale) {
+			if _, err := publicationActivatedRevision(candidate, payload, 99, 7); !errors.Is(err, publication.ErrStale) {
 				t.Fatalf("unexpected result: %v", err)
 			}
 		})
@@ -74,12 +79,12 @@ func TestPublicationAndRetirementTaskClassesAreScopedToTheirPools(t *testing.T) 
 		t.Fatal(err)
 	}
 	task := platform.Task{ID: uuid.New(), WorkflowID: uuid.New(), Kind: platform.TaskKindOperation,
-		Operation: &platform.OperationRef{ClassID: "engine.website", ID: contracts.PublicationBuildOperationID, Version: 1},
+		Operation: &platform.OperationRef{ClassID: "engine.website", ID: contracts.PublicationBuildOperationID, Version: contracts.PublicationChildContractVersion},
 		Payload:   json.RawMessage(`{}`)}
 	if _, err := executor.Execute(context.Background(), task); err != nil {
 		t.Fatalf("own class task: %v", err)
 	}
-	task.Operation = &platform.OperationRef{ClassID: "engine.router", ID: contracts.PublicationActivateOperationID, Version: 1}
+	task.Operation = &platform.OperationRef{ClassID: "engine.router", ID: contracts.PublicationActivateOperationID, Version: contracts.PublicationChildContractVersion}
 	_, err = executor.Execute(context.Background(), task)
 	var failure *platform.TaskFailure
 	if !errors.As(err, &failure) || failure.Code != "operation_unavailable" {
@@ -89,6 +94,46 @@ func TestPublicationAndRetirementTaskClassesAreScopedToTheirPools(t *testing.T) 
 	if _, err := executor.Execute(context.Background(), task); err == nil {
 		t.Fatal("root class must not be executable by website pool")
 	}
+}
+
+func TestPublicationPoolsIncludeContentBridgeRootClass(t *testing.T) {
+	handler := func(context.Context, contracts.OperationTask) (contracts.OperationOutcome, error) {
+		return contracts.OperationOutcome{}, nil
+	}
+	classes := []string{websiteworkflow.ComponentID, "engine.publication", "engine.router", "composition.retirement", "engine.content"}
+	bindings := make(map[contracts.Key]TaskOperationBinding, len(classes))
+	handlers := make(map[contracts.Key]bus.TaskOperationHandler, len(classes))
+	keys := make([]contracts.Key, 0, len(classes))
+	for index, classID := range classes {
+		key := contracts.Key{ID: fmt.Sprintf("test.pool.%d", index), Version: 1}
+		bindings[key] = TaskOperationBinding{TaskClass: classID, Handler: handler}
+		handlers[key] = handler
+		keys = append(keys, key)
+	}
+	dispatcher, err := bus.NewAllowlisted(bus.ConcurrencyLimits{MaxInFlight: 8}, keys...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bus.RegisterTaskOperations(dispatcher, handlers); err != nil {
+		t.Fatal(err)
+	}
+	if err := dispatcher.Seal(); err != nil {
+		t.Fatal(err)
+	}
+	config := appconfig.Resolved{}
+	config.Scales.WorkerPools.Publication = appconfig.ResolvedWorkerPool{
+		Enabled: true, Limit: 1, LeaseDuration: time.Second, TaskTimeout: time.Second, PollInterval: time.Millisecond,
+	}
+	pools, err := workerTaskPools(config, dispatcher, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pool := range pools {
+		if pool.ClassID == contentBridgeTaskClassContent {
+			return
+		}
+	}
+	t.Fatalf("publication workers omitted required class %q", contentBridgeTaskClassContent)
 }
 
 func TestWorkflowHandlerKeepsOwningCoreAcrossInitialization(t *testing.T) {

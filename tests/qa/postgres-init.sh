@@ -26,7 +26,10 @@ for database in \
   zubrium_core_qa_dirty \
   zubrium_core_qa_engine_data \
   zubrium_core_qa_runtime_role \
+  zubrium_core_qa_cache_invalidation_reconnect \
   zubrium_core_qa_coordinator \
+  zubrium_core_qa_class_claim \
+  zubrium_core_qa_isolated_pools \
   zubrium_core_qa_coordinator_workflow \
   zubrium_core_qa_workflow_race \
   zubrium_core_qa_children \

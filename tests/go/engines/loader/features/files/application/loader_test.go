@@ -613,6 +613,16 @@ func TestCommitRechecksCurrentGroupAccess(t *testing.T) {
 	if len(files.files) != 0 {
 		t.Fatal("file was created after write access had been revoked")
 	}
+	current, err := service.UploadStatus(ctx, upload.ID)
+	if err != nil || current.State != "uploading" || current.FileID != "" {
+		t.Fatalf("rejected commit changed the upload: %+v, %v", current, err)
+	}
+}
+
+func TestCoreFileDenialMapsToLoaderForbidden(t *testing.T) {
+	if err := mapCoreError(contracts.ErrFileForbidden); !errors.Is(err, api.ErrForbidden) {
+		t.Fatalf("Core file denial mapped to %v, want Loader forbidden", err)
+	}
 }
 
 func TestAbortSchedulesDurableStagingCleanup(t *testing.T) {

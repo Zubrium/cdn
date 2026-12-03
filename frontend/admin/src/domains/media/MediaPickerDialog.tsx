@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Check, ExternalLink, ImagePlus, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -37,6 +37,8 @@ export function MediaPickerDialog({
   title = "Выбрать медиа",
   preparation,
   preparations = [],
+  preparationState = "ready",
+  preparationError,
 }: {
   open: boolean;
   onClose: () => void;
@@ -47,6 +49,8 @@ export function MediaPickerDialog({
   title?: string;
   preparation?: MediaRenditionContext;
   preparations?: MediaRenditionContext[];
+  preparationState?: "ready" | "loading" | "error";
+  preparationError?: string;
 }) {
   const [search, setSearch] = useState("");
   const [isPreparing, setIsPreparing] = useState(false);
@@ -68,6 +72,7 @@ export function MediaPickerDialog({
 
   const mediaQuery = useInfiniteQuery({
     queryKey: queryKeys.media.list({ status: "ready", q: debouncedSearch, limit: 50 }),
+    placeholderData: keepPreviousData,
     queryFn: ({ pageParam, signal }) =>
       api.media.list(
         {
@@ -124,7 +129,7 @@ export function MediaPickerDialog({
   };
 
   const confirm = async () => {
-    if (isPreparing || selectedMedia.length !== selectedIds.length || selectedMedia.some((media) => !acceptsMedia(media, accept))) return;
+    if (isPreparing || preparationState !== "ready" || selectedMedia.length !== selectedIds.length || selectedMedia.some((media) => !acceptsMedia(media, accept))) return;
     const selection = selectedMedia;
     const contexts = [...preparations, ...(preparation ? [preparation] : [])]
       .filter((item, index, all) => all.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(item)) === index);
@@ -159,6 +164,9 @@ export function MediaPickerDialog({
               : "Выбираются ID медиаобъектов, а не URL. После выбора блок сохраняет ссылку на файл. Новые файлы добавляются отдельно в медиатеке."}
           </DialogDescription>
         </DialogHeader>
+
+        {preparationState === "loading" && <p role="status" className="text-sm text-muted-foreground">Определяем профили медиа для активных размещений…</p>}
+        {preparationState === "error" && <p role="alert" className="text-sm text-destructive">Не удалось определить профили медиа для активных размещений. {preparationError ?? "Обновите страницу и повторите выбор."}</p>}
 
         {isPreparing && <div><p role="status" className="text-sm text-muted-foreground">Готовим варианты файлов для размещённых фич…</p><Button type="button" variant="outline" onClick={() => preparationController.current?.abort()}>Отменить ожидание</Button></div>}
 
@@ -274,7 +282,7 @@ export function MediaPickerDialog({
             <Button variant="outline" onClick={onClose} disabled={isPreparing}>
               Отмена
             </Button>
-            <Button onClick={() => void confirm()} disabled={selectedIds.length === 0 || selectedMedia.length !== selectedIds.length || selectedMedia.some((media) => !acceptsMedia(media, accept)) || isPreparing}>
+            <Button onClick={() => void confirm()} disabled={preparationState !== "ready" || selectedIds.length === 0 || selectedMedia.length !== selectedIds.length || selectedMedia.some((media) => !acceptsMedia(media, accept)) || isPreparing}>
               {isPreparing ? <span>Подготовка…</span> : <><Check />Выбрать</>}
             </Button>
           </div>

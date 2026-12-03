@@ -2,12 +2,24 @@
 
 Целевой контракт плоской модели и записей определён в [SPEC-data-model.md](../website/SPEC-data-model.md). `/site` редактирует структуру модели и bindings; `/content` владеет record values, drafts, publication и редакционным выбором/порядком записей.
 
+## Зафиксированные решения для приёмки
+
+- Одна система и одна locale-каталожная область. Records, drafts, history и publication pointers доступны сразу после выбора locale; страница/snapshot не требуются. Selections хранятся отдельно по `(page_id, locale, placement_id, input_key)`.
+- Snapshot fork только меняет Website-структуру. Совпавшие stable IDs сохраняют выбор, отсутствующие selections остаются видимыми как orphaned и исключаются из runtime, а возвращение ID реактивирует их. Новый placement изначально не имеет выбора.
+- Одна публикация фиксирует records и selections всех страниц для одной locale атомарно и создаёт одну запись истории и одно durable delivery intent. Router activation выполняется асинхронно отдельно для затронутых `(route, locale)`; частичный отказ не откатывает публикацию и оставляет прежний artifact неуспешной цели для безопасного retry. У системы один Router listener, branch scope отсутствует.
+- Media `x-media` может объявляться в feature arguments и `dataInputs`. Запрос подготовки обязателен `schema_kind=arguments|dataInputs`; одинаковый path в разных областях не объединяется. Content хранит только исходный Core file ID и не публикует draft media reference до готовности требуемых derivatives.
+- Record editing остаётся locale-global без page selector. До media selection Admin получает current trusted projection всех active pages, использует только последние ready snapshots и готовит файл для каждого `dataInputs` profile, связанного с model field. Ошибка чтения страницы, stale snapshot или отказ подготовки сохраняет прежний file ID и блокирует только подтверждение media picker; текстовые поля остаются редактируемыми. Поле без активных consumers не запускает derivative job.
+- При чистой инициализации удаляются только legacy selections со scope `page_snapshot` и их index entries. Значения не мигрируются; global records, drafts, history и delivery intents сохраняются.
+- Restore истории создаёт draft без автоматической публикации. Новая singleton-сущность получает пустую draft-запись и также не публикуется до явного действия оператора.
+
 ## Проверяемые сценарии
 
 - Формы records строятся по model schema выбранного сайта. Проверяются field types, constraints, uniqueness, cardinality, media readiness и корректные typed bindings.
 - Model entities поддерживают cardinality `many` и `singleton`. Новый singleton получает одну пустую draft-запись без автоматической публикации. Очистка сохраняет record ID; сервер отклоняет изменения cardinality, теряющие существующие records.
 - Singleton `record`/`scalar` bindings разрешаются автоматически; `collection` остаётся массивом из нуля или одной записи. Для `many` проверяются ordered selections и стабильные record IDs.
-- System-wide records и публикация отделены от page-snapshot-scoped selections/order. Snapshot fork сохраняет целостность данных по Website/Content контрактам и не меняет Router route targets.
+- Records, drafts, history и публикация доступны по locale без выбора страницы/snapshot. Selections/order отдельно редактируются по стабильным `page_id + placement_id + input_key`; snapshot fork не вызывает Content, сохраняет совпавшие IDs, а отсутствующие selections показывает как orphaned и не выдаёт runtime.
+- Одна публикация locale атомарно фиксирует records и selections всех страниц. Каждая page selection mutation также меняет locale workspace revision; публикация с устаревшей revision отклоняется. Partial route failure сохраняет прежнюю цель каждого неуспешного route и допускает повтор.
+- Чистая инициализация удаляет только известные старые `page_snapshot` selection records и их индексные записи; Content не преобразует их в `page_id` и не читает legacy selections. Global locale records, drafts, publication history и delivery intents сохраняются. Точные удалённые keys проверяются на disposable базе.
 - Draft save использует optimistic revision. Publication выполняется отдельно, проверяет schema/media readiness и не публикует частичное состояние при validation error, stale revision или конфликте.
 - History показывает публикации; restore создаёт draft и не публикует автоматически. Draft-only данные не попадают в public runtime.
 - Удаление или изменение модели не теряет records скрыто. Очистка media references и удаление связанных memberships проверяются согласно Core/Forms contracts.

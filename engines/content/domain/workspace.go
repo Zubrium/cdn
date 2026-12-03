@@ -47,6 +47,7 @@ type Record struct {
 }
 
 type Selection struct {
+	PageID      string   `json:"page_id,omitempty"`
 	PlacementID string   `json:"placement_id"`
 	InputKey    string   `json:"input_key"`
 	Mode        string   `json:"mode"`

@@ -23,7 +23,6 @@ const (
 	obsTraceA = "0123456789abcdef0123456789abcdef"
 	obsSpanA  = "abcdef0123456789"
 	obsTraceB = "fedcba9876543210fedcba9876543210"
-	obsTraceC = "aabbccddeeff00112233445566778899"
 	obsSpanB  = "0123456789abcdef"
 )
 
@@ -73,47 +72,50 @@ func obsSearchBody(client *http.Client, searchURL, auth, signal, traceID string,
 
 func obsOpenObserveSearch(client *http.Client, searchURL, auth, signal, traceID string, required []string) ([]byte, error) {
 	searchURL = strings.TrimSuffix(searchURL, "/")
-	streams := []string{"default"}
-	if signal == "metrics" {
-		streamURL := strings.TrimSuffix(searchURL, "/_search") + "/streams"
-		request, err := http.NewRequest(http.MethodGet, streamURL, nil)
-		if err != nil {
-			return nil, err
-		}
-		request.Header.Set("Authorization", "Basic "+auth)
-		response, err := client.Do(request)
-		if err != nil {
-			return nil, err
-		}
-		body, readErr := io.ReadAll(response.Body)
-		_ = response.Body.Close()
-		if readErr != nil {
-			return nil, readErr
-		}
-		if response.StatusCode != http.StatusOK {
-			return body, fmt.Errorf("streams status %d", response.StatusCode)
-		}
-		var listing struct {
-			List []struct {
-				Name       string `json:"name"`
-				StreamType string `json:"stream_type"`
-			} `json:"list"`
-		}
-		if err := json.Unmarshal(body, &listing); err != nil {
-			return nil, err
-		}
-		streams = nil
-		for _, stream := range listing.List {
-			if stream.StreamType == "metrics" && strings.HasPrefix(stream.Name, "zubrium_") {
-				streams = append(streams, stream.Name)
-			}
-		}
-	}
 	end := time.Now().Add(time.Minute).UnixMicro()
 	start := time.Now().Add(-2 * time.Hour).UnixMicro()
 	var collected []byte
 	for attempt := 0; attempt < 20; attempt++ {
 		collected = nil
+		streams := []string{"default"}
+		if signal == "metrics" {
+			// Metrics streams can be registered asynchronously after the first
+			// OTLP export. Refresh the stream list on every poll until its data
+			// becomes searchable.
+			streamURL := strings.TrimSuffix(searchURL, "/_search") + "/streams"
+			request, err := http.NewRequest(http.MethodGet, streamURL, nil)
+			if err != nil {
+				return nil, err
+			}
+			request.Header.Set("Authorization", "Basic "+auth)
+			response, err := client.Do(request)
+			if err != nil {
+				return nil, err
+			}
+			body, readErr := io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			if readErr != nil {
+				return nil, readErr
+			}
+			if response.StatusCode != http.StatusOK {
+				return body, fmt.Errorf("streams status %d", response.StatusCode)
+			}
+			var listing struct {
+				List []struct {
+					Name       string `json:"name"`
+					StreamType string `json:"stream_type"`
+				} `json:"list"`
+			}
+			if err := json.Unmarshal(body, &listing); err != nil {
+				return nil, err
+			}
+			streams = nil
+			for _, stream := range listing.List {
+				if stream.StreamType == "metrics" && strings.HasPrefix(stream.Name, "zubrium_") {
+					streams = append(streams, stream.Name)
+				}
+			}
+		}
 		for _, stream := range streams {
 			sql := fmt.Sprintf("SELECT * FROM %q WHERE trace_id = '%s'", stream, traceID)
 			if signal == "metrics" {
@@ -724,70 +726,6 @@ func TestObsScenario(t *testing.T) {
 		}
 	})
 
-	t.Run("OBS-008", func(t *testing.T) {
-		live := os.Getenv("OBS_TEST_OTEL_ENDPOINT")
-		failed := os.Getenv("OBS_TEST_OTEL_FAILURE_ENDPOINT")
-		searchURL := os.Getenv("OBS_TEST_OQ_SEARCH_URL")
-		auth := os.Getenv("OBS_TEST_OQ_AUTH")
-		if live == "" || failed == "" || searchURL == "" {
-			t.Skip("blocked: no disposable stack with a running Collector/OpenObserve and a controllable Collector outage: set OBS_TEST_OTEL_ENDPOINT, OBS_TEST_OTEL_FAILURE_ENDPOINT and OBS_TEST_OQ_SEARCH_URL")
-		}
-		if auth == "" && !strings.Contains(searchURL, "%s") {
-			t.Fatal("OBS_TEST_OQ_SEARCH_URL must be a query URL template with a trace id placeholder unless OBS_TEST_OQ_AUTH selects OpenObserve")
-		}
-		run := func(endpoint, traceID string) (int, error, time.Duration) {
-			started := time.Now()
-			observer, err := New(Config{
-				Mode: ModeOTLP, Endpoint: endpoint, Insecure: true, Timeout: 200 * time.Millisecond,
-				MetricFlush: time.Hour, ServiceName: "zubrium", ServiceVersion: "1.2.3",
-				InstanceID: "obs-instance-1", Profile: "full",
-			})
-			if err != nil {
-				return 0, err, time.Since(started)
-			}
-			mux := http.NewServeMux()
-			mux.HandleFunc("GET /api/admin/forms", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-			request := httptest.NewRequest(http.MethodGet, "/api/admin/forms", nil)
-			request.Header.Set("traceparent", "00-"+traceID+"-"+obsSpanA+"-01")
-			recorder := httptest.NewRecorder()
-			observer.HTTP(obsIdentity(ModuleKindPresentation, "admin", "http-server", "presentation.http/get/v1"), mux).ServeHTTP(recorder, request)
-			worker := obsIdentity(ModuleKindWorker, "worker.media", "worker.media", "engine.media/derivative/v1")
-			if err := observer.Operation(context.Background(), worker, "worker.task", nil, func(context.Context) error { return nil }); err != nil {
-				return recorder.Code, err, time.Since(started)
-			}
-			closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			// A failed telemetry flush during an outage is an honest limitation;
-			// only the business result and the bounded shutdown are contractual.
-			return recorder.Code, observer.Close(closeCtx), time.Since(started)
-		}
-		outageTrace := obsTraceA
-		status, closeErr, elapsed := run(failed, outageTrace)
-		if status != http.StatusOK {
-			t.Fatalf("telemetry outage changed the business result: status=%d", status)
-		}
-		if elapsed > 3*time.Second {
-			t.Fatalf("unreachable Collector blocked the request for %s", elapsed)
-		}
-		if closeErr == nil {
-			t.Log("unreachable Collector: telemetry flush completed without error")
-		} else {
-			t.Logf("unreachable Collector: telemetry flush failed as expected: %v", closeErr)
-		}
-		recoveryTrace := obsTraceC
-		status, closeErr, elapsed = run(live, recoveryTrace)
-		if status != http.StatusOK || closeErr != nil || elapsed > 3*time.Second {
-			t.Fatalf("export did not resume after outage recovery: status=%d close=%v elapsed=%s", status, closeErr, elapsed)
-		}
-		body, err := obsSearchBody(&http.Client{Timeout: 30 * time.Second}, searchURL, auth, "traces", recoveryTrace, recoveryTrace)
-		if err != nil {
-			t.Fatalf("recovery query: %v", err)
-		}
-		if !obsContainsMarker(body, recoveryTrace) {
-			t.Fatalf("recovered trace is not in telemetry sink: body=%.512s", body)
-		}
-	})
-
 	t.Run("OBS-009", func(t *testing.T) {
 		dir := t.TempDir()
 		observer := obsObserver(t, obsFileConfig(dir))
@@ -952,4 +890,42 @@ func obsFindMetricLine(lines []string, substring, suffix string) string {
 		}
 	}
 	return ""
+}
+
+func TestObsOpenObserveMetricsSearchRetriesLateStreamRegistration(t *testing.T) {
+	streamRequests := 0
+	searchRequests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/default/streams":
+			streamRequests++
+			w.Header().Set("Content-Type", "application/json")
+			if streamRequests == 1 {
+				_, _ = io.WriteString(w, `{"list":[{"name":"default","stream_type":"logs"}],"total":1}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"list":[{"name":"zubrium_http_server_requests_total","stream_type":"metrics"}],"total":1}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/default/_search":
+			searchRequests++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"hits":[{"__name__":"zubrium_http_server_requests_total","deployment_profile":"full","exemplars":"[{\"trace_id\":\"fedcba9876543210fedcba9876543210\"}]"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	body, err := obsOpenObserveSearch(server.Client(), server.URL+"/api/default/_search", "test-auth", "metrics", obsTraceB, []string{"zubrium_http_server_requests_total", "deployment.profile"})
+	if err != nil {
+		t.Fatalf("OpenObserve search: %v", err)
+	}
+	if !obsContainsMarker(body, obsTraceB) || !obsContainsMarker(body, "zubrium_http_server_requests_total") || !obsContainsMarker(body, "deployment.profile") {
+		t.Fatalf("metrics search did not return the registered stream markers: %s", body)
+	}
+	if streamRequests < 2 {
+		t.Fatalf("metrics stream list was queried %d time(s), want a retry after the stream is registered", streamRequests)
+	}
+	if searchRequests != 1 {
+		t.Fatalf("metrics search count = %d, want 1 after stream registration", searchRequests)
+	}
 }

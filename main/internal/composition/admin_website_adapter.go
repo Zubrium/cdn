@@ -275,6 +275,14 @@ func (adapter *adminWebsiteAdapter) GetSnapshot(ctx context.Context, id string) 
 	return response.Snapshot, nil
 }
 
+func (adapter *adminWebsiteAdapter) GetSnapshotDesignSystem(ctx context.Context, id string) (contracts.AdminWebsiteSnapshotDesignSystem, error) {
+	subject, err := adapter.subject(ctx)
+	if err != nil {
+		return contracts.AdminWebsiteSnapshotDesignSystem{}, err
+	}
+	return contracts.Call(ctx, adapter.dispatcher, contracts.AdminWebsiteGetSnapshotDesignSystemOperation(), contracts.AdminWebsiteIDRequest{Subject: subject, ID: id})
+}
+
 func (adapter *adminWebsiteAdapter) ListSnapshots(ctx context.Context, pageID, cursor string, limit int) (contracts.AdminWebsiteSnapshotPage, error) {
 	subject, err := adapter.subject(ctx)
 	if err != nil {

@@ -17,7 +17,18 @@ var (
 	sha256Pattern         = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{16,128}$`)
 	processorPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	featureVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$`)
 )
+
+// ValidPreparationTarget identifies either a persisted placement or one exact
+// catalog build. The two forms are mutually exclusive.
+func ValidPreparationTarget(snapshotID, placementID, featureKey, featureVersion string) bool {
+	if featureKey == "" && featureVersion == "" {
+		return uuidPattern.MatchString(snapshotID) && processorPattern.MatchString(placementID)
+	}
+	return snapshotID == "" && placementID == "" && processorPattern.MatchString(featureKey) &&
+		featureVersionPattern.MatchString(featureVersion)
+}
 
 // WorkRequest is the canonical, versioned worker payload emitted by the
 // Website media workflow. It contains no executable, command, path, URL or
@@ -26,8 +37,10 @@ var (
 type WorkRequest struct {
 	Version          int     `json:"version"`
 	JobID            string  `json:"job_id"`
-	SnapshotID       string  `json:"snapshot_id"`
-	PlacementID      string  `json:"placement_id"`
+	SnapshotID       string  `json:"snapshot_id,omitempty"`
+	PlacementID      string  `json:"placement_id,omitempty"`
+	FeatureKey       string  `json:"feature_key,omitempty"`
+	FeatureVersion   string  `json:"feature_version,omitempty"`
 	FieldPath        string  `json:"field_path"`
 	SourceFileID     string  `json:"source_file_id"`
 	SourceSHA256     string  `json:"source_sha256"`
@@ -77,8 +90,8 @@ func ValidateWorkRequest(raw []byte) (WorkRequest, error) {
 		return WorkRequest{}, ErrInvalidWork
 	}
 	if request.Version != WorkContractVersion || !uuidPattern.MatchString(request.JobID) ||
-		!uuidPattern.MatchString(request.SnapshotID) || !uuidPattern.MatchString(request.SourceFileID) ||
-		!processorPattern.MatchString(request.PlacementID) || !validFieldPath(request.FieldPath) ||
+		!ValidPreparationTarget(request.SnapshotID, request.PlacementID, request.FeatureKey, request.FeatureVersion) ||
+		!uuidPattern.MatchString(request.SourceFileID) || !validFieldPath(request.FieldPath) ||
 		!sha256Pattern.MatchString(request.SourceSHA256) || !sha256Pattern.MatchString(request.InputDigest) ||
 		!renditionNamePattern.MatchString(request.OutputName) || !idempotencyKeyPattern.MatchString(request.IdempotencyKey) ||
 		!processorPattern.MatchString(request.ProcessorVersion) {

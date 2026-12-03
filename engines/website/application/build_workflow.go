@@ -19,19 +19,20 @@ import (
 )
 
 const (
-	buildPayloadVersion    = 1
-	workflowPayloadVersion = 2
-	buildStateQueued       = "queued"
-	buildStateResolving    = "resolving"
-	buildStatePrerender    = "prerendering"
-	buildStatePackaging    = "packaging"
-	buildStateVerifying    = "verifying"
-	buildStateReady        = "ready"
-	buildStateFailed       = "failed"
-	buildRootFormat        = "website.build-root/v2"
-	buildManifestType      = prerendercontract.ArtifactMediaType
-	buildPrerenderWorker   = "worker.prerender"
-	buildPrerenderOp       = "render-page"
+	buildPayloadVersion        = 2
+	buildReceiptPayloadVersion = 1
+	workflowPayloadVersion     = prerendercontract.BuildPayloadVersion
+	buildStateQueued           = "queued"
+	buildStateResolving        = "resolving"
+	buildStatePrerender        = "prerendering"
+	buildStatePackaging        = "packaging"
+	buildStateVerifying        = "verifying"
+	buildStateReady            = "ready"
+	buildStateFailed           = "failed"
+	buildRootFormat            = "website.build-root/v3"
+	buildManifestType          = prerendercontract.ArtifactMediaType
+	buildPrerenderWorker       = "worker.prerender"
+	buildPrerenderOp           = prerendercontract.WorkerOperationID
 )
 
 var (
@@ -42,20 +43,24 @@ var (
 // buildRecord is the versioned Website-owned job payload. Workflow identities
 // are pinned as strings; the public BuildJob intentionally does not expose them.
 type buildRecord struct {
-	ID                     string                         `json:"id"`
-	SnapshotID             string                         `json:"snapshot_id"`
-	Locale                 string                         `json:"locale"`
-	LocaleCatalogRevision  int64                          `json:"locale_catalog_revision"`
-	InputDigest            string                         `json:"input_digest"`
-	TrustedInput           prerendercontract.TrustedInput `json:"trusted_input"`
-	State                  string                         `json:"state"`
-	WorkflowID             string                         `json:"workflow_id"`
-	RootTaskID             string                         `json:"root_task_id"`
-	PrerenderTaskID        string                         `json:"prerender_task_id"`
-	ArtifactManifestFileID string                         `json:"artifact_manifest_file_id"`
-	ErrorCode              string                         `json:"error_code"`
-	CreatedAt              time.Time                      `json:"created_at"`
-	UpdatedAt              time.Time                      `json:"updated_at"`
+	ID                      string                         `json:"id"`
+	SnapshotID              string                         `json:"snapshot_id"`
+	Locale                  string                         `json:"locale"`
+	LocaleCatalogRevision   int64                          `json:"locale_catalog_revision"`
+	ExpectedContentRevision int64                          `json:"expected_content_revision,omitempty"`
+	InputDigest             string                         `json:"input_digest"`
+	TrustedInput            prerendercontract.TrustedInput `json:"trusted_input"`
+	// Store plan bytes as a JSON string so PostgreSQL JSONB preserves their digest.
+	Plan                   []byte    `json:"plan,omitempty"`
+	PlanDigest             string    `json:"plan_digest,omitempty"`
+	State                  string    `json:"state"`
+	WorkflowID             string    `json:"workflow_id"`
+	RootTaskID             string    `json:"root_task_id"`
+	PrerenderTaskID        string    `json:"prerender_task_id"`
+	ArtifactManifestFileID string    `json:"artifact_manifest_file_id"`
+	ErrorCode              string    `json:"error_code"`
+	CreatedAt              time.Time `json:"created_at"`
+	UpdatedAt              time.Time `json:"updated_at"`
 }
 
 type buildState struct {
@@ -81,11 +86,14 @@ type buildIndex struct {
 // buildWorkflowPayload contains only immutable, pinned build inputs. Operation
 // selection belongs to Config and is passed as a typed Core start field.
 type buildWorkflowPayload struct {
-	Version     int                            `json:"version"`
-	BuildID     string                         `json:"build_id"`
-	Input       prerendercontract.TrustedInput `json:"input"`
-	Page        prerendercontract.PagePlan     `json:"page"`
-	InputDigest string                         `json:"input_digest"`
+	Version     int                                 `json:"version"`
+	BuildID     string                              `json:"build_id"`
+	Input       prerendercontract.TrustedInput      `json:"input"`
+	Page        prerendercontract.PagePlan          `json:"page"`
+	Features    []prerendercontract.FeaturePackage  `json:"features"`
+	Content     prerendercontract.ContentProjection `json:"content"`
+	Assets      []prerendercontract.InputAsset      `json:"assets"`
+	InputDigest string                              `json:"input_digest"`
 }
 
 type buildRootResult struct {
@@ -127,13 +135,37 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 	if err := s.requireCoordinatorWrite(ctx); err != nil {
 		return websiteapi.BuildJob{}, err
 	}
-	if !validBuildLocale(request.Locale) || !snapshotIdempotencyKeyPattern.MatchString(request.IdempotencyKey) {
+	if !validBuildLocale(request.Locale) || !snapshotIdempotencyKeyPattern.MatchString(request.IdempotencyKey) ||
+		!snapshotIDPattern.MatchString(request.RouteID) || request.ExpectedSnapshotRevision < 1 {
 		return websiteapi.BuildJob{}, websiteapi.ErrInvalid
 	}
+	if snapshot.Revision != request.ExpectedSnapshotRevision {
+		return websiteapi.BuildJob{}, websiteapi.ErrConflict
+	}
 	if !validInterface(s.config.BuildWorkflow) || !validInterface(s.config.LocaleCatalog) ||
-		!validInterface(s.config.BuildInputResolver) || !validInterface(s.config.BuildFiles) ||
+		!validInterface(s.config.BuildInputResolver) || !validInterface(s.config.BuildPlanResolver) || !validInterface(s.config.BuildFiles) ||
 		!identifierPattern.MatchString(s.config.BuildOperationID) || s.config.BuildContractVersion < 1 {
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
+	}
+
+	callerKey := websiterepo.BuildIdempotencyKey("caller/" + request.IdempotencyKey)
+	if existingID, found, err := s.readBuildReceipt(ctx, callerKey, ""); err != nil {
+		return websiteapi.BuildJob{}, err
+	} else if found {
+		current, err := s.loadBuildState(ctx, existingID)
+		if err != nil {
+			return websiteapi.BuildJob{}, err
+		}
+		if current.record.SnapshotID != snapshot.ID || current.record.Locale != request.Locale ||
+			current.record.TrustedInput.RouteID != request.RouteID ||
+			current.record.TrustedInput.SnapshotRevision != request.ExpectedSnapshotRevision ||
+			current.record.ExpectedContentRevision != request.ExpectedContentRevision {
+			return websiteapi.BuildJob{}, websiteapi.ErrConflict
+		}
+		if current.record.State == buildStateQueued && current.record.WorkflowID == "" {
+			return s.startQueuedBuild(ctx, current, snapshot)
+		}
+		return buildJobFromRecord(current.record), nil
 	}
 
 	catalogRevision, err := s.config.LocaleCatalog.LocaleCatalogRevision(ctx, request.Locale)
@@ -146,9 +178,9 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		if !ok {
 			return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 		}
-		trustedInput, err = pinned.ResolveBuildInputPinned(ctx, snapshot, request.Locale, catalogRevision, request.ExpectedContentRevision)
+		trustedInput, err = pinned.ResolveBuildInputPinned(ctx, snapshot, request.RouteID, request.Locale, catalogRevision, request.ExpectedContentRevision)
 	} else {
-		trustedInput, err = s.config.BuildInputResolver.ResolveBuildInput(ctx, snapshot, request.Locale, catalogRevision)
+		trustedInput, err = s.config.BuildInputResolver.ResolveBuildInput(ctx, snapshot, request.RouteID, request.Locale, catalogRevision)
 	}
 	if err != nil {
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
@@ -157,13 +189,22 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 	if err != nil {
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 	}
-	normalizedKey := strings.Join([]string{snapshot.ID, request.Locale, inputDigest, request.IdempotencyKey}, "\x00")
+	normalizedKey := strings.Join([]string{snapshot.ID, request.RouteID, request.Locale, inputDigest, request.IdempotencyKey}, "\x00")
 	combinedKey := websiterepo.BuildIdempotencyKey(normalizedKey)
-	callerKey := websiterepo.BuildIdempotencyKey("caller/" + request.IdempotencyKey)
 	if existingBuildID, found, err := s.readBuildReceipt(ctx, combinedKey, inputDigest); err != nil {
 		return websiteapi.BuildJob{}, err
 	} else if found {
-		return s.loadBuildJob(ctx, existingBuildID)
+		current, err := s.loadBuildState(ctx, existingBuildID)
+		if err != nil {
+			return websiteapi.BuildJob{}, err
+		}
+		if current.record.TrustedInput.RouteID != request.RouteID || current.record.TrustedInput.SnapshotRevision != request.ExpectedSnapshotRevision {
+			return websiteapi.BuildJob{}, websiteapi.ErrConflict
+		}
+		if current.record.State == buildStateQueued && current.record.WorkflowID == "" {
+			return s.startQueuedBuild(ctx, current, snapshot)
+		}
+		return buildJobFromRecord(current.record), nil
 	}
 	if _, found, err := s.readBuildReceipt(ctx, callerKey, inputDigest); err != nil {
 		return websiteapi.BuildJob{}, err
@@ -178,10 +219,23 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 	if err != nil {
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 	}
+	plan, err := s.resolveBuildPlan(ctx, snapshot, trustedInput)
+	if err != nil {
+		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
+	}
+	startPayload, err := json.Marshal(buildWorkflowPayloadFromPlan(buildID, plan))
+	if err != nil || len(startPayload) > s.store.MaxPayloadBytes() {
+		return websiteapi.BuildJob{}, websiteapi.ErrTooLarge
+	}
+	planJSON, err := prerendercontract.MarshalPlan(plan)
+	if err != nil || len(planJSON) == 0 || len(planJSON) > s.store.MaxPayloadBytes() {
+		return websiteapi.BuildJob{}, websiteapi.ErrTooLarge
+	}
 	now := time.Now().UTC()
 	record := buildRecord{
 		ID: buildID, SnapshotID: snapshot.ID, Locale: request.Locale,
-		LocaleCatalogRevision: catalogRevision, InputDigest: inputDigest, TrustedInput: trustedInput,
+		LocaleCatalogRevision: catalogRevision, ExpectedContentRevision: request.ExpectedContentRevision, InputDigest: inputDigest, TrustedInput: trustedInput,
+		Plan: planJSON, PlanDigest: prerendercontract.HexDigest(planJSON),
 		State: buildStateQueued, CreatedAt: now, UpdatedAt: now,
 	}
 	buildKey := websiterepo.BuildKey(buildID)
@@ -206,7 +260,14 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		mapped := mapCoreError(err)
 		if errors.Is(mapped, websiteapi.ErrConflict) {
 			if existingBuildID, found, readErr := s.readBuildReceipt(ctx, combinedKey, inputDigest); readErr == nil && found {
-				return s.loadBuildJob(ctx, existingBuildID)
+				current, loadErr := s.loadBuildState(ctx, existingBuildID)
+				if loadErr != nil {
+					return websiteapi.BuildJob{}, loadErr
+				}
+				if current.record.State == buildStateQueued && current.record.WorkflowID == "" {
+					return s.startQueuedBuild(ctx, current, snapshot)
+				}
+				return buildJobFromRecord(current.record), nil
 			}
 		}
 		return websiteapi.BuildJob{}, mapped
@@ -218,28 +279,36 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 	}
 
-	page, err := RenderPagePlan(trustedInput, snapshot.Payload.Config)
+	return s.startQueuedBuild(ctx, current, snapshot)
+}
+
+// startQueuedBuild replays the same Coordinator start after a crash or a lost
+// acknowledgement. The full plan was pinned in the durable build record before
+// the first start attempt, so current mutable projections are never re-read.
+func (s *Service) startQueuedBuild(ctx context.Context, current buildState, snapshot websiteapi.Snapshot) (websiteapi.BuildJob, error) {
+	record := current.record
+	digest, err := prerendercontract.InputDigest(record.TrustedInput)
+	if err != nil || digest != record.InputDigest || snapshot.State != "ready" || snapshot.Payload == nil || snapshot.ID != record.SnapshotID ||
+		snapshot.Digest != record.TrustedInput.SnapshotDigest || snapshot.Revision != record.TrustedInput.SnapshotRevision {
+		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
+	}
+	plan, err := parsePersistedBuildPlan(record)
 	if err != nil {
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 	}
-	startPayload, err := json.Marshal(buildWorkflowPayload{
-		Version: workflowPayloadVersion, BuildID: buildID,
-		Input: trustedInput, Page: page, InputDigest: inputDigest,
-	})
+	startPayload, err := json.Marshal(buildWorkflowPayloadFromPlan(record.ID, plan))
 	if err != nil || len(startPayload) > s.store.MaxPayloadBytes() {
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 	}
 	receipt, err := s.config.BuildWorkflow.Start(ctx, platform.WorkflowStartRequest{
 		OperationID: s.config.BuildOperationID, ContractVersion: s.config.BuildContractVersion,
-		IdempotencyKey: "build/" + buildID, Payload: startPayload,
+		IdempotencyKey: "build/" + record.ID, Payload: startPayload,
 	})
 	if err != nil {
-		job, _ := s.failBuild(ctx, current, "build_workflow_start_failed")
-		return job, websiteapi.ErrUnavailable
+		return buildJobFromRecord(record), websiteapi.ErrUnavailable
 	}
 	if receipt.WorkflowID == uuid.Nil || receipt.RootTaskID == uuid.Nil {
-		job, _ := s.failBuild(ctx, current, "invalid_workflow_receipt")
-		return job, websiteapi.ErrUnavailable
+		return buildJobFromRecord(record), websiteapi.ErrUnavailable
 	}
 
 	record.State = buildStateResolving
@@ -247,9 +316,57 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 	record.RootTaskID = receipt.RootTaskID.String()
 	record.UpdatedAt = time.Now().UTC()
 	if err := s.putBuildRecord(ctx, current.key, current.revision, record); err != nil {
-		return buildJobFromRecord(current.record), nil
+		if errors.Is(err, websiteapi.ErrConflict) {
+			latest, loadErr := s.loadBuildState(ctx, record.ID)
+			if loadErr == nil && latest.record.WorkflowID == record.WorkflowID && latest.record.RootTaskID == record.RootTaskID {
+				return buildJobFromRecord(latest.record), nil
+			}
+		}
+		return buildJobFromRecord(current.record), websiteapi.ErrUnavailable
 	}
 	return buildJobFromRecord(record), nil
+}
+
+func parsePersistedBuildPlan(record buildRecord) (prerendercontract.Plan, error) {
+	if len(record.Plan) == 0 || len(record.PlanDigest) != sha256.Size*2 ||
+		prerendercontract.HexDigest(record.Plan) != record.PlanDigest {
+		return prerendercontract.Plan{}, websiteapi.ErrUnavailable
+	}
+	var plan prerendercontract.Plan
+	decoder := json.NewDecoder(bytes.NewReader(record.Plan))
+	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
+	if decoder.Decode(&plan) != nil || prerendercontract.ValidatePlan(plan) != nil || plan.Input != record.TrustedInput || plan.InputDigest != record.InputDigest {
+		return prerendercontract.Plan{}, websiteapi.ErrUnavailable
+	}
+	var trailing any
+	if !errors.Is(decoder.Decode(&trailing), io.EOF) {
+		return prerendercontract.Plan{}, websiteapi.ErrUnavailable
+	}
+	return plan, nil
+}
+
+func (s *Service) resolveBuildPlan(ctx context.Context, snapshot websiteapi.Snapshot, input prerendercontract.TrustedInput) (prerendercontract.Plan, error) {
+	if s == nil || !validInterface(s.config.BuildPlanResolver) {
+		return prerendercontract.Plan{}, websiteapi.ErrUnavailable
+	}
+	plan, err := s.config.BuildPlanResolver.ResolveBuildPlan(ctx, snapshot, input)
+	if err != nil || plan.Input != input || prerendercontract.ValidatePlan(plan) != nil {
+		return prerendercontract.Plan{}, websiteapi.ErrUnavailable
+	}
+	digest, err := prerendercontract.InputDigest(input)
+	if err != nil || digest != plan.InputDigest {
+		return prerendercontract.Plan{}, websiteapi.ErrUnavailable
+	}
+	return plan, nil
+}
+
+func buildWorkflowPayloadFromPlan(buildID string, plan prerendercontract.Plan) buildWorkflowPayload {
+	return buildWorkflowPayload{
+		Version: workflowPayloadVersion, BuildID: buildID, Input: plan.Input,
+		Page: plan.Page, Features: plan.Features, Content: plan.Content, Assets: plan.Assets,
+		InputDigest: plan.InputDigest,
+	}
 }
 
 // GetBuild reconciles one durable build. Terminal jobs are returned as stored;
@@ -284,6 +401,9 @@ func (s *Service) GetBuild(ctx context.Context, buildID string) (websiteapi.Buil
 	}
 	workflow, err := s.config.BuildWorkflow.Get(ctx, workflowID)
 	if err != nil {
+		if transientBuildReadError(err) {
+			return buildJobFromRecord(current.record), websiteapi.ErrUnavailable
+		}
 		return s.failBuild(ctx, current, buildWorkflowErrorCode(err))
 	}
 	if workflow.ID != uuid.Nil && workflow.ID != workflowID ||
@@ -314,6 +434,9 @@ func (s *Service) GetBuild(ctx context.Context, buildID string) (websiteapi.Buil
 		}
 		prerenderTaskID, err := s.resolvePrerenderTask(ctx, workflowID, selector)
 		if err != nil {
+			if transientBuildReadError(err) {
+				return buildJobFromRecord(current.record), websiteapi.ErrUnavailable
+			}
 			if errors.Is(err, platform.ErrTaskMissing) && workflow.State != "succeeded" {
 				return buildJobFromRecord(current.record), nil
 			}
@@ -340,6 +463,9 @@ func (s *Service) GetBuild(ctx context.Context, buildID string) (websiteapi.Buil
 	}
 	taskResult, err := s.config.BuildWorkflow.GetTaskResult(ctx, workflowID, prerenderTaskID)
 	if err != nil {
+		if transientBuildReadError(err) {
+			return buildJobFromRecord(current.record), websiteapi.ErrUnavailable
+		}
 		if errors.Is(err, platform.ErrTaskMissing) && workflow.State != "succeeded" {
 			return buildJobFromRecord(current.record), nil
 		}
@@ -349,7 +475,7 @@ func (s *Service) GetBuild(ctx context.Context, buildID string) (websiteapi.Buil
 		taskResult.TaskID != uuid.Nil && taskResult.TaskID != prerenderTaskID ||
 		taskResult.State != "" && taskResult.State != "succeeded" ||
 		taskResult.Operation != nil && (taskResult.Operation.ClassID != buildPrerenderWorker ||
-			taskResult.Operation.ID != buildPrerenderOp || taskResult.Operation.Version != 1) {
+			taskResult.Operation.ID != buildPrerenderOp || taskResult.Operation.Version != prerendercontract.WorkerContractVersion) {
 		return s.failBuild(ctx, current, "invalid_task_result")
 	}
 	manifestFileID, err := s.parseBuildTaskResult(ctx, taskResult.Result, current.record)
@@ -381,6 +507,11 @@ func (s *Service) GetBuild(ctx context.Context, buildID string) (websiteapi.Buil
 		return buildJobFromRecord(current.record), err
 	}
 	return buildJobFromRecord(current.record), nil
+}
+
+func transientBuildReadError(err error) bool {
+	return errors.Is(err, platform.ErrUnavailable) || errors.Is(err, recorddata.ErrRecordUnavailable) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // resolvePrerenderTask accepts either a pinned task ID from an older root
@@ -426,7 +557,7 @@ func buildReceiptValue(inputDigest, buildID, snapshotID string) (*recorddata.Rec
 	if err != nil {
 		return nil, websiteapi.ErrUnavailable
 	}
-	return &recorddata.RecordValue{Payload: payload, PayloadVersion: buildPayloadVersion, IndexData: index}, nil
+	return &recorddata.RecordValue{Payload: payload, PayloadVersion: buildReceiptPayloadVersion, IndexData: index}, nil
 }
 
 func (s *Service) readBuildReceipt(ctx context.Context, key recorddata.RecordKey, inputDigest string) (string, bool, error) {
@@ -437,7 +568,7 @@ func (s *Service) readBuildReceipt(ctx context.Context, key recorddata.RecordKey
 		}
 		return "", false, mapCoreError(err)
 	}
-	if record.PayloadVersion != buildPayloadVersion || record.Revision < 1 {
+	if record.PayloadVersion != buildReceiptPayloadVersion || record.Revision < 1 {
 		return "", false, websiteapi.ErrUnavailable
 	}
 	var receipt buildReceipt
@@ -448,7 +579,7 @@ func (s *Service) readBuildReceipt(ctx context.Context, key recorddata.RecordKey
 		!snapshotIDPattern.MatchString(receipt.BuildID) || len(receipt.InputDigest) != sha256.Size*2 {
 		return "", false, websiteapi.ErrUnavailable
 	}
-	if receipt.InputDigest != inputDigest {
+	if inputDigest != "" && receipt.InputDigest != inputDigest {
 		return "", false, websiteapi.ErrConflict
 	}
 	return receipt.BuildID, true, nil
@@ -477,7 +608,7 @@ func (s *Service) loadBuildState(ctx context.Context, buildID string) (buildStat
 		}
 		return buildState{}, mapCoreError(err)
 	}
-	if record.PayloadVersion != buildPayloadVersion || record.Revision < 1 {
+	if (record.PayloadVersion != buildPayloadVersion && record.PayloadVersion != 1) || record.Revision < 1 {
 		return buildState{}, websiteapi.ErrUnavailable
 	}
 	var stored buildRecord
@@ -487,6 +618,20 @@ func (s *Service) loadBuildState(ctx context.Context, buildID string) (buildStat
 		index.SnapshotID != stored.SnapshotID || stored.ID != strings.ToLower(buildID) ||
 		!snapshotIDPattern.MatchString(stored.SnapshotID) || !validBuildLocale(stored.Locale) ||
 		len(stored.InputDigest) != sha256.Size*2 || !validBuildState(stored.State) {
+		return buildState{}, websiteapi.ErrUnavailable
+	}
+	trustedDigest, err := prerendercontract.InputDigest(stored.TrustedInput)
+	if err != nil || trustedDigest != stored.InputDigest || stored.TrustedInput.SnapshotID != stored.SnapshotID ||
+		stored.TrustedInput.Locale != stored.Locale {
+		return buildState{}, websiteapi.ErrUnavailable
+	}
+	if len(stored.Plan) > 0 {
+		if _, err := parsePersistedBuildPlan(stored); err != nil {
+			return buildState{}, websiteapi.ErrUnavailable
+		}
+	} else if stored.State == buildStateQueued {
+		// A legacy queued build cannot be replayed safely: its complete plan was
+		// not persisted, and current mutable projections cannot reconstruct it.
 		return buildState{}, websiteapi.ErrUnavailable
 	}
 	return buildState{record: stored, key: key, revision: record.Revision}, nil
@@ -502,7 +647,8 @@ func (s *Service) loadBuildJob(ctx context.Context, buildID string) (websiteapi.
 
 func buildJobFromRecord(record buildRecord) websiteapi.BuildJob {
 	return websiteapi.BuildJob{
-		ID: record.ID, SnapshotID: record.SnapshotID, Locale: record.Locale,
+		ID: record.ID, SnapshotID: record.SnapshotID, RouteID: record.TrustedInput.RouteID,
+		RouteRevision: record.TrustedInput.RouteRevision, Locale: record.Locale,
 		LocaleCatalogRevision: record.LocaleCatalogRevision, InputDigest: record.InputDigest,
 		State: record.State, ArtifactManifestFileID: record.ArtifactManifestFileID,
 		ErrorCode: record.ErrorCode, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,

@@ -1,12 +1,12 @@
 # Durable build workflow Website — согласованный контракт
 
-Статус: документ описывает согласованный контракт durable build. Root handler, prerender и отдельная orchestration Router-активации подключены в `main`; полнота поведения и текущая приёмка не подтверждены. Текущие статусы — в [acceptance ledger](../tests/qa/website-scenarios.json) и [QA report](QA_REPORT.md).
+Статус: документ описывает контракт durable build и текущую реализацию. Route-specific artifact, pinned inputs, child result recovery и per-target Router CAS проходили disposable Website integration в r82; это историческое evidence, не проверка текущего checkout. Startup recovery queued build прошёл application acceptance WEB-036/037/039 в r114. Production lifecycle/restart acceptance WEB-038 остаётся blocked: Docker Desktop/OrbStack недоступны, а Podman backend r115 завершился ошибкой `gvproxy`; QA stack не стартовал. Полная готовность продукта не заявляется: остальные acceptance-сценарии и блокеры перечислены в [acceptance ledger](../tests/qa/website-scenarios.json), [матрице](../tests/ACCEPTANCE-MATRIX.md) и [QA report](QA_REPORT.md).
 
 ## Контекст и доказательство нарушения
 
 - `spec/workers/SPEC-workers.md` требует, чтобы Website build оставался fail-closed, пока владелец workflow не может безопасно получить результат дочерней задачи.
 - `WorkflowClient.Get` возвращает только `Workflow.Result` root task. `WorkflowControl` (Admin) намеренно скрывает task payload/result.
-- Публикация `static-page-artifact/v1` создаётся дочерним `worker.prerender/render-page/v1`; без owner-scoped доступа к её result Website не может зафиксировать `BuildJob.ArtifactManifestFileID` и перевести job в `ready`.
+- Публикация `static-page-artifact/v1` создаётся дочерним `worker.prerender/render-page/v3`; без owner-scoped доступа к её result Website не может зафиксировать `BuildJob.ArtifactManifestFileID` и перевести job в `ready`.
 - Пользователь разрешил минимальное изменение замороженного Core для устранения этого нарушения с обязательным regression-тестом.
 
 ## Решения
@@ -30,10 +30,17 @@
 
 ### 3. Workflow graph
 
-- Root: зарегистрированная static-операция `engine.website/build-page/v1`; handler живёт в `engines/website/workflow` и регистрируется только `main`-композицией full-профиля. Operation ID и версию задаёт trusted `websiteapp.Config`, не HTTP-запрос.
-- Root payload содержит immutable `trusted-build-input/v1` со всеми pin'нутыми ревизиями/диджестами и locale. Handler проверяет strict JSON, identity задачи, пересчитывает `input_digest` и контракт, после чего детерминированно строит `render-plan/v2`. Запрещённые поля (route, URL, host, record values, команды, path, secret) в DTO отсутствуют.
-- Child: `worker.prerender/render-page/v1` с payload `{idempotency_key, plan, plan_digest, input_digest}`. Core создаёт `Task.ID` только при коммите root result, поэтому root публикует стабильный `prerender_emission_key = prerender:<build_id>`, а Website разрешает его через task graph доверенного `WorkflowClient` и затем закрепляет task ID в записи build. Результат child читается через owner-scoped `GetTaskResult`; root result не содержит engine-specific данных.
+- Root: зарегистрированная static-операция `engine.website/build-page/v2`; handler живёт в `engines/website/workflow` и регистрируется только `main`-композицией full-профиля. Operation ID и версию задаёт trusted `websiteapp.Config`, не HTTP-запрос.
+- Root payload содержит immutable `trusted-build-input/v2` со всеми pin'нутыми ревизиями/диджестами, locale и route identity. `ModuleBuildPlanResolver` сверяет готовые feature pins, package/lock digests, Core file metadata, опубликованные Content records/selections, модель и typed bindings; компилирует design-token CSS и закрепляет font/logo/OG file references. `BuildSnapshot` сохраняет полный план и digest до Coordinator Start, а recovery повторно использует эти байты. Шрифты, логотип, OG и feature assets передаются воркеру как закреплённые ссылки. Для `x-media` Website требует immutable готовый receipt по source checksum, profile digest и processor version; первичный URL проецируется в строковое поле, остальные варианты входят в placement-scoped `context.media`. Неподдержанные lookup bindings завершаются fail-closed. Handler строго валидирует полный DTO и строит `render-plan/v5`; неполный payload отклоняется до child task. Запрещённые поля (URL, host, команды, локальные/S3 paths, secrets) в DTO отсутствуют.
+- Child: `worker.prerender/render-page/v3` с payload `{idempotency_key, plan, plan_digest, input_digest}`. Core создаёт `Task.ID` только при коммите root result, поэтому root публикует стабильный `prerender_emission_key = prerender:<build_id>`, а Website разрешает его через task graph доверенного `WorkflowClient` и затем закрепляет task ID в записи build. Результат child читается через owner-scoped `GetTaskResult`; root result не содержит engine-specific данных. Worker читает файлы через `LoadPlanInputs`, проверяет метаданные, хэш и размер и прерывает чтение при отмене. Node/Playwright runner выполняет `render` для placements. Опубликованный browser module подключает `hydrate` к готовым roots.
 - Prerender остаётся изолированным worker; JavaScript `static-lifecycle` исполняется только там. Website не запускает браузер и не держит credential.
+
+### 3.1 Recovery после рестарта
+
+- `BuildSnapshot` сохраняет полный план до Coordinator Start. При старте full-профиля `websiteEngineComponent.ActivateAfterComponents` вызывается после Core final activation и сканирует все `queued` записи страницами по `MaxPageSize`.
+- Recovery повторно отправляет сохранённый plan с `build/<build_id>` idempotency key. Content/Router projections и feature package inputs не разрешаются заново, а recovery не принимает пользовательский HTTP или session context.
+- До запуска Website проверяет существование исходного snapshot, его `ready` state, revision и digest. Нарушение фиксируется как `snapshot_missing`, `snapshot_not_ready` или `snapshot_changed`; stale workflow не создаётся.
+- Временная ошибка storage/Coordinator сохраняет `queued` state и прерывает final activation. После повторного запуска тот же idempotency key безопасно повторяет Coordinator Start. Профиль без включённого prerender recovery не запускает.
 
 ### 4. Входные данные build
 
@@ -43,7 +50,7 @@
 
 ### 5. Artifact и активация
 
-- Артефакт — `prerender-artifact/v1` (`prerender-result/v1`, `website.build-result/v2`) с одним документом и проверенными assets; валидация до перехода в `ready`.
+- Артефактный контракт — `prerender-artifact/v1` (`prerender-result/v1`, `website.build-result/v3`) с одним документом и проверенными assets; worker записывает документы и assets в Core и сохраняет manifest после записи всех файлов.
 - `ArtifactManifestFileID` фиксируется в job только после успешной проверки checksum/content type/size и manifest-связи с полным trusted input digest.
 - Router activation — отдельный outer orchestration с per-target `(route, locale)` CAS; Website самой активации не выполняет.
 - Ошибка, timeout, cancellation или несовпадение digest сохраняют предыдущий активный artifact и не оставляют частично готовый job.
@@ -58,22 +65,25 @@
 ### 7. Фактическая композиция
 
 - `main/internal/composition/website_component.go` создаёт scoped DataBus clients для Core files и workflow; `websiteBuildWorkflowClient` вызывает типизированные операции запуска и owner-scoped чтения результатов через composition.
-- `main/internal/composition/worker_handlers_full.go` регистрирует `engine.website/build-page/v1`, реальные configured handlers для `worker.archive`, `worker.media`, `worker.prerender`; без доверенной конфигурации handle остаётся fail-closed.
+- `websiteEngineComponent.ActivateAfterComponents` восстанавливает queued builds только после запуска Coordinator Core; этот lifecycle hook не добавляет HTTP operation и действует только в full-профиле с включённым prerender.
+- `main/internal/composition/worker_handlers_full.go` регистрирует `engine.website/build-page/v2`, реальные configured handlers для `worker.archive`, `worker.media`, `worker.prerender`; без доверенной конфигурации handle остаётся fail-closed.
 - Locale catalog resolver получает только доверенный service context Content через `contentEngineComponent.Activate`; контекст посетителя не передаётся. Для locale вне зарегистрированного каталога build fail-closed.
 - `main/internal/composition/website_build_input.go` собирает полный trusted input через late-bound Content capability; HTTP-запрос не может выбрать catalog revision, publication revision, feature pin или render document.
-- Prerender использует scoped Core file operations для записи результатов; worker не получает DSN, bucket или прямой доступ к Core infrastructure.
-- `websiteBuildEnabled` гарантирует, что не-full сборки не получают durable workflow capability.
+- Prerender читает закреплённые файлы и записывает результат через scoped Core capabilities. Worker сверяет MIME, размер и SHA-256, запускает фиксированный Node/Playwright runner в контейнере и собирает документ с готовой разметкой и модулем hydration. Образ и условия запуска описаны в [инструкции воркера](../workers/prerender/image/README.md).
+- `websiteBuildRouteEnabledFor` разрешает durable build capability только при выборе Core, Website, Content, Router и `worker.prerender`, установленном `Prerender.Enabled` и full build tag. Тот же флаг управляет injection build clients и final-activation recovery; частичный профиль не запускает незарегистрированную операцию.
 
 ## Acceptance-связь
 
-- `WEB-020` — locale-bound full trusted input digest, `render-plan/v2`, sandbox, stale result и Core-only artifact verification. Текущая integration-приёмка blocked.
-- `WEB-021` — rebuild fan-out, независимые Router target CAS, retry только failed и stale protection. Текущая integration-приёмка blocked; независимость частичных отказов требует исправления.
+- `WEB-020` — locale-bound full trusted input digest, `render-plan/v5`, route-scoped media, sandbox, stale result и Core-only artifact verification. **PASS** на текущем checkout r82; WEB-031 и WEB-032 прошли как точные subtests того же production prerender acceptance. Evidence: [Website integration](../output/e2e/codex-mvp-r82/website-integration.log), [resource inventory](../output/readiness-current-261202-design-codex-mvp-r77/db-integration-r82-preflight.md).
+- `WEB-036/037/039` — unit acceptance startup recovery, immutable plan replay через `MaxPageSize=1`, snapshot missing/not-ready/revision change, cancellation и Coordinator outage с повтором сохранённого payload. Текущие результаты и ограничение disposable full-profile проверки указаны в [QA report](QA_REPORT.md) и [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md).
+- `WEB-021` — rebuild fan-out, независимые Router target CAS, retry только failed и stale protection. **Историческое PASS r82**; WEB-033 проверил route-specific artifacts и отказ устаревшего CAS. В current-checkout r115 оба integration сценария остаются `not_run`. Evidence: [Website integration](../output/e2e/codex-mvp-r82/website-integration.log).
+- `WEB-030` — production markup и hydration для реального feature ZIP. **Историческое PASS r81** в disposable full profile; current-checkout browser E2E остаётся `not_run`. Evidence: [Playwright](../output/e2e/codex-mvp-r81/playwright.log).
 - `WEB-014`, `WEB-026` — валидация artifact manifest и trusted file metadata.
 - `WEB-010` — отсутствие route/URL/host/record values в structural/build DTO.
 - Новый Core regression test — владелец видит result child task, посторонний components/networks — нет.
 
 ## Ограничения, которые не снимаются этим решением
 
-- Реальный OS-supervised Chromium/network sandbox предоставляется trusted startup-конфигурацией static composition; вне full-профиля `worker.prerender/render-page/v1` остаётся fail-closed, поэтому сквозной build не доходит до готового artifact.
-- Disposable PostgreSQL/S3 обязательны для integration-приёмки; unit/contract checks их не заменяют. Tagged пакет сейчас не компилируется из-за устаревших fixtures publication/retirement; исторические прогоны не подтверждают текущий checkout.
-- Core API расширяется только в описанной owner-scoped части; общий доступ к task payload/results не открывается. SQL-путь `GetTaskResult` проверен static/unit и реальным integration-прогоном `CORE-001` на disposable PostgreSQL.
+- Исторические r81/r82 сценарии подтвердили работу на реальном ZIP, production Router CAS, hydration и сохранение прежнего artifact при отказе; они не считаются current-checkout acceptance. Остаются другие незакрытые Website, Content, Forms, Coordinator и Observability input/result scenarios; их знаменатели и текущие статусы ведутся в acceptance matrix и QA report.
+- Disposable PostgreSQL/S3 обязательны для записывающей integration-приёмки; unit/contract checks их не заменяют. Статические проверки Go-модулей и main full-профиля прошли, но это не означает, что весь acceptance denominator системы закрыт.
+- Core API расширяется только в описанной owner-scoped части; общий доступ к task payload/results не открывается. SQL-путь `GetTaskResult` прошёл исторический disposable integration-прогон `CORE-001` в r105; current-checkout r115 scenario остаётся `not_run`.

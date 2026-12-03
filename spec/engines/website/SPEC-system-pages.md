@@ -6,7 +6,7 @@ Status: 7 November 2026 functional and focused browser acceptance passed on disp
 
 System pages give public visitors a useful HTML response when a route is missing, the active page cannot be rendered, or no snapshot is assigned to the route. They are part of the public runtime and have their own neutral presentation. They do not inherit admin navigation, branding, or scripts. They remain readable without JavaScript.
 
-The gateway owns public host routing and access restrictions. It is not an engine-managed route and does not assign a snapshot to a route. The engine does not infer access policy from a page name or feature.
+The external proxy owns public domain routing. Router applies its configured path routes and access restrictions. System pages are not engine-managed routes and do not assign snapshots to routes. The engine does not infer access policy from a page name or feature.
 
 ## Core response contract
 

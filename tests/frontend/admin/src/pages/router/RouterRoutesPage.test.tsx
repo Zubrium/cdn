@@ -24,7 +24,6 @@ import RouterRoutesPage from "../../../../../../frontend/admin/src/pages/router/
 
 const route = {
   id: "route-1",
-  host: "files.example.test",
   path: "/uploads/consent",
   match: "exact",
   target: { kind: "registered-operation", operation_id: "public.form-session", operation_config: {
@@ -40,13 +39,21 @@ const laterRoute = {
   ...route,
   id: "route-2",
   path: "/assets/app.js",
-  target: { kind: "static-site-artifact", file_id: "01938f7a-68af-7c10-a51d-78b6ca125302" },
+  target: {
+    kind: "static-site-artifact",
+    default_locale: "en-US",
+    locale_targets: [
+      { locale: "en-US", artifact_manifest_file_id: "01938f7a-68af-7c10-a51d-78b6ca125302" },
+      { locale: "de-DE", artifact_manifest_file_id: "01938f7a-68af-7c10-a51d-78b6ca125303" },
+    ],
+  },
 };
 
 function markup(level: 1 | 2) {
   mocks.useAuth.mockReturnValue({ principal: { group_access: { router_routes: level } } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["router", "routes", ""], {
+  client.setQueryData(["router", "routes"], { items: [route], next_cursor: null });
+  client.setQueryData(["router", "routes", "paged"], {
     pages: [{ items: [route], next_cursor: "next-routes" }, { items: [laterRoute], next_cursor: null }],
     pageParams: [null, "next-routes"],
   });
@@ -78,17 +85,23 @@ describe("Router route settings", () => {
   it("shows explicit public routes to readers without exposing write actions", () => {
     const rendered = markup(1);
     expect(rendered).toContain("Публичные маршруты");
-    expect(rendered).toContain("files.example.test/uploads/consent");
-    expect(rendered).toContain("files.example.test/assets/app.js");
+    expect(rendered).toContain("/uploads/consent");
+    expect(rendered).toContain("/assets/app.js");
+    expect(rendered).not.toContain("files.example.test");
+    expect(rendered).not.toContain("host");
     expect(rendered).toContain("Сессия формы · GET/POST/DELETE");
     expect(rendered).toContain("форма 44444444-4444-4444-8444-444444444444 · схема v3");
     expect(rendered).not.toContain("ID снапшота");
+    expect(rendered).toContain("Артефакт статической страницы · 2 локали · по умолчанию en-US");
+    expect(rendered).toContain("Локали: en-US · de-DE");
     expect(rendered).not.toContain("Новый маршрут");
+    expect(rendered).not.toContain("Очистить все маршруты");
     expect(rendered).not.toContain("Изменить цель");
   });
 
   it("shows route creation to operators with level two", () => {
     const rendered = markup(2);
     expect(rendered).toContain("Новый маршрут");
+    expect(rendered).toContain("Очистить все маршруты");
   });
 });

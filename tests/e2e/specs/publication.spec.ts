@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  adminGet,
   adminWrite,
   getFileContent,
   getRoute,
@@ -14,6 +15,68 @@ interface Manifest {
   format?: string;
   document?: { file_id?: string };
 }
+
+interface DraftRecord {
+  id: string;
+  entity_id: string;
+  sort_order: number;
+  values: Record<string, unknown>;
+}
+
+interface DraftWorkspace {
+  revision: number;
+  published_revision: number;
+  records: DraftRecord[];
+}
+
+test("WEB-030 hydrates two prerendered placements on their original roots", async ({ browser }) => {
+  const state = await loadRunState();
+  const path = state.routes[0]!.path;
+  const initialContext = await browser.newContext({ javaScriptEnabled: false });
+  const hydratedContext = await browser.newContext();
+  try {
+    const initial = await initialContext.newPage();
+    const response = await initial.goto(publicURL + path);
+    expect(response?.status()).toBe(200);
+    const html = await response!.text();
+    expect(html).toContain("\\u003c/script\\u003e");
+    const roots = initial.locator("main > [data-placement-id]");
+    await expect(initial.locator("main")).toHaveCount(1);
+    await expect(roots).toHaveCount(2);
+    await expect(initial.locator("[data-placement-id] [data-placement-id]")).toHaveCount(0);
+    await expect(roots.nth(0).getByRole("heading", { level: 1 })).toHaveText(`published-${state.runId}`);
+    await expect(roots.nth(1).getByRole("heading", { level: 2 })).toHaveText("Sibling </script> marker");
+    await expect(roots.nth(1).locator("h2")).toHaveCSS("text-decoration-line", "underline");
+    const ids = await roots.evaluateAll((elements) => elements.map((element) => element.id));
+    const initialMarkup = await roots.evaluateAll((elements) => elements.map((element) => element.innerHTML));
+
+    const page = await hydratedContext.newPage();
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.goto(publicURL + path);
+    const [mainID, siblingID] = ids;
+    await expect(page.locator(`#${mainID} h1`)).toHaveAttribute("data-hydrated", "true");
+    await expect(page.locator(`#${siblingID}`)).toHaveAttribute("data-hydrate-attempted", "true");
+    const finalRoots = page.locator("main > [data-placement-id]");
+    expect(await finalRoots.evaluateAll((elements) => elements.map((element) => element.id))).toEqual(ids);
+    expect(await finalRoots.evaluateAll((elements) => elements.map((element) => {
+      const copy = element.cloneNode(true) as Element;
+      copy.querySelector("[data-hydrated]")?.removeAttribute("data-hydrated");
+      return copy.innerHTML;
+    }))).toEqual(initialMarkup);
+    expect(pageErrors).toEqual([]);
+    const bootstrap = JSON.parse((await page.locator("#website-bootstrap").textContent())!);
+    expect(bootstrap.placements.map((placement: { context: { route: { path: string } } }) => placement.context.route.path)).toEqual([path, path]);
+    for (const { context } of bootstrap.placements) {
+      expect(Object.keys(context)).not.toContain("credential");
+      expect(Object.keys(context)).not.toContain("token");
+    }
+    expect((await hydratedContext.request.get(`${publicURL}${path.replace(/\/$/, "")}/assets/unlisted.mjs`)).status()).toBe(404);
+  } finally {
+    await initialContext.close();
+    await hydratedContext.close();
+  }
+});
 
 test("E2E-PUB-001 publishes one locale across every configured route target", async ({ browser }) => {
   const state = await loadRunState();
@@ -39,16 +102,37 @@ test("E2E-PUB-001 publishes one locale across every configured route target", as
     );
   }
 
-  const workspace = await getWorkspace(session, state.snapshotID, "en-US");
+  const workspaceResult = await adminGet<DraftWorkspace>(
+    session.context.request,
+    session.headers,
+    "/api/admin/content/workspace?locale=en-US",
+  );
+  expect(workspaceResult.status, "global draft workspace status").toBe(200);
+  const workspace = workspaceResult.body;
+  const pageSelections = await adminGet<{
+    page_id?: string;
+    locale?: string;
+    selections?: unknown[];
+    orphaned_selections?: unknown[];
+  }>(
+    session.context.request,
+    session.headers,
+    `/api/admin/content/pages/${encodeURIComponent(state.pageID)}/selections?locale=en-US`,
+  );
+  expect(pageSelections.status, "page-ID Content selections status").toBe(200);
+  expect(pageSelections.body.page_id, "stable page selection scope").toBe(state.pageID);
+  expect(pageSelections.body.locale, "page selection locale").toBe("en-US");
+  expect(pageSelections.body.selections).toBeTruthy();
+  expect(pageSelections.body.orphaned_selections).toBeTruthy();
+
   const publish = await adminWrite<{ published_revision?: number }>(
     session.context.request,
     session.headers,
     "POST",
-    `/api/admin/content/snapshots/${encodeURIComponent(state.snapshotID)}/workspace/publish?locale=en-US`,
+    "/api/admin/content/workspace/publish?locale=en-US",
     {
       body: {
         expected_revision: workspace.revision,
-        expected_selection_revision: workspace.selection_revision,
       },
       extraHeaders: { "Idempotency-Key": `e2e-${state.runId}-pub-en` },
     },
@@ -107,6 +191,17 @@ test("E2E-PUB-001 publishes one locale across every configured route target", as
     expect(en.status(), `public en-US GET ${route.path}`).toBe(200);
     expect(await en.text(), `public en-US locale ${route.path}`).toContain('lang="en-US"');
 
+    const hydrated = await publicContext.newPage();
+    try {
+      await hydrated.goto(`${publicURL}${route.path}`);
+      const heading = hydrated.getByRole("heading", { level: 1 });
+      await expect(heading).toHaveText(`published-${state.runId}`);
+      await expect(heading).toHaveAttribute("data-route", route.path);
+      await expect(heading).toHaveAttribute("data-hydrated", "true");
+    } finally {
+      await hydrated.close();
+    }
+
     const de = await publicContext.request.get(`${publicURL}${route.path}`, {
       headers: { "Accept-Language": "de-DE" },
     });
@@ -114,18 +209,21 @@ test("E2E-PUB-001 publishes one locale across every configured route target", as
     expect(await de.text(), `public de-DE locale ${route.path}`).toContain('lang="de-DE"');
   }
 
-  const afterPublish = await getWorkspace(session, state.snapshotID, "en-US");
+  const afterPublish = await getWorkspace(session, "en-US");
   const staleDraft = await adminWrite(
     session.context.request,
     session.headers,
     "PUT",
-    `/api/admin/content/snapshots/${encodeURIComponent(state.snapshotID)}/workspace?locale=en-US`,
+    "/api/admin/content/workspace?locale=en-US",
     {
       body: {
         expected_revision: afterPublish.revision,
-        expected_selection_revision: afterPublish.selection_revision,
-        records: [],
-        selections: [],
+        records: workspace.records.map(({ id, entity_id, sort_order, values }) => ({
+          id,
+          entity_id,
+          sort_order,
+          values: { ...values, title: `unpublished-${state.runId}` },
+        })),
       },
       extraHeaders: { "Idempotency-Key": `e2e-${state.runId}-stale-draft` },
     },
@@ -138,6 +236,25 @@ test("E2E-PUB-001 publishes one locale across every configured route target", as
       activated.find((entry) => entry.path === route.path)!.manifest,
     );
   }
+
+  const currentDraft = await getWorkspace(session, "en-US");
+  const restoredDraft = await adminWrite(
+    session.context.request,
+    session.headers,
+    "PUT",
+    "/api/admin/content/workspace?locale=en-US",
+    {
+      body: {
+        expected_revision: currentDraft.revision,
+        records: workspace.records.map(({ id, entity_id, sort_order, values }) => ({ id, entity_id, sort_order, values })),
+      },
+      extraHeaders: { "Idempotency-Key": `e2e-${state.runId}-restore-draft` },
+    },
+  );
+  expect(
+    restoredDraft.status,
+    `restore baseline locale records after the stale-draft assertion: ${JSON.stringify(restoredDraft.body)}`,
+  ).toBe(200);
 
   function routePathInitial(path: string): string {
     return initial.find((entry) => entry.route.path === path)!.en;

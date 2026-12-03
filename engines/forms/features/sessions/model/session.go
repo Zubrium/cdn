@@ -14,6 +14,7 @@ type Session struct {
 	ID                    string
 	FormID                string
 	SchemaVersion         int64
+	SubmissionFormKey     string
 	State                 string
 	CreatedAt             time.Time
 	ExpiresAt             time.Time

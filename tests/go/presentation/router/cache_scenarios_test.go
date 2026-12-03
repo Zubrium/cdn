@@ -153,7 +153,6 @@ func cacheScenarioRoute(target contracts.Target, revision int64) contracts.Route
 	return contracts.Route{
 		ID: "01938f7a-68af-7c20-a51d-78b6ca125399",
 
-		Host:      cacheScenarioHost,
 		Path:      cacheScenarioPath,
 		Match:     contracts.MatchPrefix,
 		Target:    target,
@@ -174,7 +173,7 @@ type cacheScenarioRoutes struct {
 	validations    int
 }
 
-func (routes *cacheScenarioRoutes) ResolveRoute(_ context.Context, _, _ string) (contracts.Route, error) {
+func (routes *cacheScenarioRoutes) ResolveRoute(_ context.Context, _ string) (contracts.Route, error) {
 	routes.mu.Lock()
 	defer routes.mu.Unlock()
 	routes.resolves++
@@ -211,7 +210,7 @@ func (routes *cacheScenarioRoutes) counters() (int, int) {
 
 func cacheScenarioDeliveryRequest(path string) contracts.DeliveryRequest {
 	return contracts.DeliveryRequest{
-		Host: cacheScenarioHost, Method: http.MethodGet,
+		Method:      http.MethodGet,
 		EscapedPath: path,
 	}
 }
@@ -376,8 +375,70 @@ func (api cacheScenarioHandlerAPI) ReplaceLocaleTarget(context.Context, contract
 func (api cacheScenarioHandlerAPI) DeleteRoute(context.Context, contracts.DeleteRouteRequest) error {
 	return contracts.ErrPublicUnavailable
 }
+func (api cacheScenarioHandlerAPI) PreviewRouteCleanup(context.Context) (contracts.RouteCleanupPreview, error) {
+	return contracts.RouteCleanupPreview{}, contracts.ErrPublicUnavailable
+}
+func (api cacheScenarioHandlerAPI) ClearRoutes(context.Context, contracts.RouteCleanupRequest) (contracts.RouteCleanupResponse, error) {
+	return contracts.RouteCleanupResponse{}, contracts.ErrPublicUnavailable
+}
 func (api cacheScenarioHandlerAPI) Deliver(ctx context.Context, request contracts.DeliveryRequest) (contracts.DeliveryResponse, error) {
 	return api.deliver(ctx, request)
+}
+
+func TestPublicDeliveryUsesPathAcrossDifferentHosts(t *testing.T) {
+	t.Run("ROUTER-PATH-001", func(t *testing.T) {
+		const (
+			manifestID = "01938f7a-68af-7c10-a51d-78b6ca125301"
+			documentID = "01938f7a-68af-7c10-a51d-78b6ca125302"
+			assetID    = "01938f7a-68af-7c10-a51d-78b6ca125304"
+		)
+		files := newCacheScenarioFiles()
+		cacheScenarioArtifact(t, files, manifestID, documentID, assetID, "same-page", 1)
+		routes := &cacheScenarioRoutes{
+			route: cacheScenarioRoute(cacheScenarioTarget(manifestID), 1), fingerprint: cacheScenarioFingerprint,
+		}
+		delivery, err := NewCoreDeliveryWithCache(files, routes, nil, cacheScenarioCaches())
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler, err := NewHandler(cacheScenarioHandlerAPI{deliver: delivery.Deliver}, Config{
+			MaxJSONBytes: 1024, DefaultPageSize: 1, MaxPageSize: 10,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var firstBody string
+		for index, scenario := range []struct {
+			host          string
+			forwardedHost string
+		}{
+			{host: "one.external.example", forwardedHost: "spoofed-one.example"},
+			{host: "two.external.example", forwardedHost: "spoofed-two.example"},
+		} {
+			request := httptest.NewRequest(http.MethodGet, "http://"+scenario.host+cacheScenarioPath+"assets/app.js", nil)
+			request.Header.Set("X-Forwarded-Host", scenario.forwardedHost)
+			request.Header.Set("Forwarded", `host="`+scenario.forwardedHost+`";proto=https`)
+			response := httptest.NewRecorder()
+			handler.PublicHTTPHandler().ServeHTTP(response, request)
+			body := response.Body.String()
+			if response.Code != http.StatusOK || !strings.Contains(body, "same-page") {
+				t.Fatalf("GET for Host %q returned %d %q", scenario.host, response.Code, body)
+			}
+			if index == 0 {
+				firstBody = body
+			} else if body != firstBody {
+				t.Fatalf("same path returned different documents across Host values: %q != %q", firstBody, body)
+			}
+			if response.Header().Get("Access-Control-Allow-Origin") != "" {
+				t.Fatalf("Router emitted public CORS policy for Host %q: %q", scenario.host, response.Header().Get("Access-Control-Allow-Origin"))
+			}
+		}
+
+		if resolveCount, validationCount := routes.counters(); resolveCount != 1 || validationCount != 2 {
+			t.Fatalf("same path across Host values route resolve/validation counts = %d/%d, want 1/2", resolveCount, validationCount)
+		}
+	})
 }
 
 func TestCoreDeliveryMapsRouteLookupErrorsToPublicSentinels(t *testing.T) {
@@ -534,8 +595,8 @@ func TestCacheRouterScenario(t *testing.T) {
 		arbitraryRequest.AddCookie(&http.Cookie{Name: "tracking", Value: "arbitrary"})
 		arbitraryResponse := httptest.NewRecorder()
 		handler.PublicHTTPHandler().ServeHTTP(arbitraryResponse, arbitraryRequest)
-		if got := strings.Join(arbitraryResponse.Header().Values("Vary"), ","); strings.Contains(got, "Cookie") {
-			t.Fatalf("arbitrary cookie produced Vary: %q", got)
+		if got := arbitraryResponse.Header().Get("Vary"); got != "Accept-Language" {
+			t.Fatalf("default locale variant Vary = %q, want Accept-Language", got)
 		}
 		if !strings.Contains(arbitraryResponse.Body.String(), "en") {
 			t.Fatalf("arbitrary cookie body = %q", arbitraryResponse.Body.String())
@@ -546,6 +607,7 @@ func TestCacheRouterScenario(t *testing.T) {
 		body := strings.Repeat("public representation ", 24)
 		etag := `"sha256-` + strings.Repeat("a", 64) + `"`
 		forbiddenControl := false
+		cacheControl := "no-store"
 		newAPI := func() cacheScenarioHandlerAPI {
 			return cacheScenarioHandlerAPI{deliver: func(_ context.Context, request contracts.DeliveryRequest) (contracts.DeliveryResponse, error) {
 				if request.IfNoneMatch == etag {
@@ -554,7 +616,7 @@ func TestCacheRouterScenario(t *testing.T) {
 				if forbiddenControl {
 					return contracts.DeliveryResponse{StatusCode: http.StatusOK, ContentType: "text/html; charset=utf-8", ContentLength: int64(len(body)), ETag: etag, CacheControl: "private", Body: io.NopCloser(strings.NewReader(body))}, nil
 				}
-				return contracts.DeliveryResponse{StatusCode: http.StatusOK, ContentType: "text/html; charset=utf-8", ContentLength: int64(len(body)), ETag: etag, CacheControl: "no-store", Body: io.NopCloser(strings.NewReader(body))}, nil
+				return contracts.DeliveryResponse{StatusCode: http.StatusOK, ContentType: "text/html; charset=utf-8", ContentLength: int64(len(body)), ETag: etag, CacheControl: cacheControl, Body: io.NopCloser(strings.NewReader(body))}, nil
 			}}
 		}
 		handler, err := NewHandler(newAPI(), Config{
@@ -591,6 +653,15 @@ func TestCacheRouterScenario(t *testing.T) {
 		if string(decoded) != body {
 			t.Fatalf("gzip round trip mismatch")
 		}
+
+		cacheControl = "public, max-age=300"
+		identity := httptest.NewRecorder()
+		handler.PublicHTTPHandler().ServeHTTP(identity, httptest.NewRequest(http.MethodGet, "http://"+cacheScenarioHost+"/page", nil))
+		if identity.Code != http.StatusOK || identity.Body.String() != body ||
+			identity.Header().Get("Vary") != "Accept-Encoding" || identity.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("cacheable identity variant: status=%d headers=%v", identity.Code, identity.Header())
+		}
+		cacheControl = "no-store"
 
 		rangeRequest := httptest.NewRequest(http.MethodGet, "http://"+cacheScenarioHost+"/page", nil)
 		rangeRequest.Header.Set("Accept-Encoding", "gzip")
@@ -679,36 +750,7 @@ func TestCacheRouterScenario(t *testing.T) {
 	})
 
 	t.Run("CACHE-009", func(t *testing.T) {
-		if os.Getenv("CACHE_ROUTER_TEST_DISPOSABLE") != "1" || os.Getenv("CACHE_ROUTER_TEST_PROXY_BASE_URL") == "" ||
-			os.Getenv("CACHE_ROUTER_TEST_NO_STORE_PATH") == "" || os.Getenv("CACHE_ROUTER_TEST_SSE_PATH") == "" ||
-			os.Getenv("CACHE_ROUTER_TEST_FORM_PATH") == "" || os.Getenv("CACHE_ROUTER_TEST_ADMIN_PATH") == "" ||
-			os.Getenv("CACHE_ROUTER_TEST_TIMEOUT") == "" {
-			t.Skip("disposable caching proxy is not configured; CACHE-009 remains blocked")
-		}
-		timeout, err := time.ParseDuration(os.Getenv("CACHE_ROUTER_TEST_TIMEOUT"))
-		if err != nil || timeout <= 0 {
-			t.Fatalf("invalid CACHE_ROUTER_TEST_TIMEOUT: %q", os.Getenv("CACHE_ROUTER_TEST_TIMEOUT"))
-		}
-		base := strings.TrimSuffix(os.Getenv("CACHE_ROUTER_TEST_PROXY_BASE_URL"), "/")
-		client := &http.Client{Timeout: timeout}
-		for _, path := range []string{
-			os.Getenv("CACHE_ROUTER_TEST_NO_STORE_PATH"), os.Getenv("CACHE_ROUTER_TEST_SSE_PATH"),
-			os.Getenv("CACHE_ROUTER_TEST_FORM_PATH"), os.Getenv("CACHE_ROUTER_TEST_ADMIN_PATH"),
-		} {
-			request, err := http.NewRequest(http.MethodGet, base+path, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			response, err := client.Do(request)
-			if err != nil {
-				t.Fatalf("proxy request %s failed: %v", path, err)
-			}
-			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
-			_ = response.Body.Close()
-			if got := response.Header.Get("Cache-Control"); got != "no-store" {
-				t.Errorf("proxy response %s Cache-Control = %q, want no-store", path, got)
-			}
-		}
+		testDisposableCachingProxy(t)
 	})
 
 	t.Run("CACHE-014", func(t *testing.T) {

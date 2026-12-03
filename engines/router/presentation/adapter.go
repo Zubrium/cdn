@@ -12,12 +12,14 @@ import (
 type RouteUseCase interface {
 	Authenticate(context.Context, string) (context.Context, error)
 	AuthenticateSession(context.Context, string) (context.Context, error)
-	ListRoutes(context.Context, string, string, int) ([]model.Route, string, error)
+	ListRoutes(context.Context, string, int) ([]model.Route, string, error)
 	GetRoute(context.Context, string) (model.Route, error)
 	CreateRoute(context.Context, routesapp.CreateRouteInput) (model.Route, error)
 	ReplaceTarget(context.Context, routesapp.ReplaceTargetInput) (model.Route, error)
 	ReplaceLocaleTarget(context.Context, routesapp.ReplaceLocaleTargetInput) (model.Route, error)
 	DeleteRoute(context.Context, routesapp.DeleteRouteInput) error
+	PreviewRouteCleanup(context.Context) (RouteCleanupPreview, error)
+	ClearRoutes(context.Context, RouteCleanupRequest) (RouteCleanupResponse, error)
 }
 
 // APIAdapter maps the engine's route use cases onto its stable public facade.
@@ -54,7 +56,7 @@ func (adapter *APIAdapter) ListRoutes(ctx context.Context, input ListRoutesReque
 	if adapter == nil || adapter.routes == nil {
 		return RoutePage{}, ErrUnavailable
 	}
-	items, next, err := adapter.routes.ListRoutes(ctx, input.Host, input.Cursor, input.Limit)
+	items, next, err := adapter.routes.ListRoutes(ctx, input.Cursor, input.Limit)
 	if err != nil {
 		return RoutePage{}, mapApplicationError(err)
 	}
@@ -80,7 +82,7 @@ func (adapter *APIAdapter) CreateRoute(ctx context.Context, input CreateRouteReq
 		return Route{}, ErrUnavailable
 	}
 	route, err := adapter.routes.CreateRoute(ctx, routesapp.CreateRouteInput{
-		Host: input.Host, Path: input.Path, Match: input.Match,
+		Path: input.Path, Match: input.Match,
 		Target: input.Target, IdempotencyKey: input.IdempotencyKey,
 	})
 	if err != nil {
@@ -108,7 +110,8 @@ func (adapter *APIAdapter) ReplaceLocaleTarget(ctx context.Context, input Replac
 	}
 	route, err := adapter.routes.ReplaceLocaleTarget(ctx, routesapp.ReplaceLocaleTargetInput{
 		RouteID: input.RouteID, Locale: input.Locale, ArtifactManifestFileID: input.ArtifactManifestFileID,
-		ExpectedRevision: input.ExpectedRevision, IdempotencyKey: input.IdempotencyKey,
+		ExpectedRouteRevision: input.ExpectedRouteRevision, ExpectedRevision: input.ExpectedRevision,
+		IdempotencyKey: input.IdempotencyKey,
 	})
 	if err != nil {
 		return Route{}, mapApplicationError(err)
@@ -123,6 +126,28 @@ func (adapter *APIAdapter) DeleteRoute(ctx context.Context, input DeleteRouteReq
 	return mapApplicationError(adapter.routes.DeleteRoute(ctx, routesapp.DeleteRouteInput{
 		RouteID: input.RouteID, ExpectedRevision: input.ExpectedRevision,
 	}))
+}
+
+func (adapter *APIAdapter) PreviewRouteCleanup(ctx context.Context) (RouteCleanupPreview, error) {
+	if adapter == nil || adapter.routes == nil {
+		return RouteCleanupPreview{}, ErrUnavailable
+	}
+	preview, err := adapter.routes.PreviewRouteCleanup(ctx)
+	if err != nil {
+		return RouteCleanupPreview{}, mapApplicationError(err)
+	}
+	return preview, nil
+}
+
+func (adapter *APIAdapter) ClearRoutes(ctx context.Context, input RouteCleanupRequest) (RouteCleanupResponse, error) {
+	if adapter == nil || adapter.routes == nil {
+		return RouteCleanupResponse{}, ErrUnavailable
+	}
+	result, err := adapter.routes.ClearRoutes(ctx, input)
+	if err != nil {
+		return RouteCleanupResponse{}, mapApplicationError(err)
+	}
+	return result, nil
 }
 
 func (adapter *APIAdapter) Deliver(ctx context.Context, request DeliveryRequest) (DeliveryResponse, error) {
@@ -146,6 +171,8 @@ func mapApplicationError(err error) error {
 		return ErrConflict
 	case errors.Is(err, routesapp.ErrInvalid), errors.Is(err, model.ErrInvalidRoute):
 		return ErrInvalid
+	case errors.Is(err, routesapp.ErrTooLarge):
+		return ErrTooLarge
 	default:
 		return ErrUnavailable
 	}

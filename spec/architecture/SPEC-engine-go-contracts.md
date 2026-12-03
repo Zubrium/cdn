@@ -1,6 +1,6 @@
 # Публичные Go-контракты Website, Content и Forms
 
-Статус: проект границ для приёмочных тестов; наличие описания не означает реализации. Приоритет общих правил и неразрешённые вопросы — [SPEC-coordinator-platform.md](SPEC-coordinator-platform.md). Каждый engine предоставляет типизированный facade из своего `presentation` package и не импортирует другие engines. Coordinator и Presentation передают им только явно выданные полномочия и зарегистрированные операции.
+Каждый engine предоставляет типизированный facade из своего `presentation` package и не импортирует другие engines. Coordinator и Presentation передают им только явно выданные полномочия и зарегистрированные операции. Общие правила задаёт [SPEC-coordinator-platform.md](SPEC-coordinator-platform.md).
 
 ## Общие гарантии
 

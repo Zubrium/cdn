@@ -2,7 +2,6 @@ package composition
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -13,7 +12,6 @@ import (
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/contentbridge"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 )
 
 type contentEngineComponent struct {
@@ -162,36 +160,30 @@ func (component *contentEngineComponent) ResolveContentBuildProjection(ctx conte
 	if err != nil {
 		return contracts.ContentBuildProjectionResponse{}, err
 	}
-	return component.ResolveContentBuildProjectionFromProjections(ctx, projections, locale)
+	return component.ResolveContentBuildProjectionFromProjections(ctx, projections, locale, 0)
 }
 
 // ResolveContentBuildProjectionFromProjections uses an already validated,
 // workflow-produced projection. The isolated build worker receives the Website
 // projection through the root workflow's declared emission dependency and
 // never calls a Website-owned operation itself.
-func (component *contentEngineComponent) ResolveContentBuildProjectionFromProjections(ctx context.Context, projections contentapi.Projections, locale string) (contracts.ContentBuildProjectionResponse, error) {
+func (component *contentEngineComponent) ResolveContentBuildProjectionFromProjections(ctx context.Context, projections contentapi.Projections, locale string, revision int64) (contracts.ContentBuildProjectionResponse, error) {
 	if component == nil || ctx == nil || component.engine == nil || locale == "" {
 		return contracts.ContentBuildProjectionResponse{}, fmt.Errorf("content build projection dependencies: %w", contentapi.ErrUnavailable)
 	}
 	if !projections.VerifyScope(projections.Page.PageSnapshotID) || projections.Locale != locale {
 		return contracts.ContentBuildProjectionResponse{}, fmt.Errorf("content build projection scope: %w", contentapi.ErrUnavailable)
 	}
-	workspace, err := component.engine.GetWorkspace(ctx, projections)
+	publication, err := component.engine.ReadPublishedContentAt(ctx, projections, revision)
 	if err != nil {
-		return contracts.ContentBuildProjectionResponse{}, fmt.Errorf("content build workspace: %w", err)
+		return contracts.ContentBuildProjectionResponse{}, fmt.Errorf("content build publication: %w", err)
 	}
-	if workspace.PublishedRevision < 0 || workspace.Selections == nil {
-		return contracts.ContentBuildProjectionResponse{}, fmt.Errorf("content build workspace incomplete: revision=%d selections=%t: %w",
-			workspace.PublishedRevision, workspace.Selections != nil, contentapi.ErrUnavailable)
-	}
-	encoded, err := json.Marshal(workspace.Selections)
+	response, err := contentBuildProjectionResponse(publication)
 	if err != nil {
-		return contracts.ContentBuildProjectionResponse{}, contentapi.ErrUnavailable
+		return contracts.ContentBuildProjectionResponse{}, fmt.Errorf("content build publication incomplete: revision=%d selections=%t: %w",
+			publication.ContentRevision, publication.Selections != nil, err)
 	}
-	return contracts.ContentBuildProjectionResponse{
-		PublicationRevision: workspace.PublishedRevision,
-		SelectionDigest:     prerendercontract.HexDigest(encoded),
-	}, nil
+	return response, nil
 }
 
 var (

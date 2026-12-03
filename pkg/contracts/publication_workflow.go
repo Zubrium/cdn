@@ -16,11 +16,11 @@ const (
 	PublicationActivateOperationID = "publication.publish.activate"
 	PublicationFinalizeOperationID = "publication.publish.finalize"
 
-	PublicationStartContractVersion = 1
-	PublicationChildContractVersion = 1
+	PublicationStartContractVersion = 2
+	PublicationChildContractVersion = 2
 
 	PublicationWorkflowFormat       = "publication.publish/v1"
-	PublicationBuildResultFormat    = "publication.publish.build/v1"
+	PublicationBuildResultFormat    = "publication.publish.build/v2"
 	PublicationActivateResultFormat = "publication.publish.activate/v1"
 	PublicationFinalizeResultFormat = "publication.publish.finalize/v1"
 )
@@ -85,6 +85,8 @@ type PublicationBuildResult struct {
 	Format                 string `json:"format"`
 	RunID                  string `json:"run_id"`
 	RouteID                string `json:"route_id"`
+	RoutePath              string `json:"route_path"`
+	RouteRevision          int64  `json:"route_revision"`
 	Locale                 string `json:"locale"`
 	SnapshotID             string `json:"snapshot_id"`
 	InputDigest            string `json:"input_digest"`

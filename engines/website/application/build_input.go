@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
-	"html"
 	"sort"
 	"strings"
 )
@@ -20,8 +18,11 @@ import (
 // locale-bound build. It is resolved from Core capabilities, never from a
 // request.
 type ContentBuildProjection struct {
-	PublicationRevision int64  `json:"publication_revision"`
-	SelectionDigest     string `json:"selection_digest"`
+	PublicationRevision int64                                  `json:"publication_revision"`
+	SelectionDigest     string                                 `json:"selection_digest"`
+	ContentDigest       string                                 `json:"content_digest"`
+	Records             []recorddata.PublishedContentRecord    `json:"records"`
+	Selections          []recorddata.PublishedContentSelection `json:"selections"`
 }
 
 // ContentBuildProjectionResolver supplies the Content half of a trusted build
@@ -36,17 +37,32 @@ type PinnedContentBuildProjectionResolver interface {
 	ResolveContentBuildProjectionPinned(context.Context, string, string, int64) (ContentBuildProjection, error)
 }
 
+// BuildRouteProjection is the trusted Router state that gives one artifact its
+// path identity. The path is never supplied by an Admin request.
+type BuildRouteProjection struct {
+	ID       string
+	Path     string
+	Revision int64
+	State    string
+}
+
+// BuildRouteProjectionResolver is implemented by Composition over the
+// process-local typed bus. Website has no direct Router storage dependency.
+type BuildRouteProjectionResolver interface {
+	ResolveBuildRouteProjection(context.Context, string) (BuildRouteProjection, error)
+}
+
 // BuildInputResolver resolves the complete versioned input set for one
 // locale-bound prerender. It is a required trusted capability.
 type BuildInputResolver interface {
-	ResolveBuildInput(context.Context, websiteapi.Snapshot, string, int64) (prerendercontract.TrustedInput, error)
+	ResolveBuildInput(context.Context, websiteapi.Snapshot, string, string, int64) (prerendercontract.TrustedInput, error)
 }
 
 // PinnedBuildInputResolver pins the Content half of a build to an already
 // published revision. Publication uses it so a durable trigger cannot build
 // from a newer or older publication than the one it represents.
 type PinnedBuildInputResolver interface {
-	ResolveBuildInputPinned(context.Context, websiteapi.Snapshot, string, int64, int64) (prerendercontract.TrustedInput, error)
+	ResolveBuildInputPinned(context.Context, websiteapi.Snapshot, string, string, int64, int64) (prerendercontract.TrustedInput, error)
 }
 
 // ModuleBuildInputResolver resolves build inputs exclusively from registered
@@ -54,12 +70,13 @@ type PinnedBuildInputResolver interface {
 type ModuleBuildInputResolver struct {
 	store     RecordStore
 	content   ContentBuildProjectionResolver
+	routes    BuildRouteProjectionResolver
 	imageHash string
 }
 
 // NewModuleBuildInputResolver fails closed unless every capability is present.
-func NewModuleBuildInputResolver(store RecordStore, content ContentBuildProjectionResolver, imageDigest string) (*ModuleBuildInputResolver, error) {
-	if !validInterface(store) || !validInterface(content) {
+func NewModuleBuildInputResolver(store RecordStore, content ContentBuildProjectionResolver, routes BuildRouteProjectionResolver, imageDigest string) (*ModuleBuildInputResolver, error) {
+	if !validInterface(store) || !validInterface(content) || !validInterface(routes) {
 		return nil, errConfigInvalid
 	}
 	imageDigest = strings.TrimSpace(imageDigest)
@@ -74,19 +91,31 @@ func NewModuleBuildInputResolver(store RecordStore, content ContentBuildProjecti
 			return nil, errConfigInvalid
 		}
 	}
-	return &ModuleBuildInputResolver{store: store, content: content, imageHash: imageDigest}, nil
+	return &ModuleBuildInputResolver{store: store, content: content, routes: routes, imageHash: imageDigest}, nil
 }
 
-func (r *ModuleBuildInputResolver) ResolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, locale string, catalogRevision int64) (prerendercontract.TrustedInput, error) {
-	return r.ResolveBuildInputPinned(ctx, snapshot, locale, catalogRevision, 0)
+func (r *ModuleBuildInputResolver) ResolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision int64) (prerendercontract.TrustedInput, error) {
+	return r.ResolveBuildInputPinned(ctx, snapshot, routeID, locale, catalogRevision, 0)
 }
 
-func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, snapshot websiteapi.Snapshot, locale string, catalogRevision, expectedContentRevision int64) (prerendercontract.TrustedInput, error) {
-	if r == nil || !validInterface(r.store) || !validInterface(r.content) || ctx == nil || snapshot.Payload == nil ||
+func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64) (prerendercontract.TrustedInput, error) {
+	if r == nil || !validInterface(r.store) || !validInterface(r.content) || !validInterface(r.routes) || ctx == nil || snapshot.Payload == nil ||
 		len(snapshot.Payload.Config) == 0 || !validBuildLocale(locale) || catalogRevision < 1 || expectedContentRevision < 0 {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrUnavailable
 	}
+	if !snapshotIDPattern.MatchString(routeID) {
+		return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
+	}
 	if snapshot.State != "ready" || snapshot.Revision < 1 || !sha256HexPattern.MatchString(snapshot.Digest) {
+		return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
+	}
+	route, err := r.routes.ResolveBuildRouteProjection(ctx, routeID)
+	if err != nil {
+		return prerendercontract.TrustedInput{}, err
+	}
+	canonicalPath, pathErr := recorddata.NormalizePath(route.Path)
+	if route.ID != routeID || route.State != recorddata.StateActive || route.Revision < 1 ||
+		pathErr != nil || canonicalPath != route.Path {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
 	}
 	modelRecord, err := r.store.Get(ctx, contentModelKey())
@@ -99,15 +128,16 @@ func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, 
 	}
 	var projection ContentBuildProjection
 	if expectedContentRevision > 0 {
-		if pinned, ok := r.content.(PinnedContentBuildProjectionResolver); ok {
-			projection, err = pinned.ResolveContentBuildProjectionPinned(ctx, snapshot.ID, locale, expectedContentRevision)
-		} else {
-			projection, err = r.content.ResolveContentBuildProjection(ctx, snapshot.ID, locale)
+		pinned, ok := r.content.(PinnedContentBuildProjectionResolver)
+		if !ok {
+			return prerendercontract.TrustedInput{}, websiteapi.ErrUnavailable
 		}
+		projection, err = pinned.ResolveContentBuildProjectionPinned(ctx, snapshot.ID, locale, expectedContentRevision)
 	} else {
 		projection, err = r.content.ResolveContentBuildProjection(ctx, snapshot.ID, locale)
 	}
-	if err != nil || projection.PublicationRevision < 0 || !sha256HexPattern.MatchString(projection.SelectionDigest) {
+	if err != nil || projection.PublicationRevision < 0 || !sha256HexPattern.MatchString(projection.SelectionDigest) ||
+		!sha256HexPattern.MatchString(projection.ContentDigest) || projection.Records == nil || projection.Selections == nil {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrUnavailable
 	}
 	if expectedContentRevision > 0 && projection.PublicationRevision != expectedContentRevision {
@@ -128,10 +158,14 @@ func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, 
 		LocaleCatalogRevision:      catalogRevision,
 		ContentPublicationRevision: projection.PublicationRevision,
 		LocaleSelectionDigest:      projection.SelectionDigest,
+		ContentDataDigest:          projection.ContentDigest,
 		FeaturePackageDigest:       featureDigest,
 		DependencyLockDigest:       lockDigest,
 		RuntimeABI:                 prerendercontract.RuntimeABI,
 		RuntimeAPIVersion:          prerendercontract.RuntimeAPIVersion,
+		RouteID:                    route.ID,
+		RoutePath:                  route.Path,
+		RouteRevision:              route.Revision,
 	}
 	if err := prerendercontract.ValidateTrustedInput(input); err != nil {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrUnavailable
@@ -160,7 +194,7 @@ func (r *ModuleBuildInputResolver) resolveFeaturePins(ctx context.Context, pins 
 		}
 		var stored struct {
 			RecordType string            `json:"record_type"`
-			Manifest   json.RawMessage   `json:"manifest"`
+			Manifest   []byte            `json:"manifest"`
 			Files      map[string]string `json:"files"`
 			Digest     string            `json:"digest"`
 			State      string            `json:"state"`
@@ -170,12 +204,11 @@ func (r *ModuleBuildInputResolver) resolveFeaturePins(ctx context.Context, pins 
 			len(stored.Files) == 0 {
 			return "", "", websiteapi.ErrUnavailable
 		}
-		sum := sha256.New()
-		_, _ = sum.Write(stored.Manifest)
-		for _, file := range sortedValues(stored.Files) {
-			_, _ = sum.Write([]byte(file))
+		packageDigest, err := prerendercontract.FeatureManifestDigest(stored.Manifest, sortedValues(stored.Files))
+		if err != nil {
+			return "", "", websiteapi.ErrUnavailable
 		}
-		packageDigests[name] = hex.EncodeToString(sum.Sum(nil))
+		packageDigests[name] = packageDigest
 		lockBytes, err := json.Marshal(struct {
 			FeatureID string            `json:"feature_id"`
 			Version   string            `json:"version"`
@@ -213,13 +246,37 @@ func RenderPagePlan(input prerendercontract.TrustedInput, config json.RawMessage
 	if err := prerendercontract.ValidateTrustedInput(input); err != nil || len(config) == 0 || len(config) > 1<<20 {
 		return prerendercontract.PagePlan{}, websiteapi.ErrUnavailable
 	}
-	marker := input.Locale + ":" + input.SnapshotDigest[:12]
-	escapedLocale := html.EscapeString(input.Locale)
-	body := "<!doctype html><html lang=\"" + escapedLocale + "\"><head><meta charset=\"utf-8\"><title>" +
-		escapedLocale + "</title></head><body><main id=\"app\" data-build=\"" + html.EscapeString(marker) +
-		"\"><pre data-config>" + html.EscapeString(string(config)) + "</pre></main>" +
-		"<script>document.documentElement.setAttribute('data-rendered','" + escapedLocale + "');</script></body></html>"
-	return prerendercontract.PagePlan{Title: input.Locale, BodyHTML: body}, nil
+	page, err := snapshotPageFromConfig(config)
+	if err != nil {
+		return prerendercontract.PagePlan{}, websiteapi.ErrUnavailable
+	}
+	title := strings.TrimSpace(page.Name)
+	if title == "" {
+		title = page.ID
+	}
+	if title == "" {
+		title = input.Locale
+	}
+	result := prerendercontract.PagePlan{Title: title, Placements: make([]prerendercontract.PlacementPlan, 0, len(page.Placements))}
+	for _, placement := range page.Placements {
+		if placement.Build == nil || placement.ID == "" || placement.Slot == "" {
+			return prerendercontract.PagePlan{}, websiteapi.ErrUnavailable
+		}
+		arguments := map[string]any{}
+		if len(placement.Arguments) > 0 && json.Unmarshal(placement.Arguments, &arguments) != nil {
+			return prerendercontract.PagePlan{}, websiteapi.ErrUnavailable
+		}
+		result.Placements = append(result.Placements, prerendercontract.PlacementPlan{
+			ID: placement.ID, Slot: placement.Slot, Region: "main",
+			FeatureKey: placement.Build.FeatureKey, Version: placement.Build.Version,
+			Context: prerendercontract.FeatureContextPlan{
+				Arguments: arguments, Content: map[string]any{},
+				Route: prerendercontract.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
+				SDK:   []string{}, Locale: input.Locale,
+			},
+		})
+	}
+	return result, nil
 }
 
 // AssertModuleBuildInputResolver keeps the core-only capability dependency

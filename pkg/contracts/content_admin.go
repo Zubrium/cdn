@@ -1,11 +1,13 @@
 package contracts
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"time"
 )
@@ -93,17 +95,40 @@ type AdminContentModelProjection struct {
 }
 
 func (schema AdminContentModelProjection) ComputeDigest() (string, error) {
+	dataModel, err := canonicalContentModelJSON(schema.DataModel)
+	if err != nil {
+		return "", err
+	}
 	payload := struct {
 		Version       int             `json:"version"`
 		ModelRevision int64           `json:"model_revision"`
 		DataModel     json.RawMessage `json:"data_model"`
-	}{schema.Version, schema.ModelRevision, schema.DataModel}
+	}{schema.Version, schema.ModelRevision, dataModel}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
 	}
 	digest := sha256.Sum256(encoded)
 	return hex.EncodeToString(digest[:]), nil
+}
+
+// Core stores durable workflow results as PostgreSQL jsonb, which may reorder
+// keys inside RawMessage values. Canonicalize the model before hashing so its
+// digest remains stable across that persistence boundary.
+func canonicalContentModelJSON(raw json.RawMessage) (json.RawMessage, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("trailing content model JSON")
+		}
+		return nil, err
+	}
+	return json.Marshal(value)
 }
 
 func (schema AdminContentModelProjection) VerifyDigest() bool {
@@ -156,8 +181,15 @@ type AdminContentProjections struct {
 }
 
 func (projections AdminContentProjections) VerifyScope(pageSnapshotID string) bool {
-	return projections.ContentModel.VerifyDigest() && projections.Page.VerifyDigest() &&
-		projections.Page.PageSnapshotID == pageSnapshotID
+	if !projections.ContentModel.VerifyDigest() {
+		return false
+	}
+	if pageSnapshotID == "" {
+		return projections.Page.Version == 0 && projections.Page.PageSnapshotID == "" &&
+			projections.Page.PageID == "" && projections.Page.Revision == 0 && projections.Page.Digest == "" &&
+			projections.Page.State == "" && projections.Page.Placements == nil
+	}
+	return projections.Page.VerifyDigest() && projections.Page.PageSnapshotID == pageSnapshotID
 }
 
 type AdminContentPlacement struct {
@@ -222,6 +254,21 @@ type AdminContentWorkspace struct {
 	ClientTranslationIDs  map[string]string           `json:"client_translation_ids,omitempty"`
 }
 
+// AdminContentPageSelections combines a stable page-scoped selection draft
+// with the latest trusted Website structure used to validate active choices.
+type AdminContentPageSelections struct {
+	PageID             string                      `json:"page_id"`
+	PageSnapshotID     string                      `json:"page_snapshot_id"`
+	Locale             string                      `json:"locale"`
+	PageRevision       int64                       `json:"page_revision"`
+	PageDigest         string                      `json:"page_digest"`
+	Revision           int64                       `json:"revision"`
+	SelectionRevision  int64                       `json:"selection_revision"`
+	Selections         []PublishedContentSelection `json:"selections"`
+	Placements         []AdminContentPlacement     `json:"placements"`
+	OrphanedSelections []PublishedContentSelection `json:"orphaned_selections"`
+}
+
 type AdminContentRecordInput struct {
 	ID            string         `json:"id,omitempty"`
 	ClientKey     string         `json:"client_key,omitempty"`
@@ -237,6 +284,14 @@ type AdminContentSaveWorkspaceDraftRequest struct {
 	ExpectedRevision          int64                       `json:"expected_revision"`
 	ExpectedSelectionRevision int64                       `json:"expected_selection_revision"`
 	Records                   []AdminContentRecordInput   `json:"records"`
+	Selections                []PublishedContentSelection `json:"selections"`
+}
+
+type AdminContentSavePageSelectionsRequest struct {
+	SnapshotID                string                      `json:"-"`
+	IdempotencyKey            string                      `json:"-"`
+	ExpectedRevision          int64                       `json:"expected_revision"`
+	ExpectedSelectionRevision int64                       `json:"expected_selection_revision"`
 	Selections                []PublishedContentSelection `json:"selections"`
 }
 
@@ -275,6 +330,7 @@ type AdminContentAPI interface {
 	ReplaceLocaleConfig(context.Context, AdminContentReplaceLocaleConfigRequest) (AdminContentLocaleConfig, error)
 	GetWorkspace(context.Context, AdminContentProjections) (AdminContentWorkspace, error)
 	SaveWorkspaceDraft(context.Context, AdminContentProjections, AdminContentSaveWorkspaceDraftRequest) (AdminContentWorkspace, error)
+	SavePageSelections(context.Context, AdminContentProjections, AdminContentSavePageSelectionsRequest) (AdminContentWorkspace, error)
 	PublishWorkspace(context.Context, AdminContentProjections, AdminContentPublishWorkspaceRequest) (AdminContentWorkspace, error)
 	ListHistory(context.Context, AdminContentProjections, string, int) (AdminContentHistoryPage, error)
 	RestoreHistory(context.Context, AdminContentProjections, AdminContentRestoreHistoryRequest) (AdminContentWorkspace, error)
@@ -311,6 +367,14 @@ type AdminContentSaveWorkspaceDraftRequestMessage struct {
 	Subject        AuthorizationSubject                  `json:"subject"`
 	Projections    AdminContentProjections               `json:"projections"`
 	Request        AdminContentSaveWorkspaceDraftRequest `json:"request"`
+	SnapshotID     string                                `json:"snapshot_id"`
+	IdempotencyKey string                                `json:"idempotency_key"`
+}
+
+type AdminContentSavePageSelectionsRequestMessage struct {
+	Subject        AuthorizationSubject                  `json:"subject"`
+	Projections    AdminContentProjections               `json:"projections"`
+	Request        AdminContentSavePageSelectionsRequest `json:"request"`
 	SnapshotID     string                                `json:"snapshot_id"`
 	IdempotencyKey string                                `json:"idempotency_key"`
 }
@@ -379,6 +443,15 @@ func AdminContentSaveWorkspaceDraftOperation() Operation[AdminContentSaveWorkspa
 	})
 }
 
+func AdminContentSavePageSelectionsOperation() Operation[AdminContentSavePageSelectionsRequestMessage, AdminContentWorkspaceResponse] {
+	return adminOperation[AdminContentSavePageSelectionsRequestMessage, AdminContentWorkspaceResponse]("admin.content.page-selections.save", func(request AdminContentSavePageSelectionsRequestMessage) error {
+		if validAdminSubject(request.Subject) != nil || request.SnapshotID == "" || request.Request.ExpectedRevision < 0 || request.Request.ExpectedSelectionRevision < 0 || request.Request.Selections == nil || request.IdempotencyKey == "" {
+			return ErrAdminContentInvalid
+		}
+		return nil
+	})
+}
+
 func AdminContentPublishWorkspaceOperation() Operation[AdminContentPublishWorkspaceRequestMessage, AdminContentWorkspaceResponse] {
 	return adminOperation[AdminContentPublishWorkspaceRequestMessage, AdminContentWorkspaceResponse]("admin.content.workspace.publish", func(request AdminContentPublishWorkspaceRequestMessage) error {
 		if validAdminSubject(request.Subject) != nil {
@@ -414,6 +487,7 @@ func AdminContentOperationKeys() []Key {
 		AdminContentReplaceLocaleConfigOperation().Key,
 		AdminContentGetWorkspaceOperation().Key,
 		AdminContentSaveWorkspaceDraftOperation().Key,
+		AdminContentSavePageSelectionsOperation().Key,
 		AdminContentPublishWorkspaceOperation().Key,
 		AdminContentListHistoryOperation().Key,
 		AdminContentRestoreHistoryOperation().Key,

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "ROUTER-CAS-001",
+      "source": "spec/engines/router/SPEC-router-engine.md §§6-7; spec/architecture/SPEC-concurrency.md §10",
+      "level": "integration",
+      "preconditions": [
+        "A run-scoped disposable PostgreSQL database stores one path-only Router route and a prior immutable locale target.",
+        "The test can commit a Router route batch while withholding its storage acknowledgement, then issue a competing route update."
+      ],
+      "input": "Commit a locale-target CAS while its acknowledgement is withheld; advance the same locale with a fresh expected target revision; reconstruct the repository and replay the original request with its exact idempotency key and original revisions.",
+      "action": "Execute both CAS operations through the Core module-data capability backed by disposable PostgreSQL, then replay through a newly constructed Router repository.",
+      "expected_result": "The first call reports an ambiguous unavailable result after commit; the competing CAS succeeds; replay resolves from the durable receipt and does not overwrite the latest target.",
+      "expected_state": "The locale target revision is 3 and still points to the competing immutable artifact after recovery; no repeated increment or stale overwrite occurs.",
+      "test_file": "tests/go/main/cmd/zubrium/router_cas_acceptance_test.go",
+      "test_symbol": "TestRouterCASAcceptance/ROUTER-CAS-001",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    }
+  ]
+}

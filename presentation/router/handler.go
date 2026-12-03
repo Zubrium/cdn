@@ -107,7 +107,9 @@ func NewHandler(api API, cfg Config) (*Handler, error) {
 	h := &Handler{api: api, cfg: cfg, auth: auth, adminMux: http.NewServeMux(), publicMux: http.NewServeMux()}
 	h.adminMux.HandleFunc("GET "+operationsPath, h.listOperations)
 	h.adminMux.HandleFunc("GET "+routesPath, h.listRoutes)
+	h.adminMux.HandleFunc("GET "+routesPath+"/clear-preview", h.previewRouteCleanup)
 	h.adminMux.HandleFunc("POST "+routesPath, h.createRoute)
+	h.adminMux.HandleFunc("POST "+routesPath+"/clear", h.clearRoutes)
 	h.adminMux.HandleFunc("GET "+routesPath+"/{id}", h.getRoute)
 	h.adminMux.HandleFunc("PUT "+routesPath+"/{id}/target", h.replaceTarget)
 	h.adminMux.HandleFunc("DELETE "+routesPath+"/{id}", h.deleteRoute)
@@ -144,7 +146,7 @@ func (h *Handler) setLocalePreference(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_return_path")
 		return
 	}
-	route, err := h.cfg.LocaleResolver.ResolveRoute(r.Context(), r.Host, path)
+	route, err := h.cfg.LocaleResolver.ResolveRoute(r.Context(), path)
 	if err != nil {
 		writeEngineError(w, err)
 		return
@@ -240,7 +242,6 @@ func reservedAdminPath(path string) bool {
 
 type adminRoute struct {
 	ID        string                `json:"id"`
-	Host      string                `json:"host"`
 	Path      string                `json:"path"`
 	Match     string                `json:"match"`
 	Target    contracts.RouteTarget `json:"target"`
@@ -252,7 +253,7 @@ type adminRoute struct {
 
 func routeForAdmin(route contracts.Route) adminRoute {
 	return adminRoute{
-		ID: route.ID, Host: route.Host, Path: route.Path, Match: route.Match, Target: route.Target,
+		ID: route.ID, Path: route.Path, Match: route.Match, Target: route.Target,
 		State: route.State, Revision: route.Revision, CreatedAt: route.CreatedAt, UpdatedAt: route.UpdatedAt,
 	}
 }
@@ -264,7 +265,7 @@ func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	for key, values := range query {
-		if (key != "limit" && key != "cursor" && key != "host") || len(values) != 1 || strings.TrimSpace(values[0]) != values[0] {
+		if (key != "limit" && key != "cursor") || len(values) != 1 || strings.TrimSpace(values[0]) != values[0] {
 			writeError(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
@@ -278,11 +279,11 @@ func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-	if len(query.Get("cursor")) > 1024 || len(query.Get("host")) > 253 {
+	if len(query.Get("cursor")) > 1024 {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	page, err := h.api.ListRoutes(ctx, contracts.ListRoutesRequest{Host: query.Get("host"), Cursor: query.Get("cursor"), Limit: limit})
+	page, err := h.api.ListRoutes(ctx, contracts.ListRoutesRequest{Cursor: query.Get("cursor"), Limit: limit})
 	if err != nil {
 		writeEngineError(w, err)
 		return
@@ -295,6 +296,37 @@ func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request) {
 		Items      []adminRoute `json:"items"`
 		NextCursor string       `json:"next_cursor,omitempty"`
 	}{Items: items, NextCursor: page.NextCursor})
+}
+
+func (h *Handler) previewRouteCleanup(w http.ResponseWriter, r *http.Request) {
+	ctx, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	preview, err := h.api.PreviewRouteCleanup(ctx)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (h *Handler) clearRoutes(w http.ResponseWriter, r *http.Request) {
+	ctx, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var input contracts.RouteCleanupRequest
+	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	result, err := h.api.ClearRoutes(ctx, input)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) createRoute(w http.ResponseWriter, r *http.Request) {
@@ -498,7 +530,7 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	request := contracts.DeliveryRequest{
-		Host: r.Host, Method: r.Method,
+		Method:      r.Method,
 		EscapedPath: r.URL.EscapedPath(), Query: r.URL.RawQuery,
 		ContentType: r.Header.Get("Content-Type"), ContentLength: r.ContentLength,
 		IdempotencyKey: r.Header.Get("Idempotency-Key"), Body: body,
@@ -562,9 +594,13 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Accept-Ranges", "bytes")
 	}
 	vary := append([]string(nil), response.Vary...)
+	encodingNegotiated := h.canNegotiateCompression(r, response)
+	if cacheControl != "no-store" && (encodingNegotiated || h.cfg.Compression.Enabled && response.StatusCode == http.StatusNotModified) {
+		vary = append(vary, "Accept-Encoding")
+	}
 	var bufferedBody []byte
 	var encoded, buffered bool
-	if h.canCompress(r, response) {
+	if encodingNegotiated && r.Method != http.MethodHead && response.Body != nil && acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		config := h.cfg.Compression
 		var raw bytes.Buffer
 		if _, err := io.Copy(&raw, io.LimitReader(response.Body, config.MaxUncompressedBytes+1)); err != nil {
@@ -616,10 +652,10 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, response.Body)
 }
 
-func (h *Handler) canCompress(r *http.Request, response contracts.DeliveryResponse) bool {
+func (h *Handler) canNegotiateCompression(r *http.Request, response contracts.DeliveryResponse) bool {
 	config := h.cfg.Compression
-	if !config.Enabled || r.Method == http.MethodHead || response.StatusCode != http.StatusOK || response.Body == nil ||
-		r.Header.Get("Range") != "" || response.ContentLength < config.MinBytes || !acceptsGzip(r.Header.Get("Accept-Encoding")) {
+	if !config.Enabled || response.StatusCode != http.StatusOK ||
+		r.Header.Get("Range") != "" || response.ContentLength < config.MinBytes {
 		return false
 	}
 	mediaType, _, err := mime.ParseMediaType(response.ContentType)

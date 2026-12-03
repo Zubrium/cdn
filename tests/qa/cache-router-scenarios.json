@@ -60,18 +60,18 @@
       "source": "spec/architecture/SPEC-caching.md §6.3; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-009",
       "level": "e2e",
       "preconditions": [
-        "Перед публичным listener развёрнут изолированный disposable caching proxy/CDN с известным base URL.",
-        "Для proxy заданы отдельные пути no-store, SSE, form-session и admin."
+        "Изолированный nginx слушает loopback перед публичным Router и Admin. В кеше есть отдельное пространство текущего прогона.",
+        "Production Website опубликовал страницу с двумя локалями; зарегистрирован exact route Forms session."
       ],
-      "input": "GET через proxy ответов no-store, SSE, form-session и admin с таймаутом CACHE_ROUTER_TEST_TIMEOUT.",
-      "action": "Выполнить e2e-запросы к disposable proxy с env-guard CACHE_ROUTER_TEST_DISPOSABLE=1 и путями из окружения.",
-      "expected_result": "Proxy не переопределяет no-store, учитывает Vary и не кэширует приватные, admin, SSE и form-session ответы.",
-      "expected_state": "Без изолированного proxy сценарий остаётся заблокированным и не считается пройденным.",
+      "input": "Запросить один хешированный runtime asset с identity/gzip и разными Accept-Language; повторить no-store страницу, тот же asset с locale cookie, Forms session, Admin session и SSE.",
+      "action": "Запустить tests/qa/run-website-router-e2e.sh с WEBSITE_E2E_CACHE_PROXY_PORT и прочитать X-QA-Cache-Status на каждом ответе.",
+      "expected_result": "Кэш получает HIT только для соответствующего Vary-варианта. No-store, locale cookie, Forms, Admin и SSE сохраняют политику origin. Чужой клиент не получает закрытую сессию.",
+      "expected_state": "Кэш удаляется вместе с временным каталогом текущего QA-прогона.",
       "test_file": "tests/go/presentation/router/cache_scenarios_test.go",
       "test_symbol": "TestCacheRouterScenario/CACHE-009",
-      "coverage_status": "blocked",
-      "execution_status": "blocked",
-      "blocker": "Disposable caching proxy/CDN не предоставлен: требуются CACHE_ROUTER_TEST_DISPOSABLE=1, CACHE_ROUTER_TEST_PROXY_BASE_URL, CACHE_ROUTER_TEST_NO_STORE_PATH, CACHE_ROUTER_TEST_SSE_PATH, CACHE_ROUTER_TEST_FORM_PATH, CACHE_ROUTER_TEST_ADMIN_PATH и CACHE_ROUTER_TEST_TIMEOUT. Без них e2e-тест пропускается."
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CACHE-014",

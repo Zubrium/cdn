@@ -8,23 +8,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	recorddata "github.com/Zubrium/cdn/pkg/contracts"
+	"io"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
 
-	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
+	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	recorddata "github.com/Zubrium/cdn/pkg/contracts"
+	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
 
 const (
 	buildOperationID    = "engine.website.build-page"
-	buildRootFormat     = "website.build-root/v1"
-	buildTaskFormat     = "website.build-result/v1"
+	buildRouteID        = "11111111-1111-4111-8111-111111111111"
+	buildRootFormat     = "website.build-root/v3"
+	buildTaskFormat     = prerendercontract.BuildResultFormat
 	buildLocale         = "en-US"
 	buildIdempotencyKey = "web-build-workflow-key-000001"
 	buildWorkflowIDText = "77777777-7777-4777-8777-777777777777"
@@ -32,7 +35,6 @@ const (
 	buildPrerenderText  = "55555555-5555-4555-8555-555555555555"
 	buildManifestFileID = "66666666-6666-4666-8666-666666666666"
 	buildSnapshotDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	buildManifestDigest = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	buildStateQueued    = "queued"
 	buildStateResolving = "resolving"
 	buildStatePrerender = "prerendering"
@@ -53,6 +55,26 @@ type buildWorkflowFake struct {
 	taskCalls     int
 	resolveCalls  int
 	resolvedError error
+}
+
+type uniqueBuildWorkflowFake struct{ *buildWorkflowFake }
+
+func newUniqueBuildWorkflowFake() *uniqueBuildWorkflowFake {
+	return &uniqueBuildWorkflowFake{buildWorkflowFake: newBuildWorkflowFake()}
+}
+
+func (f *uniqueBuildWorkflowFake) Start(_ context.Context, request platform.WorkflowStartRequest) (platform.WorkflowReceipt, error) {
+	f.startCalls = append(f.startCalls, platform.WorkflowStartRequest{
+		OperationID: request.OperationID, ContractVersion: request.ContractVersion,
+		IdempotencyKey: request.IdempotencyKey, Payload: append(json.RawMessage(nil), request.Payload...),
+	})
+	if f.startErr != nil {
+		return platform.WorkflowReceipt{}, f.startErr
+	}
+	sequence := len(f.startCalls)
+	workflowID := uuid.MustParse(fmt.Sprintf("aaaaaaaa-aaaa-4aaa-8aaa-%012d", sequence))
+	rootTaskID := uuid.MustParse(fmt.Sprintf("bbbbbbbb-bbbb-4bbb-8bbb-%012d", sequence))
+	return platform.WorkflowReceipt{WorkflowID: workflowID, RootTaskID: rootTaskID, State: buildStateQueued, Created: true}, nil
 }
 
 func newBuildWorkflowFake() *buildWorkflowFake {
@@ -112,10 +134,113 @@ type buildCatalogFake struct {
 	locales  []string
 }
 
+type buildInputFake struct{}
+
+func (buildInputFake) ResolveBuildInput(_ context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision int64) (prerendercontract.TrustedInput, error) {
+	selectionDigest, _ := recorddata.ContentSelectionDigest([]recorddata.PublishedContentSelection{})
+	contentDigest, _ := recorddata.ContentDataDigest([]recorddata.PublishedContentRecord{}, []recorddata.PublishedContentSelection{})
+	featureDigest, lockDigest := buildFeatureDigests()
+	return prerendercontract.TrustedInput{
+		Version: prerendercontract.TrustedInputVersion, SnapshotID: snapshot.ID, SnapshotRevision: snapshot.Revision,
+		SnapshotDigest: snapshot.Digest, SystemModelRevision: 1, SystemModelDigest: strings.Repeat("b", 64),
+		Locale: locale, LocaleCatalogRevision: catalogRevision, ContentPublicationRevision: 1,
+		LocaleSelectionDigest: selectionDigest, ContentDataDigest: contentDigest, FeaturePackageDigest: featureDigest,
+		DependencyLockDigest: lockDigest, RuntimeABI: prerendercontract.RuntimeABI,
+		RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
+		RouteID:           routeID, RoutePath: "/catalog/item", RouteRevision: 1,
+	}, nil
+}
+
+type buildPlanResolverFake struct{}
+
+func (buildPlanResolverFake) ResolveBuildPlan(_ context.Context, _ websiteapi.Snapshot, input prerendercontract.TrustedInput) (prerendercontract.Plan, error) {
+	manifest := buildFeatureManifest()
+	fileID := "33333333-3333-4333-8333-333333333333"
+	contentRecords := []recorddata.PublishedContentRecord{}
+	contentSelections := []recorddata.PublishedContentSelection{}
+	contentDigest, _ := recorddata.ContentDataDigest(contentRecords, contentSelections)
+	digest, _ := prerendercontract.InputDigest(input)
+	return prerendercontract.Plan{
+		Version: prerendercontract.PlanVersion, InputDigest: digest, Input: input,
+		Page: prerendercontract.PagePlan{Title: "Catalog", Placements: []prerendercontract.PlacementPlan{{
+			ID: "placement-1", Slot: "main", Region: "main", FeatureKey: "catalog-card", Version: "1.0.0",
+			Context: prerendercontract.FeatureContextPlan{Arguments: map[string]any{}, Content: map[string]any{},
+				Route: prerendercontract.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
+				SDK:   []string{}, Locale: input.Locale},
+		}}},
+		Features: []prerendercontract.FeaturePackage{{Key: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Manifest: manifest,
+			Files: []prerendercontract.FeatureFile{{Path: "entry.mjs", FileID: fileID, MediaType: "text/javascript", SHA256: strings.Repeat("d", 64), Size: 128}}}},
+		Content: prerendercontract.ContentProjection{Revision: input.ContentPublicationRevision, Digest: contentDigest,
+			Records: contentRecords, Selections: contentSelections}, Assets: []prerendercontract.InputAsset{},
+	}, nil
+}
+
+func buildFeatureManifest() json.RawMessage {
+	return json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+}
+
+func buildFeatureDigests() (string, string) {
+	fileID := "33333333-3333-4333-8333-333333333333"
+	manifest := buildFeatureManifest()
+	packageDigest, _ := prerendercontract.FeatureManifestDigest(manifest, []string{fileID})
+	fileMap := map[string]string{"entry.mjs": fileID}
+	lockPayload, _ := json.Marshal(struct {
+		FeatureID string            `json:"feature_id"`
+		Version   string            `json:"version"`
+		Digest    string            `json:"digest"`
+		Files     map[string]string `json:"files"`
+	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Files: fileMap})
+	lockDigest, _ := prerendercontract.MergeInputDigests(map[string]string{"catalog-card": prerendercontract.HexDigest(lockPayload)})
+	mergedPackageDigest, _ := prerendercontract.MergeInputDigests(map[string]string{"catalog-card": packageDigest})
+	return mergedPackageDigest, lockDigest
+}
+
+type buildFilesFake struct{ workflow *buildWorkflowFake }
+
+func (f buildFilesFake) ReadFile(_ context.Context, _ platform.Session, id string) (io.ReadCloser, platform.File, error) {
+	if id != buildManifestFileID || len(f.workflow.startCalls) == 0 {
+		return nil, platform.File{}, errors.New("unknown manifest")
+	}
+	var payload struct {
+		InputDigest string `json:"input_digest"`
+	}
+	if err := json.Unmarshal(f.workflow.startCalls[0].Payload, &payload); err != nil {
+		return nil, platform.File{}, err
+	}
+	return io.NopCloser(strings.NewReader(string(buildManifest(payload.InputDigest)))), platform.File{}, nil
+}
+
+func buildManifest(digest string) []byte {
+	manifest := prerendercontract.Manifest{
+		Format: prerendercontract.ArtifactFormat, InputDigest: digest, Locale: buildLocale,
+		Artifacts: []prerendercontract.Artifact{{Path: "index.html", FileID: "77777777-7777-4777-8777-777777777777", MediaType: prerendercontract.HTMLMediaType, SHA256: strings.Repeat("f", 64), Size: 1}},
+		Render: prerendercontract.RenderProof{Backend: "docker-linux", Image: "sha256:test", SeccompMode: 2,
+			CapEff: "0000000000000000", NoNewPrivs: true, ReadOnlyRootFS: true, NetworkDenied: true,
+			CPUQuota: "100000 100000", MemoryLimitBytes: 1024, PIDsLimit: 64, BrowserVersion: "Chromium", Locale: buildLocale, DOMMarker: "ready"},
+	}
+	encoded, err := json.Marshal(manifest)
+	if err != nil {
+		panic(err)
+	}
+	return encoded
+}
+
 type buildContentProjectionResolverFake struct {
 	wantSnapshotID string
 	gotSnapshotID  string
 	projection     websiteapp.ContentBuildProjection
+}
+
+type buildRouteProjectionResolverFake struct {
+	projections map[string]websiteapp.BuildRouteProjection
+}
+
+func (f buildRouteProjectionResolverFake) ResolveBuildRouteProjection(_ context.Context, routeID string) (websiteapp.BuildRouteProjection, error) {
+	projection, ok := f.projections[routeID]
+	if !ok {
+		return websiteapp.BuildRouteProjection{}, websiteapi.ErrNotFound
+	}
+	return projection, nil
 }
 
 func (f *buildContentProjectionResolverFake) ResolveContentBuildProjection(_ context.Context, pageSnapshotID, _ string) (websiteapp.ContentBuildProjection, error) {
@@ -140,7 +265,7 @@ func TestModuleBuildInputResolverUsesPageSnapshotIDForContentProjection(t *testi
 		t.Fatal(err)
 	}
 	featurePayload, err := json.Marshal(map[string]any{
-		"record_type": "feature_version", "manifest": json.RawMessage(`{}`), "files": map[string]string{"index.html": strings.Repeat("a", 64)},
+		"record_type": "feature_version", "manifest": []byte(`{}`), "files": map[string]string{"index.html": strings.Repeat("a", 64)},
 		"digest": strings.Repeat("b", 64), "state": "ready",
 	})
 	if err != nil {
@@ -149,9 +274,16 @@ func TestModuleBuildInputResolverUsesPageSnapshotIDForContentProjection(t *testi
 	store.records[websiterepo.FeatureVersionKey("feature", "1.0.0")] = recorddata.Record{Payload: featurePayload, PayloadVersion: 1}
 	projection := &buildContentProjectionResolverFake{
 		wantSnapshotID: snapshotA,
-		projection:     websiteapp.ContentBuildProjection{PublicationRevision: 1, SelectionDigest: strings.Repeat("c", 64)},
+		projection: websiteapp.ContentBuildProjection{PublicationRevision: 1, SelectionDigest: strings.Repeat("c", 64),
+			ContentDigest: strings.Repeat("9", 64), Records: []recorddata.PublishedContentRecord{}, Selections: []recorddata.PublishedContentSelection{}},
 	}
-	resolver, err := websiteapp.NewModuleBuildInputResolver(store, projection, "sha256:"+strings.Repeat("d", 64))
+	routeID := "11111111-1111-4111-8111-111111111111"
+	secondRouteID := "22222222-2222-4222-8222-222222222222"
+	routes := buildRouteProjectionResolverFake{projections: map[string]websiteapp.BuildRouteProjection{
+		routeID:       {ID: routeID, Path: "/catalog/item", Revision: 4, State: "active"},
+		secondRouteID: {ID: secondRouteID, Path: "/catalog/item-alt", Revision: 2, State: "active"},
+	}}
+	resolver, err := websiteapp.NewModuleBuildInputResolver(store, projection, routes, "sha256:"+strings.Repeat("d", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +292,21 @@ func TestModuleBuildInputResolverUsesPageSnapshotIDForContentProjection(t *testi
 		FeaturePins: map[string]string{"feature": "1.0.0"},
 		Payload:     &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"formatVersion":1}`), Metadata: json.RawMessage(`{}`)},
 	}
-	if _, err := resolver.ResolveBuildInput(ctx, snapshot, buildLocale, 1); err != nil {
+	input, err := resolver.ResolveBuildInput(ctx, snapshot, routeID, buildLocale, 1)
+	if err != nil {
 		t.Fatalf("ResolveBuildInput(): %v", err)
+	}
+	if input.RouteID != routeID || input.RoutePath != "/catalog/item" || input.RouteRevision != 4 {
+		t.Fatalf("trusted route projection = (%q, %q, %d)", input.RouteID, input.RoutePath, input.RouteRevision)
+	}
+	secondInput, err := resolver.ResolveBuildInput(ctx, snapshot, secondRouteID, buildLocale, 1)
+	if err != nil {
+		t.Fatalf("ResolveBuildInput(second route): %v", err)
+	}
+	firstDigest, firstErr := prerendercontract.InputDigest(input)
+	secondDigest, secondErr := prerendercontract.InputDigest(secondInput)
+	if firstErr != nil || secondErr != nil || firstDigest == secondDigest {
+		t.Fatalf("route-specific inputs were not distinguished: first=%q second=%q errors=%v/%v", firstDigest, secondDigest, firstErr, secondErr)
 	}
 	if projection.gotSnapshotID != snapshot.ID || projection.gotSnapshotID == snapshot.PageID {
 		t.Fatalf("Content projection snapshot ID = %q, want page snapshot %q (page ID %q)", projection.gotSnapshotID, snapshot.ID, snapshot.PageID)
@@ -183,8 +328,11 @@ func buildTestConfig(workflow *buildWorkflowFake, catalog *buildCatalogFake) web
 	config := websiteConfig()
 	config.BuildWorkflow = workflow
 	config.LocaleCatalog = catalog
+	config.BuildInputResolver = buildInputFake{}
+	config.BuildPlanResolver = buildPlanResolverFake{}
+	config.BuildFiles = buildFilesFake{workflow: workflow}
 	config.BuildOperationID = buildOperationID
-	config.BuildContractVersion = 1
+	config.BuildContractVersion = 2
 	return config
 }
 
@@ -205,25 +353,27 @@ func buildReadySnapshot(t *testing.T, store *memoryStore) websiteapi.Snapshot {
 }
 
 func buildCreateRequest() websiteapi.BuildSnapshotRequest {
-	return websiteapi.BuildSnapshotRequest{SnapshotID: snapshotA, Locale: buildLocale, IdempotencyKey: buildIdempotencyKey}
+	return websiteapi.BuildSnapshotRequest{SnapshotID: snapshotA, ExpectedSnapshotRevision: 3,
+		RouteID: buildRouteID, Locale: buildLocale, IdempotencyKey: buildIdempotencyKey}
 }
 
-func buildRootEnvelope(inputDigest string) json.RawMessage {
-	return json.RawMessage(fmt.Sprintf(`{"format":%q,"prerender_task_id":%q,"input_digest":%q}`, buildRootFormat, buildPrerenderText, inputDigest))
+func buildRootEnvelope(buildID, inputDigest string) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`{"format":%q,"build_id":%q,"prerender_task_id":%q,"input_digest":%q}`, buildRootFormat, buildID, buildPrerenderText, inputDigest))
 }
 
-func buildRootEnvelopeByEmission(inputDigest, emissionKey string) json.RawMessage {
-	return json.RawMessage(fmt.Sprintf(`{"format":%q,"prerender_emission_key":%q,"input_digest":%q}`, buildRootFormat, emissionKey, inputDigest))
+func buildRootEnvelopeByEmission(buildID, inputDigest, emissionKey string) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`{"format":%q,"build_id":%q,"prerender_emission_key":%q,"input_digest":%q}`, buildRootFormat, buildID, emissionKey, inputDigest))
 }
 
 func buildTaskEnvelope(inputDigest string) json.RawMessage {
-	return json.RawMessage(fmt.Sprintf(`{"format":%q,"input_digest":%q,"manifest":{"file_id":%q,"checksum":%q,"content_type":"application/json","size":128}}`, buildTaskFormat, inputDigest, buildManifestFileID, buildManifestDigest))
+	manifest := buildManifest(inputDigest)
+	return json.RawMessage(fmt.Sprintf(`{"format":%q,"input_digest":%q,"manifest":{"file_id":%q,"checksum":%q,"content_type":%q,"size":%d}}`, buildTaskFormat, inputDigest, buildManifestFileID, prerendercontract.HexDigest(manifest), prerendercontract.ArtifactMediaType, len(manifest)))
 }
 
 func buildValidTaskResult(inputDigest string) platform.TaskResult {
 	return platform.TaskResult{
 		TaskID: uuid.MustParse(buildPrerenderText), WorkflowID: uuid.MustParse(buildWorkflowIDText),
-		Operation: &platform.OperationRef{ClassID: "worker.prerender", ID: "render-page", Version: 1},
+		Operation: &platform.OperationRef{ClassID: "worker.prerender", ID: "render-page", Version: 3},
 		State:     "succeeded", Result: buildTaskEnvelope(inputDigest),
 	}
 }
@@ -234,8 +384,8 @@ func buildRecordForJob(t *testing.T, store *memoryStore, jobID string) (recordda
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.PayloadVersion != 1 {
-		t.Fatalf("build payload version = %d, want 1", record.PayloadVersion)
+	if record.PayloadVersion != 2 {
+		t.Fatalf("build payload version = %d, want 2", record.PayloadVersion)
 	}
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(record.Payload, &payload); err != nil {
@@ -257,6 +407,7 @@ func buildRecordFields(t *testing.T) []string {
 var buildRecordFieldsExpected = map[string]bool{
 	"id": true, "snapshot_id": true, "locale": true, "locale_catalog_revision": true,
 	"input_digest": true, "state": true, "workflow_id": true, "root_task_id": true,
+	"trusted_input": true, "plan": true, "plan_digest": true,
 	"prerender_task_id": true, "artifact_manifest_file_id": true, "error_code": true,
 	"created_at": true, "updated_at": true,
 }
@@ -382,7 +533,7 @@ func TestWebsiteBuildWorkflowCreateIdempotentReplayAndTypedPayload(t *testing.T)
 		t.Fatalf("workflow starts = %d, want 1", len(workflow.startCalls))
 	}
 	start := workflow.startCalls[0]
-	if start.OperationID != buildOperationID || start.ContractVersion != 1 {
+	if start.OperationID != buildOperationID || start.ContractVersion != 2 {
 		t.Fatalf("workflow start identity = %#v", start)
 	}
 	if start.IdempotencyKey == "" || strings.ContainsAny(start.IdempotencyKey, "\x00\n") {
@@ -392,7 +543,7 @@ func TestWebsiteBuildWorkflowCreateIdempotentReplayAndTypedPayload(t *testing.T)
 	if err := json.Unmarshal(start.Payload, &startPayload); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"build_id", "snapshot_id", "snapshot_revision", "locale", "locale_catalog_revision", "input_digest"} {
+	for _, field := range []string{"version", "build_id", "input", "page", "input_digest"} {
 		if _, present := startPayload[field]; !present {
 			t.Fatalf("workflow payload lacks %q: %s", field, start.Payload)
 		}
@@ -402,8 +553,9 @@ func TestWebsiteBuildWorkflowCreateIdempotentReplayAndTypedPayload(t *testing.T)
 			t.Fatalf("workflow payload exposes %q: %s", forbidden, start.Payload)
 		}
 	}
-	if startPayload["build_id"] != job.ID || startPayload["snapshot_id"] != snapshot.ID || startPayload["locale"] != buildLocale ||
-		startPayload["input_digest"] != job.InputDigest || startPayload["locale_catalog_revision"] != float64(7) {
+	input, ok := startPayload["input"].(map[string]any)
+	if !ok || startPayload["version"] != float64(3) || startPayload["build_id"] != job.ID || input["snapshot_id"] != snapshot.ID || input["locale"] != buildLocale ||
+		startPayload["input_digest"] != job.InputDigest || input["locale_catalog_revision"] != float64(7) {
 		t.Fatalf("typed workflow payload = %#v", startPayload)
 	}
 	if !reflect.DeepEqual(catalog.locales, []string{buildLocale}) {
@@ -474,7 +626,7 @@ func TestWebsiteBuildWorkflowCreateIdempotentReplayAndTypedPayload(t *testing.T)
 	}
 }
 
-func TestWebsiteBuildWorkflowConflictOnChangedInput(t *testing.T) {
+func TestWebsiteBuildWorkflowReplayPinsInputAndRejectsChangedRequest(t *testing.T) {
 	store := newMemoryStore()
 	buildReadySnapshot(t, store)
 	workflow := newBuildWorkflowFake()
@@ -491,7 +643,13 @@ func TestWebsiteBuildWorkflowConflictOnChangedInput(t *testing.T) {
 
 	catalog.revision = 8
 	before := len(store.records)
-	job, err := service.BuildSnapshot(ctx, buildCreateRequest())
+	replay, err := service.BuildSnapshot(ctx, buildCreateRequest())
+	if err != nil || replay.ID != first.ID || replay.InputDigest != first.InputDigest || replay.LocaleCatalogRevision != 7 {
+		t.Fatalf("replay after catalog change = %#v, %v; first=%#v", replay, err, first)
+	}
+	changed := buildCreateRequest()
+	changed.Locale = "fr-FR"
+	job, err := service.BuildSnapshot(ctx, changed)
 	if !errors.Is(err, websiteapi.ErrConflict) {
 		t.Fatalf("changed pinned input = %#v, %v, want conflict", job, err)
 	}
@@ -521,7 +679,7 @@ func TestWebsiteBuildWorkflowStaleRevisionReconciliationCannotOverwrite(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelope(job.InputDigest)}
+	workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelope(job.ID, job.InputDigest)}
 	workflow.beforeGet = func() {
 		buildMutateRecord(t, store, job.ID, func(payload map[string]any) {
 			payload["state"] = buildStateFailed
@@ -568,6 +726,52 @@ func TestWebsiteBuildWorkflowFailClosedWithoutWorkflowClient(t *testing.T) {
 	}
 	if len(store.records) != before || len(workflow.startCalls) != 1 {
 		t.Fatalf("fail-closed read mutated state: records=%d starts=%d", len(store.records), len(workflow.startCalls))
+	}
+}
+
+func TestWebsiteBuildWorkflowRetriesTransientCoordinatorReads(t *testing.T) {
+	for _, stage := range []string{"workflow", "resolve", "task"} {
+		t.Run(stage, func(t *testing.T) {
+			store := newMemoryStore()
+			buildReadySnapshot(t, store)
+			workflow := newBuildWorkflowFake()
+			service := newService(t, store, platform.AccessLevelWrite, buildTestConfig(workflow, &buildCatalogFake{revision: 7}))
+			ctx, err := service.Authenticate(context.Background(), "credential")
+			if err != nil {
+				t.Fatal(err)
+			}
+			job, err := service.BuildSnapshot(ctx, buildCreateRequest())
+			if err != nil {
+				t.Fatal(err)
+			}
+			workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelope(job.ID, job.InputDigest)}
+			if stage == "task" {
+				job, err = service.GetBuild(ctx, job.ID)
+				if err != nil || job.State != buildStatePrerender {
+					t.Fatalf("advance: %#v, %v", job, err)
+				}
+				workflow.taskErr = platform.ErrUnavailable
+			} else if stage == "resolve" {
+				workflow.workflow.Result = buildRootEnvelopeByEmission(job.ID, job.InputDigest, "prerender:"+job.ID)
+				workflow.resolvedError = platform.ErrUnavailable
+			} else {
+				workflow.getErr = platform.ErrUnavailable
+			}
+			_, err = service.GetBuild(ctx, job.ID)
+			if !errors.Is(err, websiteapi.ErrUnavailable) {
+				t.Fatalf("transient read = %v, want unavailable", err)
+			}
+			_, payload := buildRecordForJob(t, store, job.ID)
+			if string(payload["state"]) != `"`+job.State+`"` {
+				t.Fatalf("transient read changed state: %s", payload["state"])
+			}
+			workflow.getErr, workflow.taskErr, workflow.resolvedError = nil, nil, nil
+			workflow.taskResult = buildValidTaskResult(job.InputDigest)
+			resumed, err := service.GetBuild(ctx, job.ID)
+			if err != nil || resumed.State == buildStateFailed {
+				t.Fatalf("retry = %#v, %v", resumed, err)
+			}
+		})
 	}
 }
 
@@ -653,6 +857,9 @@ func TestWebsiteBuildWorkflowStartFailureDoesNotLeaveReadyJob(t *testing.T) {
 	if job.State == buildStateReady || job.ArtifactManifestFileID != "" {
 		t.Fatalf("failed workflow start exposed a ready job: %#v", job)
 	}
+	if job.ID == "" || job.State != buildStateQueued {
+		t.Fatalf("failed workflow start must retain a recoverable queued job: %#v", job)
+	}
 	records := 0
 	for key, record := range store.records {
 		if key.Namespace != "website/builds" {
@@ -670,6 +877,192 @@ func TestWebsiteBuildWorkflowStartFailureDoesNotLeaveReadyJob(t *testing.T) {
 	if records != 3 {
 		t.Fatalf("failed workflow start persistence = %d records", records)
 	}
+	workflow.startErr = nil
+	replay, err := service.BuildSnapshot(ctx, buildCreateRequest())
+	if err != nil || replay.ID != job.ID || replay.State != buildStateResolving {
+		t.Fatalf("replay after failed start = %#v, %v; original=%#v", replay, err, job)
+	}
+	if len(workflow.startCalls) != 2 || workflow.startCalls[0].IdempotencyKey != workflow.startCalls[1].IdempotencyKey ||
+		string(workflow.startCalls[0].Payload) != string(workflow.startCalls[1].Payload) {
+		t.Fatalf("replay changed workflow identity or payload: %#v", workflow.startCalls)
+	}
+}
+
+func TestWebsiteBuildRecoveryAcceptance(t *testing.T) {
+	t.Run("WEB-036", func(t *testing.T) {
+		store := newMemoryStore()
+		store.maxPageSize = 1
+		buildReadySnapshot(t, store)
+		firstWorkflow := newBuildWorkflowFake()
+		firstWorkflow.startErr = errors.New("Coordinator start interrupted before acceptance")
+		firstService := newService(t, store, platform.AccessLevelWrite,
+			buildTestConfig(firstWorkflow, &buildCatalogFake{revision: 7}))
+		writeCtx, err := firstService.Authenticate(context.Background(), "credential")
+		if err != nil {
+			t.Fatal(err)
+		}
+		requests := []websiteapi.BuildSnapshotRequest{buildCreateRequest(), buildCreateRequest()}
+		requests[1].IdempotencyKey = "web-build-workflow-key-000002"
+		queuedJobs := make([]websiteapi.BuildJob, 0, len(requests))
+		for _, request := range requests {
+			queued, err := firstService.BuildSnapshot(writeCtx, request)
+			if !errors.Is(err, websiteapi.ErrUnavailable) || queued.State != buildStateQueued {
+				t.Fatalf("interrupted initial start = %#v, %v; want a persisted queued job", queued, err)
+			}
+			queuedJobs = append(queuedJobs, queued)
+		}
+		if len(firstWorkflow.startCalls) != len(requests) {
+			t.Fatalf("initial Coordinator start calls = %d, want %d interrupted attempts", len(firstWorkflow.startCalls), len(requests))
+		}
+
+		// A restarted Website has only the durable plan and Coordinator capability;
+		// mutable projection resolvers are intentionally absent.
+		recoveryWorkflow := newUniqueBuildWorkflowFake()
+		recoveryConfig := websiteConfig()
+		recoveryConfig.BuildWorkflow = recoveryWorkflow
+		recoveryConfig.BuildOperationID = buildOperationID
+		recoveryConfig.BuildContractVersion = 2
+		recoveryService := newService(t, store, platform.AccessLevelDenied, recoveryConfig)
+		if err := recoveryService.RecoverQueuedBuilds(context.Background()); err != nil {
+			t.Fatalf("RecoverQueuedBuilds(): %v", err)
+		}
+		if len(recoveryWorkflow.startCalls) != len(queuedJobs) {
+			t.Fatalf("recovery Coordinator start calls = %d, want %d across pages", len(recoveryWorkflow.startCalls), len(queuedJobs))
+		}
+		initialPayloads := make(map[string]string, len(firstWorkflow.startCalls))
+		for _, initialStart := range firstWorkflow.startCalls {
+			initialPayloads[initialStart.IdempotencyKey] = string(initialStart.Payload)
+		}
+		recoveredKeys := map[string]bool{}
+		for _, recoveredStart := range recoveryWorkflow.startCalls {
+			if recoveredKeys[recoveredStart.IdempotencyKey] || initialPayloads[recoveredStart.IdempotencyKey] == "" ||
+				string(recoveredStart.Payload) != initialPayloads[recoveredStart.IdempotencyKey] {
+				t.Fatalf("recovery changed or repeated idempotency key/payload: recovered=%+v", recoveredStart)
+			}
+			recoveredKeys[recoveredStart.IdempotencyKey] = true
+		}
+		for _, queued := range queuedJobs {
+			if !recoveredKeys["build/"+queued.ID] {
+				t.Fatalf("queued build %s was skipped during paginated recovery", queued.ID)
+			}
+			record, _ := buildRecordForJob(t, store, queued.ID)
+			if buildIndex(t, record)["state"] != buildStateResolving {
+				t.Fatalf("recovered build state = %v, want resolving", buildIndex(t, record)["state"])
+			}
+		}
+	})
+
+	t.Run("WEB-037", func(t *testing.T) {
+		for _, test := range []struct {
+			name      string
+			mutate    func(*testing.T, *memoryStore)
+			errorCode string
+		}{
+			{name: "missing snapshot", mutate: func(_ *testing.T, store *memoryStore) {
+				delete(store.records, snapshotRecordKey(snapshotA))
+			}, errorCode: "snapshot_missing"},
+			{name: "snapshot not ready", mutate: func(t *testing.T, store *memoryStore) {
+				putSnapshotWithState(t, store, snapshotA, 3, "provisioning")
+			}, errorCode: "snapshot_not_ready"},
+			{name: "snapshot revision changed", mutate: func(t *testing.T, store *memoryStore) {
+				putSnapshotWithState(t, store, snapshotA, 4, "ready")
+			}, errorCode: "snapshot_changed"},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				store := newMemoryStore()
+				buildReadySnapshot(t, store)
+				interrupted := newBuildWorkflowFake()
+				interrupted.startErr = errors.New("Coordinator start interrupted before acceptance")
+				initialService := newService(t, store, platform.AccessLevelWrite,
+					buildTestConfig(interrupted, &buildCatalogFake{revision: 7}))
+				writeCtx, err := initialService.Authenticate(context.Background(), "credential")
+				if err != nil {
+					t.Fatal(err)
+				}
+				queued, err := initialService.BuildSnapshot(writeCtx, buildCreateRequest())
+				if !errors.Is(err, websiteapi.ErrUnavailable) || queued.State != buildStateQueued {
+					t.Fatalf("interrupted initial start = %#v, %v", queued, err)
+				}
+				test.mutate(t, store)
+
+				recoveryWorkflow := newBuildWorkflowFake()
+				recoveryConfig := websiteConfig()
+				recoveryConfig.BuildWorkflow = recoveryWorkflow
+				recoveryConfig.BuildOperationID = buildOperationID
+				recoveryConfig.BuildContractVersion = 2
+				recoveryService := newService(t, store, platform.AccessLevelDenied, recoveryConfig)
+				if err := recoveryService.RecoverQueuedBuilds(context.Background()); err != nil {
+					t.Fatalf("RecoverQueuedBuilds(): %v", err)
+				}
+				if len(recoveryWorkflow.startCalls) != 0 {
+					t.Fatalf("stale build started Coordinator work: %+v", recoveryWorkflow.startCalls)
+				}
+				record, payload := buildRecordForJob(t, store, queued.ID)
+				if string(payload["state"]) != `"failed"` || string(payload["error_code"]) != `"`+test.errorCode+`"` ||
+					buildIndex(t, record)["state"] != buildStateFailed {
+					t.Fatalf("stale build was not durably failed: payload=%v index=%v", payload, buildIndex(t, record))
+				}
+			})
+		}
+	})
+
+	t.Run("WEB-039", func(t *testing.T) {
+		store := newMemoryStore()
+		buildReadySnapshot(t, store)
+		interrupted := newBuildWorkflowFake()
+		interrupted.startErr = errors.New("Coordinator start interrupted before acceptance")
+		initialService := newService(t, store, platform.AccessLevelWrite,
+			buildTestConfig(interrupted, &buildCatalogFake{revision: 7}))
+		writeCtx, err := initialService.Authenticate(context.Background(), "credential")
+		if err != nil {
+			t.Fatal(err)
+		}
+		queued, err := initialService.BuildSnapshot(writeCtx, buildCreateRequest())
+		if !errors.Is(err, websiteapi.ErrUnavailable) || queued.State != buildStateQueued {
+			t.Fatalf("interrupted initial start = %#v, %v", queued, err)
+		}
+
+		recoveryWorkflow := newUniqueBuildWorkflowFake()
+		recoveryWorkflow.startErr = errors.New("temporary Coordinator outage")
+		recoveryConfig := websiteConfig()
+		recoveryConfig.BuildWorkflow = recoveryWorkflow
+		recoveryConfig.BuildOperationID = buildOperationID
+		recoveryConfig.BuildContractVersion = 2
+		recoveryService := newService(t, store, platform.AccessLevelDenied, recoveryConfig)
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if err := recoveryService.RecoverQueuedBuilds(canceledCtx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled recovery = %v, want context.Canceled", err)
+		}
+		if len(recoveryWorkflow.startCalls) != 0 {
+			t.Fatalf("canceled recovery started Coordinator work: %+v", recoveryWorkflow.startCalls)
+		}
+
+		if err := recoveryService.RecoverQueuedBuilds(context.Background()); !errors.Is(err, websiteapi.ErrUnavailable) {
+			t.Fatalf("recovery during Coordinator outage = %v, want unavailable", err)
+		}
+		if len(recoveryWorkflow.startCalls) != 1 {
+			t.Fatalf("Coordinator outage attempts = %d, want one attempt without hidden retry", len(recoveryWorkflow.startCalls))
+		}
+		record, _ := buildRecordForJob(t, store, queued.ID)
+		if buildIndex(t, record)["state"] != buildStateQueued {
+			t.Fatalf("Coordinator outage lost queued state: %v", buildIndex(t, record)["state"])
+		}
+
+		recoveryWorkflow.startErr = nil
+		if err := recoveryService.RecoverQueuedBuilds(context.Background()); err != nil {
+			t.Fatalf("recovery after Coordinator returns: %v", err)
+		}
+		if len(recoveryWorkflow.startCalls) != 2 ||
+			recoveryWorkflow.startCalls[0].IdempotencyKey != recoveryWorkflow.startCalls[1].IdempotencyKey ||
+			string(recoveryWorkflow.startCalls[0].Payload) != string(recoveryWorkflow.startCalls[1].Payload) {
+			t.Fatalf("retry changed workflow key or immutable payload: %+v", recoveryWorkflow.startCalls)
+		}
+		record, _ = buildRecordForJob(t, store, queued.ID)
+		if buildIndex(t, record)["state"] != buildStateResolving {
+			t.Fatalf("recovered state = %v, want resolving", buildIndex(t, record)["state"])
+		}
+	})
 }
 
 func TestWebsiteBuildWorkflowRejectsInvalidAndStaleChildResults(t *testing.T) {
@@ -694,7 +1087,7 @@ func TestWebsiteBuildWorkflowRejectsInvalidAndStaleChildResults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelope(job.InputDigest)}
+			workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelope(job.ID, job.InputDigest)}
 			advancing, err := service.GetBuild(ctx, job.ID)
 			if err != nil || advancing.State != buildStatePrerender || advancing.ArtifactManifestFileID != "" {
 				t.Fatalf("prerender advancement = %#v, %v", advancing, err)
@@ -736,7 +1129,7 @@ func TestWebsiteBuildWorkflowReadyOnlyAfterValidChildResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelope(job.InputDigest)}
+	workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelope(job.ID, job.InputDigest)}
 	prerendering, err := service.GetBuild(ctx, job.ID)
 	if err != nil || prerendering.State != buildStatePrerender || prerendering.ArtifactManifestFileID != "" {
 		t.Fatalf("root reconciliation = %#v, %v", prerendering, err)
@@ -791,7 +1184,7 @@ func TestWebsiteBuildWorkflowResolvesPrerenderEmissionKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	emissionKey := "prerender:" + job.ID
-	workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelopeByEmission(job.InputDigest, emissionKey)}
+	workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelopeByEmission(job.ID, job.InputDigest, emissionKey)}
 	workflow.taskResult = buildValidTaskResult(job.InputDigest)
 
 	prerendering, err := service.GetBuild(ctx, job.ID)
@@ -833,7 +1226,7 @@ func TestWebsiteBuildWorkflowFailsWhenPrerenderEmissionCannotBeResolved(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	workflow.workflow = platform.Workflow{State: "succeeded", Result: buildRootEnvelopeByEmission(job.InputDigest, "prerender:"+job.ID)}
+	workflow.workflow = platform.Workflow{State: "succeeded", Result: buildRootEnvelopeByEmission(job.ID, job.InputDigest, "prerender:"+job.ID)}
 
 	failed, err := service.GetBuild(ctx, job.ID)
 	if err != nil {

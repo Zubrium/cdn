@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"strings"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
+	wire "github.com/Zubrium/cdn/pkg/contracts/prerender"
+	"github.com/Zubrium/cdn/pkg/render"
 )
 
 // ArtifactWriter is the Core-only storage capability used by the renderer.
@@ -24,6 +24,7 @@ type DockerWorker struct {
 	sandbox *DockerSandbox
 	limits  Limits
 	files   ArtifactWriter
+	inputs  contracts.CoreFileReader
 }
 
 // Config is trusted startup configuration; no field is task-controlled.
@@ -31,17 +32,18 @@ type Config struct {
 	Sandbox DockerSandboxConfig
 	Limits  Limits
 	Files   ArtifactWriter
+	Inputs  contracts.CoreFileReader
 }
 
 func NewDockerWorker(ctx context.Context, config Config) (*DockerWorker, error) {
-	if !validInterface(config.Files) || config.Limits.Validate() != nil {
+	if !validInterface(config.Files) || !validInterface(config.Inputs) || config.Limits.Validate() != nil {
 		return nil, ErrRenderUnavailable
 	}
 	sandbox, err := NewDockerSandbox(ctx, config.Sandbox)
 	if err != nil {
 		return nil, err
 	}
-	return &DockerWorker{sandbox: sandbox, limits: config.Limits, files: config.Files}, nil
+	return &DockerWorker{sandbox: sandbox, limits: config.Limits, files: config.Files, inputs: config.Inputs}, nil
 }
 
 func (w *DockerWorker) Isolated() bool { return w != nil && w.sandbox.Isolated() }
@@ -60,67 +62,47 @@ func (w *DockerWorker) Render(ctx context.Context, request Request) (Result, err
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	if err := ValidatePlan(request, w.limits); err != nil {
+	inputs, err := LoadPlanInputs(ctx, request, w.limits, w.inputs)
+	if err != nil {
 		return Result{}, err
 	}
-	var plan prerendercontract.Plan
+	var plan wire.Plan
 	if err := json.Unmarshal(request.Plan, &plan); err != nil {
 		return Result{}, ErrInvalidPlan
 	}
-	state := w.sandbox.SandboxState()
-	marker := strings.ReplaceAll(plan.Input.Locale+":"+plan.Input.SnapshotDigest[:12], "\"", "")
-	rendered, err := w.sandbox.Render(ctx, []byte(plan.Page.BodyHTML), marker)
+	input, view, err := prepareRender(plan, inputs, w.sandbox.config)
 	if err != nil {
 		return Result{}, err
 	}
-	proof := prerendercontract.RenderProof{
-		Backend: state.Backend, Image: state.Image, SeccompMode: state.SeccompMode,
-		CapEff: state.CapEff, NoNewPrivs: state.NoNewPrivs, ReadOnlyRootFS: state.ReadOnlyRootFS,
-		NetworkDenied: state.NetworkDenied, CPUQuota: state.CPUQuota,
-		MemoryLimitBytes: state.MemoryLimitBytes, PIDsLimit: state.PIDsLimit,
-		BrowserVersion: state.BrowserVersion, Locale: plan.Input.Locale, DOMMarker: marker,
+	if len(input.Files)+2 > w.limits.MaxArtifacts {
+		return Result{}, invalidResultAt("input_artifact_count")
 	}
-	artifacts, err := prerendercontract.BuildArtifactSet(plan, rendered, proof)
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return Result{}, ErrInvalidPlan
+	}
+	output, err := w.sandbox.execute(ctx, "render", payload, input.Files)
 	if err != nil {
 		return Result{}, err
 	}
-	document := artifacts.Manifest.Artifacts[0]
-	documentID, err := w.files.WriteArtifact(ctx,
-		request.TaskID+"/index.html", document.Path, document.MediaType, document.Size, document.SHA256,
-		bytes.NewReader(artifacts.Document))
-	if err != nil {
-		return Result{}, err
+	if len(output.Fragments) != len(view.Placements) {
+		return Result{}, invalidResultAt("fragment_count")
 	}
-	artifacts.Manifest.Artifacts[0].FileID = documentID
-	encoded, err := json.Marshal(artifacts.Manifest)
-	if err != nil {
-		return Result{}, err
+	for i, html := range output.Fragments {
+		view.Placements[i].HTML, err = render.NewReadyHTML([]byte(html))
+		if err != nil {
+			return Result{}, invalidResultAt("fragment_validation")
+		}
 	}
-	manifestChecksum := prerendercontract.HexDigest(encoded)
-	manifestID, err := w.files.WriteArtifact(ctx,
-		request.TaskID+"/manifest.json", "manifest.json", prerendercontract.ArtifactMediaType,
-		int64(len(encoded)), manifestChecksum, bytes.NewReader(encoded))
-	if err != nil {
-		return Result{}, err
+	document, err := render.RenderPage(view)
+	if err != nil || int64(len(document)) > w.sandbox.config.MaxDocumentBytes {
+		return Result{}, invalidResultAt("document_render")
 	}
-	result := Result{
-		Format: prerendercontract.BuildResultFormat, InputDigest: request.InputDigest,
-		Manifest: Artifact{
-			FileID: manifestID, Checksum: manifestChecksum,
-			ContentType: prerendercontract.ArtifactMediaType, Size: int64(len(encoded)),
-		},
-		Artifacts: []Artifact{{
-			FileID: documentID, Checksum: document.SHA256,
-			ContentType: document.MediaType, Size: document.Size,
-		}},
-	}
-	if err := ValidateResult(w.limits, request.InputDigest, result); err != nil {
-		return Result{}, err
-	}
-	return result, nil
+	files := append(input.Files, renderFile{path: "index.html", MediaType: wire.HTMLMediaType, body: document})
+	return w.persistArtifact(ctx, request, plan.Input.Locale, output.State, files)
 }
 
-// WorkerHandler exposes only the statically registered render-page/v1 identity.
+// WorkerHandler exposes only the statically registered render-page/v3 identity.
 // Task.ID and the Core-issued idempotency key are authoritative; client fields
 // cannot select an artifact, operation, route, or storage location.
 func (w *DockerWorker) WorkerHandler(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
@@ -149,7 +131,7 @@ func (w *DockerWorker) WorkerHandler(ctx context.Context, task contracts.Operati
 	}
 	encoded, err := json.Marshal(result)
 	if err != nil || len(encoded) > 1<<20 {
-		return contracts.OperationOutcome{}, ErrInvalidResult
+		return contracts.OperationOutcome{}, invalidResultAt("worker_result_encoding")
 	}
 	return contracts.OperationOutcome{Result: encoded}, nil
 }

@@ -1,6 +1,8 @@
 // Types mirror the authoritative Go API contract. Timestamps are RFC 3339
 // strings in UTC, IDs are UUID strings and nullable fields may be null.
 
+import type { FeatureTokenDefinition, StructuredDesignSystem } from "@/domains/design-system/types";
+
 export type JsonValue =
   | string
   | number
@@ -100,6 +102,7 @@ export interface WebsiteSnapshot {
 export interface WebsiteSnapshotPayload {
   config: SiteConfig;
   metadata: SiteMetadata;
+  designSystem?: StructuredDesignSystem;
 }
 
 export interface WebsiteSnapshotPage {
@@ -165,6 +168,8 @@ export interface WebsitePageTemplatePage {
 export interface WebsiteBuild {
   id: string;
   snapshot_id: string;
+  route_id: string;
+  route_revision: number;
   locale: string;
   locale_catalog_revision: number;
   input_digest: string;
@@ -225,7 +230,13 @@ export interface RouterCoreFileRouteTarget {
 
 export interface RouterStaticSiteArtifactRouteTarget {
   kind: "static-site-artifact";
-  file_id: string;
+  default_locale: string;
+  locale_targets: RouterLocaleArtifactTarget[];
+}
+
+export interface RouterLocaleArtifactTarget {
+  locale: string;
+  artifact_manifest_file_id: string;
 }
 
 export type RouterRouteTargetFile = RouterCoreFileRouteTarget | RouterStaticSiteArtifactRouteTarget;
@@ -241,7 +252,6 @@ export type RouterRouteMatch = "exact" | "prefix";
 
 export interface RouterRoute {
   id: string;
-  host: string;
   path: string;
   match: RouterRouteMatch;
   target: RouterRouteTarget;
@@ -254,6 +264,23 @@ export interface RouterRoute {
 export interface RouterRoutePage {
   items: RouterRoute[];
   next_cursor?: string;
+}
+
+export interface RouterRouteCleanupPreview {
+  token: string;
+  route_count: number;
+  idempotency_receipt_count: number;
+  max_atomic_records: number;
+  can_clear: boolean;
+}
+
+export interface RouterRouteCleanupResult {
+  route_count: number;
+  idempotency_receipt_count: number;
+  remaining_route_count: number;
+  remaining_idempotency_receipt_count: number;
+  next_token: string;
+  complete: boolean;
 }
 
 export interface RouterPublicOperation {
@@ -357,12 +384,22 @@ export interface AccessGroup {
   level: GroupLevel;
 }
 
-export interface MediaRenditionContext {
-  snapshotId: string;
-  placementId: string;
-  schemaKind: "arguments" | "dataInputs";
-  fieldPath: string;
-}
+export type MediaSchemaKind = "arguments" | "dataInputs";
+
+type MediaRenditionTarget =
+  | { snapshotId: string; placementId: string; featureKey?: never; featureVersion?: never }
+  | { featureKey: string; featureVersion: string; snapshotId?: never; placementId?: never };
+
+export type MediaRenditionScope = MediaRenditionTarget & { schemaKind: MediaSchemaKind };
+export type MediaRenditionContext = MediaRenditionScope & { fieldPath: string };
+export type CreateMediaDerivativeInput = {
+  schema_kind: MediaSchemaKind;
+  field_path: string;
+  source_file_id: string;
+} & (
+  | { snapshot_id: string; placement_id: string; feature_key?: never; feature_version?: never }
+  | { feature_key: string; feature_version: string; snapshot_id?: never; placement_id?: never }
+);
 
 export interface FileLimits { maxBytes: number; partBytes: number; maxUploadParts: number }
 export interface FileUploadPart { number: number; size: number; sha256: string }
@@ -408,6 +445,7 @@ export interface MediaListParams {
 export type MediaSort = "new" | "old" | "name" | "size_desc" | "size_asc";
 
 export interface FeatureManifest {
+  designTokens?: FeatureTokenDefinition[];
   formatVersion: 2;
   key: string;
   name: string;
@@ -508,9 +546,8 @@ export interface FeatureBuild {
 }
 
 export interface FeatureArgumentRouteBinding {
-  mode: "path" | "absolute";
+  mode: "path";
   path: string;
-  host?: string;
   routeId?: string;
   formId?: string;
   schemaVersion?: number;
@@ -659,10 +696,24 @@ export interface ModelContentRecordInput {
 }
 
 export interface ModelContentSelection {
+  pageId?: string;
   placementId: string;
   inputKey: string;
   mode: "all" | "ids";
   recordIds: string[];
+}
+
+export interface ModelContentPageSelections {
+  pageId: string;
+  pageSnapshotId: string;
+  locale: string;
+  pageRevision: number;
+  pageDigest: string;
+  revision: number;
+  selectionRevision: number;
+  selections: ModelContentSelection[];
+  placements: ModelContentPlacement[];
+  orphanedSelections: ModelContentSelection[];
 }
 
 export interface ModelContentWorkspace {
@@ -722,7 +773,6 @@ export interface SiteMetadataOverride {
 }
 
 export interface SiteMetadata {
- canonicalDomain?: string;
  language?: string;
  noIndex?: boolean;
   formatVersion: 1;

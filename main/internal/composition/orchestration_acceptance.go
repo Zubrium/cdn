@@ -40,12 +40,12 @@ func (fixture OrchestrationAcceptance) Publication(ctx context.Context, store co
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	keys := append(orchestrationEngineKeys(true, false), contracts.FileReadOperation().Key, contracts.FileCreateVerifiedOperation().Key)
+	keys := append(orchestrationEngineKeys(true, false, false), contracts.FileReadOperation().Key, contracts.FileCreateVerifiedOperation().Key)
 	fileBus, err := bus.NewAllowlisted(bus.ConcurrencyLimits{MaxInFlight: 32}, keys...)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if err := fixture.engines().register(fileBus, true, false); err != nil {
+	if err := fixture.engines().register(fileBus, true, false, false); err != nil {
 		return nil, nil, nil, err
 	}
 	files := coreSessionFileAdapter{files: fixture.Files, session: fixture.Session}
@@ -96,11 +96,11 @@ func (fixture OrchestrationAcceptance) Retirement(store contracts.RecordDataStor
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	engineBus, err := bus.NewAllowlisted(bus.ConcurrencyLimits{MaxInFlight: 32}, orchestrationEngineKeys(false, true)...)
+	engineBus, err := bus.NewAllowlisted(bus.ConcurrencyLimits{MaxInFlight: 32}, orchestrationEngineKeys(false, true, false)...)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if err := fixture.engines().register(engineBus, false, true); err != nil {
+	if err := fixture.engines().register(engineBus, false, true, false); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	if err := engineBus.Seal(); err != nil {

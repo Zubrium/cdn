@@ -4,7 +4,6 @@ import { errorMessage } from "@/lib/errors";
 
 export interface FormRouteSuggestion {
   id: string;
-  host?: string;
   path: string;
   operationId?: string;
   operationCompiled?: boolean;
@@ -43,7 +42,6 @@ export interface FormPublicationStep {
 
 export interface FormPublicationInput {
   schema: FormSchema;
-  host: string;
   basePath: string;
   operations: RouterPublicOperation[];
   existingRoutes?: RouterRoute[];
@@ -127,7 +125,7 @@ function uploadConfig(input: FormPublicationInput): Record<string, unknown> {
 }
 
 function routeBase(route: RouterRoute): string {
-  return `${route.host}${route.path}`;
+  return route.path;
 }
 
 export function formPublicationSteps(input: FormPublicationInput): FormPublicationStep[] {
@@ -145,10 +143,10 @@ export function formPublicationSteps(input: FormPublicationInput): FormPublicati
   }
   return specs.map(({ operationId, path, config, blockedReason }) => {
     const operation = operationByID(input.operations, operationId);
-    const existing = input.existingRoutes?.find((route) =>
-      routeBase(route) === `${input.host}${path}` && route.target.kind === "registered-operation" &&
-      route.target.operation_id === operationId,
-    );
+    const pathRoute = input.existingRoutes?.find((route) => routeBase(route) === path);
+    const existing = pathRoute?.target.kind === "registered-operation" && pathRoute.target.operation_id === operationId
+      ? pathRoute
+      : undefined;
     const decision = input.decisions?.[operationId];
     if (blockedReason) {
       return {
@@ -158,6 +156,15 @@ export function formPublicationSteps(input: FormPublicationInput): FormPublicati
         existing,
         reason: blockedReason,
         target: { kind: "registered-operation", operation_id: operationId, operation_config: {} },
+      };
+    }
+    if (pathRoute && !existing) {
+      return {
+        operationId,
+        path,
+        action: "skip",
+        reason: `Путь уже занят другим маршрутом (${pathRoute.target.kind}). Удалите его или выберите другой путь.`,
+        target: { kind: "registered-operation", operation_id: operationId, operation_config: config },
       };
     }
     if (existing && decision !== "update") {
@@ -202,12 +209,6 @@ export function staleFormBindingWarning(
   return null;
 }
 
-const routeHostPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/u;
-
-export function validRouterHost(host: string): boolean {
-  return host.length > 0 && host.length <= 253 && routeHostPattern.test(host);
-}
-
 export function formPublicationWarnings(steps: FormPublicationStep[], currentVersion: number): string[] {
   return steps.flatMap((step) => {
     if (!step.existing) return [];
@@ -224,6 +225,9 @@ export function formPublicationWarnings(steps: FormPublicationStep[], currentVer
 export function formSaveErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 409) {
     return "Ключ формы уже используется другой формой. Выберите уникальный ключ.";
+  }
+  if (error instanceof ApiError && error.status === 400 && error.code === "invalid_request") {
+    return "Проверьте ключ формы, идентификаторы полей и ограничения. Шаблон должен быть допустимым Go RE2 длиной до 256 символов.";
   }
   return errorMessage(error);
 }
@@ -243,7 +247,6 @@ export function routeSuggestions(
       if (target.kind !== "registered-operation") {
         return {
           id: route.id,
-          host: route.host,
           path: route.path,
         } satisfies FormRouteSuggestion;
       }
@@ -255,7 +258,6 @@ export function routeSuggestions(
         : undefined;
       return {
         id: route.id,
-        host: route.host,
         path: route.path,
         operationId: target.operation_id,
         operationCompiled: compiled.has(target.operation_id),
@@ -263,7 +265,7 @@ export function routeSuggestions(
         schemaVersion,
       } satisfies FormRouteSuggestion;
     })
-    .sort((left, right) => `${left.host ?? ""}${left.path}`.localeCompare(`${right.host ?? ""}${right.path}`));
+    .sort((left, right) => left.path.localeCompare(right.path));
 }
 
 export function submissionFilterKey(filter: FormSubmissionFilter): string {

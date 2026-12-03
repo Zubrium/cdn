@@ -25,6 +25,7 @@ var (
 	ErrConflict      = contracts.ErrPublicConflict
 	ErrInvalid       = contracts.ErrPublicInvalid
 	ErrUnavailable   = contracts.ErrPublicUnavailable
+	ErrTooLarge      = contracts.ErrPublicTooLarge
 	validIdempotency = regexp.MustCompile(`^[A-Za-z0-9._:-]{16,128}$`)
 )
 
@@ -55,7 +56,6 @@ type Config struct {
 }
 
 type CreateRouteInput struct {
-	Host           string
 	Path           string
 	Match          string
 	Target         model.Target
@@ -69,11 +69,13 @@ type ReplaceTargetInput struct {
 }
 
 // ReplaceLocaleTargetInput activates exactly one configured (route, locale)
-// slot. ExpectedRevision is that locale slot's independent CAS revision.
+// slot. ExpectedRouteRevision pins route identity/configuration; ExpectedRevision
+// is that locale slot's independent CAS revision.
 type ReplaceLocaleTargetInput struct {
 	RouteID                string
 	Locale                 string
 	ArtifactManifestFileID string
+	ExpectedRouteRevision  int64
 	ExpectedRevision       int64
 	IdempotencyKey         string
 }
@@ -128,7 +130,7 @@ func (service *Service) AuthenticateSession(ctx context.Context, token string) (
 	return context.WithValue(ctx, sessionKey{}, contracts.AuthorizationSubject{SessionToken: token}), nil
 }
 
-func (service *Service) ListRoutes(ctx context.Context, host, cursor string, limit int) ([]model.Route, string, error) {
+func (service *Service) ListRoutes(ctx context.Context, cursor string, limit int) ([]model.Route, string, error) {
 	if err := service.authorize(ctx, contracts.AccessLevelRead); err != nil {
 		return nil, "", err
 	}
@@ -141,14 +143,7 @@ func (service *Service) ListRoutes(ctx context.Context, host, cursor string, lim
 	if limit < 1 || limit > service.config.MaxPageSize {
 		return nil, "", ErrInvalid
 	}
-	if host != "" {
-		normalized, err := model.NormalizeHost(host)
-		if err != nil {
-			return nil, "", ErrInvalid
-		}
-		host = normalized
-	}
-	items, next, err := service.repository.List(ctx, host, cursor, limit)
+	items, next, err := service.repository.List(ctx, cursor, limit)
 	if err != nil {
 		return nil, "", mapRepositoryError(err)
 	}
@@ -176,10 +171,6 @@ func (service *Service) CreateRoute(ctx context.Context, input CreateRouteInput)
 	if !validIdempotency.MatchString(input.IdempotencyKey) {
 		return model.Route{}, ErrInvalid
 	}
-	host, err := model.NormalizeHost(input.Host)
-	if err != nil {
-		return model.Route{}, ErrInvalid
-	}
 	path, err := model.NormalizePath(input.Path)
 	if err != nil {
 		return model.Route{}, ErrInvalid
@@ -187,7 +178,7 @@ func (service *Service) CreateRoute(ctx context.Context, input CreateRouteInput)
 	if err := service.validator.ValidateRouteTarget(ctx, input.Target, input.Match); err != nil {
 		return model.Route{}, mapTargetError(err)
 	}
-	route, err := model.NewRoute(uuid.NewString(), host, path, input.Match, input.Target, service.now())
+	route, err := model.NewRoute(uuid.NewString(), path, input.Match, input.Target, service.now())
 	if err != nil {
 		return model.Route{}, ErrInvalid
 	}
@@ -237,7 +228,8 @@ func (service *Service) ReplaceLocaleTarget(ctx context.Context, input ReplaceLo
 	}
 	locale, err := model.CanonicalLocale(input.Locale)
 	if err != nil || locale != input.Locale || !validUUID(input.RouteID) ||
-		!validUUID(input.ArtifactManifestFileID) || input.ExpectedRevision < 1 || !validIdempotency.MatchString(input.IdempotencyKey) {
+		!validUUID(input.ArtifactManifestFileID) || input.ExpectedRouteRevision < 1 || input.ExpectedRevision < 1 ||
+		!validIdempotency.MatchString(input.IdempotencyKey) {
 		return model.Route{}, ErrInvalid
 	}
 	current, err := service.repository.GetByID(ctx, input.RouteID)
@@ -261,7 +253,7 @@ func (service *Service) ReplaceLocaleTarget(ctx context.Context, input ReplaceLo
 	}
 	route, err := service.repository.ReplaceLocaleTarget(ctx, input.RouteID, repository.LocaleTargetUpdate{
 		Locale: locale, ArtifactManifestFileID: input.ArtifactManifestFileID,
-		ExpectedRevision: input.ExpectedRevision, IdempotencyKey: input.IdempotencyKey,
+		ExpectedRouteRevision: input.ExpectedRouteRevision, ExpectedRevision: input.ExpectedRevision, IdempotencyKey: input.IdempotencyKey,
 	}, service.now())
 	if err != nil {
 		return model.Route{}, mapRepositoryError(err)
@@ -284,22 +276,53 @@ func (service *Service) DeleteRoute(ctx context.Context, input DeleteRouteInput)
 	return mapRepositoryError(service.repository.Delete(ctx, input.RouteID, input.ExpectedRevision))
 }
 
+func (service *Service) PreviewRouteCleanup(ctx context.Context) (contracts.RouteCleanupPreview, error) {
+	if err := service.authorize(ctx, contracts.AccessLevelWrite); err != nil {
+		return contracts.RouteCleanupPreview{}, err
+	}
+	preview, err := service.repository.PreviewRouteCleanup(ctx)
+	if err != nil {
+		return contracts.RouteCleanupPreview{}, mapRepositoryError(err)
+	}
+	return contracts.RouteCleanupPreview{
+		Token: preview.Token, RouteCount: preview.RouteCount,
+		IdempotencyReceiptCount: preview.IdempotencyReceiptCount,
+		MaxAtomicRecords:        preview.MaxAtomicRecords,
+		CanClear:                preview.MaxAtomicRecords > 0 && preview.RouteCount+preview.IdempotencyReceiptCount > 0,
+	}, nil
+}
+
+func (service *Service) ClearRoutes(ctx context.Context, input contracts.RouteCleanupRequest) (contracts.RouteCleanupResponse, error) {
+	if err := service.authorize(ctx, contracts.AccessLevelWrite); err != nil {
+		return contracts.RouteCleanupResponse{}, err
+	}
+	if !validCleanupToken(input.ExpectedInventory) || input.Confirmation != contracts.RouteCleanupConfirmationPhrase {
+		return contracts.RouteCleanupResponse{}, ErrInvalid
+	}
+	result, err := service.repository.ClearRouteData(ctx, input.ExpectedInventory)
+	if err != nil {
+		return contracts.RouteCleanupResponse{}, mapRepositoryError(err)
+	}
+	return contracts.RouteCleanupResponse{
+		RouteCount: result.RouteCount, IdempotencyReceiptCount: result.IdempotencyReceiptCount,
+		RemainingRouteCount:              result.RemainingRouteCount,
+		RemainingIdempotencyReceiptCount: result.RemainingIdempotencyReceipts,
+		NextToken:                        result.NextToken, Complete: result.Complete,
+	}, nil
+}
+
 // ResolveRoute returns the active mapping for an already selected static
 // system. Public resolution deliberately has no end-user credential input:
 // delivery is authorized by the route's configured Core identity instead.
-func (service *Service) ResolveRoute(ctx context.Context, host, escapedPath string) (model.Route, error) {
+func (service *Service) ResolveRoute(ctx context.Context, escapedPath string) (model.Route, error) {
 	if service == nil || ctx == nil {
 		return model.Route{}, ErrUnavailable
-	}
-	host, err := model.NormalizeRequestHost(host)
-	if err != nil {
-		return model.Route{}, ErrNotFound
 	}
 	path, err := model.NormalizePath(escapedPath)
 	if err != nil {
 		return model.Route{}, ErrNotFound
 	}
-	route, err := service.repository.FindMatch(ctx, host, path)
+	route, err := service.repository.FindMatch(ctx, path)
 	if err != nil {
 		return model.Route{}, mapRepositoryError(err)
 	}
@@ -361,11 +384,10 @@ func (service *Service) authorize(ctx context.Context, minimum contracts.AccessL
 
 func fingerprint(route model.Route) (string, error) {
 	value := struct {
-		Host   string       `json:"host"`
 		Path   string       `json:"path"`
 		Match  string       `json:"match"`
 		Target model.Target `json:"target"`
-	}{route.Host, route.Path, route.Match, route.Target}
+	}{route.Path, route.Match, route.Target}
 	data, err := json.Marshal(value)
 	if err != nil {
 		return "", err
@@ -400,6 +422,8 @@ func mapRepositoryError(err error) error {
 		return ErrConflict
 	case errors.Is(err, repository.ErrInvalid):
 		return ErrInvalid
+	case errors.Is(err, repository.ErrLimit):
+		return ErrTooLarge
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	case err == nil:
@@ -407,6 +431,18 @@ func mapRepositoryError(err error) error {
 	default:
 		return ErrUnavailable
 	}
+}
+
+func validCleanupToken(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, character := range value {
+		if !((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 func mapTargetError(err error) error {

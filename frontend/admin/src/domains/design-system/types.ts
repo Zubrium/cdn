@@ -8,14 +8,12 @@ export interface TokenGroup { id: string; name: string }
 export interface BaseToken { id: string; name: string; groupId: string; kind: TokenKind; value: TokenValue }
 export interface FeatureTokenDefinition { key: string; label: string; group: string; kind: TokenKind; default: TokenValue }
 export interface SnapshotFeatureToken { featureKey: string; featureName: string; definition: FeatureTokenDefinition }
-export interface LegacyFeatureTokenValue { featureKey: string; featureName: string; tokenKey: string; label: string; kind: TokenKind; version: string; value: TokenValue }
-export interface TokenBreakpoint { id: string; name: string; minWidthPx: number; baseValues: Record<string, TokenValue>; featureValues: Record<string, TokenValue>; legacyFeatureValues?: LegacyFeatureTokenValue[] }
+export interface TokenBreakpoint { id: string; name: string; minWidthPx: number; baseValues: Record<string, TokenValue>; featureValues: Record<string, TokenValue> }
 export interface StructuredDesignSystem {
   formatVersion: 2;
   groups: TokenGroup[];
   baseTokens: BaseToken[];
   featureValues: Record<string, TokenValue>;
-  legacyFeatureValues?: LegacyFeatureTokenValue[];
   breakpoints: TokenBreakpoint[];
   fonts: DesignFont[];
   brandLogoMediaId?: string;

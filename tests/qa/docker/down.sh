@@ -5,6 +5,16 @@ set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 compose_file="$script_dir/compose.yaml"
 tmp_root=${TMPDIR:-/tmp}
+docker_context=${DOCKER_CONTEXT:-}
+case "$docker_context" in
+	''|*[!a-zA-Z0-9._-]*) printf '%s\n' "down: set DOCKER_CONTEXT to the verified disposable Docker context" >&2; exit 1 ;;
+esac
+[ "$docker_context" != default ] || { printf '%s\n' "down: default Docker context is forbidden for destructive QA" >&2; exit 1; }
+export DOCKER_CONTEXT="$docker_context"
+
+docker_cmd() {
+	docker --context "$docker_context" "$@"
+}
 
 usage() {
 	printf '%s\n' "usage: $0 [RUN_ID]" >&2
@@ -38,6 +48,8 @@ run_id=$(normalize_run_id "$raw_run_id")
 [ -n "$run_id" ] || fail "RUN_ID has no usable characters"
 project_name="website-qa-$run_id"
 env_file="$tmp_root/website-qa-${run_id}.env"
+docker_config_dir="$tmp_root/website-qa-docker-config-$run_id"
+atlas_wrapper="$tmp_root/website-qa-atlas-wrapper-$run_id.py"
 
 if [ -L "$env_file" ]; then
 	fail "refusing a symlinked private env file: $env_file"
@@ -47,6 +59,16 @@ if [ -f "$env_file" ]; then
 	chmod 600 "$env_file" || fail "cannot restrict permissions on the private env file"
 	recorded_run_id=$(read_env_value WEBSITE_TEST_RUN_ID "$env_file")
 	[ "$recorded_run_id" = "$run_id" ] || fail "private env file belongs to another run"
+	recorded_context=$(read_env_value WEBSITE_QA_DOCKER_CONTEXT "$env_file")
+	[ "$recorded_context" = "$docker_context" ] || fail "DOCKER_CONTEXT does not match the disposable run"
+	recorded_docker_config=$(read_env_value DOCKER_CONFIG "$env_file")
+	[ "$recorded_docker_config" = "\"$docker_config_dir\"" ] || fail "private env file has an unexpected Docker config path"
+	recorded_atlas_wrapper=$(read_env_value TEST_ATLAS_BINARY "$env_file")
+	[ "$recorded_atlas_wrapper" = "\"$atlas_wrapper\"" ] || fail "private env file has an unexpected Atlas wrapper path"
+	[ -d "$docker_config_dir" ] && [ ! -L "$docker_config_dir" ] || fail "run-scoped Docker config is missing or unsafe"
+	[ -f "$docker_config_dir/config.json" ] && [ ! -L "$docker_config_dir/config.json" ] || fail "run-scoped Docker config file is missing or unsafe"
+	[ -x "$atlas_wrapper" ] && [ ! -L "$atlas_wrapper" ] || fail "run-scoped Atlas wrapper is missing or unsafe"
+	export DOCKER_CONFIG="$docker_config_dir"
 	set -- --env-file "$env_file"
 	using_private_env=1
 else
@@ -72,14 +94,47 @@ EOF
 	using_private_env=0
 fi
 
+docker_cmd context inspect "$docker_context" >/dev/null 2>&1 || fail "selected Docker context is unavailable"
+
 printf '%s\n' "==> removing disposable QA stack (run: $run_id)"
-docker compose "$@" -f "$compose_file" --project-name "$project_name" \
+docker_cmd compose "$@" -f "$compose_file" --project-name "$project_name" \
 	down --volumes --remove-orphans
 
 trap - EXIT HUP INT TERM
 if [ "$using_private_env" -eq 1 ]; then
+	python3 - "$docker_config_dir" "$atlas_wrapper" "$HOME/.docker" <<'PY' || fail "refusing to remove unexpected run-scoped Docker files"
+import pathlib
+import sys
+
+config_dir = pathlib.Path(sys.argv[1])
+wrapper = pathlib.Path(sys.argv[2])
+docker_home = pathlib.Path(sys.argv[3])
+if config_dir.is_symlink() or not config_dir.is_dir():
+    raise SystemExit("Docker config is not a real run-scoped directory")
+if wrapper.is_symlink() or not wrapper.is_file():
+    raise SystemExit("Atlas wrapper is not a regular run-scoped file")
+allowed = {"config.json"}
+for name in ("contexts", "cli-plugins"):
+    child = config_dir / name
+    if child.is_symlink():
+        if child.readlink() != docker_home / name:
+            raise SystemExit("unexpected Docker config symlink: " + str(child))
+        allowed.add(name)
+    elif child.exists():
+        raise SystemExit("unexpected Docker config entry: " + str(child))
+children = list(config_dir.iterdir())
+if {child.name for child in children} != allowed:
+    raise SystemExit("unexpected contents in run-scoped Docker config")
+config = config_dir / "config.json"
+if config.is_symlink() or not config.is_file():
+    raise SystemExit("Docker config.json is not a regular file")
+for child in children:
+    child.unlink()
+config_dir.rmdir()
+wrapper.unlink()
+PY
 	rm -f "$env_file"
-	printf '%s\n' "==> removed private env file for run $run_id"
+	printf '%s\n' "==> removed private env, Docker config and Atlas wrapper for run $run_id"
 else
 	rm -f "$placeholder_env"
 fi

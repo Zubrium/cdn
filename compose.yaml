@@ -1,5 +1,6 @@
 services:
   core-qa-postgres:
+    profiles: [core-qa]
     image: postgres:16-alpine
     restart: "no"
     environment:

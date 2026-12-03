@@ -49,11 +49,11 @@
       "action": "Проверить, что media задачи ждут lease, соседние классы работают в своих лимитах и суммарные соединения не превышают бюджет.",
       "expected_result": "Только media ожидает lease; чужие задачи не получают handler_unavailable; budget соединений соблюдён.",
       "expected_state": "Активные tasks восстанавливаются после release; публичный Core контракт не меняется.",
-      "test_file": "tests/go/main/internal/config/concurrency_budget_scenario_test.go",
-      "test_symbol": "TestConcurrencyClassPoolScenario/CONC-008",
-      "coverage_status": "blocked",
-      "execution_status": "blocked",
-      "blocker": "Изолированные worker pools не активированы в production: Core Coordination ещё не выполняет class-scoped Claim для Media/Prerender/Publication; static pool config и SQL regression не заменяют живую проверку."
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableIsolatedWorkerPoolsRunIndependently/CONC-008",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CONC-010",

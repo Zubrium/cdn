@@ -60,6 +60,24 @@ func TestProjectionRootEmitsExactWebsiteChild(t *testing.T) {
 	}
 }
 
+func TestProjectionRootEmitsPageIDScopedWebsiteChild(t *testing.T) {
+	handler, err := NewProjectionStartHandler(Config{MaxAttempts: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := contracts.ContentProjectionWorkflowPayload{PageID: "22222222-2222-4222-8222-222222222222", Locale: "en-US"}
+	outcome, err := handler.WorkerHandler(context.Background(), workflowTask(request))
+	if err != nil {
+		t.Fatal(err)
+	}
+	emission := contracts.ContentPageProjectionEmissionKey(request.PageID, request.Locale)
+	assertSingleChild(t, outcome, contracts.WebsiteProjectionOperationID, contracts.ContentBridgeChildVersion, emission, contracts.ContentProjectionRequest(request))
+	result, err := contracts.DecodePayload[contracts.ContentBridgeRootResult](outcome.Result)
+	if err != nil || result.EmissionKey != emission {
+		t.Fatalf("page projection root result = %+v, %v", result, err)
+	}
+}
+
 func findChild(t *testing.T, outcome contracts.OperationOutcome, operationID string) contracts.OperationTaskChild {
 	t.Helper()
 	for _, child := range outcome.Children {

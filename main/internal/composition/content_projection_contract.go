@@ -38,6 +38,9 @@ func decodeContentProjection(projection contracts.ContentProjection) contentapi.
 }
 
 func encodeContentPlacements(source []contentapi.Placement) []contracts.ContentPlacement {
+	if source == nil {
+		return nil
+	}
 	result := make([]contracts.ContentPlacement, 0, len(source))
 	for _, placement := range source {
 		result = append(result, contracts.ContentPlacement{
@@ -50,6 +53,9 @@ func encodeContentPlacements(source []contentapi.Placement) []contracts.ContentP
 }
 
 func decodeContentPlacements(source []contracts.ContentPlacement) []contentapi.Placement {
+	if source == nil {
+		return nil
+	}
 	result := make([]contentapi.Placement, 0, len(source))
 	for _, placement := range source {
 		result = append(result, contentapi.Placement{

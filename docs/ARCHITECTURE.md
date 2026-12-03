@@ -71,33 +71,53 @@ Router слушает один настроенный публичный адр�
 Retirement переводит страницу в `retired` после успешного удаления всех
 зарегистрированных маршрутов.
 
-Production prerender строит HTML из конфигурации snapshot. Подключение
-закреплённых feature builds, Content values, media derivatives и browser
-hydration к этому потоку остаётся открытым. Поддержка `schema_kind: arguments |
-dataInputs` действует на входе в подготовку media.
+Production prerender получает `render-plan/v5` с закреплёнными snapshot,
+locale, Content revision, путём Router и файлами Core. Website хранит байты
+плана в версии 2 записи сборки. Coordinator запускает `build-page/v2`, который
+передаёт задачу `render-page/v3`. Worker читает файлы через scoped Core bus,
+запускает Chromium с sandbox и пишет проверенные immutable files. Manifest
+записывается после всех файлов. Router меняет цель отдельным CAS для пары
+route и locale.
 
-## Оценка по имеющимся реестрам
+```mermaid
+flowchart LR
+    Plan[Website: route, locale, snapshot и Content pin] --> Queue[Core Coordinator]
+    Queue --> Worker[Prerender worker]
+    Files[(Core files)] -- checked streams --> Worker
+    Worker --> Chrome[Chromium без внешней сети]
+    Chrome -- ready markup --> Worker
+    Worker -- HTML, assets и manifest --> Files
+    Files --> Verify[Publication: проверка manifest]
+    Verify --> Router[Router CAS]
+    Router --> Browser[Browser: готовый HTML и hydrate]
+```
 
-В таблице — доля записей со статусом `pass` в указанном реестре, а не процент
-готовности всего модуля. Статус записи не означает, что сценарий повторно
-исполнен на текущем checkout; уровень и ограничения проверки нужно сверять с
-реестром и QA-отчётом. Для полной оценки нужны исполняемые сценарии на текущем
-коде и применимая изолированная приёмка.
+## Результаты приёмки
 
-| Часть | Доля `pass` в указанном реестре | Граница оценки |
-| --- | --- | --- |
-| Website | 29/29 — 100% | [Website](../tests/qa/website-scenarios.json) — зарегистрированные проверки. Browser lifecycle и реальные feature placements остаются в расширенной приёмке. |
-| Content | 4/5 — 80% | [Content](../tests/qa/content-scenarios.json): четыре contract-сценария и один заблокированный E2E; полная приёмка Content не подтверждена. |
-| Forms | 4/5 — 80% | [Forms](../tests/qa/forms-scenarios.json): четыре contract-сценария и один заблокированный E2E; это не оценка всех workflows Forms. |
-| Loader | 4/5 — 80% | [Loader](../tests/qa/loader-scenarios.json): четыре contract-сценария и один заблокированный E2E; это не оценка всех workflows Loader. |
-| Router cache | 5/6 — 83,3% | [Router cache](../tests/qa/cache-router-scenarios.json): ограниченный набор проверок cache, один E2E blocked; не оценка Router целиком. |
-| Core (owner-scoped результат задачи) | 1/1 — 100% | [Core](../tests/qa/core-scenarios.json): только `CORE-001`, owner-scoped доступ к результату task. Это не означает 100% готовности Core или Coordinator. |
-| Observability | 10/10 — 100% | [OBS](../tests/qa/obs-scenarios.json): результаты отдельного прогона с OpenObserve; повтор на текущей ревизии открыт. |
-| Core cache | 11/11 — 100% | [Core cache](../tests/qa/core-cache-scenarios.json): проверены зарегистрированные сценарии cache и concurrency. |
-| Workers | Не определена | Website integration подтвердил media и prerender в Docker/Linux. Общего набора приёмки всех workers нет. |
-| Admin и HTTP Presentation | Не определена | Имеются отдельные unit и browser-проверки, но полного согласованного набора для расчёта готовности нет. |
-| Композиция и полная система | Не определена | Требуются актуальные сквозные проверки всех profiles и интеграции; исторический E2E не подтверждает текущий checkout. |
+Таблица показывает долю текущих `pass` по acceptance ledger r118. `not_run` и
+`blocked` остаются в полном знаменателе и уменьшают готовность. Это не оценка
+statement coverage; статические проверки приведены отдельно в [QA-отчёте](QA_REPORT.md).
 
-Runner объединяет 84 сценария. Отдельные 16 записей Coordinator ledger пока
-не входят в эту сводку. Актуальные результаты выполнения и ограничения
-приведены в [QA-отчёте](QA_REPORT.md).
+| Acceptance группа | Pass / всего | Not run | Blocked | Готовность |
+| --- | ---: | ---: | ---: | ---: |
+| Website | 28/39 | 10 | 1 | 71,8% |
+| Coordinator | 10/31 | 21 | 0 | 32,3% |
+| Full-profile E2E | 0/13 | 13 | 0 | 0% |
+| Forms | 10/15 | 5 | 0 | 66,7% |
+| Observability | 8/10 | 0 | 2 | 80% |
+| Cache | 13/15 | 1 | 1 | 86,7% |
+| Concurrency | 11/12 | 1 | 0 | 91,7% |
+| Content | 4/5 | 1 | 0 | 80% |
+| Loader | 4/5 | 1 | 0 | 80% |
+| Core | 0/1 | 1 | 0 | 0% |
+| Design | 0/1 | 1 | 0 | 0% |
+| **Всего** | **90/144** | **50** | **4** | **62,50%** |
+
+Отдельный Router path-only знаменатель `ROUTER-PATH-001..006` составляет 2/6:
+две локальные проверки прошли, четыре связанные E2E-проверки остаются `not_run`.
+Эти четыре E2E ID уже входят в общую таблицу и повторно не прибавляются.
+
+Отдельно r118 static CI прошёл 92/92 gates: все 21 Go-модуль прошёл `test`,
+`vet`, `build`; Admin прошёл typecheck, lint и 303 tests / 64 files. `main`
+full-profile и Admin production bundle также проверялись отдельно. Ни один
+static pass не заменяет открытые browser/PostgreSQL/S3 сценарии.

@@ -5,6 +5,9 @@ info:
   description: >-
     Router settings are authenticated. Public delivery is matched only against
     explicitly configured routes and dispatches only registered operations;
+    route selection ignores Host and forwarded headers. Router does not emit
+    CORS headers. Admin allowed_origins is an exact request-Origin security
+    check for cookie sessions, not a CORS configuration or route selector.
     the default public response cache policy is no-store. Allowed public
     Cache-Control values, Vary rules, compression and cache warm-up are defined
     by SPEC-caching.md (spec/architecture/SPEC-caching.md). Router Presentation
@@ -40,7 +43,6 @@ paths:
       operationId: listRoutes
       x-required-group-level: { group: router_routes, level: 1 }
       parameters:
-        - { name: host, in: query, schema: { type: string, maxLength: 253 } }
         - { name: cursor, in: query, schema: { type: string, maxLength: 1024 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
       responses:
@@ -69,6 +71,30 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+  /api/admin/router/routes/clear-preview:
+    get:
+      operationId: previewRouterRouteCleanup
+      x-required-group-level: { group: router_routes, level: 2 }
+      responses:
+        '200': { description: Current route and receipt counts with a CAS inventory token., content: { application/json: { schema: { $ref: '#/components/schemas/RouteCleanupPreview' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/admin/router/routes/clear:
+    post:
+      operationId: clearRouterRoutes
+      x-required-group-level: { group: router_routes, level: 2 }
+      x-csrf-required-for-cookie-auth: true
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RouteCleanupRequest' } } }
+      responses:
+        '200': { description: One CAS-fenced batch removed part or all of the observed routes and receipts; repeat with next_token until complete., content: { application/json: { schema: { $ref: '#/components/schemas/RouteCleanupResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
   /api/admin/router/routes/{id}:
     get:
       operationId: getRoute
@@ -142,7 +168,7 @@ paths:
     x-public-route-match: all-paths-not-under-configured-admin-prefixes
     x-cache-default: no-store
     x-cache-control-allowlist: ['no-store', 'public, max-age=<uint>', 'public, max-age=<uint>, immutable']
-    x-cache-vary: { accept_language: conditional, accept_encoding: when-compressed, cookie: forbidden }
+    x-cache-vary: { accept_language: when-locale-varies, accept_encoding: when-encoding-varies, cookie: forbidden }
     x-prefix-match: complete-path-segment
     x-exact-route-precedence: exact-wins-then-longest-prefix
     x-max-normalized-path-segments: 31
@@ -323,7 +349,7 @@ components:
       additionalProperties: false
       required: [kind]
       allOf:
-        - if: { properties: { kind: { const: static-page-artifact } } }
+        - if: { properties: { kind: { const: static-site-artifact } } }
           then: { required: [default_locale, locale_targets], properties: { disposition: false } }
         - if: { properties: { kind: { const: core-file } } }
           then:
@@ -334,7 +360,7 @@ components:
       description: >-
         A core-file target serves exactly the configured file_id at an exact
         route path via GET/HEAD. It never accepts a visitor-selected ID or
-        resolves files through FileSets. Its optional disposition is stored on
+        resolves files through FileSets. Its required disposition is stored on
         the target, never taken from a visitor query. A static-site-artifact target binds
         one ready manifest per configured locale plus a default_locale included
         in that map. Router negotiates locale from its preference cookie,
@@ -579,7 +605,7 @@ components:
     CreateRoute:
       type: object
       additionalProperties: false
-      required: [host, path, match, target]
+      required: [path, match, target]
       allOf:
         - if:
             properties:
@@ -598,29 +624,54 @@ components:
             properties:
               match: { const: exact }
       properties:
-        host:
-          type: string
-          maxLength: 253
-          pattern: '^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.?$'
-          description: Canonical hostname without a port. Ports, userinfo, paths and wildcard names are rejected; values are lowercased and an optional trailing dot is removed before route matching.
         path: { type: string, maxLength: 2048 }
         match: { type: string, enum: [exact, prefix] }
         target: { $ref: '#/components/schemas/RouteTarget' }
     Route:
-      allOf:
-        - { $ref: '#/components/schemas/CreateRoute' }
-        - type: object
-          required: [id, state, revision, created_at, updated_at]
-          properties:
-            id: { type: string, format: uuid }
-            state: { type: string }
-            revision: { type: integer, minimum: 1 }
-            created_at: { type: string, format: date-time }
-            updated_at: { type: string, format: date-time }
+      type: object
+      additionalProperties: false
+      required: [id, path, match, target, state, revision, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        path: { type: string, maxLength: 2048 }
+        match: { type: string, enum: [exact, prefix] }
+        target: { $ref: '#/components/schemas/RouteTarget' }
+        state: { type: string, minLength: 1 }
+        revision: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     RoutePage:
       type: object
       required: [items]
       properties: { items: { type: array, items: { $ref: '#/components/schemas/Route' } }, next_cursor: { type: string } }
+    RouteCleanupPreview:
+      type: object
+      additionalProperties: false
+      required: [token, route_count, idempotency_receipt_count, max_atomic_records, can_clear]
+      properties:
+        token: { type: string, pattern: '^[0-9a-f]{64}$' }
+        route_count: { type: integer, minimum: 0 }
+        idempotency_receipt_count: { type: integer, minimum: 0 }
+        max_atomic_records: { type: integer, minimum: 0 }
+        can_clear: { type: boolean }
+    RouteCleanupRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_inventory, confirmation]
+      properties:
+        expected_inventory: { type: string, pattern: '^[0-9a-f]{64}$' }
+        confirmation: { const: 'CLEAR ALL ROUTER ROUTES' }
+    RouteCleanupResponse:
+      type: object
+      additionalProperties: false
+      required: [route_count, idempotency_receipt_count, remaining_route_count, remaining_idempotency_receipt_count, next_token, complete]
+      properties:
+        route_count: { type: integer, minimum: 0 }
+        idempotency_receipt_count: { type: integer, minimum: 0 }
+        remaining_route_count: { type: integer, minimum: 0 }
+        remaining_idempotency_receipt_count: { type: integer, minimum: 0 }
+        next_token: { type: string, pattern: '^[0-9a-f]{64}$' }
+        complete: { type: boolean }
     Error:
       type: object
       required: [error]

@@ -52,7 +52,10 @@ func (client *contentBridgeWorkflowClient) ResolveTaskID(ctx context.Context, wo
 
 // websiteProjectionWorker is the narrow Website-side adapter. It owns no
 // dispatcher and cannot select an operation, owner or class from its payload.
-type websiteProjectionWorker struct{ core *coreComponent }
+type websiteProjectionWorker struct {
+	core            *coreComponent
+	buildProjection bool
+}
 
 func (worker websiteProjectionWorker) WorkerHandler(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
 	request, err := contracts.DecodePayload[contracts.ContentProjectionRequest](task.Payload)
@@ -65,13 +68,34 @@ func (worker websiteProjectionWorker) WorkerHandler(ctx context.Context, task co
 	if worker.core == nil {
 		return contracts.OperationOutcome{}, errContentBridgeDependencyUnavailable
 	}
+	var expectedEmission string
+	if worker.buildProjection {
+		if request.PageID != "" {
+			return contracts.OperationOutcome{}, contentbridge.ErrInvalid
+		}
+		expectedEmission = contracts.ContentBuildProjectionEmissionKey(request.PageSnapshotID, request.Locale)
+	} else {
+		expectedEmission = contracts.ContentProjectionEmissionKey(request.PageSnapshotID, request.Locale)
+		if request.PageID != "" {
+			expectedEmission = contracts.ContentPageProjectionEmissionKey(request.PageID, request.Locale)
+		}
+	}
+	if task.EmissionKey != expectedEmission {
+		return contracts.OperationOutcome{}, contentbridge.ErrInvalid
+	}
 	website := worker.core.websiteHandle.Load()
 	if website == nil || website.projectionProvider == nil || website.serviceCtx == nil {
 		return contracts.OperationOutcome{}, errContentBridgeDependencyUnavailable
 	}
-	projection, err := website.projectionProvider.getContentProjectionsForLocaleAllowState(
-		website.serviceCtx, request.PageSnapshotID, request.Locale, request.AllowProvisioning)
-	if err != nil || !projection.VerifyScope(request.PageSnapshotID) || projection.Locale != request.Locale {
+	var projection contentapi.Projections
+	if request.PageID != "" {
+		projection, err = website.projectionProvider.GetContentProjectionsForPage(ctx, request.PageID, request.Locale)
+	} else {
+		projection, err = website.projectionProvider.getContentProjectionsForLocaleAllowState(
+			website.serviceCtx, request.PageSnapshotID, request.Locale, request.AllowProvisioning)
+	}
+	if err != nil || (request.PageID == "" && !projection.VerifyScope(request.PageSnapshotID)) ||
+		(request.PageID != "" && (projection.Page.PageID != request.PageID || !projection.VerifyScope(projection.Page.PageSnapshotID))) || projection.Locale != request.Locale {
 		return contracts.OperationOutcome{}, errContentBridgeDependencyUnavailable
 	}
 	response := contracts.ContentProjectionResponse{
@@ -119,7 +143,7 @@ func (worker contentBuildWorker) WorkerHandler(ctx context.Context, task contrac
 	}
 	// Workspace resolution needs the server-owned authenticated Content
 	// context; the task context carries only the Core workflow identity.
-	response, err := content.ResolveContentBuildProjectionFromProjections(content.serviceCtx, projection, request.Locale)
+	response, err := content.ResolveContentBuildProjectionFromProjections(content.serviceCtx, projection, request.Locale, request.ExpectedPublicationRevision)
 	if err != nil {
 		return contracts.OperationOutcome{}, err
 	}

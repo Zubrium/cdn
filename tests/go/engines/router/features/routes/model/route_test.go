@@ -8,35 +8,6 @@ import (
 	"time"
 )
 
-func TestNormalizeHostCanonicalizesAndRejectsAmbiguousHosts(t *testing.T) {
-	got, err := NormalizeHost("Store.Example.COM.")
-	if err != nil || got != "store.example.com" {
-		t.Fatalf("NormalizeHost() = %q, %v", got, err)
-	}
-	for _, value := range []string{"", " example.com", "*.example.com", "example.com:443", "user@example.com", "a..example.com", "example.com/path", "münich.example"} {
-		if got, err := NormalizeHost(value); err == nil {
-			t.Errorf("NormalizeHost(%q) = %q, want an error", value, got)
-		}
-	}
-}
-
-func TestNormalizeRequestHostValidatesPortAndCanonicalizesHost(t *testing.T) {
-	for input, want := range map[string]string{
-		"EXAMPLE.COM:443": "example.com",
-		"example.com.":    "example.com",
-	} {
-		got, err := NormalizeRequestHost(input)
-		if err != nil || got != want {
-			t.Errorf("NormalizeRequestHost(%q) = %q, %v; want %q", input, got, err, want)
-		}
-	}
-	for _, input := range []string{"example.com:0", "example.com:65536", "example.com:+80", "example.com:abc", "[::1]:80", "example.com:443:2"} {
-		if got, err := NormalizeRequestHost(input); err == nil {
-			t.Errorf("NormalizeRequestHost(%q) = %q, want an error", input, got)
-		}
-	}
-}
-
 func TestNormalizePathCanonicalizesSafeEscapesAndRejectsTraversal(t *testing.T) {
 	for input, want := range map[string]string{
 		"/assets/a%20b.pdf": "/assets/a%20b.pdf",
@@ -96,27 +67,27 @@ func TestPathSegmentLimitBoundsCoreSelectorValues(t *testing.T) {
 func TestNewRouteRequiresExactCoreFilePathAndExplicitOperationConfig(t *testing.T) {
 	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 	coreFile := Target{Kind: TargetCoreFile, FileID: "01938f7a-68af-7c10-a51d-78b6ca125301", Disposition: "inline"}
-	if _, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125302", "EXAMPLE.COM", "/download.pdf", MatchPrefix, coreFile, now); err == nil {
+	if _, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125302", "/download.pdf", MatchPrefix, coreFile, now); err == nil {
 		t.Fatal("core-file route accepted prefix matching")
 	}
-	if _, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125303", "example.com", "/forms", MatchPrefix,
+	if _, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125303", "/forms", MatchPrefix,
 		Target{Kind: TargetRegisteredOperation, OperationID: "public.form-session", OperationConfig: json.RawMessage(`{"enabled":true}`)}, now); err == nil {
 		t.Fatal("registered operation accepted prefix matching")
 	}
 	if err := (Target{Kind: TargetCoreFile, FileID: coreFile.FileID, Disposition: coreFile.Disposition, FallbackEnabled: true}).Validate(); err == nil {
 		t.Fatal("core-file target accepted artifact fallback configuration")
 	}
-	if _, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125302", "EXAMPLE.COM", "/download.pdf", MatchExact, Target{Kind: TargetRegisteredOperation, OperationID: "public.form-upload"}, now); err == nil {
+	if _, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125302", "/download.pdf", MatchExact, Target{Kind: TargetRegisteredOperation, OperationID: "public.form-upload"}, now); err == nil {
 		t.Fatal("registered operation accepted empty config")
 	}
-	route, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125302", "EXAMPLE.COM", "/download.pdf", MatchExact, coreFile, now)
+	route, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125302", "/download.pdf", MatchExact, coreFile, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if route.Host != "example.com" || route.Revision != 1 || route.State != StateActive || !route.CreatedAt.Equal(now) {
-		t.Fatalf("unexpected normalized route: %+v", route)
+	if route.Path != "/download.pdf" || route.Revision != 1 || route.State != StateActive || !route.CreatedAt.Equal(now) {
+		t.Fatalf("unexpected route: %+v", route)
 	}
-	operation, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125303", "example.com", "/upload", MatchExact,
+	operation, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125303", "/upload", MatchExact,
 		Target{Kind: TargetRegisteredOperation, OperationID: "public.form-upload", OperationConfig: json.RawMessage(`{"enabled":true}`)}, now)
 	if err != nil || operation.Target.OperationID != "public.form-upload" {
 		t.Fatalf("valid registered operation route rejected: route=%+v err=%v", operation, err)
@@ -128,7 +99,7 @@ func TestNewRouteRequiresExactCoreFilePathAndExplicitOperationConfig(t *testing.
 		t.Fatal(err)
 	}
 	artifactTarget.FallbackEnabled = true
-	artifact, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125304", "example.com", "/site", MatchPrefix, artifactTarget, now)
+	artifact, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125304", "/site", MatchPrefix, artifactTarget, now)
 	if err == nil || !errors.Is(err, ErrInvalidRoute) {
 		t.Fatalf("static artifact route accepted explicit fallback: route=%+v err=%v", artifact, err)
 	}
@@ -142,7 +113,7 @@ func TestNewRouteAssignsInitialRevisionToLocaleArtifactTargets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewStaticArtifactTarget(): %v", err)
 	}
-	route, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125304", "example.com", "/site", MatchPrefix, target, now)
+	route, err := NewRoute("01938f7a-68af-7c10-a51d-78b6ca125304", "/site", MatchPrefix, target, now)
 	if err != nil {
 		t.Fatalf("NewRoute(): %v", err)
 	}
@@ -150,7 +121,7 @@ func TestNewRouteAssignsInitialRevisionToLocaleArtifactTargets(t *testing.T) {
 		t.Fatalf("initial locale target revision = %d, want 1", got)
 	}
 }
-func TestCoreFileTargetDispositionIsOptionalAndStrictlyValidated(t *testing.T) {
+func TestCoreFileTargetDispositionIsRequiredAndStrictlyValidated(t *testing.T) {
 	for _, disposition := range []string{"inline", "attachment"} {
 		var target Target
 		raw := `{"kind":"core-file","file_id":"01938f7a-68af-7c10-a51d-78b6ca125301","disposition":"` + disposition + `"}`

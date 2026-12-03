@@ -17,7 +17,7 @@ func web019Manifest(dataInputs string) []byte {
 }
 
 func TestResolveMediaProfileUsesOnlyPinnedManifestDeclaration(t *testing.T) {
-	manifest := web019Manifest(`[{"key":"hero","kind":"record","fields":[{"path":"image","type":"media","profile":{"x-media":{"accept":"raster-image","renditions":[{"name":"card","width":640,"height":480,"fit":"cover"}]}}}]}]`)
+	manifest := web019Manifest(`[{"key":"hero","kind":"record","fields":[{"path":"/image","type":"media","profile":{"x-media":{"accept":"raster-image","renditions":[{"name":"card","width":640,"height":480,"fit":"cover"}]}}}]}]`)
 	profile, err := featureruntime.ResolveMediaProfile(manifest, map[string]struct{}{"assets/app.js": {}}, "dataInputs", "/hero/image")
 	if err != nil {
 		t.Fatalf("resolve pinned profile: %v", err)
@@ -32,9 +32,9 @@ func TestResolveMediaProfileUsesOnlyPinnedManifestDeclaration(t *testing.T) {
 
 func TestManifestValidationRejectsInvalidMediaDeclarations(t *testing.T) {
 	cases := map[string]string{
-		"x-media on non-media field": `[{"key":"hero","kind":"record","fields":[{"path":"image","type":"text","profile":{"x-media":{"accept":"file"}}}]}]`,
-		"unknown profile property":   `[{"key":"hero","kind":"record","fields":[{"path":"image","type":"media","profile":{"x-media":{"accept":"file","preset":"huge"}}}]}]`,
-		"processor override":         `[{"key":"hero","kind":"record","fields":[{"path":"image","type":"media","profile":{"x-media":{"accept":"file"},"processor":"custom"}}]}]`,
+		"x-media on non-media field": `[{"key":"hero","kind":"record","fields":[{"path":"/image","type":"text","profile":{"x-media":{"accept":"file"}}}]}]`,
+		"unknown profile property":   `[{"key":"hero","kind":"record","fields":[{"path":"/image","type":"media","profile":{"x-media":{"accept":"file","preset":"huge"}}}]}]`,
+		"processor override":         `[{"key":"hero","kind":"record","fields":[{"path":"/image","type":"media","profile":{"x-media":{"accept":"file"},"processor":"custom"}}]}]`,
 	}
 	for name, inputs := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -79,7 +79,7 @@ func TestManifestValidatesNestedArgumentMediaProfiles(t *testing.T) {
 }
 
 func TestMediaResolverSelectsExplicitSchemaArea(t *testing.T) {
-	manifest := []byte(`{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{"type":"object","properties":{"hero":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":{"accept":"file"}}}}}},"dataInputs":[{"key":"hero","kind":"record","fields":[{"path":"image","type":"media","profile":{"x-media":{"accept":"image"}}}]}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`)
+	manifest := []byte(`{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{"type":"object","properties":{"hero":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":{"accept":"file"}}}}}},"dataInputs":[{"key":"hero","kind":"record","fields":[{"path":"/image","type":"media","profile":{"x-media":{"accept":"image"}}}]}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`)
 	files := map[string]struct{}{"assets/app.js": {}}
 	for _, tc := range []struct{ kind, want string }{{"arguments", "file"}, {"dataInputs", "image"}} {
 		profile, err := featureruntime.ResolveMediaProfile(manifest, files, tc.kind, "/hero/image")

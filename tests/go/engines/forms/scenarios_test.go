@@ -30,4 +30,19 @@ func TestFormsScenario(t *testing.T) {
 	t.Run("FORMS-005", func(t *testing.T) {
 		t.Skip("FORMS-005 requires the disposable PostgreSQL/S3 and live Router environment declared in tests/qa/forms-scenarios.json")
 	})
+	t.Run("FORMS-006", func(t *testing.T) {
+		TestPublicFormSubmissionPinsSchemaKeyDuringConcurrentRename(t)
+	})
+	t.Run("FORMS-007", func(t *testing.T) {
+		TestPublicFormSessionV2PayloadUpcastsOnSubmit(t)
+	})
+	t.Run("FORMS-008", func(t *testing.T) {
+		TestPublicFormSessionV2PendingRecoveryFailsClosedAfterSchemaRename(t)
+	})
+	t.Run("FORMS-010", func(t *testing.T) {
+		TestCleanupRetriesExpiredSubmittedSessionAndPreservesUsedAttachment(t)
+	})
+	t.Run("FORMS-011", func(t *testing.T) {
+		TestBeginVisitorUploadChecksCurrentFileServiceGrantBeforeReservation(t)
+	})
 }

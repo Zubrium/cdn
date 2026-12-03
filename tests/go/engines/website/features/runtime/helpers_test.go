@@ -19,7 +19,7 @@ const validFeatureManifest = `{
   "engineApi": "v1",
   "slots": ["main"],
   "arguments": {"title": "text"},
-  "dataInputs": [{"key": "items", "kind": "collection", "type": "text", "fields": [{"path": "title", "type": "text"}]}],
+  "dataInputs": [{"key": "items", "kind": "collection", "type": "text", "fields": [{"path": "/title", "type": "text"}]}],
   "runtime": {
     "abi": "static-lifecycle",
     "entry": "assets/app.js",

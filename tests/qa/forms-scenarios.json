@@ -81,15 +81,120 @@
         "A disposable PostgreSQL/S3 stack and a live Router/Admin API built from this checkout are available.",
         "Form-bound upload requires exact Router operation config, staging limits, a private destination and an external proxy for rate limiting."
       ],
-      "input": "Drive public session, raw file upload, submit, resume after restart, CSV export and deletion through the real Router bindings using a disposable form and file set.",
-      "action": "Run the tagged HTTP/browser e2e flow with FORMS_TEST_DISPOSABLE=1 and the declared admin/public base URLs.",
-      "expected_result": "Cookies, exact routes, typed validation, upload idempotency, immutable submissions, CSV filtering/limits and final attachment cleanup match the OpenAPI and Forms contracts.",
-      "expected_state": "Without the isolated disposable stack the scenario is not executed and is never reported as pass.",
+      "input": "On the disposable full-profile stack, create exact session/upload/submit routes, upload and replay an attachment, submit/replay immutable values, export and delete it, cancel a session with an attachment, change schema revision, enforce whole-export limits and upload-session expiry, then resume a multipart Loader upload after product restart and verify authorization and exact-file access.",
+      "action": "Run TestFormsFlow/E2E-FORMS-001, TestFormsFlow/FORMS-005, and TestLoaderRestart/LOADER-005 in tests/qa/run-website-router-e2e.sh.",
+      "expected_result": "Session cookies and exact routes follow contract; duplicate uploads/submissions preserve identity and changed submissions conflict; schema change rejects stale sessions; CSV is complete or fails without a partial result; expired uploads and cancelled submissions leave no attachment or FileSet membership; multipart commit/replay preserves checksum after restart; revoked access prevents file creation and FileSet membership never grants byte access.",
+      "expected_state": "Accepted submissions remain immutable; cancelled or expired upload files and memberships are removed; export either returns a complete CSV or an error without a partial body; multipart file identity survives restart and access remains bound to current grants and exact routes.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestFormsFlow/FORMS-005",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-006",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Ответы и права; schema version pinning during concurrent edits",
+      "level": "unit",
+      "preconditions": [
+        "A visitor session is bound to schema version 1 with a globally unique key."
+      ],
+      "input": "A submit passes validation for schema v1; immediately after the durable submitting reservation, a concurrent save renames the form key before the submission record is materialized.",
+      "action": "Accept the submission across the deterministic save/submit interleaving.",
+      "expected_result": "The immutable submission retains the key of the schema version accepted by the visitor; it is not indexed under a later renamed key.",
+      "expected_state": "Submission form_id, form_key and schema_version identify the same accepted schema version.",
       "test_file": "tests/go/engines/forms/scenarios_test.go",
-      "test_symbol": "TestFormsScenario/FORMS-005",
-      "coverage_status": "blocked",
-      "execution_status": "blocked",
-      "blocker": "Disposable Forms environment not provided: require FORMS_TEST_DISPOSABLE=1, FORMS_TEST_ADMIN_BASE_URL, FORMS_TEST_PUBLIC_BASE_URL and FORMS_TEST_TIMEOUT. No live working API is used."
+      "test_symbol": "TestFormsScenario/FORMS-006",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-007",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Административный API; session payload versioning",
+      "level": "unit",
+      "preconditions": [
+        "A valid global-scope Forms session is stored using payload version 2."
+      ],
+      "input": "Submit an active v2 session under its still-current schema and inspect the persisted session after acceptance.",
+      "action": "Decode the v2 record, accept the response and persist the upgraded session.",
+      "expected_result": "The old session remains usable, then is stored as payload v3 with the accepted form key pinned before immutable submission materialization.",
+      "expected_state": "No snapshot scope is introduced; unsupported historical snapshot-scoped v1 records remain unreadable.",
+      "test_file": "tests/go/engines/forms/scenarios_test.go",
+      "test_symbol": "TestFormsScenario/FORMS-007",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-008",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Административный API; v2 session recovery after schema change",
+      "level": "unit",
+      "preconditions": [
+        "A version 2 session is durably submitting without a materialized submission or its historical form_key."
+      ],
+      "input": "Rename the bound schema key, then recover the pending session through its old public binding.",
+      "action": "Run pending-submission recovery while the current schema version no longer matches the session.",
+      "expected_result": "Forms fails closed instead of assigning the renamed key to an older schema version.",
+      "expected_state": "The unrecoverable legacy session record remains intact and no immutable submission is created under an unverified key.",
+      "test_file": "tests/go/engines/forms/scenarios_test.go",
+      "test_symbol": "TestFormsScenario/FORMS-008",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-009",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; spec/engines/router/SPEC-router-engine.md §5.2; tests/ACCEPTANCE-MATRIX.md Forms and Loader",
+      "level": "contract",
+      "preconditions": [
+        "Router has created a durable Forms attachment reservation and Loader has committed the exact staged file.",
+        "Forms returns an explicit expired-session error when Router completes the attachment; Loader exposes the committed file revision for conditional deletion."
+      ],
+      "input": "Expire the visitor session after Loader commit but before Forms records the attachment.",
+      "action": "Run the public Router upload operation with the Forms completion response set to ErrPublicExpired.",
+      "expected_result": "Router deletes only the just-committed file with the observed revision, retries reservation abort, and never adds the file to the FileSet.",
+      "expected_state": "No committed file or FileSet membership is left for an attachment Forms rejected as expired.",
+      "test_file": "tests/go/presentation/router/public_upload_expiry_test.go",
+      "test_symbol": "TestRouterFormsUploadScenario/FORMS-009",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-010",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; §Ответы и права",
+      "level": "unit",
+      "preconditions": [
+        "A submitted session contains one attachment pinned in immutable values and one completed but unused upload",
+        "The unused Core file deletion fails once, then becomes available for retry"
+      ],
+      "input": "Expire the submitted session and run the periodic cleanup worker across one transient Core deletion failure.",
+      "action": "Observe cleanup retry, session record removal, attachment retention, and immutable submission after the retry succeeds.",
+      "expected_result": "Cleanup retries and removes the expired session and unused upload while preserving the attachment referenced by the accepted submission.",
+      "expected_state": "The accepted submission and its used Core file remain unchanged; no expired session or unused file remains.",
+      "test_file": "tests/go/engines/forms/scenarios_test.go",
+      "test_symbol": "TestFormsScenario/FORMS-010",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-011",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; spec/engines/router/SPEC-router-engine.md §5.2",
+      "level": "unit",
+      "preconditions": [
+        "A file-backed form and active visitor session exist",
+        "The dedicated Forms file-service principal currently has no write grant for the configured destination group"
+      ],
+      "input": "Begin a valid visitor upload while the Forms file-service grant for the destination group is denied.",
+      "action": "Call BeginVisitorUpload and inspect the file-service authorization subject, visitor session records and Core file fake.",
+      "expected_result": "Forms returns unavailable before creating a durable upload reservation or touching files.",
+      "expected_state": "The visitor session remains unchanged and no Core file or upload reservation exists.",
+      "test_file": "tests/go/engines/forms/scenarios_test.go",
+      "test_symbol": "TestFormsScenario/FORMS-011",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     }
   ]
 }

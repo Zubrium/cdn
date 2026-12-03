@@ -57,6 +57,8 @@ func (adapter websiteContentBuildProjectionAdapter) ResolveContentBuildProjectio
 	}
 	return websiteapp.ContentBuildProjection{
 		PublicationRevision: response.PublicationRevision, SelectionDigest: response.SelectionDigest,
+		ContentDigest: response.ContentDigest,
+		Records:       response.Records, Selections: response.Selections,
 	}, nil
 }
 

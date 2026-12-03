@@ -17,12 +17,9 @@ func forkTask(payload websiteapi.SnapshotForkWorkflowPayload) contracts.Operatio
 
 func validForkPayload() websiteapi.SnapshotForkWorkflowPayload {
 	return websiteapi.SnapshotForkWorkflowPayload{
-		SourceSnapshotID:              "11111111-1111-4111-8111-111111111111",
-		TargetSnapshotID:              "22222222-2222-4222-8222-222222222222",
-		ExpectedSourceContentRevision: 7,
-		TargetSnapshotRevision:        3,
-		ContentCopyIdempotencyKey:     "fork-key-1",
-		SelectionPolicy:               "copy",
+		SourceSnapshotID:       "11111111-1111-4111-8111-111111111111",
+		TargetSnapshotID:       "22222222-2222-4222-8222-222222222222",
+		TargetSnapshotRevision: 3,
 	}
 }
 
@@ -35,31 +32,18 @@ func TestForkHandlerEmitsIndependentClassIsolatedTasks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WorkerHandler: %v", err)
 	}
-	if len(outcome.Children) != 2 {
-		t.Fatalf("children = %d, want 2", len(outcome.Children))
+	if len(outcome.Children) != 1 {
+		t.Fatalf("children = %d, want one Website finalization", len(outcome.Children))
 	}
-	copyChild, finalizeChild := outcome.Children[0], outcome.Children[1]
-	if copyChild.OperationID != ForkCopyOperationID || copyChild.Version != ForkChildContractVersion {
-		t.Fatalf("copy task = %s/v%d", copyChild.OperationID, copyChild.Version)
-	}
+	finalizeChild := outcome.Children[0]
 	if finalizeChild.OperationID != ForkFinalizeOperationID || finalizeChild.Version != ForkChildContractVersion {
 		t.Fatalf("finalize task = %s/v%d", finalizeChild.OperationID, finalizeChild.Version)
 	}
-	if copyChild.EmissionKey == "" || finalizeChild.EmissionKey == "" || copyChild.EmissionKey == finalizeChild.EmissionKey {
-		t.Fatalf("emission keys = %q, %q", copyChild.EmissionKey, finalizeChild.EmissionKey)
+	if finalizeChild.EmissionKey == "" || len(finalizeChild.DependsOnEmissions) != 0 {
+		t.Fatalf("finalize emission/dependencies = %q / %v", finalizeChild.EmissionKey, finalizeChild.DependsOnEmissions)
 	}
-	if len(finalizeChild.DependsOnEmissions) != 1 || finalizeChild.DependsOnEmissions[0] != copyChild.EmissionKey {
-		t.Fatalf("finalize dependencies = %v, want [%s]", finalizeChild.DependsOnEmissions, copyChild.EmissionKey)
-	}
-	if copyChild.MaxAttempts != 3 || finalizeChild.MaxAttempts != 3 {
-		t.Fatalf("max attempts = %d, %d", copyChild.MaxAttempts, finalizeChild.MaxAttempts)
-	}
-	var copyPayload websiteapi.SnapshotForkWorkflowPayload
-	if err := json.Unmarshal(copyChild.Payload, &copyPayload); err != nil {
-		t.Fatal(err)
-	}
-	if copyPayload != validForkPayload() {
-		t.Fatalf("copy payload = %#v, want %#v", copyPayload, validForkPayload())
+	if finalizeChild.MaxAttempts != 3 {
+		t.Fatalf("max attempts = %d", finalizeChild.MaxAttempts)
 	}
 	var finalizePayload ForkFinalizePayload
 	if err := json.Unmarshal(finalizeChild.Payload, &finalizePayload); err != nil {
@@ -73,7 +57,7 @@ func TestForkHandlerEmitsIndependentClassIsolatedTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if result.Format != ForkRootFormat || result.TargetSnapshotID != validForkPayload().TargetSnapshotID ||
-		result.CopyEmissionKey != copyChild.EmissionKey || result.FinalizeEmissionKey != finalizeChild.EmissionKey {
+		result.FinalizeEmissionKey != finalizeChild.EmissionKey {
 		t.Fatalf("result=%#v", result)
 	}
 }

@@ -6,14 +6,20 @@
 
 - `compose.yaml` — два сервиса: `postgres:16-alpine` и `alpine/minio:RELEASE.2025-10-15T17-29-55Z`.
 - `up.sh` — создаёт run ID, генерирует случайные учётные данные в приватный env-файл `0600` под `${TMPDIR:-/tmp}`, поднимает только этот проект и создаёт bucket.
-- `down.sh` — удаляет только проект `website-qa-<run_id>` и его приватный env-файл.
+- `down.sh` — удаляет только проект `website-qa-<run_id>`, его приватный env-файл,
+  run-scoped Docker config и Atlas wrapper.
 - `ensure-bucket.py` — host-side helper на стандартной библиотеке Python: подписывает S3-запрос AWS SigV4 и создаёт bucket без дополнительных Docker-образов.
 - `owner-result-init.sh` — второй init-скрипт PostgreSQL: создаёт отдельную свежую БД `zubrium_core_qa_owner_result_<run_id>` и выдаёт `core_qa_migrator` те же привилегии, что и `postgres-init.sh`.
 - `config.example.env` — только безвредные заглушки для `docker compose config`; **не использовать для запуска**.
 
 ## Быстрый запуск
 
+Перед запуском проверьте, что Docker context указывает только на disposable
+QA-среду. `up.sh` и `down.sh` требуют явный `DOCKER_CONTEXT` и никогда не
+используют `default` автоматически.
+
 ```sh
+export DOCKER_CONTEXT=colima-website-qa-disposable
 tests/qa/docker/up.sh
 ```
 
@@ -35,6 +41,13 @@ tests/qa/run-core-red.sh integration
 QA_ENV_FILE="<path printed by up.sh>" tests/qa/run-core-acceptance.sh run
 ```
 
+Файл включает отдельные свежие БД для каждого Core/Coordinator persistence
+сценария. `run-core-acceptance.sh` экспортирует значения private env в Go
+процессы и при `CORE_QA_S3_MOCK=1` использует изолированный S3 protocol mock:
+MinIO не реализует `GetPublicAccessBlock`. Проверки реального MinIO data plane
+выполняются Website/Router E2E через `s3-boundary-proxy.py`, который подменяет
+только этот privacy check и пересылает остальные подписанные запросы в MinIO.
+
 Для проверки восстановления Content publication после потери ответа
 Coordinator используйте эксклюзивный свежий запуск стека и загруженный
 env-файл. Тест дважды открывает Core на этой БД и сохраняет фикстуру.
@@ -44,14 +57,16 @@ overlay="$(mktemp)"
 python3 tests/go-overlay.py > "$overlay"
 (cd main && go test -count=1 -tags='full publication_delivery_acceptance' \
   -overlay="$overlay" ./cmd/zubrium -run '^TestContentPublicationDeliveryRestart$')
+(cd main && go test -count=1 -tags='full publication_delivery_acceptance' \
+  -overlay="$overlay" ./internal/composition -run '^TestPublicationActivationDrainsPersistedIntentOnDisposableCore$')
 rm "$overlay"
 ```
 
 Завершение:
 
 ```sh
-tests/qa/docker/down.sh            # если WEBSITE_TEST_RUN_ID уже загружен
-tests/qa/docker/down.sh <run_id>   # иначе явно
+DOCKER_CONTEXT=colima-website-qa-disposable tests/qa/docker/down.sh  # если WEBSITE_TEST_RUN_ID уже загружен
+DOCKER_CONTEXT=colima-website-qa-disposable tests/qa/docker/down.sh <run_id>  # иначе явно
 ```
 
 ## Переменные
@@ -73,12 +88,14 @@ tests/qa/docker/down.sh <run_id>   # иначе явно
 `up.sh` генерирует и записывает в env-файл:
 
 - `CORE_QA_POSTGRES_PASSWORD`, `CORE_QA_RUNTIME_PASSWORD`, `CORE_QA_MIGRATION_PASSWORD`, `CORE_QA_ELEVATED_PASSWORD`;
+- `CORE_QA_S3_MOCK=1` для Core acceptance с локальным S3 protocol mock;
 - `QA_S3_ACCESS_KEY`, `QA_S3_SECRET_KEY`;
 - `WEBSITE_TEST_DISPOSABLE=1`, `WEBSITE_TEST_RUN_ID`, `COMPOSE_PROJECT_NAME`;
 - `WEBSITE_TEST_POSTGRES_DSN` (runtime-пользователь `core_qa_runtime`, база `zubrium_core_qa_platform`);
 - `WEBSITE_TEST_POSTGRES_MIGRATION_DSN` (отдельный migration-пользователь `core_qa_migrator` для той же базы);
 - `TEST_ATLAS_BINARY` (run-safe wrapper, который запускает закреплённый `arigaio/atlas:1.3.0` image);
 - `CORE_QA_OWNER_RESULT_DATABASE` (`zubrium_core_qa_owner_result_<run_id>`) и `TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL` с тем же пользователем `core_qa_migrator`;
+- отдельные `TEST_CORE_*_DATABASE_URL` и `TEST_COORDINATOR_*_DATABASE_URL` для независимых свежих PostgreSQL acceptance scenarios;
 - `WEBSITE_TEST_S3_ENDPOINT`, `WEBSITE_TEST_S3_BUCKET` (`zubrium-core-qa-<run_id>`), `WEBSITE_TEST_S3_ACCESS_KEY`, `WEBSITE_TEST_S3_SECRET_KEY`;
 - псевдонимы `TEST_CORE_PLATFORM_*`, `TEST_CORE_S3_*` и `CORE_QA_*_DATABASE_URL` для повторного использования стека Core QA.
 

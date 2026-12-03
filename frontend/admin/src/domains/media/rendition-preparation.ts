@@ -1,8 +1,8 @@
-import type { MediaRenditionContext, WebsiteMediaJob } from "@/types";
+import type { CreateMediaDerivativeInput, MediaRenditionContext, WebsiteMediaJob } from "@/types";
 import { uid } from "@/lib/utils";
 
 export interface MediaRenditionClient {
-  createMediaDerivative(input: { snapshot_id: string; placement_id: string; schema_kind: "arguments" | "dataInputs"; field_path: string; source_file_id: string }, idempotencyKey: string, signal?: AbortSignal): Promise<WebsiteMediaJob>;
+  createMediaDerivative(input: CreateMediaDerivativeInput, idempotencyKey: string, signal?: AbortSignal): Promise<WebsiteMediaJob>;
   mediaJob(id: string, signal?: AbortSignal): Promise<WebsiteMediaJob>;
 }
 
@@ -29,8 +29,11 @@ export async function prepareMediaRenditions(
   try {
     if (controller.signal.aborted) throw new DOMException("Cancelled", "AbortError");
     await Promise.all(mediaIds.flatMap((mediaId) => uniqueContexts.map(async (context) => {
+      const target = context.snapshotId !== undefined
+        ? { snapshot_id: context.snapshotId, placement_id: context.placementId }
+        : { feature_key: context.featureKey, feature_version: context.featureVersion };
       let state = await client.createMediaDerivative({
-        snapshot_id: context.snapshotId, placement_id: context.placementId, schema_kind: context.schemaKind,
+        ...target, schema_kind: context.schemaKind,
         field_path: context.fieldPath, source_file_id: mediaId,
       }, uid("media"), controller.signal);
       while (state.state === "queued" || state.state === "running") {

@@ -22,12 +22,24 @@ export interface RunState {
   sourceFileID: string;
   featureKey: string;
   featureVersion: string;
+  contentEntityID: string;
+  contentRuntimePath: string;
+  privateMediaID: string;
+  alternateMediaID: string;
+  publishedRecordID: string;
   formSchemaID: string;
   locales: string[];
+  themeParentSnapshotID: string;
+  themeSnapshotID: string;
+  themeSystem: Record<string, unknown>;
+  themeParentDesignSystem: Record<string, unknown>;
+  themeFontID: string;
+  themeLogoID: string;
   routes: Array<{
     id: string;
     path: string;
     initial: Record<string, string>;
+    bootstrap: Record<string, string>;
   }>;
 }
 
@@ -35,8 +47,13 @@ export async function loadRunState(): Promise<RunState> {
   const path = requiredEnv("E2E_STATE_FILE");
   const file = await import("node:fs/promises").then((fs) => fs.readFile(path, "utf8"));
   const state = JSON.parse(file) as RunState;
-  if (!state.pageID || !state.snapshotID || state.routes.length === 0 || state.locales.length === 0) {
+  if (!state.pageID || !state.snapshotID || !state.contentEntityID || !state.contentRuntimePath ||
+      !state.privateMediaID || !state.alternateMediaID || !state.publishedRecordID || state.routes.length === 0 || state.locales.length === 0) {
     throw new Error("E2E run state is incomplete");
+  }
+  if (!state.themeParentSnapshotID || !state.themeSnapshotID || !state.themeFontID || !state.themeLogoID ||
+      !state.routes.every((route) => route.bootstrap?.["en-US"] && route.bootstrap?.["de-DE"])) {
+    throw new Error("E2E run state is missing the design runtime publication fixture");
   }
   return state;
 }

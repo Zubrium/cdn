@@ -92,6 +92,24 @@
       "blocker": null
     },
     {
+      "id": "CACHE-015",
+      "source": "spec/architecture/SPEC-caching.md §2, §4; spec/architecture/SPEC-concurrency.md §7",
+      "level": "integration",
+      "preconditions": [
+        "TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL names a fresh run-scoped disposable PostgreSQL database.",
+        "The test owns the only connection listening on core_cache_invalidation in that database."
+      ],
+      "input": "A live WatchCacheInvalidations listener and two distinct pg_notify payloads, with the listener backend terminated between them.",
+      "action": "Wait for the initial subscription and first payload, terminate the listener connection, wait for reconnect, then publish and verify a second payload.",
+      "expected_result": "The listener receives each exact payload and invokes its reconnect callback after the backend terminates.",
+      "expected_state": "The listener exits when the test context is cancelled; the run touches only its disposable database.",
+      "test_file": "tests/go/core/infrastructure/postgres/cache_invalidation_reconnect_test.go",
+      "test_symbol": "TestDisposableCacheInvalidationReconnect/CACHE-015",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
       "id": "CACHE-010",
       "source": "spec/architecture/SPEC-caching.md §8; spec/observability/SPEC-observability.md §4; tests/ACCEPTANCE-MATRIX.md CACHE-010",
       "level": "unit",

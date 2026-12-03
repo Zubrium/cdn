@@ -2,8 +2,10 @@ package forms_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 
 	forms "github.com/Zubrium/cdn/engines/forms"
@@ -71,6 +73,116 @@ func TestPublicFormSessionValidatesAndAcceptsImmutableSubmission(t *testing.T) {
 	wrongKey, err := api.ListSubmissions(admin, formapi.ListSubmissionsRequest{FormID: schema.ID, Key: "another-key", Limit: 10})
 	if err != nil || len(wrongKey.Items) != 0 {
 		t.Fatalf("submission filtered by another key = %#v, %v", wrongKey, err)
+	}
+}
+
+func TestBeginVisitorUploadChecksCurrentFileServiceGrantBeforeReservation(t *testing.T) {
+	api, data, authorization, files := newEngine(t, recorddata.AccessLevelWrite, nil)
+	schema, err := api.SaveSchema(authenticatedContext(t, api), formapi.SaveSchemaRequest{
+		Key: "file-service-grant", Fields: map[string]any{
+			"document": map[string]any{"type": "file", "required": true, "max_files": 1,
+				"max_file_bytes": 1024, "allowed_content_types": []any{"image/png"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version}
+	session, err := api.CreateVisitorSession(context.Background(), formapi.CreateVisitorSessionRequest{PublicFormBinding: binding})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data.mu.Lock()
+	beforeRecords := len(data.records)
+	data.mu.Unlock()
+	authorization.levels = map[string]recorddata.AccessLevel{"features": recorddata.AccessLevelDenied}
+	_, err = api.BeginVisitorUpload(context.Background(), formapi.BeginVisitorUploadRequest{
+		PublicFormBinding: binding, Token: session.Token, FieldID: "document", IdempotencyKey: "revoked-file-service-001",
+		ContentType: "image/png", DeclaredSize: 1, RouteMaxBytes: 1024,
+		RouteContentTypes: []string{"image/png"}, AccessGroup: "features",
+	})
+	if !errors.Is(err, formapi.ErrUnavailable) {
+		t.Fatalf("upload with revoked file-service grant = %v, want unavailable", err)
+	}
+	if authorization.checkedSubject.Credential != "forms-file-service" || authorization.checkedGroups[0] != "features" ||
+		authorization.checkedLevel != recorddata.AccessLevelWrite {
+		t.Fatalf("file-service grant check used wrong capability: subject=%#v groups=%#v level=%d",
+			authorization.checkedSubject, authorization.checkedGroups, authorization.checkedLevel)
+	}
+	data.mu.Lock()
+	afterRecords := len(data.records)
+	data.mu.Unlock()
+	if afterRecords != beforeRecords {
+		t.Fatalf("denied upload created a visitor reservation: records before=%d after=%d", beforeRecords, afterRecords)
+	}
+	if len(files.files) != 0 {
+		t.Fatalf("denied upload created files: %#v", files.files)
+	}
+}
+
+func TestPublicFormSessionV2PayloadUpcastsOnSubmit(t *testing.T) {
+	api, data, _, _ := newEngine(t, recorddata.AccessLevelWrite, nil)
+	schema, err := api.SaveSchema(authenticatedContext(t, api), formapi.SaveSchemaRequest{
+		Key: "contact", Fields: map[string]any{"email": map[string]any{"type": "email", "required": true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := api.CreateVisitorSession(context.Background(), formapi.CreateVisitorSessionRequest{
+		PublicFormBinding: formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var sessionKey recorddata.RecordKey
+	var fixtureErr error
+	data.mu.Lock()
+	for key, record := range data.records {
+		if key.Namespace != "forms/sessions" {
+			continue
+		}
+		var payload map[string]json.RawMessage
+		if fixtureErr = json.Unmarshal(record.Payload, &payload); fixtureErr != nil {
+			break
+		}
+		delete(payload, "submission_form_key")
+		var encoded []byte
+		if encoded, fixtureErr = json.Marshal(payload); fixtureErr != nil {
+			break
+		}
+		record.Payload = encoded
+		record.PayloadVersion = 2
+		data.records[key] = record
+		sessionKey = key
+		break
+	}
+	data.mu.Unlock()
+	if fixtureErr != nil {
+		t.Fatalf("construct version 2 session fixture: %v", fixtureErr)
+	}
+	if sessionKey.RecordKey == "" {
+		t.Fatal("visitor session fixture not found")
+	}
+
+	if _, err := api.SubmitVisitorResponse(context.Background(), formapi.SubmitVisitorResponseRequest{
+		PublicFormBinding: formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version},
+		Token:             session.Token, IdempotencyKey: "submission-key-v2-upcast",
+		Values: map[string]any{"email": "visitor@example.test"},
+	}); err != nil {
+		t.Fatalf("submit from legacy version 2 session: %v", err)
+	}
+	stored, err := data.Get(context.Background(), sessionKey)
+	if err != nil || stored.PayloadVersion != 3 {
+		t.Fatalf("updated session payload = version %d, %v; want v3", stored.PayloadVersion, err)
+	}
+	var payload struct {
+		State             string `json:"state"`
+		SubmissionFormKey string `json:"submission_form_key"`
+	}
+	if err := json.Unmarshal(stored.Payload, &payload); err != nil || payload.State != "submitted" || payload.SubmissionFormKey != schema.Key {
+		t.Fatalf("upcast submission payload = %#v, %v; want submitted with key %q", payload, err, schema.Key)
 	}
 }
 
@@ -187,6 +299,120 @@ func TestPublicFormRouteVersionChangeRejectsExistingSession(t *testing.T) {
 	})
 	if !errors.Is(err, formapi.ErrExpired) {
 		t.Fatalf("schema update did not cancel the old visitor session: %v", err)
+	}
+}
+
+func TestPublicFormSubmissionPinsSchemaKeyDuringConcurrentRename(t *testing.T) {
+	api, data, _, _ := newEngine(t, recorddata.AccessLevelWrite, nil)
+	admin := authenticatedContext(t, api)
+	schema, err := api.SaveSchema(admin, formapi.SaveSchemaRequest{
+		Key: "contact", Fields: map[string]any{"email": map[string]any{"type": "email", "required": true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := api.CreateVisitorSession(context.Background(), formapi.CreateVisitorSessionRequest{
+		PublicFormBinding: formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.afterNextBatch = func() {
+		_, saveErr := api.SaveSchema(admin, formapi.SaveSchemaRequest{
+			SchemaID: schema.ID, Key: "contact-renamed", Fields: schema.Fields, ExpectedRevision: schema.Revision,
+		})
+		if saveErr != nil {
+			t.Errorf("rename after submission reservation: %v", saveErr)
+		}
+	}
+
+	receipt, err := api.SubmitVisitorResponse(context.Background(), formapi.SubmitVisitorResponseRequest{
+		PublicFormBinding: formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version},
+		Token:             session.Token, IdempotencyKey: "submission-key-concurrent-rename",
+		Values: map[string]any{"email": "visitor@example.test"},
+	})
+	if err != nil || receipt.ID == "" {
+		t.Fatalf("submission racing schema rename = %#v, %v", receipt, err)
+	}
+
+	oldKey, err := api.ListSubmissions(admin, formapi.ListSubmissionsRequest{FormID: schema.ID, Key: schema.Key, Limit: 10})
+	if err != nil || len(oldKey.Items) != 1 || oldKey.Items[0].ID != receipt.ID {
+		t.Fatalf("submission accepted under schema v%d must retain form key %q: page=%#v err=%v", schema.Version, schema.Key, oldKey, err)
+	}
+	newKey, err := api.ListSubmissions(admin, formapi.ListSubmissionsRequest{FormID: schema.ID, Key: "contact-renamed", Limit: 10})
+	if err != nil || len(newKey.Items) != 0 {
+		t.Fatalf("submission from schema v%d was indexed under the later key: page=%#v err=%v", schema.Version, newKey, err)
+	}
+}
+
+func TestPublicFormSessionV2PendingRecoveryFailsClosedAfterSchemaRename(t *testing.T) {
+	api, data, _, _ := newEngine(t, recorddata.AccessLevelWrite, nil)
+	admin := authenticatedContext(t, api)
+	schema, err := api.SaveSchema(admin, formapi.SaveSchemaRequest{
+		Key: "contact", Fields: map[string]any{"email": map[string]any{"type": "email", "required": true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := api.CreateVisitorSession(context.Background(), formapi.CreateVisitorSessionRequest{
+		PublicFormBinding: formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var sessionKey recorddata.RecordKey
+	var fixtureErr error
+	data.mu.Lock()
+	for key, record := range data.records {
+		if key.Namespace != "forms/sessions" {
+			continue
+		}
+		var payload map[string]json.RawMessage
+		if fixtureErr = json.Unmarshal(record.Payload, &payload); fixtureErr != nil {
+			break
+		}
+		payload["state"] = json.RawMessage(`"submitting"`)
+		payload["submission_id"] = json.RawMessage(`"legacy-submission-id"`)
+		payload["submission_key_hash"] = json.RawMessage(`"legacy-key-hash"`)
+		payload["submission_fingerprint"] = json.RawMessage(`"legacy-fingerprint"`)
+		payload["submission_values"] = json.RawMessage(`{"email":"visitor@example.test"}`)
+		payload["submission_attachments"] = json.RawMessage(`[]`)
+		payload["submission_created_at"] = json.RawMessage(`"2026-12-02T00:00:00Z"`)
+		payload["used_upload_ids"] = json.RawMessage(`[]`)
+		delete(payload, "submission_form_key")
+		var encoded []byte
+		if encoded, fixtureErr = json.Marshal(payload); fixtureErr != nil {
+			break
+		}
+		record.Payload = encoded
+		record.PayloadVersion = 2
+		data.records[key] = record
+		sessionKey = key
+		break
+	}
+	data.mu.Unlock()
+	if fixtureErr != nil {
+		t.Fatalf("construct legacy pending session fixture: %v", fixtureErr)
+	}
+	if sessionKey.RecordKey == "" {
+		t.Fatal("visitor session fixture not found")
+	}
+
+	if _, err := api.SaveSchema(admin, formapi.SaveSchemaRequest{
+		SchemaID: schema.ID, Key: "contact-renamed", Fields: schema.Fields, ExpectedRevision: schema.Revision,
+	}); err != nil {
+		t.Fatalf("rename schema while legacy submission is pending: %v", err)
+	}
+	_, err = api.GetVisitorSession(context.Background(), formapi.GetVisitorSessionRequest{
+		PublicFormBinding: formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version}, Token: session.Token,
+	})
+	if !errors.Is(err, formapi.ErrUnavailable) {
+		t.Fatalf("unrecoverable legacy form key = %v, want fail-closed unavailable", err)
+	}
+	stored, err := data.Get(context.Background(), sessionKey)
+	if err != nil || stored.PayloadVersion != 2 {
+		t.Fatalf("failed recovery must preserve its source record, version=%d err=%v", stored.PayloadVersion, err)
 	}
 }
 

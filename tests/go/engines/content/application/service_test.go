@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 	"testing"
 
 	"github.com/Zubrium/cdn/engines/content/application"
@@ -61,7 +60,39 @@ func TestSaveReplaysGeneratedIDsAndRejectsSameKeyWithDifferentPayload(t *testing
 	}
 }
 
-func TestPageSelectionWritesAreIndependentAndReplayWithinPageScope(t *testing.T) {
+func TestContentWorkspaceCanBeCreatedAndPublishedWithoutPageOrSnapshot(t *testing.T) {
+	repo := newMemoryRepository()
+	service, err := application.New(repo, inertFiles{})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	schema := readySchema(false)
+	schema.State = "global"
+	schema.PageSnapshotID = ""
+	schema.PageID = ""
+	schema.PageRevision = 0
+	schema.PageDigest = ""
+	schema.Placements = nil
+	ctx := context.Background()
+	workspace, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, schema, "")
+	if err != nil || workspace.Locale != "en-US" || workspace.SnapshotID != "" || workspace.PageSnapshotID != "" || len(workspace.Records) != 0 {
+		t.Fatalf("global GetWorkspace() = %#v, err %v", workspace, err)
+	}
+	saved, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schema, contentapi.SaveWorkspaceDraftRequest{
+		IdempotencyKey: "global-workspace-save", ExpectedRevision: workspace.Revision, Records: []contentapi.RecordInput{}, Selections: []contentapi.Selection{},
+	})
+	if err != nil || saved.Revision != workspace.Revision+1 {
+		t.Fatalf("global SaveWorkspaceDraft() = %#v, err %v", saved, err)
+	}
+	published, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, schema, contentapi.PublishWorkspaceRequest{
+		IdempotencyKey: "global-workspace-publish", ExpectedRevision: saved.Revision,
+	})
+	if err != nil || published.PublishedRevision != 1 || published.SnapshotID != "" {
+		t.Fatalf("global PublishWorkspace() = %#v, err %v", published, err)
+	}
+}
+
+func TestPageSelectionsSurviveSnapshotChangesAndShareStablePageScope(t *testing.T) {
 	repo := newMemoryRepository()
 	service, err := application.New(repo, inertFiles{})
 	if err != nil {
@@ -84,43 +115,42 @@ func TestPageSelectionWritesAreIndependentAndReplayWithinPageScope(t *testing.T)
 		t.Fatalf("global revision changed during page initialization: A=%d B=%d", initialA.Revision, initialB.Revision)
 	}
 
-	requestA := contentapi.SaveWorkspaceDraftRequest{
+	requestA := contentapi.SavePageSelectionsRequest{
 		SnapshotID: schemaA.PageSnapshotID, IdempotencyKey: "page-a-selection", ExpectedRevision: initialA.Revision,
-		ExpectedSelectionRevision: initialA.SelectionRevision, Records: []contentapi.RecordInput{},
-		Selections: []contentapi.Selection{{PlacementID: "placement-one", InputKey: "articles", Mode: "all"}},
+		ExpectedSelectionRevision: initialA.SelectionRevision,
+		Selections:                []contracts.PublishedContentSelection{{PlacementID: "placement-one", InputKey: "articles", Mode: "all"}},
 	}
-	firstA, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schemaA, requestA)
+	firstA, err := service.SavePageSelections(ctx, contracts.AuthorizationSubject{}, schemaA, requestA)
 	if err != nil {
 		t.Fatalf("save page A selection: %v", err)
 	}
-	requestB := contentapi.SaveWorkspaceDraftRequest{
+	requestB := contentapi.SavePageSelectionsRequest{
 		SnapshotID: schemaB.PageSnapshotID, IdempotencyKey: "page-b-selection", ExpectedRevision: firstA.Revision,
-		ExpectedSelectionRevision: initialB.SelectionRevision, Records: []contentapi.RecordInput{},
-		Selections: []contentapi.Selection{{PlacementID: "placement-one", InputKey: "articles", Mode: "ids", RecordIDs: []string{}}},
+		ExpectedSelectionRevision: firstA.SelectionRevision,
+		Selections:                []contracts.PublishedContentSelection{{PlacementID: "placement-one", InputKey: "articles", Mode: "ids", RecordIDs: []string{}}},
 	}
-	firstB, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schemaB, requestB)
+	firstB, err := service.SavePageSelections(ctx, contracts.AuthorizationSubject{}, schemaB, requestB)
 	if err != nil {
-		t.Fatalf("page-scope B selection save conflicted: %v", err)
+		t.Fatalf("same page selection save through a new snapshot: %v", err)
 	}
 	if firstA.Revision != initialA.Revision+1 || firstB.Revision != firstA.Revision+1 {
 		t.Fatalf("global revision did not advance for page writes: A=%d B=%d initial=%d", firstA.Revision, firstB.Revision, initialA.Revision)
 	}
-	if firstA.SelectionRevision != initialA.SelectionRevision+1 || firstB.SelectionRevision != initialB.SelectionRevision+1 {
-		t.Fatalf("page revisions did not advance independently: A=%d B=%d", firstA.SelectionRevision, firstB.SelectionRevision)
+	if firstA.SelectionRevision != initialA.SelectionRevision+1 || firstB.SelectionRevision != firstA.SelectionRevision+1 {
+		t.Fatalf("stable page selection revision did not advance: A=%d B=%d", firstA.SelectionRevision, firstB.SelectionRevision)
 	}
 
-	replayedA, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schemaA, requestA)
-	if err != nil || replayedA.SelectionRevision != firstA.SelectionRevision || len(replayedA.Selections) != 1 || replayedA.Selections[0].Mode != "all" {
-		t.Fatalf("page A idempotent replay after page B write = %#v, err %v", replayedA, err)
+	if _, err := service.SavePageSelections(ctx, contracts.AuthorizationSubject{}, schemaA, requestA); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("old revision through prior snapshot = %v, want conflict", err)
 	}
 	changedA := requestA
-	changedA.Selections = []contentapi.Selection{}
-	if _, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schemaA, changedA); !errors.Is(err, domain.ErrConflict) {
+	changedA.Selections = []contracts.PublishedContentSelection{}
+	if _, err := service.SavePageSelections(ctx, contracts.AuthorizationSubject{}, schemaA, changedA); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("page A reused idempotency key with changed payload: %v, want conflict", err)
 	}
 	staleA := requestA
 	staleA.IdempotencyKey = "page-a-stale-selection"
-	if _, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schemaA, staleA); !errors.Is(err, domain.ErrConflict) {
+	if _, err := service.SavePageSelections(ctx, contracts.AuthorizationSubject{}, schemaA, staleA); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("stale same-page selection write: %v, want conflict", err)
 	}
 
@@ -132,12 +162,12 @@ func TestPageSelectionWritesAreIndependentAndReplayWithinPageScope(t *testing.T)
 	if err != nil {
 		t.Fatalf("read page B after writes: %v", err)
 	}
-	if latestA.Selections[0].Mode != "all" || latestB.Selections[0].Mode != "ids" || latestA.Revision != latestB.Revision {
-		t.Fatalf("page selection writes were not isolated: A=%#v B=%#v", latestA, latestB)
+	if latestA.Selections[0].Mode != "ids" || latestB.Selections[0].Mode != "ids" || latestA.Revision != latestB.Revision || latestA.Selections[0].PageID != schemaA.PageID || latestB.Selections[0].PageID != schemaA.PageID {
+		t.Fatalf("stable page selections did not survive snapshot change: A=%#v B=%#v", latestA, latestB)
 	}
 }
 
-func TestOldPagePublicationReplayDoesNotUseNewerGlobalPublication(t *testing.T) {
+func TestLocalePublicationIsSharedAcrossSnapshotsOfStablePage(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemoryRepository()
 	service, err := application.New(repo, inertFiles{})
@@ -155,19 +185,73 @@ func TestOldPagePublicationReplayDoesNotUseNewerGlobalPublication(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if initialB.Revision != initialA.Revision || initialB.SelectionRevision != initialA.SelectionRevision {
+		t.Fatalf("workspace was not shared across snapshots of one page: A=%+v B=%+v", initialA, initialB)
+	}
 	requestA := contentapi.PublishWorkspaceRequest{SnapshotID: schemaA.PageSnapshotID, IdempotencyKey: "publish-page-a", ExpectedRevision: initialA.Revision, ExpectedSelectionRevision: initialA.SelectionRevision}
 	first, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, schemaA, requestA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	second, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, schemaB, contentapi.PublishWorkspaceRequest{
-		SnapshotID: schemaB.PageSnapshotID, IdempotencyKey: "publish-page-b", ExpectedRevision: first.Revision, ExpectedSelectionRevision: initialB.SelectionRevision,
+		SnapshotID: schemaB.PageSnapshotID, IdempotencyKey: "publish-page-b", ExpectedRevision: first.Revision, ExpectedSelectionRevision: first.SelectionRevision,
 	})
 	if err != nil || second.PublishedRevision <= first.PublishedRevision {
 		t.Fatalf("publish B: %+v %v", second, err)
 	}
 	if replay, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, schemaA, requestA); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("old receipt returned newer publication: revision=%d err=%v", replay.PublishedRevision, err)
+	}
+}
+
+func TestLocalePublicationCapturesSelectionsForEveryPage(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemoryRepository()
+	service, err := application.New(repo, inertFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemaA := readySchema(false)
+	initial, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, schemaA, schemaA.PageSnapshotID)
+	if err != nil {
+		t.Fatalf("initialize locale workspace: %v", err)
+	}
+	pageB := "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+	if _, err := repo.CommitPageSelections(ctx, pageB, schemaA.Locale, 0,
+		[]domain.Selection{{PlacementID: "placement-b", InputKey: "articles", Mode: "all"}}, []domain.Selection{}, nil); err != nil {
+		t.Fatalf("save another page's draft selections: %v", err)
+	}
+	workspace, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schemaA, contentapi.SaveWorkspaceDraftRequest{
+		SnapshotID: schemaA.PageSnapshotID, IdempotencyKey: "save-page-a-selection",
+		ExpectedRevision: initial.Revision, ExpectedSelectionRevision: initial.SelectionRevision,
+		Records: []contentapi.RecordInput{}, Selections: []contentapi.Selection{{PlacementID: "placement-one", InputKey: "articles", Mode: "all"}},
+	})
+	if err != nil {
+		t.Fatalf("save page A draft selections: %v", err)
+	}
+	published, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, schemaA, contentapi.PublishWorkspaceRequest{
+		SnapshotID: schemaA.PageSnapshotID, IdempotencyKey: "publish-all-pages-en-us",
+		ExpectedRevision: workspace.Revision, ExpectedSelectionRevision: workspace.SelectionRevision,
+	})
+	if err != nil {
+		t.Fatalf("publish locale: %v", err)
+	}
+	history, err := repo.GetHistoryByContentRevision(ctx, schemaA.Locale, published.PublishedRevision)
+	if err != nil || len(history.Selections) != 2 {
+		t.Fatalf("publication history selections = %#v, err %v", history.Selections, err)
+	}
+	if history.Selections[0].PageID == "" || history.Selections[1].PageID == "" || history.Selections[0].PageID == history.Selections[1].PageID {
+		t.Fatalf("publication selections did not retain distinct page IDs: %#v", history.Selections)
+	}
+	pageBSchema := schemaA
+	pageBSchema.PageID = pageB
+	pageBSchema.PageSnapshotID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+	pageBContent, err := service.ReadPublishedContent(ctx, pageBSchema, pageBSchema.PageSnapshotID)
+	if err != nil || len(pageBContent.Selections) != 1 || pageBContent.Selections[0].PageID != pageB {
+		t.Fatalf("runtime projection for page B = %#v, err %v", pageBContent, err)
+	}
+	if len(published.Selections) != 1 || published.Selections[0].PageID != schemaA.PageID {
+		t.Fatalf("workspace response exposed another page's selection as current: %#v", published.Selections)
 	}
 }
 
@@ -243,176 +327,12 @@ func TestPublishCreatesImmutableHistoryAndRestoreOnlyChangesDraft(t *testing.T) 
 	if err != nil || public.ContentRevision != 2 || public.Records[0].Values["title"] != "B" {
 		t.Fatalf("ReadPublishedContent() = %#v, err %v", public, err)
 	}
-}
-
-func TestCopySnapshotContentCopiesDraftAndHistoryAndReplaysReceipt(t *testing.T) {
-	repo := newMemoryRepository()
-	service, err := application.New(repo, inertFiles{})
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
+	pinned, err := service.ReadPublishedContentAt(ctx, schema, snapshotID, 1)
+	if err != nil || pinned.ContentRevision != 1 || len(pinned.Records) != 1 || pinned.Records[0].Values["title"] != "A" {
+		t.Fatalf("pinned publication = %#v, err %v", pinned, err)
 	}
-	ctx := context.Background()
-	sourceSchema := readySchema(false)
-	initial, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, sourceSchema, snapshotID)
-	if err != nil {
-		t.Fatalf("initialize source: %v", err)
-	}
-	draft, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, sourceSchema, contentapi.SaveWorkspaceDraftRequest{
-		SnapshotID: snapshotID, IdempotencyKey: "copy-source-save-1", ExpectedRevision: initial.Revision,
-		ExpectedSelectionRevision: initial.SelectionRevision, Records: []contentapi.RecordInput{{ClientKey: "article", EntityID: entityID, SortOrder: 0, Values: map[string]any{"title": "Published"}}},
-		Selections: []contentapi.Selection{{PlacementID: "placement-one", InputKey: "articles", Mode: "ids", RecordIDs: []string{"article"}}},
-	})
-	if err != nil {
-		t.Fatalf("save source draft: %v", err)
-	}
-	published, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, sourceSchema, contentapi.PublishWorkspaceRequest{
-		SnapshotID: snapshotID, IdempotencyKey: "copy-source-publish", ExpectedRevision: draft.Revision,
-		ExpectedSelectionRevision: draft.SelectionRevision,
-	})
-	if err != nil {
-		t.Fatalf("publish source: %v", err)
-	}
-	currentDraft, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, sourceSchema, contentapi.SaveWorkspaceDraftRequest{
-		SnapshotID: snapshotID, IdempotencyKey: "copy-source-save-2", ExpectedRevision: published.Revision,
-		ExpectedSelectionRevision: published.SelectionRevision, Records: []contentapi.RecordInput{{ID: published.Records[0].ID, EntityID: entityID, SortOrder: 0, Values: map[string]any{"title": "Draft only"}}},
-		Selections: []contentapi.Selection{{PlacementID: "placement-one", InputKey: "articles", Mode: "ids", RecordIDs: []string{published.Records[0].ID}}},
-	})
-	if err != nil {
-		t.Fatalf("save changed source draft: %v", err)
-	}
-
-	targetID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-	targetSchema := readySchema(false)
-	targetSchema.State = "provisioning"
-	targetSchema.PageSnapshotID = targetID
-	request := contentapi.CopySnapshotContentRequest{
-		SourceSnapshotID: snapshotID, TargetSnapshotID: targetID, ExpectedSourceRevision: currentDraft.Revision,
-		ExpectedSourceSelectionRevision: currentDraft.SelectionRevision, IdempotencyKey: "copy-target-key", SelectionPolicy: contentapi.SelectionPolicyCopy,
-	}
-	first, err := service.CopySnapshotContent(ctx, contracts.AuthorizationSubject{}, sourceSchema, targetSchema, request)
-	if err != nil || first.TargetSnapshotID != targetID || first.SourceRevision != currentDraft.Revision || first.CopiedRecords != 0 || first.CopiedHistory != 0 {
-		t.Fatalf("CopySnapshotContent() = %#v, err %v", first, err)
-	}
-	targetSchema.State = "ready"
-	target, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, targetSchema, targetID)
-	if err != nil || target.Records[0].Values["title"] != "Draft only" || target.Selections[0].RecordIDs[0] != target.Records[0].ID {
-		t.Fatalf("copied draft = %#v, err %v", target, err)
-	}
-	public, err := service.ReadPublishedContent(ctx, targetSchema, targetID)
-	if err != nil || public.ContentRevision != 1 || public.Records[0].Values["title"] != "Published" {
-		t.Fatalf("copied publication = %#v, err %v", public, err)
-	}
-	replayed, err := service.CopySnapshotContent(ctx, contracts.AuthorizationSubject{}, sourceSchema, targetSchema, request)
-	if err != nil || replayed != first {
-		t.Fatalf("idempotent copy = %#v, err %v", replayed, err)
-	}
-	resetWithSameKey := request
-	resetWithSameKey.SelectionPolicy = contentapi.SelectionPolicyReset
-	if _, err := service.CopySnapshotContent(ctx, contracts.AuthorizationSubject{}, sourceSchema, targetSchema, resetWithSameKey); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("same idempotency key with different policy error = %v, want conflict", err)
-	}
-	reset := request
-	reset.IdempotencyKey = "reset-target-key"
-	reset.SelectionPolicy = contentapi.SelectionPolicyReset
-	if _, err := service.CopySnapshotContent(ctx, contracts.AuthorizationSubject{}, sourceSchema, targetSchema, reset); err != nil {
-		t.Fatalf("reset selections: %v", err)
-	}
-	resetWorkspace, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, targetSchema, targetID)
-	if err != nil || resetWorkspace.Records[0].Values["title"] != "Draft only" || len(resetWorkspace.Selections) != 0 {
-		t.Fatalf("reset target draft/workspace = %#v, err %v", resetWorkspace, err)
-	}
-	resetPublic, err := service.ReadPublishedContent(ctx, targetSchema, targetID)
-	if err != nil || resetPublic.ContentRevision != public.ContentRevision || resetPublic.Records[0].Values["title"] != "Published" || len(resetPublic.Selections) != 0 {
-		t.Fatalf("reset target publication = %#v, err %v", resetPublic, err)
-	}
-	history, _, err := repo.ListHistory(ctx, sourceSchema.Locale, "", 100)
-	if err != nil || len(history) != 1 {
-		t.Fatalf("shared publication history changed after reset: %d, err %v", len(history), err)
-	}
-}
-
-func TestCopySnapshotContentRejectsMalformedSelectionPolicyBeforeMutation(t *testing.T) {
-	repo := newMemoryRepository()
-	service, err := application.New(repo, inertFiles{})
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	sourceSchema := readySchema(false)
-	targetID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-	targetSchema := readySchema(false)
-	targetSchema.State = "provisioning"
-	targetSchema.PageSnapshotID = targetID
-	_, err = service.CopySnapshotContent(context.Background(), contracts.AuthorizationSubject{}, sourceSchema, targetSchema, contentapi.CopySnapshotContentRequest{
-		SourceSnapshotID: snapshotID, TargetSnapshotID: targetID, IdempotencyKey: "invalid-policy-key", SelectionPolicy: "merge",
-	})
-	if !errors.Is(err, domain.ErrInvalid) {
-		t.Fatalf("malformed selection policy error = %v, want invalid", err)
-	}
-	if len(repo.workspaces) != 0 {
-		t.Fatalf("malformed policy mutated workspace: %#v", repo.workspaces)
-	}
-}
-
-func TestCopySnapshotContentRejectsStaleSourceBeforePublishingTargetWorkspace(t *testing.T) {
-	repo := newMemoryRepository()
-	service, err := application.New(repo, inertFiles{})
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	sourceSchema := readySchema(false)
-	initial, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, sourceSchema, snapshotID)
-	if err != nil {
-		t.Fatalf("initialize source: %v", err)
-	}
-	if _, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, sourceSchema, contentapi.SaveWorkspaceDraftRequest{
-		SnapshotID: snapshotID, IdempotencyKey: "stale-source-save", ExpectedRevision: initial.Revision,
-		ExpectedSelectionRevision: initial.SelectionRevision, Records: []contentapi.RecordInput{}, Selections: []contentapi.Selection{},
-	}); err != nil {
-		t.Fatalf("advance source revision: %v", err)
-	}
-	targetID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-	targetSchema := readySchema(false)
-	targetSchema.State = "provisioning"
-	targetSchema.PageSnapshotID = targetID
-	_, err = service.CopySnapshotContent(ctx, contracts.AuthorizationSubject{}, sourceSchema, targetSchema, contentapi.CopySnapshotContentRequest{
-		SourceSnapshotID: snapshotID, TargetSnapshotID: targetID, ExpectedSourceRevision: initial.Revision,
-		ExpectedSourceSelectionRevision: initial.SelectionRevision, IdempotencyKey: "stale-copy-key", SelectionPolicy: contentapi.SelectionPolicyCopy,
-	})
-	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "source revision mismatch") {
-		t.Fatalf("stale source copy error = %v, want conflict", err)
-	}
-	latest, err := repo.Get(ctx, sourceSchema.Locale)
-	if err != nil {
-		t.Fatalf("read source workspace after stale copy: %v", err)
-	}
-	if _, exists := latest.PageSelections[targetID]; exists {
-		t.Fatalf("stale copy exposed target page selections: %#v", latest.PageSelections)
-	}
-}
-
-func TestCopySnapshotContentSupportsUntouchedSourceRevisionZero(t *testing.T) {
-	repo := newMemoryRepository()
-	service, err := application.New(repo, inertFiles{})
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	sourceSchema := readySchema(false)
-	source, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, sourceSchema, snapshotID)
-	if err != nil || source.Revision != 0 {
-		t.Fatalf("initial workspace = %#v, err = %v; want revision zero", source, err)
-	}
-	targetID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-	targetSchema := readySchema(false)
-	targetSchema.State = "provisioning"
-	targetSchema.PageSnapshotID = targetID
-	result, err := service.CopySnapshotContent(ctx, contracts.AuthorizationSubject{}, sourceSchema, targetSchema, contentapi.CopySnapshotContentRequest{
-		SourceSnapshotID: snapshotID, TargetSnapshotID: targetID, ExpectedSourceRevision: 0,
-		ExpectedSourceSelectionRevision: source.SelectionRevision, IdempotencyKey: "copy-empty-source-0001", SelectionPolicy: contentapi.SelectionPolicyCopy,
-	})
-	if err != nil || result.SourceRevision != 0 || result.TargetSnapshotID != targetID {
-		t.Fatalf("copy empty revision-zero workspace = %#v, err = %v", result, err)
+	if _, err := service.ReadPublishedContentAt(ctx, schema, snapshotID, 3); err == nil {
+		t.Fatal("missing publication revision was accepted")
 	}
 }
 
@@ -457,7 +377,7 @@ func readySchema(singleton bool) domain.Schema {
 		panic(err)
 	}
 	return domain.Schema{
-		State: "ready", PageSnapshotID: snapshotID, Locale: "en-US", LocaleCatalogRevision: 1,
+		State: "ready", PageSnapshotID: snapshotID, PageID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Locale: "en-US", LocaleCatalogRevision: 1,
 		ModelRevision: 1, ModelDigest: "model-digest", PageRevision: 1, PageDigest: "page-digest",
 		DataModel: raw, Model: model,
 		Placements: []domain.PlacementView{{ID: "placement-one", Inputs: []domain.PlacementInput{{InputKey: "articles", Kind: "collection", EntityID: entityID}}}},

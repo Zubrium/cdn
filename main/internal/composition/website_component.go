@@ -17,6 +17,7 @@ import (
 type websiteEngineComponent struct {
 	core               *coreComponent
 	config             appconfig.Resolved
+	buildEnabled       bool
 	service            *websiteapp.Service
 	serviceCtx         context.Context
 	projectionProvider *websiteContentProjectionProvider
@@ -25,9 +26,9 @@ type websiteEngineComponent struct {
 	inputResolver      websiteapp.BuildInputResolver
 }
 
-func newWebsiteEngineComponent(core *coreComponent, config appconfig.Resolved) *websiteEngineComponent {
+func newWebsiteEngineComponent(core *coreComponent, config appconfig.Resolved, buildEnabled bool) *websiteEngineComponent {
 	return &websiteEngineComponent{
-		core: core, config: config,
+		core: core, config: config, buildEnabled: buildEnabled,
 	}
 }
 
@@ -57,19 +58,28 @@ func (component *websiteEngineComponent) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var buildWorkflow websiteapp.BuildWorkflowClient
-	if websiteBuildEnabled {
-		buildWorkflow = newWebsiteBuildWorkflowClient(moduleDispatcher)
-	}
 	bridge, err := contentbridge.NewClient(newContentBridgeWorkflowClient(moduleDispatcher), component.config.CoordinatorFingerprint)
 	if err != nil {
 		return err
 	}
 	component.localeCatalog = newWebsiteLocaleCatalog(bridge)
 	component.contentBuildView = newWebsiteContentBuildProjection(bridge)
-	buildInputResolver, err := websiteapp.NewModuleBuildInputResolver(data, websiteContentBuildProjectionAdapter{client: component.contentBuildView}, component.config.Prerender.SandboxImage)
-	if err != nil {
-		return err
+	var buildWorkflow websiteapp.BuildWorkflowClient
+	var buildInputResolver websiteapp.BuildInputResolver
+	var buildPlanResolver websiteapp.BuildPlanResolver
+	if component.buildEnabled {
+		buildInputResolver, err = websiteapp.NewModuleBuildInputResolver(
+			data, websiteContentBuildProjectionAdapter{client: component.contentBuildView},
+			websiteBuildRouteProjectionClient{dispatcher: moduleDispatcher}, component.config.Prerender.SandboxImage)
+		if err != nil {
+			return err
+		}
+		buildPlanResolver, err = websiteapp.NewModuleBuildPlanResolver(
+			data, websiteContentBuildProjectionAdapter{client: component.contentBuildView}, moduleCoreFiles{files: files}, component.config.Media.ProcessorVersion)
+		if err != nil {
+			return err
+		}
+		buildWorkflow = newWebsiteBuildWorkflowClient(moduleDispatcher)
 	}
 	serviceConfig := websiteapp.Config{
 		AccessGroup:            "features",
@@ -77,7 +87,9 @@ func (component *websiteEngineComponent) Start(ctx context.Context) error {
 		BuildWorkflow:          buildWorkflow,
 		LocaleCatalog:          component.localeCatalog,
 		BuildInputResolver:     buildInputResolver,
+		BuildPlanResolver:      buildPlanResolver,
 		BuildFiles:             moduleCoreFiles{files: files},
+		DesignFiles:            moduleCoreFileStat{dispatcher: moduleDispatcher},
 		PrerenderImageDigest:   component.config.Prerender.SandboxImage,
 		BuildOperationID:       websiteworkflow.OperationID,
 		BuildContractVersion:   websiteworkflow.ContractVersion,
@@ -139,6 +151,19 @@ func (component *websiteEngineComponent) Ready(context.Context) error {
 	return nil
 }
 
+// ActivateAfterComponents runs after Core has activated Coordinator. Full
+// prerender profiles recover builds that were durably queued before a process
+// stopped, before Admin/public readiness is exposed.
+func (component *websiteEngineComponent) ActivateAfterComponents(ctx context.Context) error {
+	if component == nil || component.service == nil {
+		return errors.New("Website Engine is not initialized")
+	}
+	if !component.buildEnabled {
+		return nil
+	}
+	return component.service.RecoverQueuedBuilds(ctx)
+}
+
 func (component *websiteEngineComponent) Stop(context.Context) error {
 	if component != nil {
 		component.service = nil
@@ -158,6 +183,7 @@ func (component *websiteEngineComponent) Errors() <-chan error {
 var _ interface {
 	Start(context.Context) error
 	Ready(context.Context) error
+	ActivateAfterComponents(context.Context) error
 	Stop(context.Context) error
 	IsReady() bool
 	Errors() <-chan error

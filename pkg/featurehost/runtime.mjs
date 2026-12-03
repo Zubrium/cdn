@@ -23,7 +23,35 @@ function serializableContext(context) {
       throw new Error('secret-like key in feature context');
     }
   }
-  return Object.freeze({ ...context });
+  const declaredVariants = context.media === undefined ? Object.create(null) : context.media;
+  if (!declaredVariants || typeof declaredVariants !== 'object' || Array.isArray(declaredVariants)) {
+    throw new Error('invalid media context');
+  }
+  const scopedVariants = Object.create(null);
+  for (const primaryUrl of Object.keys(declaredVariants)) {
+    const variants = declaredVariants[primaryUrl];
+    if (typeof primaryUrl !== 'string' || !variants || typeof variants !== 'object' || Array.isArray(variants)) {
+      throw new Error('invalid media context');
+    }
+    const scoped = Object.create(null);
+    for (const name of Object.keys(variants)) {
+      const url = variants[name];
+      if (typeof name !== 'string' || typeof url !== 'string' || url.length === 0) {
+        throw new Error('invalid media context');
+      }
+      scoped[name] = url;
+    }
+    scopedVariants[primaryUrl] = Object.freeze(scoped);
+  }
+  const media = Object.freeze({
+    variant(primaryUrl, name) {
+      if (typeof primaryUrl !== 'string' || typeof name !== 'string' ||
+          !Object.hasOwn(scopedVariants, primaryUrl)) return undefined;
+      const variants = scopedVariants[primaryUrl];
+      return Object.hasOwn(variants, name) ? variants[name] : undefined;
+    },
+  });
+  return Object.freeze({ ...context, media });
 }
 
 function timeoutPromise(promise, timeout, signal) {

@@ -39,7 +39,7 @@
 | `core.authorization` | Core | `(principal.ID, object.ID, action)` | `core.cache.access_cache.max_entries`, `.max_bytes`, `.ttl` | `pg_notify('*')`; проверка `revision + access_epoch` на каждом hit; ошибка epoch = miss | `sync.RWMutex` или shardable LRU |
 | `loader.sessions` | Loader | upload session ID | `loader.session_cache_entries`, `.session_cache_max_bytes`, `.session_cache_ttl` | mutation/recovery удаляет точный ключ; hit проверяет principal, fingerprint и revision | `sync.Mutex`, LRU |
 | `router.manifests` | Router | artifact `fileID + digest` | `router.cache.manifests.*` | Core file revision/CAS; при расхождении — miss и fail-closed | `sync.RWMutex`, bounded LRU |
-| `router.routes` | Router | `(host, normalizedPath, method)` | `router.cache.routes.*` | revision route record; публикация и смена assignment меняют revision | `sync.RWMutex`, bounded LRU |
+| `router.routes` | Router | `(normalizedPath, method)` | `router.cache.routes.*` | revision route record; публикация и смена assignment меняют revision | `sync.RWMutex`, bounded LRU |
 | `admin.query` | Admin SPA | `queryKeys.*` | `staleTime`, память вкладки | `invalidateQueries` по мутациям и SSE | React/TanStack Query |
 | `admin.static` | Admin UI + browser | URL ассета | hashed-ассеты `public, max-age=<uint>, immutable`, `index.html` `no-store` | смена имени файла при сборке | HTTP-заголовки origin |
 | `deploy.proxy_cdn` | deployer | origin URL + `Vary` keys | политика deployer | строго по origin `Cache-Control`/`ETag` | внешняя инфраструктура |
@@ -68,9 +68,9 @@ Origin и Router обязаны использовать только:
 ### 4.3. `Vary`, locale и сжатие
 
 - Если представление выбрано по cookie `zubrium_locale`, ответ получает `no-store`. `Vary: Cookie` не используется: он сделал бы shared cache бесполезным из-за любых cookie и опасен для приватных данных.
-- Если locale выбрана из `Accept-Language`, ответ получает `Vary: Accept-Language`.
+- Ответ с locale из `Accept-Language` и ответ с locale по умолчанию для маршрута с несколькими локалями получают `Vary: Accept-Language`.
 - Сжатие включается конфигурацией `router.cache.http.compression`; минимально поддерживается `gzip`. `br` допускается только если runtime действительно реализует алгоритм. Сжимаются типы из явного списка и только при размере не меньше порога. `max_uncompressed_bytes` и `max_compressed_bytes` задают явные буферные границы; пропуск любого значения отвергается до старта, скрытые defaults не подставляются.
-- Сжатый ответ получает `Vary: Accept-Encoding`. ETag считается по несжатой representation и не меняется при сжатии. `Content-Length` описывает переданное закодированное тело. Range-запрос или несовместимый `Content-Type` отключает сжатие.
+- Сжатый ответ и кэшируемый несжатый вариант ресурса, для которого включены переговоры о сжатии, получают `Vary: Accept-Encoding`. ETag считается по несжатой representation и не меняется при сжатии. `Content-Length` описывает переданное закодированное тело. Range-запрос или несовместимый `Content-Type` отключает сжатие.
 - Deploy proxy/CDN обязан уважать `Vary`, `no-store` и `ETag`; он не может «улучшить» политику приватного ответа.
 
 ## 5. Режим прогрева кэшей Core
@@ -155,7 +155,7 @@ Origin и Router обязаны использовать только:
 ### 6.1. Router manifest и route cache
 
 - Кэш декодированного artifact manifest устраняет повторный JSON parse и повторное чтение Core file на каждом запросе. Ключ содержит `fileID + digest`; hit требует сверки с Core file metadata. При любой рассогласованности — miss и fail-closed.
-- Кэш route match хранит результат разрешения `(host, normalizedPath, method)` до artifact. Ключ включает revision route record и назначения snapshot. Публикация, смена assignment и отзыв группы меняют revision и инвалидируют запись.
+- Кэш route match хранит результат разрешения `(normalizedPath, method)` до artifact. Host не влияет на ключ. Публикация, смена assignment и отзыв группы меняют revision и инвалидируют запись.
 - Оба кэша bounded по записям и байтам, имеют TTL и метрики. Межпроцессная инвалидация использует тот же принцип, что в Router spec: после commit; недоступность проверки revision закрывает выдачу.
 
 ### 6.2. Admin static
@@ -168,7 +168,7 @@ Deployer может включить caching proxy/CDN перед публичн
 
 - `no-store` origin никогда не переопределяется;
 - учитываются `Vary: Accept-Language` и `Vary: Accept-Encoding`;
-- locale из cookie остаётся `no-store`;
+- запрос с cookie `zubrium_locale` обходит чтение и запись общего кэша, а origin выдаёт выбранную по этой cookie locale с `no-store`;
 - приватные, admin, SSE и form-session ответы не кэшируются;
 - proxy описан в `deploy/` как часть topology, но не выбирается профилем и не меняет router semantics.
 
@@ -236,6 +236,7 @@ router:
           - text/html
           - text/css
           - application/javascript
+          - text/javascript
           - application/json
           - image/svg+xml
       vary:
@@ -278,6 +279,9 @@ router:
 | `CACHE-010` | Метрики кэша присутствуют и имеют только разрешённые низкокардинальные метки. |
 | `CACHE-011` | `refresh_interval > 0` повторяет warm-up без перекрытия циклов и без сверхлинейного роста записей. |
 | `CACHE-012` | Логи и diagnostics не содержат ключей, file ID, principal ID, URL, query или пользовательских данных. |
+| `CACHE-013` | Published-artifact warm-up принимает только однозначные server-owned targets, сортирует file keys и соблюдает `max_keys`. |
+| `CACHE-014` | Router warm-up завершён до Ready; route/locale/file identity проверяется, а отключённые targets явно пропускаются. |
+| `CACHE-015` | PostgreSQL LISTEN listener получает `pg_notify` до и после reconnect; тест ограничен отдельной disposable database. |
 
 ## 10. Связанные документы
 

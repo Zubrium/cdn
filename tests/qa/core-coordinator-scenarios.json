@@ -1,253 +1,571 @@
 {
-  "purpose": "Coordinator failure-injection and lifecycle denominator after 7d86bd2, executed with disposable PostgreSQL",
-  "sources": [
-    "core/todo.md: Этап 6 (Coordinator и durable workflows)",
-    "tests/ACCEPTANCE-MATRIX.md:19-20"
-  ],
+  "schema_version": 1,
+  "purpose": "Coordinator input/result acceptance scenarios; execution status is updated only from fresh evidence in the unified or dedicated QA runner.",
   "status_legend": {
-    "covered": "содержательный assertion-backed тест исполнен в текущем проходе с disposable PostgreSQL"
+    "covered": "A substantive assertion-backed Go test is mapped to this scenario.",
+    "not_run": "The current checkout has not produced fresh execution evidence for this scenario.",
+    "pass": "The mapped test emitted PASS in the current runner report.",
+    "blocked": "The mapped test emitted SKIP or required disposable infrastructure is unavailable.",
+    "fail": "The mapped test emitted FAIL in the current runner report."
   },
-  "verification": {
-    "overlay": "python3 tests/go-overlay.py > $TMPDIR/coordinator-overlay.json",
-    "red_command": "cd core && go test -vet=off -overlay=$TMPDIR/coordinator-overlay.json ./application/coordination -run 'TestServiceStartFailureIsRetryableAndDoesNotLeakLease|TestTaskOutcomeRejectsCombinedDependencyLimitAndRepeatedRefs' -count=1",
-    "red_exit": 1,
-    "full_core_command": "QA_ENV_FILE=<private> tests/qa/run-core-acceptance.sh run",
-    "full_core_exit": 0,
-    "lifecycle_command": "cd core && go test -count=1 -overlay=$TMPDIR/coordinator-overlay.json ./infrastructure/postgres -run '^TestDisposableCoordinatorLifecycleSuite$' -v",
-    "lifecycle_exit": 0,
-    "lifecycle_result": "PASS: 8/8 subtests on a fresh zubrium_core_qa_coordinator_lifecycle database"
-  },
-  "findings": [
-    {
-      "id": "CC-BUG-001",
-      "root_cause": "Service.Start выставлял started=true до регистрации instance и создания executor; при ошибке registration/executor initialization флаг не откатывался, поэтому повторный Start возвращал ErrTaskExecutorAlreadyStarted.",
-      "fix": "Добавлен Service.abortStart(), вызываемый на обоих failure paths до возврата ошибки.",
-      "tests": [
-        "TestServiceStartFailureIsRetryableAndDoesNotLeakLease",
-        "TestServiceExecutorInitFailureIsRetryable"
-      ]
-    },
-    {
-      "id": "CC-BUG-002",
-      "root_cause": "validTaskOutcome проверял DependsOn и DependsOnEmissions по отдельности (<=256 каждый), но не проверял суммарный bounded edge count; граф с 200+200 ссылками принимался приложением.",
-      "fix": "Добавлена проверка len(DependsOn)+len(DependsOnEmissions) > 256 до вызова store.Complete.",
-      "tests": [
-        "TestTaskOutcomeRejectsCombinedDependencyLimitAndRepeatedRefs"
-      ]
-    }
-  ],
   "scenarios": [
     {
       "id": "CC-001",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Static WorkerCatalog: unique component/operation/version registration",
-      "tests": [
-        "TestBuildWorkerCatalogUsesOnlyGenericRegisteredComponentIDs",
-        "TestBuildWorkerCatalogRejectsUnselectedAndDuplicateProviders",
-        "TestRuntimeRegistryCompilesAnImmutableSelectedWorkerCatalog",
-        "TestRuntimeRegistryRejectsInvalidOperationContracts"
+      "name": "Static operation allowlist dispatch",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "main module test package is available."
       ],
-      "status": "covered",
-      "evidence": "go test ./application/coordination exit=0; duplicate/unselected/invalid version registration rejected before startup"
+      "input": "A registered versioned operation and its typed handler.",
+      "action": "Dispatch through the sealed process-local bus.",
+      "expected_result": "Only the allowlisted handler runs and its result is returned.",
+      "expected_state": "No Core handler/catalog is introduced; dispatch is bounded by the static allowlist.",
+      "test_file": "main/internal/bus/task_operations_test.go",
+      "test_symbol": "TestTaskOperationsDispatchThroughAllowlistedBus",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-002",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Unknown handler, duplicate registration and bad dependency fail before side effects",
-      "tests": [
-        "TestComposeRejectsInvalidDependencyOrderBeforeSideEffects",
-        "TestTaskExecutorRejectsUnregisteredDynamicChildBeforePersistence",
-        "TestComposeRejectsUnavailableComponentsBeforeStartingAnything"
+      "name": "Invalid dependency order has no startup side effects",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
       ],
-      "status": "covered",
-      "evidence": "new tests assert zero component factories and zero Complete calls on rejected registration/graph"
+      "input": "A component plan whose dependency is missing or ordered later.",
+      "action": "Compose the runtime from the invalid plan.",
+      "expected_result": "Composition fails before any component factory runs.",
+      "expected_state": "Factory invocation count remains zero.",
+      "test_file": "tests/go/core/application/coordination/coordinator_gaps_test.go",
+      "test_symbol": "TestComposeRejectsInvalidDependencyOrderBeforeSideEffects",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-003",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Workflow root is a Worker task; WorkerRef required; join has no handler/lease and is never claimed",
-      "tests": [
-        "TestTaskExecutorNeverInvokesClaimedJoinTask",
-        "TestTaskOutcomeAcceptsCoreJoinTasksWithDependencies",
-        "TestDisposableWorkflowJoinWaitsForEveryDependency"
+      "name": "Unregistered dynamic child is rejected before persistence",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
       ],
-      "status": "covered",
-      "evidence": "claimed join fails with invalid_task_kind, no handler invocation and no Complete; PostgreSQL claim assertion прошёл в TestDisposableCoordinatorLifecycleSuite на свежей БД"
+      "input": "A handler returns a child operation absent from the static executor registry.",
+      "action": "Run the claimed parent operation.",
+      "expected_result": "The child is rejected with a bounded failure.",
+      "expected_state": "Durable Complete is not called.",
+      "test_file": "tests/go/core/application/coordination/workers_test.go",
+      "test_symbol": "TestTaskExecutorRejectsUnregisteredDynamicChildBeforePersistence",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-004",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Handler receives durable Task.ID; caller cannot spoof owner/workflow/task/epoch/handler",
-      "tests": [
-        "TestWorkerHandlerReceivesDurableTaskIdentity",
-        "TestWorkflowStartCannotBeSpoofedByPayloadOrCallerMetadata",
-        "TestCoordinatorServiceLifecycleAndScopedWorkflowCapability"
+      "name": "Claimed join task never invokes a handler",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
       ],
-      "status": "covered",
-      "evidence": "handler receives server-issued Task.ID/WorkflowID; payload metadata does not alter server-derived identity or fingerprint"
+      "input": "A claimed task has kind join and no operation.",
+      "action": "Deliver the task to TaskExecutor.",
+      "expected_result": "Executor fails closed with invalid_task_kind.",
+      "expected_state": "No handler invocation and no completion commit occur.",
+      "test_file": "tests/go/core/application/coordination/coordinator_gaps_test.go",
+      "test_symbol": "TestTaskExecutorNeverInvokesClaimedJoinTask",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-005",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Start idempotency: same key/fingerprint returns workflow; same key, other input conflicts",
-      "tests": [
-        "TestWorkflowStartCannotBeSpoofedByPayloadOrCallerMetadata",
-        "TestDisposableWorkflowIdempotencyIsScopedAndPayloadBound",
-        "TestDisposableConcurrentWorkflowStartUsesOneIdempotentWorkflow"
+      "name": "Caller payload cannot spoof durable workflow identity",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
       ],
-      "status": "covered",
-      "evidence": "Unit fingerprint/idempotency assertions executed; persisted start idempotency scenario passed on a fresh disposable database."
+      "input": "A workflow request payload contains forged owner, task, workflow, epoch, and handler fields.",
+      "action": "Start the operation and inspect the stored request.",
+      "expected_result": "Server-generated identity and registered operation metadata are used.",
+      "expected_state": "Forged payload values do not become durable authority.",
+      "test_file": "tests/go/core/application/coordination/coordinator_gaps_test.go",
+      "test_symbol": "TestWorkflowStartCannotBeSpoofedByPayloadOrCallerMetadata",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-006",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Graph: parent default dependencies, sibling refs, multi-dependency join",
-      "tests": [
-        "TestDisposableCoordinatorLifecycleSuite/parent_default_and_sibling_refs",
-        "TestDisposableTaskWaitsForItsExplicitDependency",
-        "TestDisposableWorkflowJoinWaitsForEveryDependency"
+      "name": "Workflow start is idempotent and payload-bound",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_WORKFLOW_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Unit graph composition assertions executed (parent dependencies, sibling refs, cycle and limits); persisted graph scenarios passed in TestDisposableCoordinatorLifecycleSuite."
+      "input": "Fresh disposable PostgreSQL; same owner and idempotency key with equal then differing payloads.",
+      "action": "Start both workflows through Coordinator persistence.",
+      "expected_result": "Equal input resolves to one workflow; changed input conflicts.",
+      "expected_state": "Only one durable workflow exists for the idempotency key.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableWorkflowIdempotencyIsScopedAndPayloadBound",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-007",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Graph: foreign/repeated refs, limits and cycle rejection",
-      "tests": [
-        "TestTaskOutcomeRejectsCombinedDependencyLimitAndRepeatedRefs",
-        "TestTaskDependencyCycleDetection",
-        "TestDisposableCoordinatorLifecycleSuite/cycle_and_limits_roll_back",
-        "TestDisposableCrossWorkflowDependencyIsRejectedAtomically"
+      "name": "Parent and sibling dependencies persist atomically",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Unit combined-limit/repeated-ref assertions executed (bug fixed); persisted dependency scenarios passed on a fresh disposable database."
+      "input": "Fresh lifecycle PostgreSQL; parent emits two children and one child refers to both sibling keys.",
+      "action": "Complete the parent task.",
+      "expected_result": "Children inherit the parent edge; sibling references resolve to the emitted task IDs.",
+      "expected_state": "All rows and edges belong to one workflow.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_lifecycle_test.go",
+      "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-007",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-008",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Atomic parent result + child tasks + dependency edges in one transaction",
-      "tests": [
-        "TestDisposableCoordinatorLifecycleSuite/commit_outage_rolls_back",
-        "TestDisposableCrossWorkflowDependencyIsRejectedAtomically"
+      "name": "Cycles and dependency limits roll back the graph",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Trigger-based commit outage executed; unit and persisted assertions confirm full rollback without partial dependency edges."
+      "input": "Fresh lifecycle PostgreSQL; completion proposes a cycle and repeated/over-limit dependency references.",
+      "action": "Attempt completion with the invalid outcome.",
+      "expected_result": "Coordinator rejects the graph.",
+      "expected_state": "Parent remains running and no child task or dependency edge is persisted.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_lifecycle_test.go",
+      "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-008",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-009",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Join barrier only after every dependency succeeds",
-      "tests": [
-        "TestDisposableCoordinatorLifecycleSuite/join_barrier_with_failed_dependency",
-        "TestDisposableWorkflowJoinWaitsForEveryDependency"
+      "name": "Commit outage rolls back task result and child graph",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Failed-dependency barrier assertion executed; persisted join scenario passed on a fresh disposable database."
+      "input": "Fresh lifecycle PostgreSQL with a trigger that injects an error during dependency persistence.",
+      "action": "Complete the claimed parent with child tasks.",
+      "expected_result": "Transaction reports failure.",
+      "expected_state": "Parent result, completion, child tasks, and dependency edges are all rolled back.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_lifecycle_test.go",
+      "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-009",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-010",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Multi-instance registration/renewal, fingerprint/epoch, takeover and fencing",
-      "tests": [
-        "TestDisposableCoordinatorLifecycleSuite/multi_instance_registration_and_renewal",
-        "TestDisposableCoordinatorFencesConfigurationEpoch",
-        "TestDisposableExpiredTaskLeaseCanBeTakenOverWithNewFencingToken"
+      "name": "Join failure barrier waits for every dependency",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Two-instance fingerprint/renewal/fencing assertions executed on a fresh disposable database."
+      "input": "Fresh lifecycle PostgreSQL with a join whose dependencies include a failed task.",
+      "action": "Complete the other dependency and evaluate workflow state.",
+      "expected_result": "Join cannot succeed while any dependency failed.",
+      "expected_state": "Workflow does not report a false successful result.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_lifecycle_test.go",
+      "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-010",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-011",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Concurrent claims, stale results and no commit after cancellation",
-      "tests": [
-        "TestDisposableCoordinatorLifecycleSuite/concurrent_claims_single_winner",
-        "TestDisposableWorkflowCancellationRejectsLateFencedCompletion"
+      "name": "Replica registration shares compatible epoch and fences mismatch",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Concurrent claim race assertion executed on a fresh disposable database."
+      "input": "Fresh lifecycle PostgreSQL; two instances register the same fingerprint, then another uses a different fingerprint.",
+      "action": "Register, renew, release, and restart Coordinator instances.",
+      "expected_result": "Compatible instances share the epoch; live incompatible registration is rejected.",
+      "expected_state": "Lease release and restart preserve the configured epoch without stale live owners.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_lifecycle_test.go",
+      "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-011",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-012",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19,20",
-      "name": "Retry/backoff/max attempts, terminal failure, cancellation, retry only failed Worker-task, deadlines, bounded codes",
-      "tests": [
-        "TestRetryDelayIsBoundedAndDeterministic",
-        "TestTaskFailureNormalizesUnboundedErrorCodes",
-        "TestTaskExecutorTimesOutHandlerAndSchedulesRetry",
-        "TestDisposableCoordinatorLifecycleSuite/retry_rejects_join_task",
-        "TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow"
+      "name": "Concurrent claims have one winner",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Backoff/bounded-code/deadline unit assertions executed; persisted retry scenarios passed on fresh disposable databases."
+      "input": "Fresh lifecycle PostgreSQL with one queued workflow root and two simultaneous claimers.",
+      "action": "Release both claimers at one barrier and collect results.",
+      "expected_result": "Exactly one claimer receives the task and fencing token.",
+      "expected_state": "No duplicate active lease is issued.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_lifecycle_test.go",
+      "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-012",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-013",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "Restart/result recovery, delayed work and retention cleanup",
-      "tests": [
-        "TestDisposableCompletedWorkflowResultSurvivesInstanceRestart",
-        "TestDisposableRunningTaskResumesAfterInstanceRestart",
-        "TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt",
-        "TestDisposableWorkflowRetentionPrunesExpiredResults"
+      "name": "Manual retry cannot retry a join task",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Restart, delayed work and retention PostgreSQL scenarios executed with their dedicated fresh disposable databases."
+      "input": "Fresh lifecycle PostgreSQL containing a failed workflow with a join task.",
+      "action": "Request task retry for the join.",
+      "expected_result": "Retry is rejected.",
+      "expected_state": "Join remains non-claimable and no worker lease is created.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_lifecycle_test.go",
+      "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-013",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-014",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "DB/store outage injection in start/claim/commit/read/cancel; fail-closed without partial commit",
-      "tests": [
-        "TestServiceStartFailureIsRetryableAndDoesNotLeakLease",
-        "TestServiceExecutorInitFailureIsRetryable",
-        "TestWorkflowClientPropagatesStoreOutagesForGetCancelAndStart",
-        "TestTaskExecutorFailsClosedWhenDurableStoreIsUnavailable",
-        "TestDisposableCoordinatorLifecycleSuite/canceled_context_store_outages",
-        "TestDisposableCoordinatorLifecycleSuite/commit_outage_rolls_back"
+      "name": "Retry delay is deterministic and bounded",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
       ],
-      "status": "covered",
-      "evidence": "Start/read/cancel/claim outage unit assertions executed (startup retry bug fixed); persisted cancellation/outage scenario passed."
+      "input": "A fixed retry policy, task ID, and attempts 1 through 12.",
+      "action": "Calculate each retry delay twice.",
+      "expected_result": "Equal inputs produce equal delays within configured bounds.",
+      "expected_state": "No delay exceeds RetryMaximum.",
+      "test_file": "tests/go/core/application/coordination/coordinator_gaps_test.go",
+      "test_symbol": "TestRetryDelayIsBoundedAndDeterministic",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-015",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:19",
-      "name": "PostgreSQL multi-instance/lifecycle suite on disposable DB",
-      "tests": [
-        "TestDisposableCoordinatorLifecycleSuite"
+      "name": "Max attempts produces terminal workflow failure",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_EXHAUSTED_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "TestDisposableCoordinatorLifecycleSuite executed with TEST_COORDINATOR_LIFECYCLE_DATABASE_URL; 8/8 subtests passed."
+      "input": "Fresh disposable PostgreSQL with an expired task at its configured max attempts.",
+      "action": "Reclaim and process the expired task.",
+      "expected_result": "Task and workflow become terminally failed.",
+      "expected_state": "Remaining queued/running tasks are cancelled.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     },
     {
       "id": "CC-016",
-      "todo": "core/todo.md: Этап 6",
-      "matrix": "tests/ACCEPTANCE-MATRIX.md:20",
-      "name": "Admin Coordinator API: scoped summaries/task graph and retry only failed Worker-task",
-      "tests": [
-        "TestWorkflowControlScopesListDetailAndRetry",
-        "TestWorkflowControlRejectsInvalidQueriesBeforeCore",
-        "TestNewWorkflowControlRejectsInvalidCoordinatorScope",
-        "TestDisposableCoordinatorLifecycleSuite/retry_rejects_join_task"
+      "name": "Completed result survives Coordinator restart",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_RESTART_DATABASE_URL points to a fresh zubrium_core_qa_* database."
       ],
-      "status": "covered",
-      "evidence": "Scoped-list/detail/retry unit assertions executed; persisted scoped scenarios passed on a fresh disposable database."
+      "input": "Fresh disposable PostgreSQL with a completed workflow result.",
+      "action": "Release the first instance and start a new instance.",
+      "expected_result": "Scoped result read returns the original terminal result.",
+      "expected_state": "Workflow and result remain durable across restart.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableCompletedWorkflowResultSurvivesInstanceRestart",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-017",
+      "name": "Running task resumes after Coordinator restart",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with an interrupted running task.",
+      "action": "Restart Coordinator and recover the expired lease.",
+      "expected_result": "Task is reclaimed with a new fencing token and processing resumes.",
+      "expected_state": "A stale pre-restart completion cannot overwrite the recovered task.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableRunningTaskResumesAfterInstanceRestart",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-018",
+      "name": "Delayed task waits until its availability time",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_DELAYED_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with a future available_at task.",
+      "action": "Claim before and after the availability time.",
+      "expected_result": "Early claim returns no task; later claim returns the task.",
+      "expected_state": "Task remains queued until eligible.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-019",
+      "name": "Retention removes expired workflow results",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_RETENTION_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with an expired terminal workflow and a retained workflow.",
+      "action": "Run retention pruning.",
+      "expected_result": "Expired result is deleted and retained result remains.",
+      "expected_state": "Pruning respects the configured retention boundary.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableWorkflowRetentionPrunesExpiredResults",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-020",
+      "name": "Explicit dependency blocks task until prerequisite succeeds",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with two tasks and a dependency edge.",
+      "action": "Attempt claim before and after prerequisite completion.",
+      "expected_result": "Dependent task is withheld then becomes claimable.",
+      "expected_state": "Dependency state transitions are persisted and respected.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableTaskWaitsForItsExplicitDependency",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-021",
+      "name": "Cross-workflow dependency is rejected atomically",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_DEPENDENCY_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with two independent workflows.",
+      "action": "Complete a task with a dependency reference from the other workflow.",
+      "expected_result": "Coordinator rejects the foreign reference.",
+      "expected_state": "No task result or dependency edge is partially committed.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableCrossWorkflowDependencyIsRejectedAtomically",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-022",
+      "name": "Configuration epoch rejects stale instance fencing",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with a prior epoch and stale owner.",
+      "action": "Register a new configuration after old instances release, then submit stale operations.",
+      "expected_result": "New epoch is accepted and old epoch operations are rejected.",
+      "expected_state": "Stale task leases cannot commit after epoch change.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableCoordinatorFencesConfigurationEpoch",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-023",
+      "name": "Admin control scopes list, detail, and retry",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
+      ],
+      "input": "Coordinator control configured with a trusted owner and epoch.",
+      "action": "List summaries, read task graph, and retry a selected failed task.",
+      "expected_result": "Core receives the configured scope and bounded cursors.",
+      "expected_state": "Caller cannot select another owner; retry names the workflow and task.",
+      "test_file": "tests/go/core/application/coordination/workflow_control_test.go",
+      "test_symbol": "TestWorkflowControlScopesListDetailAndRetry",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-024",
+      "name": "Cancellation rejects late fenced completion",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_CANCEL_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with a claimed task and cancelled workflow.",
+      "action": "Attempt to complete using the old fencing token.",
+      "expected_result": "Late completion is rejected.",
+      "expected_state": "Cancelled workflow and task remain terminal; no result is committed.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableWorkflowCancellationRejectsLateFencedCompletion",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-025",
+      "name": "Join succeeds only after every dependency succeeds",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_JOIN_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with a join and multiple dependencies.",
+      "action": "Complete dependencies one by one and inspect the join.",
+      "expected_result": "Join remains waiting until the last dependency succeeds.",
+      "expected_state": "Join completes once, after all dependencies are successful.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableWorkflowJoinWaitsForEveryDependency",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-026",
+      "name": "Client propagates store outages on start, read, and cancel",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
+      ],
+      "input": "Workflow store returns the same injected outage on start, get, and cancel.",
+      "action": "Invoke all three client operations.",
+      "expected_result": "Each operation returns the underlying store error.",
+      "expected_state": "No successful or partial workflow result is fabricated.",
+      "test_file": "tests/go/core/application/coordination/coordinator_gaps_test.go",
+      "test_symbol": "TestWorkflowClientPropagatesStoreOutagesForGetCancelAndStart",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-027",
+      "name": "Failed service startup can be retried without leaked lease",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
+      ],
+      "input": "Store fails the first instance registration and succeeds on retry.",
+      "action": "Call Service.Start twice.",
+      "expected_result": "First start fails; second start succeeds.",
+      "expected_state": "No lease remains after the failed first startup.",
+      "test_file": "tests/go/core/application/coordination/coordinator_gaps_test.go",
+      "test_symbol": "TestServiceStartFailureIsRetryableAndDoesNotLeakLease",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-028",
+      "name": "Task executor fails closed when durable store is unavailable",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "unit",
+      "preconditions": [
+        "Centralized Core test overlay is installed."
+      ],
+      "input": "Durable task store returns an outage during claim or completion.",
+      "action": "Run the executor against the unavailable store.",
+      "expected_result": "Executor reports the safe failure and does not invoke an unclaimed task.",
+      "expected_state": "No task result or child workflow is fabricated.",
+      "test_file": "tests/go/core/application/coordination/workers_test.go",
+      "test_symbol": "TestTaskExecutorFailsClosedWhenDurableStoreIsUnavailable",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-029",
+      "name": "Worker pools remain isolated by task class",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with independent configured class pools.",
+      "action": "Saturate one class and submit work to another class.",
+      "expected_result": "Independent class continues to claim and complete its task.",
+      "expected_state": "No cross-class claim or handler dispatch occurs.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableIsolatedWorkerPoolsRunIndependently",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-030",
+      "name": "Claims are restricted to explicitly allowed task classes",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh disposable PostgreSQL with queued operations in allowed and foreign classes.",
+      "action": "Claim using the configured class allowlist.",
+      "expected_result": "Only tasks in allowed classes are returned.",
+      "expected_state": "Foreign-class task remains queued.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
+      "test_symbol": "TestDisposableTaskClaimsAreScopedToAllowedComponents",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "CC-031",
+      "name": "Cancellation and store outage fail closed in PostgreSQL",
+      "source": "spec/architecture/SPEC-coordinator-platform.md",
+      "level": "integration",
+      "preconditions": [
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL points to a fresh zubrium_core_qa_* database."
+      ],
+      "input": "Fresh lifecycle PostgreSQL with a cancelled context and injected store outage.",
+      "action": "Exercise claim and cancellation paths while the context/store is unavailable.",
+      "expected_result": "Operations report failure without swallowing the outage.",
+      "expected_state": "No partial state transition is committed.",
+      "test_file": "tests/go/core/infrastructure/postgres/coordinator_lifecycle_test.go",
+      "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-031",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     }
   ]
 }

@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-type localePreferenceResolver func(context.Context, string, string) (contracts.Route, error)
+type localePreferenceResolver func(context.Context, string) (contracts.Route, error)
 
-func (resolve localePreferenceResolver) ResolveRoute(ctx context.Context, host, path string) (contracts.Route, error) {
-	return resolve(ctx, host, path)
+func (resolve localePreferenceResolver) ResolveRoute(ctx context.Context, path string) (contracts.Route, error) {
+	return resolve(ctx, path)
 }
 
 func localePreferenceTestRoute(locale string) contracts.Route {
@@ -38,7 +38,7 @@ func localePreferenceTestHandler(t *testing.T, enabled bool) *Handler {
 			Secure:  true,
 			MaxAge:  24 * time.Hour,
 		},
-		LocaleResolver: localePreferenceResolver(func(_ context.Context, _, path string) (contracts.Route, error) {
+		LocaleResolver: localePreferenceResolver(func(_ context.Context, path string) (contracts.Route, error) {
 			if path != "/site/" {
 				t.Fatalf("resolver path = %q, want /site/", path)
 			}
@@ -114,7 +114,7 @@ func TestLocalePreferenceRequiresExplicitConfig(t *testing.T) {
 	api := cacheScenarioHandlerAPI{deliver: func(context.Context, contracts.DeliveryRequest) (contracts.DeliveryResponse, error) {
 		return contracts.DeliveryResponse{}, nil
 	}}
-	resolver := localePreferenceResolver(func(context.Context, string, string) (contracts.Route, error) {
+	resolver := localePreferenceResolver(func(context.Context, string) (contracts.Route, error) {
 		return localePreferenceTestRoute("de-DE"), nil
 	})
 	for _, item := range []struct {

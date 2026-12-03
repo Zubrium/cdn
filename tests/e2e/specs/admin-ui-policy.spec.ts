@@ -1,0 +1,364 @@
+import { randomUUID } from "node:crypto";
+import { expect, request, test } from "@playwright/test";
+import { adminGet, adminWrite } from "../helpers/api";
+import { uploadPNGFixture } from "../helpers/files";
+import { adminURL, credential, expectedBuildIdentity, idempotencyKey, loginAdmin } from "../helpers/target";
+
+test("UI-POL-001 targets the current disposable build and readiness endpoint", async ({ browser }) => {
+  const { context } = await loginAdmin(browser);
+  try {
+    const health = await context.request.get(`${adminURL}/healthz`);
+    expect(health.status()).toBe(204);
+    expect(health.headers()["x-zubrium-build-identity"]).toBe(expectedBuildIdentity);
+    const ready = await context.request.get(`${adminURL}/readyz`);
+    expect(ready.status()).toBe(204);
+    expect(ready.headers()["cache-control"]).toBe("no-store");
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-002 keeps key Admin screens usable across viewport widths and themes", async ({ browser }) => {
+  const { context, page } = await loginAdmin(browser);
+  const routes = [
+    "/admin",
+    "/admin/content",
+    "/admin/forms",
+    "/admin/submissions",
+    "/admin/media",
+    "/admin/site/pages",
+    "/admin/router/routes",
+    "/admin/access/users",
+  ];
+  const issues: string[] = [];
+  try {
+    for (const route of routes) {
+      await page.goto(route);
+      await expect(page.locator("main")).toBeVisible();
+      for (const width of [360, 390, 768, 1024, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme });
+          const result = await page.evaluate(() => {
+            const overflow = document.documentElement.scrollWidth > window.innerWidth;
+            const controls = [...document.querySelectorAll<HTMLElement>(
+              "main button, main input:not([type=checkbox]):not([type=radio]), main select, main textarea, nav a.sidebar-link",
+            )].filter((element) => element.getClientRects().length > 0);
+            const undersized = controls.flatMap((element) => {
+              const rect = element.getBoundingClientRect();
+              return rect.height < 44 || rect.width < 44
+                ? [`${element.tagName.toLowerCase()} ${element.getAttribute("aria-label") ?? element.textContent?.trim().slice(0, 32) ?? ""} ${Math.round(rect.width)}x${Math.round(rect.height)}`]
+                : [];
+            });
+            return { overflow, undersized };
+          });
+          if (result.overflow) issues.push(`${route} ${width}px ${colorScheme}: horizontal overflow`);
+          if (width <= 390 && result.undersized.length > 0) {
+            issues.push(`${route} ${width}px ${colorScheme}: targets <44px: ${result.undersized.slice(0, 8).join("; ")}`);
+          }
+        }
+      }
+    }
+    expect(issues, issues.join("\n")).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-003 cycles and persists the theme across Admin routes", async ({ browser }) => {
+  const { context, page } = await loginAdmin(browser);
+  const toggle = page.locator('button[aria-label^="Переключить тему"]');
+  try {
+    const next = async (mode: string, resolved: string) => {
+      await toggle.click();
+      await expect.poll(() => page.evaluate(() => localStorage.getItem("we_admin_theme"))).toBe(mode);
+      await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(resolved === "dark");
+      const color = await page.locator('meta[name="theme-color"]').getAttribute("content");
+      expect(color).toMatch(/^#[0-9a-f]{6}$/i);
+    };
+    await next("light", "light");
+    await page.goto("/admin/content");
+    await next("dark", "dark");
+    await page.goto("/admin/forms");
+    const systemTheme = await page.evaluate(() => window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    await next("system", systemTheme);
+    await page.goto("/admin/site/pages");
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("we_admin_theme"))).toBe("system");
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-005 reports an invalid Go RE2 pattern without creating a form", async ({ browser }) => {
+  const { context, page } = await loginAdmin(browser);
+  try {
+    await page.goto("/admin/forms/new");
+    const key = `qa_invalid_${randomUUID().replaceAll("-", "")}`;
+    await page.locator("#form-schema-key").fill(key);
+    await page.locator("#form-field-pattern-0").fill("[");
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+    const alert = page.getByRole("alert").last();
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText(/шаблон|RE2|регулярн/i);
+    await expect(page).toHaveURL(/\/admin\/forms\/new$/);
+    expect(await page.locator("#form-schema-key").inputValue()).toBe(key);
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-006 confirms dirty Form and Site navigation and preserves Site draft", async ({ browser }) => {
+  const { context, headers, page } = await loginAdmin(browser);
+  try {
+    await page.goto("/admin/forms/new");
+    const formKey = `qa_dirty_${randomUUID().replaceAll("-", "")}`;
+    await page.locator("#form-schema-key").fill(formKey);
+    await page.getByRole("link", { name: "Заявки", exact: true }).click();
+    const formGuard = page.getByRole("alertdialog", { name: "Есть несохранённые изменения" });
+    await expect(formGuard).toBeVisible();
+    await formGuard.getByRole("button", { name: "Остаться" }).click();
+    expect(await page.locator("#form-schema-key").inputValue()).toBe(formKey);
+    await page.getByRole("link", { name: "Заявки", exact: true }).click();
+    await page.getByRole("alertdialog", { name: "Есть несохранённые изменения" }).getByRole("button", { name: "Покинуть страницу" }).click();
+    await expect(page).toHaveURL(/\/admin\/submissions/);
+
+    const unique = randomUUID();
+    const created = await adminWrite<{ id: string; latest_snapshot_id: string }>(context.request, headers, "POST", "/api/admin/pages", {
+      body: { name: `QA Dirty ${unique}` },
+      extraHeaders: { "Idempotency-Key": idempotencyKey(`ui-pol-dirty-${unique}`) },
+    });
+    expect(created.status).toBe(201);
+    const pagePath = `/admin/site/pages/${created.body.id}?${new URLSearchParams({ snapshot: created.body.latest_snapshot_id, page_id: created.body.id })}`;
+    await page.goto(pagePath);
+    const editedName = `Unsaved ${unique}`;
+    await page.getByRole("textbox", { name: "Название страницы" }).fill(editedName);
+    await page.getByRole("link", { name: "Заявки", exact: true }).click();
+    const siteGuard = page.getByRole("alertdialog", { name: "Есть несохранённые изменения" });
+    await expect(siteGuard).toBeVisible();
+    await siteGuard.getByRole("button", { name: "Остаться" }).click();
+    expect(await page.getByRole("textbox", { name: "Название страницы" }).inputValue()).toBe(editedName);
+    await page.getByRole("link", { name: "Заявки", exact: true }).click();
+    await page.getByRole("alertdialog", { name: "Есть несохранённые изменения" }).getByRole("button", { name: "Покинуть страницу" }).click();
+    await expect(page).toHaveURL(/\/admin\/submissions/);
+    await page.goto(pagePath);
+    await expect(page.getByRole("textbox", { name: "Название страницы" })).toHaveValue(editedName);
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-007 supports Media grid/list, search, details, upload dialog and Escape", async ({ browser }) => {
+  const session = await loginAdmin(browser);
+  const { context, page } = session;
+  try {
+    const media = await uploadPNGFixture(session);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/admin/media");
+    await expect(page.getByRole("button", { name: "Сетка" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Список" }).click();
+    await expect(page.getByRole("button", { name: "Список" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(/view=list/);
+    await page.getByRole("button", { name: "Сетка" }).click();
+    await expect(page.getByRole("button", { name: "Сетка" })).toHaveAttribute("aria-pressed", "true");
+    const search = page.getByRole("searchbox", { name: "Поиск медиа" });
+    await search.fill(`missing-${randomUUID()}`);
+    await expect(page.getByText("Файлы не найдены")).toBeVisible();
+    await page.getByRole("button", { name: "Очистить поиск" }).click();
+    await expect(page.getByRole("button", { name: `Открыть ${media.name}` })).toBeVisible();
+    await page.getByRole("button", { name: `Открыть ${media.name}` }).click();
+    const detail = page.getByRole("dialog", { name: media.name });
+    await expect(detail).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(detail).toBeHidden();
+    await page.getByRole("button", { name: "Загрузить" }).click();
+    const upload = page.getByRole("dialog", { name: "Загрузка медиа" });
+    await expect(upload).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(upload).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-008 opens Site tabs and restores the local draft after reload", async ({ browser }) => {
+  const { context, headers, page } = await loginAdmin(browser);
+  try {
+    const unique = randomUUID();
+    const created = await adminWrite<{ id: string; latest_snapshot_id: string }>(context.request, headers, "POST", "/api/admin/pages", {
+      body: { name: `QA Draft ${unique}` },
+      extraHeaders: { "Idempotency-Key": idempotencyKey(`ui-pol-draft-${unique}`) },
+    });
+    expect(created.status).toBe(201);
+    const pagePath = `/admin/site/pages/${created.body.id}?${new URLSearchParams({ snapshot: created.body.latest_snapshot_id, page_id: created.body.id })}`;
+    await page.goto(pagePath);
+    const name = `Restored ${unique}`;
+    await page.getByRole("textbox", { name: "Название страницы" }).fill(name);
+    await page.getByRole("button", { name: "SEO", exact: true }).click();
+    const description = `Draft metadata ${unique}`;
+    await page.locator("#page-seo-description").fill(description);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "SEO", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("#page-seo-description")).toHaveValue(description);
+    await page.getByRole("button", { name: "Фичи", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Название страницы" })).toHaveValue(name);
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-010 updates Form and key filters in place", async ({ browser }) => {
+  const { context, headers, page } = await loginAdmin(browser);
+  try {
+    const key = `qa_filter_${randomUUID().replaceAll("-", "")}`;
+    const created = await adminWrite<{ id: string }>(context.request, headers, "PUT", "/api/admin/forms/schemas", {
+      body: { key, expected_revision: 0, fields: { message: { type: "text", required: false, min_length: 0, max_length: 128 } } },
+    });
+    expect(created.status).toBe(200);
+    await page.goto(`/admin/submissions?form=${created.body.id}`);
+    const historyLength = await page.evaluate(() => history.length);
+    const formFilter = page.getByRole("combobox", { name: "Форма" });
+    await expect(formFilter).toHaveValue(created.body.id);
+    await formFilter.selectOption({ label: key });
+    await page.getByRole("textbox", { name: "Ключ формы" }).fill(key);
+    await page.getByRole("combobox", { name: "Статус" }).selectOption("new");
+    await expect(page).toHaveURL(new RegExp(`form=${created.body.id}.*key=${key}.*state=new`));
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
+    await expect(page.getByText("Заявок пока нет")).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-011 localizes Content projection failure and retries without writes", async ({ browser }) => {
+  const { context, page } = await loginAdmin(browser);
+  let attempts = 0;
+  let manualRetry = false;
+  const mutations: string[] = [];
+  try {
+    page.on("request", (request) => {
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) mutations.push(`${request.method()} ${request.url()}`);
+    });
+    await page.route("**/api/admin/content/workspace?**", async (route) => {
+      attempts += 1;
+      if (!manualRetry) {
+        await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "temporary_unavailable" }) });
+      } else {
+        await route.continue();
+      }
+    });
+    await page.goto("/admin/content");
+    await expect(page.getByText("Не удалось загрузить контент")).toBeVisible();
+    manualRetry = true;
+    await page.getByRole("button", { name: "Повторить" }).click();
+    await expect(page.getByRole("heading", { name: "Контент", exact: true })).toBeVisible();
+    expect(attempts).toBeGreaterThanOrEqual(2);
+    expect(mutations).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("UI-POL-012 manages direct group levels, separate admin rights, and credential revocation", async ({ browser }) => {
+  const { context, headers, page } = await loginAdmin(browser);
+  const api = await request.newContext({ baseURL: adminURL, extraHTTPHeaders: { Origin: adminURL } });
+  try {
+    const groups = await adminGet<Array<{ key: string; active: boolean; level: number }>>(context.request, headers, "/api/admin/access-groups");
+    expect(groups.status).toBe(200);
+    const writable = groups.body.find((group) => group.key === "content" && group.active && group.level === 2);
+    expect(writable, "content must be a writable static group for the Admin operator").toBeTruthy();
+    const name = `QA access ${randomUUID()}`;
+
+    await page.goto("/admin/access/users");
+    await page.getByRole("button", { name: "Создать", exact: true }).first().click();
+    const createDialog = page.getByRole("dialog", { name: "Новая учётная запись" });
+    await createDialog.getByPlaceholder("Имя человека или интеграции").fill(name);
+    await createDialog.getByLabel("Может управлять учётными записями и ключами").check();
+    await createDialog.getByLabel(`Доступ к группе ${writable!.key}`).selectOption("1");
+    await createDialog.getByRole("button", { name: "Создать", exact: true }).click();
+    const credentialDialog = page.getByRole("dialog", { name: "Ключ доступа создан" });
+    await expect(credentialDialog).toBeVisible();
+    const issued = (await credentialDialog.locator("code").innerText()).trim();
+    expect(issued.length).toBeGreaterThan(32);
+    await credentialDialog.getByRole("button", { name: "Готово" }).click();
+
+    const principal = await adminGet<Array<{ id: string; name: string; can_manage_administrators: boolean }>>(context.request, headers, "/api/admin/principals");
+    const created = principal.body.find((item) => item.name === name);
+    expect(created?.can_manage_administrators).toBe(true);
+    const row = page.getByRole("row", { name: new RegExp(name) });
+    await row.getByRole("button", { name: "Группы" }).click();
+    const groupsDialog = page.getByRole("dialog", { name: "Права по группам" });
+    const access = groupsDialog.getByLabel(`Доступ ${name} к группе ${writable!.key}`);
+    await expect(access).toHaveValue("1");
+
+    const login = await api.post("/api/admin/session", { data: { credential: issued } });
+    expect(login.status()).toBe(201);
+    const locales = await api.get("/api/admin/content/locales");
+    expect(locales.status()).toBe(200);
+
+    await access.selectOption("2");
+    await groupsDialog.getByRole("button", { name: "Сохранить" }).click();
+    await expect.poll(async () => {
+      const response = await adminGet<{ level: number }>(context.request, headers, `/api/admin/principals/${created!.id}/groups/content`);
+      return response.body.level;
+    }).toBe(2);
+    await access.selectOption("0");
+    await groupsDialog.getByRole("button", { name: "Сохранить" }).click();
+    await expect.poll(async () => (await api.get("/api/admin/content/locales")).status()).toBe(403);
+    await groupsDialog.getByRole("button", { name: "Закрыть" }).click();
+
+    await row.getByRole("button", { name: "Ключи" }).click();
+    const keysDialog = page.getByRole("dialog", { name: "Ключи доступа" });
+    await keysDialog.getByRole("button", { name: "Отозвать" }).click();
+    const confirmDialog = page.getByRole("alertdialog", { name: "Отозвать ключ?" });
+    await confirmDialog.getByRole("button", { name: "Отозвать", exact: true }).click();
+    await expect(keysDialog.getByText("Отозван", { exact: true })).toBeVisible();
+    const revokedLogin = await request.newContext({ baseURL: adminURL, extraHTTPHeaders: { Origin: adminURL } });
+    try {
+      expect((await revokedLogin.post("/api/admin/session", { data: { credential: issued } })).status()).toBe(401);
+    } finally {
+      await revokedLogin.dispose();
+    }
+  } finally {
+    await api.dispose();
+    await context.close();
+  }
+});
+
+test("UI-POL-013 opens the authorized notification stream and reconnects after a network cut", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: adminURL, extraHTTPHeaders: { Origin: adminURL } });
+  const page = await context.newPage();
+  let getCount = 0;
+  let headStatus = 0;
+  await context.route("**/api/admin/notifications", async (route) => {
+    const method = route.request().method();
+    if (method === "HEAD") {
+      await route.continue();
+      return;
+    }
+    getCount += 1;
+    if (getCount === 1) {
+      await route.abort("connectionreset");
+      return;
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto("/admin/login");
+    await page.locator("#credential").fill(credential);
+    const head = page.waitForResponse((response) => response.request().method() === "HEAD" && response.url().endsWith("/api/admin/notifications"));
+    const streamResponse = page.waitForResponse((response) => response.request().method() === "GET" && response.url().endsWith("/api/admin/notifications"), { timeout: 20_000 });
+    await page.getByRole("button", { name: "Войти" }).click();
+    headStatus = (await head).status();
+    await expect.poll(() => getCount, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+    const stream = await streamResponse;
+    expect(headStatus).toBe(204);
+    expect(stream.status()).toBe(200);
+    expect(stream.headers()["content-type"]).toContain("text/event-stream");
+    expect(stream.headers()["cache-control"]).toContain("no-store");
+    await page.goto("/admin/forms");
+    await expect(page.locator("main")).toBeVisible();
+    expect(getCount).toBeLessThanOrEqual(3);
+  } finally {
+    await context.close();
+  }
+});

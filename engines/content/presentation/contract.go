@@ -32,6 +32,7 @@ type API interface {
 	ReplaceLocaleConfig(context.Context, domain.ReplaceLocaleConfigRequest) (domain.LocaleConfig, error)
 	GetWorkspace(context.Context, Projections) (Workspace, error)
 	SaveWorkspaceDraft(context.Context, Projections, SaveWorkspaceDraftRequest) (Workspace, error)
+	SavePageSelections(context.Context, Projections, SavePageSelectionsRequest) (Workspace, error)
 	PublishWorkspace(context.Context, Projections, PublishWorkspaceRequest) (Workspace, error)
 	ListHistory(context.Context, Projections, string, int) (HistoryPage, error)
 	RestoreHistory(context.Context, Projections, RestoreHistoryRequest) (Workspace, error)
@@ -66,6 +67,7 @@ type Record = contracts.PublishedContentRecord
 type Selection = contracts.PublishedContentSelection
 type RecordInput = contracts.AdminContentRecordInput
 type SaveWorkspaceDraftRequest = contracts.AdminContentSaveWorkspaceDraftRequest
+type SavePageSelectionsRequest = contracts.AdminContentSavePageSelectionsRequest
 type PublishWorkspaceRequest = contracts.AdminContentPublishWorkspaceRequest
 type HistoryItem = contracts.AdminContentHistoryItem
 type HistoryPage = contracts.AdminContentHistoryPage

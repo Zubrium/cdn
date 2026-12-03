@@ -29,9 +29,6 @@ func TestWebsiteScenarioFeatureRuntime(t *testing.T) {
 		t.Run("cancellation and dispose", func(t *testing.T) {
 			web016LifecycleCancellationAndDispose(t)
 		})
-		t.Run("token values fail closed", func(t *testing.T) {
-			web016TokenValuesFailClosed(t)
-		})
 		t.Run("invalid execution reply", func(t *testing.T) {
 			web016InvalidExecutionReplyIsRejected(t)
 		})
@@ -60,7 +57,7 @@ func web016Manifest(t *testing.T, origins []string, requests []any) []byte {
 				"key":    "items",
 				"kind":   "collection",
 				"type":   "text",
-				"fields": []any{map[string]any{"path": "title", "type": "text"}},
+				"fields": []any{map[string]any{"path": "/title", "type": "text"}},
 			},
 		},
 		"runtime": spec,
@@ -143,12 +140,12 @@ func web016ManifestNetworkPolicy(t *testing.T) {
 	}
 
 	if err := runtime.ValidateBindings(valid, map[string]runtime.Binding{
-		"items": {Port: "items", EntityKey: "item", Field: "title", OutputType: "text"},
+		"items": {Port: "items", EntityKey: "item", Field: "/title", OutputType: "text"},
 	}); err != nil {
 		t.Fatalf("typed data input binding rejected: %v", err)
 	}
 	if err := runtime.ValidateBindings(valid, map[string]runtime.Binding{
-		"items": {Port: "items", EntityKey: "item", Field: "title", OutputType: "number"},
+		"items": {Port: "items", EntityKey: "item", Field: "/title", OutputType: "number"},
 	}); !errors.Is(err, runtime.ErrBinding) {
 		t.Fatalf("incompatible typed binding: err=%v, want ErrBinding", err)
 	}
@@ -167,7 +164,6 @@ func web016PublicContextExcludesCredentials(t *testing.T) {
 		SystemLogo:  "https://cdn.example.com/logo.svg",
 		SDK:         []string{"api"},
 		Locale:      "de-DE",
-		TokenValues: map[string]string{"hero_color": "#123456"},
 	}
 	public, err := runtime.BuildContext(base, "web016-signal")
 	if err != nil {
@@ -180,6 +176,9 @@ func web016PublicContextExcludesCredentials(t *testing.T) {
 	if !json.Valid(data) {
 		t.Fatalf("public context is not valid JSON: %s", data)
 	}
+	if strings.Contains(string(data), `"tokens"`) {
+		t.Fatalf("design tokens belong in compiled artifact CSS, not the public FeatureContext: %s", data)
+	}
 	for _, forbidden := range []string{
 		"web016-secret", `"authorization"`, `"cookie"`, `"api_key"`, `"private_key"`,
 	} {
@@ -188,8 +187,7 @@ func web016PublicContextExcludesCredentials(t *testing.T) {
 		}
 	}
 	base.Arguments["title"] = "mutated after build"
-	base.TokenValues["hero_color"] = "mutated after build"
-	if public.Arguments["title"] != "Hello" || public.TokenValues["hero_color"] != "#123456" {
+	if public.Arguments["title"] != "Hello" {
 		t.Fatalf("public context aliases the trusted projection: %+v", public)
 	}
 
@@ -348,53 +346,6 @@ func web016LifecycleCancellationAndDispose(t *testing.T) {
 	}
 	if got := len(recorder.snapshot()); got != len(wantOperations) {
 		t.Fatalf("operations executed after dispose: calls=%+v", recorder.snapshot())
-	}
-}
-
-func web016TokenValuesFailClosed(t *testing.T) {
-	base := runtime.TrustedProjection{PlacementID: "web016-placement", FeatureKey: "hero"}
-	for _, values := range []map[string]string{
-		{"hero_color": "#123456"},
-		{"hero_spacing": "1.5rem"},
-		{"hero.light": "#ffffff", "hero.dark": "#000000"},
-	} {
-		projection := base
-		projection.TokenValues = values
-		public, err := runtime.BuildContext(projection, "web016-signal")
-		if err != nil {
-			t.Fatalf("valid token values %v rejected: %v", values, err)
-		}
-		for key, want := range values {
-			if public.TokenValues[key] != want {
-				t.Fatalf("token %q = %q, want %q", key, public.TokenValues[key], want)
-			}
-		}
-	}
-
-	invalidValues := []string{
-		"",
-		" #123456",
-		"url(javascript:alert(1))",
-		"javascript:alert(1)",
-		"expression(alert(1))",
-		"@import url(evil.css)",
-		"<script>alert(1)</script>",
-		"#123456; color: red",
-		`url("https://evil.example/x")`,
-		"line\nbreak",
-	}
-	for _, value := range invalidValues {
-		t.Run(value, func(t *testing.T) {
-			projection := base
-			projection.TokenValues = map[string]string{"hero_color": value}
-			rejected, err := runtime.BuildContext(projection, "web016-signal")
-			if !errors.Is(err, runtime.ErrUnsupportedToken) {
-				t.Fatalf("token value %q: err=%v, want ErrUnsupportedToken", value, err)
-			}
-			if rejected.PlacementID != "" || len(rejected.TokenValues) != 0 {
-				t.Fatalf("rejected token value produced a partial context: %+v", rejected)
-			}
-		})
 	}
 }
 

@@ -60,13 +60,13 @@
       "source": "spec/engines/content/SPEC-content-engine.md §53-61, §70, §79; spec/engines/content/SPEC-content-editor-acceptance.md §10; tests/ACCEPTANCE-MATRIX.md Content",
       "level": "contract",
       "preconditions": [
-        "Source and target page snapshots have ready/provisioning trusted projections.",
-        "System-wide records and publication history are shared; only page-scoped selections may be copied or reset."
+        "A Website page is structurally forked while Content locale data and stable page-ID selections exist independently.",
+        "Snapshot creation never initializes, copies, or resets Content state."
       ],
-      "input": "Fork a source snapshot with draft-only records and ordered selections, replay the copy receipt, reuse its key with another policy and fork with a stale source revision.",
-      "action": "Call CopySnapshotContent through the Content application service and inspect the target workspace, publication and source history.",
-      "expected_result": "The copy is idempotent by key and policy, stale source revision conflicts before mutation, target page selections are copied or reset, and shared publication history is unchanged.",
-      "expected_state": "The target receives only page-scoped selection state; no source records, drafts or history are duplicated.",
+      "input": "Create a child snapshot for the same page ID with unchanged placements, then inspect the locale workspace and page selections.",
+      "action": "Call Website snapshot creation and read Content workspace plus page selections through their independent APIs.",
+      "expected_result": "Snapshot creation does not mutate or copy Content; locale records and history remain global, and selections remain attached to stable page and placement IDs.",
+      "expected_state": "No snapshot-scoped Content workspace or copy receipt is created.",
       "test_file": "tests/go/engines/content/application/scenarios_test.go",
       "test_symbol": "TestContentScenario/CONTENT-004",
       "coverage_status": "covered",
@@ -81,15 +81,15 @@
         "A disposable PostgreSQL/S3 stack and a live Router/Admin API built from this checkout are available.",
         "Separate disposable admin and public base URLs and a bounded timeout are supplied through environment variables."
       ],
-      "input": "Publish one locale through the real Admin API, observe per-route/per-locale fan-out outcomes, then request published content and media references through the configured public route.",
-      "action": "Run the tagged browser/HTTP e2e flow with CONTENT_TEST_DISPOSABLE=1 and the declared base URLs.",
-      "expected_result": "Only published records and selections for the requested locale are projected; each route/locale CAS result is reported independently; no draft content or private file bytes leak.",
-      "expected_state": "Without a disposable isolated stack the scenario is not executed and is never reported as pass.",
-      "test_file": "tests/go/engines/content/application/scenarios_test.go",
-      "test_symbol": "TestContentScenario/CONTENT-005",
-      "coverage_status": "blocked",
-      "execution_status": "blocked",
-      "blocker": "Disposable Content environment not provided: require CONTENT_TEST_DISPOSABLE=1, CONTENT_TEST_ADMIN_BASE_URL, CONTENT_TEST_PUBLIC_BASE_URL and CONTENT_TEST_TIMEOUT. No live working API is used."
+      "input": "Save a model-backed record with an x-media file reference, save a stable page_id/placement_id selection, publish en-US, then read the configured public.content-runtime operation and request an unconfigured media path.",
+      "action": "Run CONTENT-005 in the isolated Website Router E2E stack backed by disposable PostgreSQL/S3.",
+      "expected_result": "Published JSON contains the selected record and stable page selection; it retains only the media file ID, private bytes are absent, the unconfigured media URL is 404, and a later draft edit remains unpublished.",
+      "expected_state": "The published route remains pinned to its publication revision; draft-only edits do not change public output, and unconfigured media paths remain unavailable.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestContentPublication/CONTENT-005",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     }
   ]
 }

@@ -22,18 +22,20 @@ type snapshotConfigProjection struct {
 }
 
 type snapshotPageProjection struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Placements []struct {
-		ID    string `json:"id"`
-		Slot  string `json:"slot"`
-		Build *struct {
-			FeatureKey string `json:"featureKey"`
-			Version    string `json:"version"`
-		} `json:"build"`
-		Arguments    json.RawMessage       `json:"arguments,omitempty"`
-		DataBindings []snapshotDataBinding `json:"dataBindings"`
-	} `json:"placements"`
+	ID         string                        `json:"id"`
+	Name       string                        `json:"name"`
+	Placements []snapshotPlacementProjection `json:"placements"`
+}
+
+type snapshotPlacementProjection struct {
+	ID    string `json:"id"`
+	Slot  string `json:"slot"`
+	Build *struct {
+		FeatureKey string `json:"featureKey"`
+		Version    string `json:"version"`
+	} `json:"build"`
+	Arguments    json.RawMessage       `json:"arguments,omitempty"`
+	DataBindings []snapshotDataBinding `json:"dataBindings"`
 }
 
 type snapshotDataBinding struct {

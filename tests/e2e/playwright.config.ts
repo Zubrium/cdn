@@ -12,6 +12,9 @@ export default defineConfig({
   use: {
     browserName: "chromium",
     headless: true,
+    launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+      ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
+      : {},
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "off",

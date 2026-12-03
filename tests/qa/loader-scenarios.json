@@ -79,17 +79,17 @@
       "level": "e2e",
       "preconditions": [
         "A disposable PostgreSQL/S3 stack and a live Router/Core API built from this checkout are available.",
-        "The upload route is Loader-backed with server-owned destination, MIME allowlist, byte limits, staging path and idempotency key."
+        "The multipart upload uses the Admin Files API backed by Loader/Core; only the committed file receives a separately configured exact public Router path and explicit disposition."
       ],
-      "input": "Upload a multipart file through the exact public route, kill and restart the Loader, resume commit, verify checksum and group access and request the registered exact file GET.",
-      "action": "Run the tagged HTTP e2e flow with LOADER_TEST_DISPOSABLE=1 and the declared Core/uploader base URLs.",
+      "input": "Start a multipart upload and persist its first part, stop and restart the product process, resume and commit/replay the upload, verify checksum and group access, then request the committed file through its registered exact Router path.",
+      "action": "Run TestLoaderRestart/LOADER-005 inside the isolated full-profile Website Router E2E harness after stopping and restarting the product process.",
       "expected_result": "Bytes become visible only after verified Core finalization, restart/resume is safe, revoked access prevents file creation and FileSet membership never grants byte access.",
-      "expected_state": "Without the isolated disposable Core/PostgreSQL/S3 stack the scenario is not executed and is never reported as pass.",
-      "test_file": "tests/go/engines/loader/features/files/application/scenarios_test.go",
-      "test_symbol": "TestLoaderScenario/LOADER-005",
-      "coverage_status": "blocked",
-      "execution_status": "blocked",
-      "blocker": "Disposable Loader/Core environment not provided: require LOADER_TEST_DISPOSABLE=1, LOADER_TEST_CORE_BASE_URL, LOADER_TEST_UPLOADER_BASE_URL and LOADER_TEST_TIMEOUT. No live working API is used."
+      "expected_state": "The immutable Core file is available only after verified finalization with its checksum and groups intact; staging parts are cleaned, and bytes are served only through the configured exact Router path while authorization remains valid.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestLoaderRestart/LOADER-005",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     }
   ]
 }

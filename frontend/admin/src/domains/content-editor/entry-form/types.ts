@@ -12,6 +12,7 @@ export interface MediaPickTarget {
   single: boolean;
   accept?: "image" | "raster-image" | "video" | "all" | "none";
   preparations?: MediaRenditionContext[];
+  preparationFieldId?: string;
   fieldPath: string;
   apply: (media: Media[]) => void;
 }
@@ -30,4 +31,6 @@ export interface EntryFieldsFormProps {
   compact?: boolean;
   mediaPreparationsByFieldId?: Record<string, MediaRenditionContext[]>;
   mediaAcceptByFieldId?: Record<string, MediaPickTarget["accept"]>;
+  mediaPreparationState?: "ready" | "loading" | "error";
+  mediaPreparationError?: string;
 }

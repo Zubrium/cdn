@@ -78,7 +78,7 @@ type AdminSetGroupAccessRequest struct {
 	Subject     AuthorizationSubject `json:"subject"`
 	PrincipalID string               `json:"principal_id"`
 	Group       string               `json:"group"`
-	Level       AccessLevel          `json:"level"`
+	Level       *AccessLevel         `json:"level"`
 }
 
 type AdminGroupAccessRequest struct {
@@ -149,11 +149,11 @@ func AdminCreatePrincipalOperation() Operation[AdminCreatePrincipalRequest, Admi
 	return Operation[AdminCreatePrincipalRequest, AdminCreatePrincipalResponse]{
 		Key: Key{ID: "core.admin.principal.create", Version: 1},
 		Validate: func(request AdminCreatePrincipalRequest) error {
-			if validAdminSubject(request.Subject) != nil || request.Input.Name == "" || len(request.Input.GroupAccess) == 0 {
+			if validAdminSubject(request.Subject) != nil || request.Input.Name == "" || len(request.Input.GroupAccess) > 128 {
 				return ErrInvalidOperation
 			}
 			for group, level := range request.Input.GroupAccess {
-				if !accessGroupKeyPattern.MatchString(group) || level == AccessLevelDenied || level > AccessLevelWrite {
+				if !accessGroupKeyPattern.MatchString(group) || level > AccessLevelWrite {
 					return ErrInvalidOperation
 				}
 			}
@@ -236,7 +236,7 @@ func AdminSetGroupAccessOperation() Operation[AdminSetGroupAccessRequest, struct
 		Key: Key{ID: "core.admin.group.set", Version: 1},
 		Validate: func(request AdminSetGroupAccessRequest) error {
 			if validAdminSubject(request.Subject) != nil || request.PrincipalID == "" ||
-				!accessGroupKeyPattern.MatchString(request.Group) || request.Level == AccessLevelDenied || request.Level > AccessLevelWrite {
+				!accessGroupKeyPattern.MatchString(request.Group) || request.Level == nil || *request.Level > AccessLevelWrite {
 				return ErrInvalidOperation
 			}
 			return nil
@@ -336,7 +336,7 @@ func (client *AdminIdentityClient) RevokeCredential(ctx context.Context, subject
 }
 
 func (client *AdminIdentityClient) SetGroupAccess(ctx context.Context, subject AuthorizationSubject, principalID, group string, level AccessLevel) error {
-	_, err := Call(ctx, client.dispatcher, AdminSetGroupAccessOperation(), AdminSetGroupAccessRequest{Subject: subject, PrincipalID: principalID, Group: group, Level: level})
+	_, err := Call(ctx, client.dispatcher, AdminSetGroupAccessOperation(), AdminSetGroupAccessRequest{Subject: subject, PrincipalID: principalID, Group: group, Level: &level})
 	return err
 }
 

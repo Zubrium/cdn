@@ -16,6 +16,7 @@ import (
 	forms "github.com/Zubrium/cdn/engines/forms/presentation"
 	website "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 )
 
 const (
@@ -252,6 +253,17 @@ func (a *Website) GetSnapshot(ctx context.Context, id string) (website.Snapshot,
 	}
 	return demoSnapshot(), nil
 }
+func (a *Website) GetSnapshotDesignSystem(ctx context.Context, id string) (contracts.AdminWebsiteSnapshotDesignSystem, error) {
+	if err := a.require(ctx, core.AccessLevelWrite); err != nil {
+		return contracts.AdminWebsiteSnapshotDesignSystem{}, err
+	}
+	if id != syntheticSnapshotID {
+		return contracts.AdminWebsiteSnapshotDesignSystem{}, website.ErrNotFound
+	}
+	return contracts.AdminWebsiteSnapshotDesignSystem{
+		Snapshot: demoSnapshot(), DesignSystem: designtokens.EmptyTheme(), FeatureTokens: []designtokens.FeatureToken{},
+	}, nil
+}
 func (a *Website) GetContentModel(ctx context.Context) (website.ContentModel, error) {
 	if err := a.require(ctx, core.AccessLevelRead); err != nil {
 		return website.ContentModel{}, err
@@ -352,6 +364,9 @@ func (a *Content) GetWorkspace(ctx context.Context, projections content.Projecti
 	return demoWorkspace(projections), nil
 }
 func (a *Content) SaveWorkspaceDraft(ctx context.Context, _ content.Projections, _ content.SaveWorkspaceDraftRequest) (content.Workspace, error) {
+	return content.Workspace{}, a.writeUnavailable(ctx)
+}
+func (a *Content) SavePageSelections(ctx context.Context, _ content.Projections, _ content.SavePageSelectionsRequest) (content.Workspace, error) {
 	return content.Workspace{}, a.writeUnavailable(ctx)
 }
 func (a *Content) PublishWorkspace(ctx context.Context, _ content.Projections, _ content.PublishWorkspaceRequest) (content.Workspace, error) {

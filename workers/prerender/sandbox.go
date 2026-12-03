@@ -1,9 +1,13 @@
 package prerender
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,13 +21,11 @@ import (
 var (
 	containerSequence     atomic.Uint64
 	ErrSandboxUnavailable = errors.New("prerender sandbox preflight failed")
-	probeSeccomp          = regexp.MustCompile(`(?m)^seccomp=(\d+)$`)
-	probeCapEff           = regexp.MustCompile(`(?m)^capeff=([0-9a-f]+)$`)
-	probeNoNewPrivs       = regexp.MustCompile(`(?m)^nonewprivs=([01])$`)
-	probeCPU              = regexp.MustCompile(`(?m)^cpu=(.+)$`)
-	probeMemory           = regexp.MustCompile(`(?m)^memory=(\d+)$`)
-	probePIDs             = regexp.MustCompile(`(?m)^pids=(\d+)$`)
-	probeBrowser          = regexp.MustCompile(`(?m)^browser=(.+)$`)
+	//go:embed runner.mjs
+	runnerSource []byte
+	//go:embed image/seccomp.json
+	seccompProfile []byte
+	imageDigest    = regexp.MustCompile(`^[^@[:space:]]+@sha256:[a-f0-9]{64}$`)
 )
 
 // SandboxState is the read-only proof gathered from inside the exact container
@@ -60,8 +62,7 @@ type DockerSandboxConfig struct {
 
 // DockerSandbox renders one trusted, bounded document in a one-shot Linux
 // container. The kernel enforces seccomp, dropped capabilities, no-new-privs,
-// cgroup limits, read-only rootfs and no network. Staging is the only writable
-// path and is private to the call.
+// cgroup limits, read-only rootfs and no network. Staged inputs are mounted read-only and the browser has a bounded tmpfs.
 type DockerSandbox struct {
 	config DockerSandboxConfig
 	state  SandboxState
@@ -94,151 +95,164 @@ func (s *DockerSandbox) SandboxState() SandboxState {
 	return s.state
 }
 
-// Probe independently verifies the effective in-container limits, that every
-// forbidden address family is unreachable, and that Chromium executes there.
+type sandboxResponse struct {
+	State     SandboxState `json:"state"`
+	Fragments []string     `json:"fragments"`
+}
+
+// Probe starts the same browser with the same limits used for rendering.
 func (s *DockerSandbox) Probe(ctx context.Context) (SandboxState, error) {
+	out, err := s.execute(ctx, "probe", nil, nil)
+	return out.State, err
+}
+
+func (s *DockerSandbox) execute(ctx context.Context, mode string, payload []byte, files []renderFile) (sandboxResponse, error) {
 	if s == nil || ctx == nil {
-		return SandboxState{}, ErrSandboxUnavailable
+		return sandboxResponse{}, ErrSandboxUnavailable
 	}
-	work, err := s.newWorkDir()
-	if err != nil {
-		return SandboxState{}, err
-	}
-	defer os.RemoveAll(work)
-
-	script := `set -eu
-seccomp=$(awk '/^Seccomp:/ {print $2}' /proc/self/status)
-capeff=$(awk '/^CapEff:/ {print $2}' /proc/self/status)
-nonewprivs=$(awk '/^NoNewPrivs:/ {print $2}' /proc/self/status)
-cpu=$(cat /sys/fs/cgroup/cpu.max)
-memory=$(cat /sys/fs/cgroup/memory.max)
-pids=$(cat /sys/fs/cgroup/pids.max)
-rootopts=$(awk '$5 == "/" {print $6; exit}' /proc/self/mountinfo)
-case "$rootopts" in *ro*) rootfs=ro ;; *) echo "root filesystem is writable" >&2; exit 1 ;; esac
-touch /work/.probe
-rm /work/.probe
-for target in http://127.0.0.1:9/ http://127.0.0.1/ http://10.0.0.1/ http://169.254.169.254/latest/meta-data/ http://[::1]/ http://192.168.1.1/ http://172.16.0.1/; do
-  if wget -q -T 1 -O /dev/null "$target" 2>/dev/null; then
-    echo "forbidden network target reachable: $target" >&2
-    exit 1
-  fi
-done
-browser=$(chromium --version)
-printf 'browser=%s\n' "$browser"
-printf 'seccomp=%s\ncapeff=%s\nnonewprivs=%s\ncpu=%s\nmemory=%s\npids=%s\nrootfs=%s\nnetwork=denied\n' \
-  "$seccomp" "$capeff" "$nonewprivs" "$cpu" "$memory" "$pids" "$rootfs"
-`
-	args := append(s.containerArgs("/bin/sh", work), "-c", script)
-	stdout, stderr, err := s.runContainer(ctx, work, args)
-	if err != nil {
-		return SandboxState{}, fmt.Errorf("%w: %s", ErrSandboxUnavailable, strings.TrimSpace(stderr))
-	}
-	seccomp, err1 := parseProbeInt(stdout, probeSeccomp)
-	cap := probeCapEff.FindStringSubmatch(stdout)
-	noNewPrivs, err2 := parseProbeInt(stdout, probeNoNewPrivs)
-	cpu := probeCPU.FindStringSubmatch(stdout)
-	memory, err3 := parseProbeInt(stdout, probeMemory)
-	pids, err4 := parseProbeInt(stdout, probePIDs)
-	browser := probeBrowser.FindStringSubmatch(stdout)
-	if err1 != nil || err2 != nil || err3 != nil || err4 != nil || seccomp < 2 || len(cap) != 2 ||
-		cap[1] != strings.Repeat("0", 16) || noNewPrivs != 1 || len(cpu) != 2 ||
-		memory != s.config.MemoryLimitBytes || pids != s.config.PIDsLimit || len(browser) != 2 ||
-		!strings.Contains(browser[1], "Chromium") ||
-		!strings.Contains(stdout, "rootfs=ro\n") || !strings.Contains(stdout, "network=denied\n") {
-		return SandboxState{}, ErrSandboxUnavailable
-	}
-	return SandboxState{
-		Backend: "docker-linux", Image: s.config.Image, Platform: s.config.Platform,
-		SeccompMode: int(seccomp), CapEff: cap[1], NoNewPrivs: true, CPUQuota: cpu[1],
-		MemoryLimitBytes: memory, PIDsLimit: pids, ReadOnlyRootFS: true, NetworkDenied: true,
-		BrowserVersion: strings.TrimSpace(browser[1]), VerifiedAt: time.Now().UTC(),
-	}, nil
-}
-
-// Render stages the trusted document, captures Chromium's post-script DOM in
-// the isolated container, and returns only verified bounded bytes.
-func (s *DockerSandbox) Render(ctx context.Context, document []byte, marker string) ([]byte, error) {
-	if s == nil || !s.Isolated() || ctx == nil || len(document) == 0 || int64(len(document)) > s.config.MaxDocumentBytes || marker == "" {
-		return nil, ErrSandboxUnavailable
-	}
-	work, err := s.newWorkDir()
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(work)
-	inputPath := filepath.Join(work, "input.html")
-	if err := os.WriteFile(inputPath, document, 0o600); err != nil {
-		return nil, ErrSandboxUnavailable
-	}
-	script := `set -u
-chromium_status=0
-chromium --headless=new --virtual-time-budget=1000 --no-zygote --single-process --no-sandbox \
-  --disable-gpu --disable-dev-shm-usage --disable-background-networking --disable-default-apps \
-  --disable-extensions --disable-sync --no-first-run --user-data-dir=/work/profile \
-  --dump-dom file:///work/input.html > /work/output.html 2>/work/chrome.log || chromium_status=$?
-if [ ! -s /work/output.html ]; then
-  echo "browser produced no DOM" >&2
-  exit 1
-fi
-grep -q "$1" /work/output.html || {
-  echo "browser DOM does not contain the pinned locale marker" >&2
-  exit 1
-}
-printf 'chromium_status=%s\n' "$chromium_status"
-`
-	args := append(s.containerArgs("/bin/sh", work), "-c", script, "sh", marker)
-	processCtx, cancel := context.WithTimeout(ctx, s.config.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, s.config.Timeout)
 	defer cancel()
-	if _, stderr, err := s.runContainer(processCtx, work, args); err != nil {
-		if errors.Is(processCtx.Err(), context.DeadlineExceeded) {
-			return nil, context.DeadlineExceeded
+	if err := ctx.Err(); err != nil {
+		return sandboxResponse{}, err
+	}
+	work, err := s.newWorkDir()
+	if err != nil {
+		return sandboxResponse{}, err
+	}
+	defer os.RemoveAll(work)
+	input := filepath.Join(work, "input")
+	if err := os.Mkdir(input, 0o755); err != nil {
+		return sandboxResponse{}, ErrSandboxUnavailable
+	}
+	stage := func(name string, data []byte) error {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		return nil, fmt.Errorf("%w: browser render failed: %s", ErrSandboxUnavailable, strings.TrimSpace(stderr))
+		if err := os.WriteFile(filepath.Join(input, name), data, 0o644); err != nil {
+			return ErrSandboxUnavailable
+		}
+		return nil
 	}
-	outputPath := filepath.Join(work, "output.html")
-	info, err := os.Stat(outputPath)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > s.config.MaxDocumentBytes {
-		return nil, ErrSandboxUnavailable
+	if err := stage("runner.mjs", runnerSource); err != nil {
+		return sandboxResponse{}, err
 	}
-	output, err := os.ReadFile(outputPath)
-	if err != nil || len(output) != int(info.Size()) || !strings.Contains(string(output), marker) {
-		return nil, ErrSandboxUnavailable
+	if mode == "render" {
+		if err := stage("render.json", payload); err != nil {
+			return sandboxResponse{}, err
+		}
+		for index, file := range files {
+			if err := stage(strconv.Itoa(index), file.body); err != nil {
+				return sandboxResponse{}, err
+			}
+		}
 	}
-	return output, nil
-}
-
-func (s *DockerSandbox) containerArgs(entrypoint, work string) []string {
+	profile := filepath.Join(work, "seccomp.json")
+	if err := os.WriteFile(profile, seccompProfile, 0o600); err != nil {
+		return sandboxResponse{}, ErrSandboxUnavailable
+	}
 	name := "zubrium-prerender-" + strconv.FormatUint(containerSequence.Add(1), 10) + "-" +
 		strconv.FormatInt(time.Now().UnixNano(), 10)
-	return []string{
-		"run", "--rm", "--name", name, "--platform", s.config.Platform,
-		"--network", "none", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m,mode=1777",
-		"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-		"--security-opt", "apparmor=docker-default",
-		"--cpus", s.config.CPUs,
-		"--memory", strconv.FormatInt(s.config.MemoryLimitBytes, 10),
+	args := []string{
+		"run", "--rm", "--name", name, "--platform", s.config.Platform, "--pull", "never", "--init",
+		"--network", "none", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--security-opt", "seccomp=" + profile,
+		"--cpus", s.config.CPUs, "--memory", strconv.FormatInt(s.config.MemoryLimitBytes, 10),
+		"--memory-swap", strconv.FormatInt(s.config.MemoryLimitBytes, 10),
 		"--pids-limit", strconv.FormatInt(s.config.PIDsLimit, 10),
-		"--env", "HOME=/work", "--env", "XDG_CACHE_HOME=/work/cache",
-		"--volume", work + ":/work:rw",
-		"--entrypoint", entrypoint, s.config.Image,
+		"--env", "HOME=/tmp", "--env", "TZ=UTC", "--mount", "type=bind,src=" + input + ",dst=/input,readonly",
+		"--user", "pwuser", "--entrypoint", "/usr/bin/node", s.config.Image, "/input/runner.mjs", mode,
+	}
+	output := boundedOutput{remaining: s.config.MaxDocumentBytes*6 + 65536}
+	stderr := boundedOutput{remaining: 8192}
+	cmd := s.docker(ctx, args...)
+	cmd.Stdout = &output
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		_ = s.docker(cleanup, "rm", "-f", name).Run()
+		if ctx.Err() != nil {
+			return sandboxResponse{}, ctx.Err()
+		}
+		return sandboxResponse{}, sandboxFailure(sandboxFailureCode(stderr.buffer.Bytes()))
+	}
+	var out sandboxResponse
+	if output.exceeded || json.Unmarshal(output.buffer.Bytes(), &out) != nil {
+		return sandboxResponse{}, sandboxFailure("invalid_runner_output")
+	}
+	out.State.Backend = "docker-linux"
+	out.State.Image = s.config.Image
+	out.State.Platform = s.config.Platform
+	out.State.VerifiedAt = time.Now().UTC()
+	check := DockerSandbox{state: out.State}
+	if !check.Isolated() || !cpuLimitMatches(s.config.CPUs, out.State.CPUQuota) ||
+		out.State.MemoryLimitBytes != s.config.MemoryLimitBytes || out.State.PIDsLimit != s.config.PIDsLimit {
+		return sandboxResponse{}, sandboxFailure("sandbox_isolation_mismatch")
+	}
+	return out, nil
+}
+
+// sandboxFailureCode maps untrusted process output to a small, fixed diagnostic
+// vocabulary. Raw stderr can contain feature code, paths, or data and must not
+// cross the worker boundary into durable Coordinator task records.
+func sandboxFailureCode(stderr []byte) string {
+	message := string(stderr)
+	switch {
+	case strings.Contains(message, "style_unavailable"):
+		return "feature_style_unavailable"
+	case strings.Contains(message, "render_failed"):
+		return "feature_render_failed"
+	case strings.Contains(message, "invalid media context"), strings.Contains(message, "invalid feature context"),
+		strings.Contains(message, "secret-like key in feature context"):
+		return "runtime_context_invalid"
+	case strings.Contains(message, "SyntaxError"), strings.Contains(message, "ReferenceError"), strings.Contains(message, "TypeError"):
+		return "runner_javascript_error"
+	default:
+		return "container_exit"
 	}
 }
 
-func (s *DockerSandbox) runContainer(ctx context.Context, work string, args []string) (string, string, error) {
-	command := exec.CommandContext(ctx, s.config.DockerBinary, args...)
-	command.Dir = work
-	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
-	var stdout, stderr strings.Builder
-	command.Stdout, command.Stderr = &stdout, &stderr
-	err := command.Run()
-	if err != nil && len(args) > 3 && args[2] == "--name" {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cleanupCancel()
-		cleanup := exec.CommandContext(cleanupCtx, s.config.DockerBinary, "rm", "-f", args[3])
-		cleanup.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
-		_ = cleanup.Run()
+func sandboxFailure(code string) error {
+	switch code {
+	case "feature_style_unavailable", "feature_render_failed", "runtime_context_invalid", "runner_javascript_error",
+		"invalid_runner_output", "sandbox_isolation_mismatch", "container_exit":
+		return fmt.Errorf("%w: %s", ErrSandboxUnavailable, code)
+	default:
+		return fmt.Errorf("%w: container_exit", ErrSandboxUnavailable)
 	}
-	return stdout.String(), stderr.String(), err
+}
+
+func cpuLimitMatches(configured, observed string) bool {
+	cpus, err := strconv.ParseFloat(configured, 64)
+	fields := strings.Fields(observed)
+	if err != nil || len(fields) != 2 || !(cpus > 0) || math.IsInf(cpus, 0) {
+		return false
+	}
+	quota, qerr := strconv.ParseInt(fields[0], 10, 64)
+	period, perr := strconv.ParseInt(fields[1], 10, 64)
+	return qerr == nil && perr == nil && quota > 0 && period > 0 &&
+		math.Abs(float64(quota)-cpus*float64(period)) <= 1
+}
+
+func (s *DockerSandbox) docker(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, s.config.DockerBinary, args...)
+	cmd.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
+	return cmd
+}
+
+type boundedOutput struct {
+	buffer    bytes.Buffer
+	remaining int64
+	exceeded  bool
+}
+
+func (out *boundedOutput) Write(data []byte) (int, error) {
+	if int64(len(data)) > out.remaining {
+		out.exceeded = true
+		return len(data), nil
+	}
+	out.remaining -= int64(len(data))
+	return out.buffer.Write(data)
 }
 
 func (s *DockerSandbox) newWorkDir() (string, error) {
@@ -254,12 +268,12 @@ func (s *DockerSandbox) newWorkDir() (string, error) {
 }
 
 func validateSandboxConfig(config DockerSandboxConfig) error {
-	if !strings.Contains(config.Image, "@sha256:") || len(config.Image) < 32 ||
+	if !imageDigest.MatchString(config.Image) ||
 		(config.Platform != "linux/amd64" && config.Platform != "linux/arm64") ||
 		strings.TrimSpace(config.DockerBinary) == "" ||
 		!filepath.IsAbs(config.StagingRoot) || filepath.Clean(config.StagingRoot) != config.StagingRoot ||
 		config.CPUs == "" || config.MemoryLimitBytes <= 0 || config.PIDsLimit <= 0 ||
-		config.MaxDocumentBytes <= 0 || config.Timeout <= 0 {
+		config.MaxDocumentBytes <= 0 || config.MaxDocumentBytes > 16<<20 || config.Timeout <= 0 {
 		return ErrSandboxUnavailable
 	}
 	info, err := os.Lstat(config.StagingRoot)
@@ -267,16 +281,4 @@ func validateSandboxConfig(config DockerSandboxConfig) error {
 		return ErrSandboxUnavailable
 	}
 	return nil
-}
-
-func parseProbeInt(output string, pattern *regexp.Regexp) (int64, error) {
-	match := pattern.FindStringSubmatch(output)
-	if len(match) != 2 {
-		return 0, ErrSandboxUnavailable
-	}
-	value, err := strconv.ParseInt(match[1], 10, 64)
-	if err != nil {
-		return 0, ErrSandboxUnavailable
-	}
-	return value, nil
 }

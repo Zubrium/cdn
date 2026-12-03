@@ -84,7 +84,7 @@ func mapCoreError(err error) error {
 		return err
 	case errors.Is(err, contracts.ErrAccessUnauthorized):
 		return api.ErrUnauthorized
-	case errors.Is(err, contracts.ErrAccessForbidden):
+	case errors.Is(err, contracts.ErrAccessForbidden), errors.Is(err, contracts.ErrFileForbidden):
 		return api.ErrForbidden
 	case errors.Is(err, contracts.ErrFileNotFound):
 		return api.ErrNotFound

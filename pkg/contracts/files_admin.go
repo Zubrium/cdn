@@ -81,8 +81,8 @@ type AdminFileListQuery struct {
 }
 
 type AdminFilePage struct {
-	Items      []AdminFile
-	NextCursor string
+	Items      []AdminFile `json:"items"`
+	NextCursor string      `json:"nextCursor,omitempty"`
 }
 
 type AdminFileCreateFileSetInput struct {

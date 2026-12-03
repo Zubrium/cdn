@@ -13,7 +13,7 @@ func TestContentComponentHasNoLateBoundWebsiteHandles(t *testing.T) {
 	if content.projections != nil {
 		t.Fatal("Content component must not retain a Website projection handle before Start")
 	}
-	website := newWebsiteEngineComponent(nil, appconfig.Resolved{})
+	website := newWebsiteEngineComponent(nil, appconfig.Resolved{}, false)
 	if website.localeCatalog != nil || website.contentBuildView != nil {
 		t.Fatal("Website build clients must not be initialized before trusted Core capabilities exist")
 	}

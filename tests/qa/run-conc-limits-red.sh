@@ -47,6 +47,9 @@ module_and_package() {
 		tests/go/presentation/admin/base/transport/*)
 			printf '%s\n' "presentation/admin/base|./transport"
 			;;
+		tests/go/core/infrastructure/postgres/*)
+			printf '%s\n' "core|./infrastructure/postgres"
+			;;
 		*)
 			printf '%s\n' "unsupported concurrency test file: $1" >&2
 			return 1
@@ -108,21 +111,21 @@ run_target() {
 	fi
 }
 
-blocked_scenario_text() {
-	python3 - "$ledger" <<'PY'
-import json
-import sys
-
-ledger = json.load(open(sys.argv[1], encoding="utf-8"))
-for scenario in ledger["scenarios"]:
-    if scenario.get("coverage_status") == "blocked" or scenario.get("execution_status") == "blocked":
-        print(f"{scenario['id']}: {scenario['blocker']}")
-PY
-}
-
 run_e2e() {
-	printf '%s\n' "==> class-pool e2e scenarios are BLOCKED"
-	blocked_scenario_text
+	if [ -z "${TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL:-}" ]; then
+		printf '%s\n' "CONC-008 not run: set TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL to a fresh disposable database"
+		[ "$selector" = all ]
+		return $?
+	fi
+	targets="$work_dir/e2e-targets"
+	python3 "$checker" --test-targets e2e "$ledger" >"$targets" || return $?
+	if [ ! -s "$targets" ]; then
+		printf '%s\n' "no class-pool e2e target was registered" >&2
+		return 1
+	fi
+	while IFS='|' read -r test_file test_symbol; do
+		run_target "$test_file" "$test_symbol" e2e || return $?
+	done <"$targets"
 }
 
 status=0

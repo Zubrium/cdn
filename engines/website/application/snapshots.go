@@ -93,7 +93,7 @@ func (s *Service) GetSnapshot(ctx context.Context, snapshotID string) (websiteap
 }
 
 // MarkSnapshotReady finalizes a provisioning child snapshot after the durable
-// fork workflow has confirmed content copy. It is idempotent for an already-ready
+// Website fork workflow has completed. Content is independent from this lifecycle. It is idempotent for an already-ready
 // snapshot and refuses stale or non-provisioning transitions.
 func (s *Service) MarkSnapshotReady(ctx context.Context, snapshotID string, expectedRevision int64) (websiteapi.Snapshot, error) {
 	if err := s.requireLevel(ctx, platform.AccessLevelWrite); err != nil {

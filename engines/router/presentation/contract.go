@@ -70,6 +70,9 @@ type CreateRouteRequest = contracts.CreateRouteRequest
 type ReplaceRouteTargetRequest = contracts.ReplaceRouteTargetRequest
 type ReplaceLocaleTargetRequest = contracts.ReplaceLocaleTargetRequest
 type DeleteRouteRequest = contracts.DeleteRouteRequest
+type RouteCleanupPreview = contracts.RouteCleanupPreview
+type RouteCleanupRequest = contracts.RouteCleanupRequest
+type RouteCleanupResponse = contracts.RouteCleanupResponse
 type DeliveryRequest = contracts.DeliveryRequest
 
 // Public Router catalog contracts are owned by pkg/contracts. These aliases

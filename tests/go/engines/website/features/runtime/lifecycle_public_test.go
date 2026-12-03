@@ -84,7 +84,7 @@ func web027LifecyclePhasesAndIsolationAreEnforced(t *testing.T) {
 	TestLifecycleExportsRenderHydrateUpdateAndDispose(t)
 	TestLifecycleFailureInOnePlacementDoesNotBlockSiblings(t)
 	TestBuildContextIsSecretFreeAndSerializable(t)
-	TestBuildContextRejectsCredentialsAndInvalidTokens(t)
+	TestBuildContextRejectsCredentials(t)
 }
 
 func web029SupervisedExecutorIsFailClosed(t *testing.T) {

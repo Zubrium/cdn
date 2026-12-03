@@ -250,8 +250,8 @@ func (delivery *CoreDelivery) warmupRoute(ctx context.Context, target RouterWarm
 		if !contracts.PathMatches(route.Path, path, route.Match) {
 			return errRouterWarmupRoute
 		}
-		key := routeCacheKey{host: route.Host, path: path, method: http.MethodGet}
-		resolved, err := delivery.routeCache.resolve(ctx, key, route.Host, path)
+		key := routeCacheKey{path: path, method: http.MethodGet}
+		resolved, err := delivery.routeCache.resolve(ctx, key, path)
 		if err != nil || resolved.ID != route.ID ||
 			!matchesPublishedSlot(resolved, target) {
 			return errRouterWarmupRoute

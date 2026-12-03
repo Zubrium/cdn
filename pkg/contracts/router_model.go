@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,7 +36,6 @@ var (
 )
 
 var (
-	routerHostLabel        = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 	routerOperationID      = regexp.MustCompile(`^public\.[A-Za-z0-9._-]{1,121}$`)
 	routerLocaleCharacters = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 	routerEncodedSeparator = regexp.MustCompile(`(?i)%2f|%5c|%25`)
@@ -72,7 +70,6 @@ type Target struct {
 
 type Route struct {
 	ID        string    `json:"id"`
-	Host      string    `json:"host"`
 	Path      string    `json:"path"`
 	Match     string    `json:"match"`
 	Target    Target    `json:"target"`
@@ -148,54 +145,6 @@ func (target Target) DefaultArtifactFileID() (string, error) {
 		return "", ErrInvalidRoute
 	}
 	return item.ArtifactManifestFileID, nil
-}
-
-// NormalizeHost returns the canonical ASCII hostname used for route keys and
-// matching. Ports, wildcard names, userinfo, and non-DNS syntax are rejected.
-func NormalizeHost(value string) (string, error) {
-	if value == "" || value != strings.TrimSpace(value) || len(value) > 253 || strings.ContainsAny(value, "/\\:@?#\r\n\t ") {
-		return "", ErrInvalidRoute
-	}
-	value = strings.ToLower(strings.TrimSuffix(value, "."))
-	if value == "" || len(value) > 253 {
-		return "", ErrInvalidRoute
-	}
-	for _, label := range strings.Split(value, ".") {
-		if !routerHostLabel.MatchString(label) {
-			return "", ErrInvalidRoute
-		}
-	}
-	return value, nil
-}
-
-// NormalizeRequestHost strips a valid optional port from an HTTP Host value
-// before applying the configured route hostname rules.
-func NormalizeRequestHost(value string) (string, error) {
-	if value == "" || strings.ContainsAny(value, "\r\n\x00") {
-		return "", ErrInvalidRoute
-	}
-	if strings.HasPrefix(value, "[") {
-		return "", ErrInvalidRoute
-	}
-	if strings.Count(value, ":") == 1 {
-		host, port, found := strings.Cut(value, ":")
-		if !found || host == "" || port == "" || len(port) > 5 {
-			return "", ErrInvalidRoute
-		}
-		for _, digit := range port {
-			if digit < '0' || digit > '9' {
-				return "", ErrInvalidRoute
-			}
-		}
-		portNumber, err := strconv.Atoi(port)
-		if err != nil || portNumber < 1 || portNumber > 65535 {
-			return "", ErrInvalidRoute
-		}
-		value = host
-	} else if strings.Contains(value, ":") {
-		return "", ErrInvalidRoute
-	}
-	return NormalizeHost(value)
 }
 
 // NormalizePath rejects ambiguous encodings and dot segments, then stores the
@@ -342,7 +291,7 @@ func NewStaticArtifactTarget(defaultLocale string, items []LocaleArtifactTarget)
 	return target, nil
 }
 
-func NewRoute(id, host, routePath, match string, target Target, now time.Time) (Route, error) {
+func NewRoute(id, routePath, match string, target Target, now time.Time) (Route, error) {
 	if target.Kind == TargetStaticSiteArtifact {
 		target.LocaleTargets = append([]LocaleArtifactTarget(nil), target.LocaleTargets...)
 		for index := range target.LocaleTargets {
@@ -354,10 +303,6 @@ func NewRoute(id, host, routePath, match string, target Target, now time.Time) (
 	parsedID, err := uuid.Parse(id)
 	if err != nil || parsedID == uuid.Nil {
 		return Route{}, ErrInvalidRoute
-	}
-	host, err = NormalizeHost(host)
-	if err != nil {
-		return Route{}, err
 	}
 	routePath, err = NormalizePath(routePath)
 	if err != nil {
@@ -373,7 +318,7 @@ func NewRoute(id, host, routePath, match string, target Target, now time.Time) (
 		return Route{}, ErrInvalidRoute
 	}
 	now = now.UTC()
-	route := Route{ID: parsedID.String(), Host: host, Path: routePath, Match: match,
+	route := Route{ID: parsedID.String(), Path: routePath, Match: match,
 		Target: target, State: StateActive, Revision: 1, CreatedAt: now, UpdatedAt: now}
 	if err := route.ValidateForStorage(); err != nil {
 		return Route{}, err
@@ -384,10 +329,6 @@ func NewRoute(id, host, routePath, match string, target Target, now time.Time) (
 func (route Route) ValidateForStorage() error {
 	id, err := uuid.Parse(route.ID)
 	if err != nil || id == uuid.Nil || id.String() != route.ID {
-		return ErrInvalidRoute
-	}
-	host, err := NormalizeHost(route.Host)
-	if err != nil || host != route.Host {
 		return ErrInvalidRoute
 	}
 	path, err := NormalizePath(route.Path)

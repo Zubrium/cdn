@@ -16,6 +16,8 @@ export function ContentRecordPage({
   validation,
   mediaPreparationsByFieldId,
   mediaAcceptByFieldId,
+  mediaPreparationState,
+  mediaPreparationError,
   disabled,
   deletePending,
   onDeleteRecord,
@@ -31,6 +33,8 @@ export function ContentRecordPage({
   validation: ModelContentRecordValidation[];
   mediaPreparationsByFieldId: Record<string, MediaRenditionContext[]>;
   mediaAcceptByFieldId: Record<string, "image" | "raster-image" | "video" | "all" | "none">;
+  mediaPreparationState: "ready" | "loading" | "error";
+  mediaPreparationError?: string;
   disabled: boolean;
   deletePending: boolean;
   onDeleteRecord: (record: ModelContentRecord) => void;
@@ -56,6 +60,8 @@ export function ContentRecordPage({
       validation={validation}
       mediaPreparationsByFieldId={mediaPreparationsByFieldId}
       mediaAcceptByFieldId={mediaAcceptByFieldId}
+      mediaPreparationState={mediaPreparationState}
+      mediaPreparationError={mediaPreparationError}
       disabled={disabled}
       deletePending={deletePending}
       onDeleteRecord={onDeleteRecord}

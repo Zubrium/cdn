@@ -31,12 +31,27 @@ func (client *contentProjectionClient) GetContentProjections(ctx context.Context
 	return client.GetContentProjectionsForLocale(ctx, pageSnapshotID, client.locale)
 }
 
+func (client *contentProjectionClient) GetContentProjectionsForPage(ctx context.Context, pageID, locale string) (contracts.AdminContentProjections, error) {
+	if client == nil || client.bridge == nil || ctx == nil || pageID == "" || locale == "" {
+		return contracts.AdminContentProjections{}, contentapi.ErrUnavailable
+	}
+	response, err := client.bridge.ReadProjection(ctx, contracts.ContentProjectionRequest{PageID: pageID, Locale: locale})
+	if err != nil {
+		return contracts.AdminContentProjections{}, err
+	}
+	projection := decodeContentProjection(response.Projection)
+	if projection.Page.PageID != pageID || projection.Locale != locale || !projection.VerifyScope(projection.Page.PageSnapshotID) {
+		return contracts.AdminContentProjections{}, contentapi.ErrUnavailable
+	}
+	return projection, nil
+}
+
 func (client *contentProjectionClient) GetContentProjectionsForLocale(ctx context.Context, pageSnapshotID, locale string) (contentapi.Projections, error) {
 	return client.getContentProjectionsForLocaleAllowState(ctx, pageSnapshotID, locale, false)
 }
 
 func (client *contentProjectionClient) getContentProjectionsForLocaleAllowState(ctx context.Context, pageSnapshotID, locale string, allowProvisioning bool) (contentapi.Projections, error) {
-	if client == nil || client.bridge == nil || ctx == nil || pageSnapshotID == "" || locale == "" {
+	if client == nil || client.bridge == nil || ctx == nil || locale == "" {
 		return contentapi.Projections{}, contentapi.ErrUnavailable
 	}
 	if err := ctx.Err(); err != nil {

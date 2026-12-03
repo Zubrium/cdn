@@ -16,7 +16,7 @@ func TestRouteFingerprintTracksAuthoritativeRevision(t *testing.T) {
 		LocaleTargets: []model.LocaleArtifactTarget{{Locale: "en-US", ArtifactManifestFileID: "01938f7a-68af-7c10-a51d-78b6ca125301", Revision: 1}},
 	}
 	route := model.Route{
-		ID: "01938f7a-68af-7c20-a51d-78b6ca125399", Host: "www.example.invalid",
+		ID:   "01938f7a-68af-7c20-a51d-78b6ca125399",
 		Path: "/site/", Match: model.MatchPrefix, Target: target, State: model.StateActive,
 		Revision: 1, CreatedAt: time.Unix(1, 0).UTC(), UpdatedAt: time.Unix(1, 0).UTC(),
 	}

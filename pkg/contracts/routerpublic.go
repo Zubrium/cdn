@@ -71,7 +71,6 @@ type PublicOperationDescriptor struct {
 
 type PublicOperationRequest struct {
 	Method            string
-	Host              string
 	EscapedPath       string
 	Query             string
 	ContentType       string

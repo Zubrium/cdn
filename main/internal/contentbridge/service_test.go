@@ -129,8 +129,32 @@ func TestProjectionBridgeStartsNeutralRootAndReadsOnlyDeclaredChild(t *testing.T
 	if _, err := client.ReadProjection(context.Background(), request); err != nil {
 		t.Fatalf("idempotent second read failed: %v", err)
 	}
+	if len(stub.starts) != 2 {
+		t.Fatalf("fresh projection read reused an earlier workflow: %d starts", len(stub.starts))
+	}
+}
+
+func TestProjectionBridgeReadsSystemModelWithoutPageSnapshot(t *testing.T) {
+	stub := newWorkflowStub()
+	emission := contracts.ContentProjectionEmissionKey("", "en-US")
+	stub.rootResult, _ = json.Marshal(contracts.ContentBridgeRootResult{
+		Format: contracts.ContentProjectionWorkflowFormat, EmissionKey: emission,
+	})
+	stub.childResult, _ = json.Marshal(contracts.ContentProjectionResponse{
+		Format:     contracts.WebsiteProjectionResultFormat,
+		Projection: contracts.ContentProjection{Locale: "en-US"},
+	})
+	client := clientForTest(stub)
+	response, err := client.ReadProjection(context.Background(), contracts.ContentProjectionRequest{Locale: "en-US"})
+	if err != nil || response.Projection.Locale != "en-US" {
+		t.Fatalf("system Content model projection = %+v, %v", response, err)
+	}
 	if len(stub.starts) != 1 {
-		t.Fatalf("idempotency key was not honored: %d starts", len(stub.starts))
+		t.Fatalf("system model read started %d workflows, want one", len(stub.starts))
+	}
+	var payload contracts.ContentProjectionWorkflowPayload
+	if err := json.Unmarshal(stub.starts[0].Payload, &payload); err != nil || payload.PageSnapshotID != "" || payload.PageID != "" || payload.Locale != "en-US" {
+		t.Fatalf("system model workflow payload = %+v, %v", payload, err)
 	}
 }
 
@@ -165,8 +189,8 @@ func TestProjectionBridgeSeparatesProvisioningFromReadOnlyIdempotency(t *testing
 	}); err != nil {
 		t.Fatalf("repeated provisioning read failed: %v", err)
 	}
-	if len(stub.starts) != 2 {
-		t.Fatalf("provisioning idempotency was lost: %d starts", len(stub.starts))
+	if len(stub.starts) != 3 {
+		t.Fatalf("repeated provisioning read reused a stale workflow: %d starts", len(stub.starts))
 	}
 }
 
@@ -205,8 +229,8 @@ func TestProjectionBridgeScopesIdempotencyToConfiguration(t *testing.T) {
 	if _, err := first.ReadProjection(context.Background(), request); err != nil {
 		t.Fatalf("repeated first configuration read failed: %v", err)
 	}
-	if len(stub.starts) != 2 {
-		t.Fatalf("configuration idempotency was lost: %d starts", len(stub.starts))
+	if len(stub.starts) != 3 {
+		t.Fatalf("repeated read reused a stale workflow: %d starts", len(stub.starts))
 	}
 }
 
@@ -221,9 +245,7 @@ func TestBuildBridgeBindsRootToBothDeclaredEmissions(t *testing.T) {
 		Format: contracts.ContentBuildWorkflowFormat, EmissionKey: contracts.ContentBuildEmissionKey(snapshotID, "en-US"),
 		ProjectionEmissionKey: contracts.ContentBuildProjectionEmissionKey(snapshotID, "en-US"),
 	})
-	stub.childResult, _ = json.Marshal(contracts.ContentBuildProjectionResponse{
-		PublicationRevision: 3, SelectionDigest: strings.Repeat("a", 64),
-	})
+	stub.childResult, _ = json.Marshal(buildContentProjectionResponse(3, []contracts.PublishedContentRecord{}, []contracts.PublishedContentSelection{}))
 	response, err := clientForTest(stub).ReadBuild(context.Background(),
 		contracts.ContentBuildProjectionRequest{PageSnapshotID: snapshotID, Locale: "en-US"})
 	if err != nil || response.PublicationRevision != 3 {
@@ -245,10 +267,47 @@ func buildBridgeStub(snapshotID string, publicationRevision int64) *workflowStub
 		EmissionKey:           contracts.ContentBuildEmissionKey(snapshotID, "en-US"),
 		ProjectionEmissionKey: contracts.ContentBuildProjectionEmissionKey(snapshotID, "en-US"),
 	})
-	stub.childResult, _ = json.Marshal(contracts.ContentBuildProjectionResponse{
-		PublicationRevision: publicationRevision, SelectionDigest: strings.Repeat("a", 64),
-	})
+	stub.childResult, _ = json.Marshal(buildContentProjectionResponse(publicationRevision, []contracts.PublishedContentRecord{}, []contracts.PublishedContentSelection{}))
 	return stub
+}
+
+func buildContentProjectionResponse(revision int64, records []contracts.PublishedContentRecord, selections []contracts.PublishedContentSelection) contracts.ContentBuildProjectionResponse {
+	selectionDigest, _ := contracts.ContentSelectionDigest(selections)
+	contentDigest, _ := contracts.ContentDataDigest(records, selections)
+	return contracts.ContentBuildProjectionResponse{
+		PublicationRevision: revision, SelectionDigest: selectionDigest, ContentDigest: contentDigest,
+		Records: records, Selections: selections,
+	}
+}
+
+func TestBuildBridgeRejectsPublicationDataOutsideItsPins(t *testing.T) {
+	const snapshotID = "abababab-abab-4bab-8bab-abababababab"
+	t.Run("selection digest mismatch", func(t *testing.T) {
+		stub := buildBridgeStub(snapshotID, 4)
+		response := buildContentProjectionResponse(4, []contracts.PublishedContentRecord{}, []contracts.PublishedContentSelection{{
+			PageID: snapshotID, PlacementID: "placement-1", InputKey: "articles", Mode: "ids",
+			RecordIDs: []string{"record-1"},
+		}})
+		response.SelectionDigest = strings.Repeat("a", 64)
+		stub.childResult, _ = json.Marshal(response)
+		if _, err := clientForTest(stub).ReadBuild(context.Background(), contracts.ContentBuildProjectionRequest{
+			PageSnapshotID: snapshotID, Locale: "en-US", ExpectedPublicationRevision: 4,
+		}); err == nil {
+			t.Fatal("bridge accepted selections that do not match their pinned digest")
+		}
+	})
+	t.Run("foreign locale record", func(t *testing.T) {
+		stub := buildBridgeStub(snapshotID, 4)
+		stub.childResult, _ = json.Marshal(buildContentProjectionResponse(4, []contracts.PublishedContentRecord{{
+			ID: "record-1", TranslationID: "translation-1", Locale: "ru-RU", EntityID: "article",
+			Values: map[string]any{"title": "Чужая локаль"},
+		}}, []contracts.PublishedContentSelection{}))
+		if _, err := clientForTest(stub).ReadBuild(context.Background(), contracts.ContentBuildProjectionRequest{
+			PageSnapshotID: snapshotID, Locale: "en-US", ExpectedPublicationRevision: 4,
+		}); err == nil {
+			t.Fatal("bridge accepted a record from another locale")
+		}
+	})
 }
 
 func TestBuildBridgePinsIdempotencyToExpectedPublicationRevision(t *testing.T) {
@@ -277,8 +336,8 @@ func TestBuildBridgePinsIdempotencyToExpectedPublicationRevision(t *testing.T) {
 	if _, err := first.ReadBuild(context.Background(), firstRequest); err != nil {
 		t.Fatalf("repeated revision 1 build read: %v", err)
 	}
-	if len(firstStub.starts) != 1 {
-		t.Fatalf("revision 1 idempotency was lost: %d starts", len(firstStub.starts))
+	if len(firstStub.starts) != 2 {
+		t.Fatalf("repeated build read reused a stale projection: %d starts", len(firstStub.starts))
 	}
 }
 

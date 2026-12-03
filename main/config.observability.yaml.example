@@ -146,6 +146,7 @@ router:
           - text/html
           - text/css
           - application/javascript
+          - text/javascript
           - application/json
           - image/svg+xml
       vary:
@@ -203,16 +204,16 @@ worker:
 # Full profile registers the prerender worker; its sandbox must be configured
 # explicitly. Adjust sandbox_platform to the host architecture if needed.
 prerender:
-  sandbox_image: zenika/alpine-chrome@sha256:1727e672844c93a15b5f32991febcf67d2d4f23ac4dbc2dec2f310c582aa36a2
+  sandbox_image: "website-engine-prerender@sha256:<digest-of-built-image>"
   sandbox_platform: "linux/arm64"
   docker_binary: "/usr/local/bin/docker"
   staging_directory: "/var/lib/zubrium/prerender"
   cpus: "1"
-  memory_limit_bytes: 268435456
-  pids_limit: 64
+  memory_limit_bytes: 536870912
+  pids_limit: 128
   max_document_bytes: 1048576
   max_plan_bytes: 1048576
-  max_artifacts: 4
+  max_artifacts: 32
   max_artifact_bytes: 2097152
   max_total_bytes: 8388608
   timeout: 90s
@@ -238,7 +239,8 @@ router_api:
   default_page_size: 25
   max_page_size: 100
   service_credential_env: ZUBRIUM_ROUTER_SERVICE_CREDENTIAL
-  # Один Router process обслуживает один публичный listener для всех hosts.
+  # Router сопоставляет paths на одном listener; домены и публичный CORS
+  # настраиваются на внешнем proxy.
   public_listen_address: 0.0.0.0:8081
   upload_max_file_bytes: 104857600
   upload_max_concurrent: 4

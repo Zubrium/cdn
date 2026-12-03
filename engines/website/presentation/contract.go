@@ -73,6 +73,7 @@ type FeatureCatalogAPI interface {
 type SnapshotAPI interface {
 	ListSnapshots(context.Context, string, string, int) (SnapshotPage, error)
 	GetSnapshot(context.Context, string) (Snapshot, error)
+	GetSnapshotDesignSystem(context.Context, string) (contracts.AdminWebsiteSnapshotDesignSystem, error)
 	CreateSnapshot(context.Context, CreateSnapshotRequest) (Snapshot, error)
 	MarkSnapshotReady(context.Context, string, int64) (Snapshot, error)
 	DeleteSnapshot(context.Context, DeleteSnapshotRequest) error

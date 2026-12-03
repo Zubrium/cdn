@@ -9,6 +9,7 @@ import { errorMessage } from "@/lib/errors";
 import { canPublishContent } from "@/lib/permissions";
 import type { DataModelEntity, JsonValue, ModelContentRecord, ModelContentSelection, ModelContentWorkspace } from "@/types";
 import type { ModelContentDraft, ModelContentRevisionConflict, ModelContentSaveState } from "../model-content/types";
+import type { ContentMediaPageContext } from "./content-media-contexts";
 
 export function changesSnapshotOrLocale(currentSearch: string, nextSearch: string): boolean {
   const current = new URLSearchParams(currentSearch);
@@ -75,10 +76,12 @@ function downloadDraft(snapshotId: string, draft: LocalModelDraft): void {
 
 export function useModelContentEditorController({
   workspace,
+  mediaContextPages = [],
   requestedEntityKey = "",
   requestedRecordId = "",
 }: {
   workspace: ModelContentWorkspace;
+  mediaContextPages?: ContentMediaPageContext[];
   requestedEntityKey?: string;
   requestedRecordId?: string;
 }) {
@@ -117,7 +120,7 @@ export function useModelContentEditorController({
     model, entities, mediaEditorProps, selectedEntity, recordsForEntity,
     selectedRecord, validation, invalidCount, orphanedEntityRecords,
     orphanedSelections, visibleRecords,
-  } = useModelContentEditorModel(workspace, draft, entityId, recordId, search);
+  } = useModelContentEditorModel(workspace, draft, entityId, recordId, search, mediaContextPages);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [publishPending, setPublishPending] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
@@ -129,8 +132,8 @@ export function useModelContentEditorController({
   const bypassGuard = useRef(false);
   const dirty = !sameDraft(draft, savedDraft);
   const historyQuery = useInfiniteQuery({
-    queryKey: ["content", "model-history", workspace.snapshot.id, workspace.locale],
-    queryFn: ({ pageParam, signal }) => api.contentEngine.history(workspace.snapshot.id, workspace.locale, pageParam, undefined, signal),
+    queryKey: ["content", "model-history", workspace.locale],
+    queryFn: ({ pageParam, signal }) => api.contentEngine.history(workspace.locale, pageParam, undefined, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled: historyOpen,
@@ -218,7 +221,7 @@ export function useModelContentEditorController({
     const submitted = draftRef.current;
     const submittedSequence = changeSequence.current;
     const inputs = submitted.records.map(apiModelRecordInput);
-    const fingerprint = JSON.stringify({ records: inputs, selections: submitted.selections });
+    const fingerprint = JSON.stringify({ records: inputs });
     if (!saveRetry.current || saveRetry.current.fingerprint !== fingerprint) {
       saveRetry.current = { fingerprint, key: `content-save-${crypto.randomUUID()}` };
     }
@@ -226,7 +229,7 @@ export function useModelContentEditorController({
     setSaveState("saving");
     setSaveError("");
     try {
-      const saved = await api.contentEngine.saveWorkspaceDraft(workspace.snapshot.id, workspace.locale, revisionRef.current, selectionRevisionRef.current, inputs, submitted.selections, idempotencyKey);
+      const saved = await api.contentEngine.saveWorkspaceDraft(workspace.locale, revisionRef.current, inputs, idempotencyKey);
       saveRetry.current = null;
       revisionRef.current = saved.revision;
       selectionRevisionRef.current = saved.selectionRevision;
@@ -246,7 +249,7 @@ export function useModelContentEditorController({
       }
       setRevisionConflict(null);
       queryClient.setQueryData(modelWorkspaceQueryKey(workspace.snapshot.id, workspace.locale), saved);
-      void queryClient.invalidateQueries({ queryKey: ["content", "model-history", workspace.snapshot.id, workspace.locale] });
+      void queryClient.invalidateQueries({ queryKey: ["content", "model-history", workspace.locale] });
       return saved;
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
@@ -397,7 +400,7 @@ export function useModelContentEditorController({
       const saved = dirty ? await saveDraft() : null;
       if (dirty && !saved) return;
       publishRetry.current ??= `content-publish-${crypto.randomUUID()}`;
-      const published = await api.contentEngine.publishWorkspace(workspace.snapshot.id, workspace.locale, saved?.revision ?? revisionRef.current, saved?.selectionRevision ?? selectionRevisionRef.current, publishRetry.current);
+      const published = await api.contentEngine.publishWorkspace(workspace.locale, saved?.revision ?? revisionRef.current, publishRetry.current);
       publishRetry.current = null;
       const canonical: LocalModelDraft = { records: published.records, selections: published.selections };
       draftRef.current = canonical;
@@ -410,7 +413,7 @@ export function useModelContentEditorController({
       setSaveError("");
       setRevisionConflict(null);
       queryClient.setQueryData(modelWorkspaceQueryKey(workspace.snapshot.id, workspace.locale), published);
-      void queryClient.invalidateQueries({ queryKey: ["content", "model-history", workspace.snapshot.id, workspace.locale] });
+      void queryClient.invalidateQueries({ queryKey: ["content", "model-history", workspace.locale] });
       toast.success("Контент опубликован");
     } catch (error) {
       setSaveState(error instanceof ApiError && error.status === 409 ? "conflict" : "error");
@@ -432,7 +435,7 @@ export function useModelContentEditorController({
       if (!restoreRetry.current || restoreRetry.current.historyID !== publicationId || restoreRetry.current.revision !== revisionRef.current) {
         restoreRetry.current = { historyID: publicationId, revision: revisionRef.current, key: `content-restore-${crypto.randomUUID()}` };
       }
-      const restored = await api.contentEngine.restoreHistory(workspace.snapshot.id, workspace.locale, publicationId, revisionRef.current, selectionRevisionRef.current, restoreRetry.current.key);
+      const restored = await api.contentEngine.restoreHistory(workspace.locale, publicationId, revisionRef.current, restoreRetry.current.key);
       restoreRetry.current = null;
       const canonical: LocalModelDraft = { records: restored.records, selections: restored.selections };
       draftRef.current = canonical;
@@ -445,7 +448,7 @@ export function useModelContentEditorController({
       setSaveError("");
       setRevisionConflict(null);
       queryClient.setQueryData(modelWorkspaceQueryKey(workspace.snapshot.id, workspace.locale), restored);
-      void queryClient.invalidateQueries({ queryKey: ["content", "model-history", workspace.snapshot.id, workspace.locale] });
+      void queryClient.invalidateQueries({ queryKey: ["content", "model-history", workspace.locale] });
       setHistoryOpen(false);
       toast.success("Создан черновик из публикации");
     } catch (error) {
@@ -466,7 +469,7 @@ export function useModelContentEditorController({
     });
     if (!accepted) return;
     try {
-      const latest = await api.contentEngine.workspace(workspace.snapshot.id, workspace.locale);
+      const latest = await api.contentEngine.workspace(workspace.locale);
       const canonical: LocalModelDraft = { records: latest.records, selections: latest.selections };
       draftRef.current = canonical;
       setDraft(canonical);

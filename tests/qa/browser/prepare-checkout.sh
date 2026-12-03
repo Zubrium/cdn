@@ -73,9 +73,12 @@ before_status=$(status_of "$src") || fail 'cannot read the source git status'
 
 python3 - "$src" "$target" <<'PY' || fail 'checkout copy failed'
 import os, shutil, stat, sys
+import subprocess
 
 src, target = sys.argv[1], sys.argv[2]
-skip_names = {'.codegraph', '.veai', '.playwright-mcp', '.playwright-cli', 'output', '.gocache', '.pnpm-store', 'node_modules', '__pycache__'}
+# Keep the clone's .git metadata and shared object alternate; copying the
+# source object database here duplicates the entire repository into TMPDIR.
+skip_names = {'.git', '.codegraph', '.veai', '.playwright-mcp', '.playwright-cli', 'output', '.gocache', '.pnpm-store', 'node_modules', '__pycache__'}
 skip_paths = {
     os.path.join(src, 'main', 'config.observability.yaml'),
     os.path.join(src, 'zubrium'),
@@ -85,7 +88,7 @@ def ignore(dirpath, names):
     ignored = set()
     for name in names:
         full = os.path.join(dirpath, name)
-        if name in skip_names or full in skip_paths:
+        if name in skip_names or name == ".env" or name.startswith(".env.") or full in skip_paths:
             ignored.add(name)
     return ignored
 
@@ -98,12 +101,33 @@ def copy_special(src_path, dst_path):
     elif stat.S_ISLNK(st.st_mode):
         os.symlink(os.readlink(src_path), dst_path)
     elif stat.S_ISREG(st.st_mode):
-        shutil.copy2(src_path, dst_path)
+        if sys.platform == "darwin":
+            # APFS clonefile keeps the QA worktree isolated while sharing
+            # unchanged file extents with the source checkout.
+            subprocess.run(["/bin/cp", "-c", "-p", src_path, dst_path], check=True)
+        else:
+            shutil.copy2(src_path, dst_path)
     else:
         # Sockets/FIFOs/devices are not needed for QA checkouts and may be unsupported by copy tools.
         return
 
-shutil.copytree(src, target, symlinks=True, ignore=ignore, copy_function=copy_special, dirs_exist_ok=False)
+# Share the source Git object database through alternates instead of copying
+# every packed object into the disposable checkout. The checkout remains
+# separate for worktree files and generated build artifacts.
+subprocess.run(["git", "clone", "--shared", src, target], check=True)
+shutil.copytree(src, target, symlinks=True, ignore=ignore, copy_function=copy_special, dirs_exist_ok=True)
+# A clone materializes HEAD before the worktree copy. Apply explicit tracked
+# deletions to the copy too, so it represents the source checkout as it is.
+deleted = subprocess.check_output(
+    ["git", "-C", src, "diff", "HEAD", "--no-renames", "--diff-filter=D", "--name-only", "-z"]
+)
+for relative in filter(None, deleted.split(b"\0")):
+    local_path = os.fsdecode(relative)
+    candidate = os.path.join(target, local_path)
+    if not os.path.lexists(os.path.join(src, local_path)) and os.path.lexists(candidate):
+        if os.path.commonpath([target, os.path.realpath(os.path.dirname(candidate))]) != target:
+            raise RuntimeError("tracked deletion resolves outside the QA checkout")
+        os.unlink(candidate)
 PY
 chmod -R u+rwX "$target" || fail 'cannot restrict permissions on the copy'
 chmod 700 "$target" || fail 'cannot restrict permissions on the copy'

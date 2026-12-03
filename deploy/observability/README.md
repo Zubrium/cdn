@@ -1,6 +1,6 @@
 # Observability стек: запуск и просмотр сигналов
 
-Изолированный стек для проверки контракта из [SPEC-observability](../../spec/observability/SPEC-observability.md): `zubrium-obs` → OTel Collector → OpenObserve, плюс одноразовые PostgreSQL и S3-эмулятор Moto. Стек использует `profiles: [observability]` в корневом [compose.yaml](../../compose.yaml); сервис `core-qa-postgres` и рабочие API не затрагиваются.
+Изолированный стек для проверки контракта из [SPEC-observability](../../spec/observability/SPEC-observability.md): `zubrium-obs` → OTel Collector → OpenObserve, плюс одноразовые PostgreSQL и S3-эмулятор Moto. Стек использует `profiles: [observability]` в корневом [compose.yaml](../../compose.yaml); `core-qa-postgres` подключён только к отдельному профилю `core-qa` и при observability запуске не стартует. Рабочие API не затрагиваются.
 
 > Статусы сценариев и результаты прогона смотрите в [acceptance matrix](../../tests/ACCEPTANCE-MATRIX.md) и [QA report](../../docs/QA_REPORT.md). `pass` выставляется только после исполняемой проверки.
 
@@ -143,6 +143,20 @@ export OBS_TEST_OQ_AUTH="$(printf '%s:%s' "$OBS_OPENOBSERVE_EMAIL" "$OBS_OPENOBS
 `OBS_TEST_OQ_AUTH` — base64 от `email:password` для аутентифицированного
 `POST /api/default/_search`; harness сам формирует SQL-окно и отдельно опрашивает
 метрические потоки OpenObserve v1.1.2.
+
+Для live acceptance запускайте opt-in gate из корня checkout. Он требует все четыре
+переменные `OBS_TEST_*`, проверяет, что gate выбрано с `--integration`, и пишет
+machine-readable report:
+
+```sh
+GOCACHE="$(go env GOCACHE)" python3 tests/qa/run-test-suite.py ci \
+  --integration --only obs-integration \
+  --report output/obs-integration-report.json
+```
+
+Без disposable Collector/OpenObserve stack этот gate останется `blocked`; обычный
+static `obs-scenarios` gate продолжит запускать локальные сценарии без внешних
+сервисов.
 
 ## 6. Переключение в file-режим
 

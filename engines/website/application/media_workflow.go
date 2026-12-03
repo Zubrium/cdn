@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	"io"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	featureruntime "github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	"github.com/google/uuid"
 )
@@ -47,8 +47,8 @@ type mediaOutputRecord struct {
 
 type mediaJobRecord struct {
 	ID               string                       `json:"id"`
-	SnapshotID       string                       `json:"snapshot_id"`
-	PlacementID      string                       `json:"placement_id"`
+	SnapshotID       string                       `json:"snapshot_id,omitempty"`
+	PlacementID      string                       `json:"placement_id,omitempty"`
 	FieldPath        string                       `json:"field_path"`
 	SourceFileID     string                       `json:"source_file_id"`
 	SourceSHA256     string                       `json:"source_sha256"`
@@ -94,11 +94,22 @@ type mediaReceipt struct {
 	State            string `json:"state"`
 }
 
+type mediaPreparedRecord struct {
+	RecordType       string                       `json:"record_type"`
+	SourceFileID     string                       `json:"source_file_id"`
+	SourceSHA256     string                       `json:"source_sha256"`
+	ProfileDigest    string                       `json:"profile_digest"`
+	ProcessorVersion string                       `json:"processor_version"`
+	Outputs          map[string]mediaOutputRecord `json:"outputs"`
+}
+
 type mediaWorkflowPayload struct {
 	Version          int             `json:"version"`
 	JobID            string          `json:"job_id"`
-	SnapshotID       string          `json:"snapshot_id"`
-	PlacementID      string          `json:"placement_id"`
+	SnapshotID       string          `json:"snapshot_id,omitempty"`
+	PlacementID      string          `json:"placement_id,omitempty"`
+	FeatureKey       string          `json:"feature_key,omitempty"`
+	FeatureVersion   string          `json:"feature_version,omitempty"`
 	FieldPath        string          `json:"field_path"`
 	SourceFileID     string          `json:"source_file_id"`
 	SourceSHA256     string          `json:"source_sha256"`
@@ -132,9 +143,8 @@ type mediaWorkerResult struct {
 	Fingerprint      string `json:"fingerprint"`
 }
 
-// CreateMediaDerivative resolves the pinned x-media declaration from the exact
-// feature manifest version bound to a ready snapshot. Client input contains no
-// profile, preset, processor version or processing argument.
+// CreateMediaDerivative resolves x-media from a ready catalog build, addressed
+// directly for an unsaved placement or pinned by a ready snapshot.
 func (s *Service) CreateMediaDerivative(ctx context.Context, request websiteapi.CreateDerivativeRequest) (websiteapi.MediaJob, error) {
 	if err := s.requireLevel(ctx, platform.AccessLevelWrite); err != nil {
 		return websiteapi.MediaJob{}, err
@@ -154,38 +164,18 @@ func (s *Service) CreateMediaDerivative(ctx context.Context, request websiteapi.
 	snapshotID := strings.ToLower(strings.TrimSpace(request.SnapshotID))
 	placementID := strings.ToLower(strings.TrimSpace(request.PlacementID))
 	sourceID := strings.ToLower(strings.TrimSpace(request.SourceFileID))
-	if !snapshotIDPattern.MatchString(snapshotID) || !identifierPattern.MatchString(placementID) ||
+	if !mediaprofile.ValidPreparationTarget(snapshotID, placementID, request.FeatureKey, request.FeatureVersion) ||
 		(request.SchemaKind != "arguments" && request.SchemaKind != "dataInputs") || !validMediaFieldPath(request.FieldPath) || !snapshotIDPattern.MatchString(sourceID) ||
 		!snapshotIdempotencyKeyPattern.MatchString(request.IdempotencyKey) {
 		return websiteapi.MediaJob{}, websiteapi.ErrInvalid
 	}
-	snapshot, err := s.GetSnapshot(ctx, snapshotID)
-	if err != nil {
-		return websiteapi.MediaJob{}, err
-	}
-	if snapshot.State != "ready" || snapshot.Payload == nil {
-		return websiteapi.MediaJob{}, websiteapi.ErrConflict
-	}
-	page, err := snapshotPageFromConfig(snapshot.Payload.Config)
-	if err != nil {
-		return websiteapi.MediaJob{}, websiteapi.ErrUnavailable
-	}
-	placementIndex := -1
-	for i := range page.Placements {
-		if strings.EqualFold(page.Placements[i].ID, placementID) {
-			placementIndex = i
-			break
+	featureID, version := request.FeatureKey, request.FeatureVersion
+	if snapshotID != "" {
+		var err error
+		featureID, version, err = s.mediaPlacementFeature(ctx, snapshotID, placementID)
+		if err != nil {
+			return websiteapi.MediaJob{}, err
 		}
-	}
-	if placementIndex < 0 || page.Placements[placementIndex].Build == nil ||
-		!identifierPattern.MatchString(page.Placements[placementIndex].Build.FeatureKey) ||
-		!featureVersionPattern.MatchString(page.Placements[placementIndex].Build.Version) {
-		return websiteapi.MediaJob{}, websiteapi.ErrInvalid
-	}
-	featureID := page.Placements[placementIndex].Build.FeatureKey
-	version := page.Placements[placementIndex].Build.Version
-	if pinned, ok := snapshot.FeaturePins[featureID]; ok && !strings.EqualFold(pinned, version) {
-		return websiteapi.MediaJob{}, websiteapi.ErrConflict
 	}
 	featureRecord, err := s.store.Get(ctx, websiterepo.FeatureVersionKey(featureID, version))
 	if err != nil {
@@ -228,7 +218,14 @@ func (s *Service) CreateMediaDerivative(ctx context.Context, request websiteapi.
 	if source.ID != sourceID || !sha256HexPattern.MatchString(source.SHA256) || source.Size <= 0 {
 		return websiteapi.MediaJob{}, websiteapi.ErrInvalid
 	}
-	fingerprint, err := mediaRequestFingerprint(request.SchemaKind, sourceID, strings.ToLower(source.SHA256), snapshotID, placementID, request.FieldPath, profileDigest, s.config.MediaProcessorVersion)
+	var fingerprint string
+	if snapshotID == "" {
+		fingerprint, err = mediaFingerprint("catalog", request.SchemaKind, sourceID, strings.ToLower(source.SHA256),
+			featureID, version, request.FieldPath, profileDigest, s.config.MediaProcessorVersion)
+	} else {
+		fingerprint, err = mediaRequestFingerprint(request.SchemaKind, sourceID, strings.ToLower(source.SHA256),
+			snapshotID, placementID, request.FieldPath, profileDigest, s.config.MediaProcessorVersion)
+	}
 	if err != nil {
 		return websiteapi.MediaJob{}, websiteapi.ErrUnavailable
 	}
@@ -288,41 +285,126 @@ func (s *Service) CreateMediaDerivative(ctx context.Context, request websiteapi.
 	}
 	revision := stored.Revision
 	record.Revision = revision
+	state := mediaState{record: record, key: jobKey, revision: revision}
+	state, err = s.ensureMediaWorkflowStarted(ctx, state)
+	if err != nil {
+		return mediaJobFromRecord(state.record), err
+	}
+	return mediaJobFromRecord(state.record), nil
+}
 
-	startPayload, err := json.Marshal(mediaWorkflowPayload{
-		Version: mediaPayloadVersion, JobID: jobID, SnapshotID: snapshotID, PlacementID: placementID,
-		FieldPath: request.FieldPath, SourceFileID: sourceID, SourceSHA256: strings.ToLower(source.SHA256),
-		ProfileDigest: profileDigest, ProcessorVersion: s.config.MediaProcessorVersion,
-		Profile: profileJSON, Outputs: outputNames, InputDigest: fingerprint,
-	})
-	if err != nil || len(startPayload) > s.store.MaxPayloadBytes() {
-		job, _ := s.failMedia(ctx, mediaState{record: record, key: jobKey, revision: revision}, "invalid_workflow_payload")
-		return job, websiteapi.ErrUnavailable
+// ensureMediaWorkflowStarted replays Coordinator Start with the persisted
+// idempotency key whenever a durable queued job has no acknowledged receipt.
+// A transient Start error leaves the job queued so the next poll can recover a
+// Coordinator commit whose response was lost.
+func (s *Service) ensureMediaWorkflowStarted(ctx context.Context, state mediaState) (mediaState, error) {
+	if state.record.State != mediaStateQueued {
+		return state, nil
+	}
+	if state.record.WorkflowID != "" || state.record.RootTaskID != "" {
+		if state.record.WorkflowID == "" || state.record.RootTaskID == "" {
+			return state, websiteapi.ErrUnavailable
+		}
+		return state, nil
+	}
+	payload, err := mediaWorkflowPayloadForRecord(state.record)
+	if err != nil {
+		return state, websiteapi.ErrUnavailable
+	}
+	startPayload, err := json.Marshal(payload)
+	if err != nil || len(startPayload) == 0 || len(startPayload) > s.store.MaxPayloadBytes() {
+		return state, websiteapi.ErrUnavailable
 	}
 	receipt, err := s.config.MediaWorkflow.Start(ctx, platform.WorkflowStartRequest{
 		OperationID: s.config.MediaOperationID, ContractVersion: s.config.MediaContractVersion,
-		IdempotencyKey: "media/" + jobID, Payload: startPayload,
+		IdempotencyKey: "media/" + state.record.ID, Payload: startPayload,
 	})
 	if err != nil {
-		job, _ := s.failMedia(ctx, mediaState{record: record, key: jobKey, revision: revision}, "media_workflow_start_failed")
-		return job, websiteapi.ErrUnavailable
+		return state, nil
 	}
 	if receipt.WorkflowID == uuid.Nil || receipt.RootTaskID == uuid.Nil {
-		job, _ := s.failMedia(ctx, mediaState{record: record, key: jobKey, revision: revision}, "invalid_workflow_receipt")
-		return job, websiteapi.ErrUnavailable
+		return state, websiteapi.ErrUnavailable
 	}
-	record.State = mediaStateRunning
-	record.WorkflowID = receipt.WorkflowID.String()
-	record.RootTaskID = receipt.RootTaskID.String()
-	record.UpdatedAt = time.Now().UTC()
-	if err := s.putMediaRecord(ctx, jobKey, revision, record); err != nil {
-		current, loadErr := s.loadMediaState(ctx, jobID)
+	updated := state.record
+	updated.State = mediaStateRunning
+	updated.WorkflowID = receipt.WorkflowID.String()
+	updated.RootTaskID = receipt.RootTaskID.String()
+	updated.UpdatedAt = time.Now().UTC()
+	if err := s.putMediaRecord(ctx, state.key, state.revision, updated); err != nil {
+		current, loadErr := s.loadMediaState(ctx, state.record.ID)
 		if loadErr != nil {
-			return mediaJobFromRecord(record), nil
+			return state, nil
 		}
-		return mediaJobFromRecord(current.record), nil
+		if current.record.State == mediaStateRunning && current.record.WorkflowID == updated.WorkflowID &&
+			current.record.RootTaskID == updated.RootTaskID {
+			return current, nil
+		}
+		if current.record.State == mediaStateQueued && current.record.WorkflowID == "" && current.record.RootTaskID == "" {
+			return current, nil
+		}
+		return current, websiteapi.ErrConflict
 	}
-	return mediaJobFromRecord(record), nil
+	current, err := s.loadMediaState(ctx, state.record.ID)
+	if err != nil {
+		return mediaState{record: updated, key: state.key, revision: state.revision}, nil
+	}
+	if current.record.State != mediaStateRunning || current.record.WorkflowID != updated.WorkflowID ||
+		current.record.RootTaskID != updated.RootTaskID {
+		return current, websiteapi.ErrConflict
+	}
+	return current, nil
+}
+
+func mediaWorkflowPayloadForRecord(record mediaJobRecord) (mediaWorkflowPayload, error) {
+	profile, err := mediaprofile.ValidateProfile(record.Profile)
+	if err != nil {
+		return mediaWorkflowPayload{}, err
+	}
+	canonicalProfile, err := json.Marshal(profile)
+	if err != nil {
+		return mediaWorkflowPayload{}, err
+	}
+	featureKey, featureVersion := "", ""
+	if record.SnapshotID == "" {
+		featureKey, featureVersion = record.FeatureID, record.Version
+	}
+	return mediaWorkflowPayload{
+		Version: mediaPayloadVersion, JobID: record.ID, SnapshotID: record.SnapshotID,
+		PlacementID: record.PlacementID, FeatureKey: featureKey, FeatureVersion: featureVersion,
+		FieldPath: record.FieldPath, SourceFileID: record.SourceFileID,
+		SourceSHA256: record.SourceSHA256, ProfileDigest: record.ProfileDigest,
+		ProcessorVersion: record.ProcessorVersion, Profile: canonicalProfile,
+		Outputs: record.Outputs, InputDigest: record.Fingerprint,
+	}, nil
+}
+
+func (s *Service) mediaPlacementFeature(ctx context.Context, snapshotID, placementID string) (string, string, error) {
+	snapshot, err := s.GetSnapshot(ctx, snapshotID)
+	if err != nil {
+		return "", "", err
+	}
+	if snapshot.State != "ready" || snapshot.Payload == nil {
+		return "", "", websiteapi.ErrConflict
+	}
+	page, err := snapshotPageFromConfig(snapshot.Payload.Config)
+	if err != nil {
+		return "", "", websiteapi.ErrUnavailable
+	}
+	for _, placement := range page.Placements {
+		if !strings.EqualFold(placement.ID, placementID) {
+			continue
+		}
+		if placement.Build == nil || !identifierPattern.MatchString(placement.Build.FeatureKey) ||
+			!featureVersionPattern.MatchString(placement.Build.Version) {
+			return "", "", websiteapi.ErrInvalid
+		}
+		key, version := placement.Build.FeatureKey, placement.Build.Version
+		if snapshot.FeaturePins[key] != version {
+			return "", "", websiteapi.ErrConflict
+		}
+		return key, version, nil
+	}
+	return "", "", websiteapi.ErrInvalid
 }
 
 // GetMediaJob reconciles one durable media job. Outputs are exposed only after
@@ -340,8 +422,22 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 		return websiteapi.MediaJob{}, err
 	}
 	switch state.record.State {
-	case mediaStateReady, mediaStateRejected, mediaStateCancelled, mediaStateRetryFailed:
+	case mediaStateReady:
+		if err := s.ensurePreparedMedia(ctx, state); err != nil {
+			return websiteapi.MediaJob{}, err
+		}
 		return mediaJobFromRecord(state.record), nil
+	case mediaStateRejected, mediaStateCancelled, mediaStateRetryFailed:
+		return mediaJobFromRecord(state.record), nil
+	}
+	if state.record.State == mediaStateQueued {
+		state, err = s.ensureMediaWorkflowStarted(ctx, state)
+		if err != nil {
+			return websiteapi.MediaJob{}, err
+		}
+		if state.record.State == mediaStateQueued {
+			return mediaJobFromRecord(state.record), nil
+		}
 	}
 	workflowID, err := uuid.Parse(state.record.WorkflowID)
 	if err != nil || workflowID == uuid.Nil {
@@ -353,7 +449,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 	}
 	workflow, err := s.config.MediaWorkflow.Get(ctx, workflowID)
 	if err != nil {
-		return s.failMedia(ctx, state, mediaErrorCode(err))
+		return websiteapi.MediaJob{}, mapCoreError(err)
 	}
 	if workflow.ID != uuid.Nil && workflow.ID != workflowID || workflow.RootTaskID != uuid.Nil && workflow.RootTaskID != rootID {
 		return s.failMedia(ctx, state, "workflow_identity_mismatch")
@@ -394,6 +490,9 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 			if err != nil {
 				if errors.Is(err, platform.ErrTaskMissing) && workflow.State != "succeeded" {
 					return mediaJobFromRecord(state.record), nil
+				}
+				if !errors.Is(err, platform.ErrTaskMissing) {
+					return websiteapi.MediaJob{}, mapCoreError(err)
 				}
 				return s.failMedia(ctx, state, "media_task_missing")
 			}
@@ -436,6 +535,9 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 			if errors.Is(err, platform.ErrTaskMissing) && workflow.State != "succeeded" {
 				return mediaJobFromRecord(state.record), nil
 			}
+			if !errors.Is(err, platform.ErrTaskMissing) {
+				return websiteapi.MediaJob{}, mapCoreError(err)
+			}
 			return s.failMedia(ctx, state, "media_result_missing")
 		}
 		decoded, err := parseMediaWorkerResult(result, state.record, name, workflowID, taskID, s.store.MaxPayloadBytes())
@@ -446,7 +548,10 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 			return s.failMedia(ctx, state, "invalid_task_result")
 		}
 		file, err := s.config.MediaFiles.StatFile(ctx, session, decoded.FileID)
-		if err != nil || file.ID != decoded.FileID || !strings.EqualFold(file.SHA256, decoded.Checksum) ||
+		if err != nil {
+			return websiteapi.MediaJob{}, mapCoreError(err)
+		}
+		if file.ID != decoded.FileID || !strings.EqualFold(file.SHA256, decoded.Checksum) ||
 			file.ContentType != decoded.ContentType || file.Size != decoded.Size {
 			return s.failMedia(ctx, state, "invalid_output_file")
 		}
@@ -459,13 +564,182 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 	updated.ErrorCode = ""
 	updated.Revision = state.revision
 	updated.UpdatedAt = time.Now().UTC()
-	if err := s.putMediaRecord(ctx, state.key, state.revision, updated); err != nil {
+	if err := s.publishPreparedMedia(ctx, state, updated); err != nil {
 		current, loadErr := s.loadMediaState(ctx, state.record.ID)
 		if loadErr == nil {
 			return mediaJobFromRecord(current.record), nil
 		}
+		return websiteapi.MediaJob{}, err
 	}
 	return mediaJobFromRecord(updated), nil
+}
+
+func (s *Service) ensurePreparedMedia(ctx context.Context, state mediaState) error {
+	session, ok := importSession(ctx)
+	if !ok {
+		return websiteapi.ErrUnauthorized
+	}
+	source, err := s.config.MediaFiles.StatFile(ctx, session, state.record.SourceFileID)
+	if err != nil {
+		return mapCoreError(err)
+	}
+	if source.ID != state.record.SourceFileID || !strings.EqualFold(source.SHA256, state.record.SourceSHA256) {
+		return websiteapi.ErrUnavailable
+	}
+	for _, output := range state.record.ReadyOutputs {
+		file, statErr := s.config.MediaFiles.StatFile(ctx, session, output.FileID)
+		if statErr != nil {
+			return mapCoreError(statErr)
+		}
+		if file.ID != output.FileID || !strings.EqualFold(file.SHA256, output.Checksum) ||
+			file.ContentType != output.ContentType || file.Size != output.Size {
+			return websiteapi.ErrUnavailable
+		}
+	}
+	key, err := mediaPreparedKey(state.record.SourceFileID, state.record.SourceSHA256,
+		state.record.ProfileDigest, state.record.ProcessorVersion)
+	if err != nil {
+		return websiteapi.ErrUnavailable
+	}
+	if _, found, readErr := s.readPreparedMedia(ctx, key, state.record); readErr != nil || found {
+		return readErr
+	}
+	prepared := preparedFromJob(state.record)
+	value, index, err := mediaPreparedDataValue(prepared)
+	if err != nil {
+		return err
+	}
+	if err := s.store.Batch(ctx, []recorddata.RecordMutation{{Key: key, ExpectedRevision: 0,
+		Value: &recorddata.RecordValue{Payload: value, PayloadVersion: mediaPayloadVersion, IndexData: index}}}); err != nil {
+		if errors.Is(err, recorddata.ErrRecordConflict) {
+			_, found, readErr := s.readPreparedMedia(ctx, key, state.record)
+			if readErr != nil {
+				return readErr
+			}
+			if found {
+				return nil
+			}
+		}
+		return mapCoreError(err)
+	}
+	return nil
+}
+
+func (s *Service) publishPreparedMedia(ctx context.Context, state mediaState, updated mediaJobRecord) error {
+	key, err := mediaPreparedKey(updated.SourceFileID, updated.SourceSHA256, updated.ProfileDigest, updated.ProcessorVersion)
+	if err != nil {
+		return websiteapi.ErrUnavailable
+	}
+	if prepared, found, readErr := s.readPreparedMedia(ctx, key, updated); readErr != nil {
+		return readErr
+	} else if found {
+		updated.ReadyOutputs = prepared.Outputs
+		return s.putMediaRecord(ctx, state.key, state.revision, updated)
+	}
+	jobPayload, jobIndex, err := mediaModuleDataValue(updated, updated.Revision)
+	if err != nil {
+		return err
+	}
+	preparedPayload, preparedIndex, err := mediaPreparedDataValue(preparedFromJob(updated))
+	if err != nil {
+		return err
+	}
+	mutations := []recorddata.RecordMutation{
+		{Key: state.key, ExpectedRevision: state.revision, Value: &recorddata.RecordValue{
+			Payload: jobPayload, PayloadVersion: mediaPayloadVersion, IndexData: jobIndex,
+		}},
+		{Key: key, ExpectedRevision: 0, Value: &recorddata.RecordValue{
+			Payload: preparedPayload, PayloadVersion: mediaPayloadVersion, IndexData: preparedIndex,
+		}},
+	}
+	if err := s.store.Batch(ctx, mutations); err == nil {
+		return nil
+	} else if !errors.Is(err, recorddata.ErrRecordConflict) {
+		return mapCoreError(err)
+	}
+	prepared, found, readErr := s.readPreparedMedia(ctx, key, updated)
+	if readErr != nil || !found {
+		if readErr != nil {
+			return readErr
+		}
+		return websiteapi.ErrConflict
+	}
+	updated.ReadyOutputs = prepared.Outputs
+	return s.putMediaRecord(ctx, state.key, state.revision, updated)
+}
+
+func (s *Service) readPreparedMedia(ctx context.Context, key recorddata.RecordKey, expected mediaJobRecord) (mediaPreparedRecord, bool, error) {
+	record, err := s.store.Get(ctx, key)
+	if errors.Is(err, recorddata.ErrRecordNotFound) {
+		return mediaPreparedRecord{}, false, nil
+	}
+	if err != nil {
+		return mediaPreparedRecord{}, false, mapCoreError(err)
+	}
+	var prepared mediaPreparedRecord
+	if record.PayloadVersion != mediaPayloadVersion || decodeStrictMediaRecord(record.Payload, &prepared) != nil ||
+		prepared.RecordType != "media_prepared" || prepared.SourceFileID != expected.SourceFileID ||
+		prepared.SourceSHA256 != expected.SourceSHA256 || prepared.ProfileDigest != expected.ProfileDigest ||
+		prepared.ProcessorVersion != expected.ProcessorVersion || len(prepared.Outputs) != len(expected.Outputs) {
+		return mediaPreparedRecord{}, false, websiteapi.ErrUnavailable
+	}
+	for name := range expected.ReadyOutputs {
+		if _, exists := prepared.Outputs[name]; !exists {
+			return mediaPreparedRecord{}, false, websiteapi.ErrUnavailable
+		}
+	}
+	for name, output := range prepared.Outputs {
+		if name == "" || !snapshotIDPattern.MatchString(output.FileID) || !sha256HexPattern.MatchString(output.Checksum) ||
+			output.ContentType == "" || output.Size <= 0 {
+			return mediaPreparedRecord{}, false, websiteapi.ErrUnavailable
+		}
+	}
+	return prepared, true, nil
+}
+
+func decodeStrictMediaRecord(raw []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return errMediaInvalidResult
+	}
+	return nil
+}
+
+func preparedFromJob(record mediaJobRecord) mediaPreparedRecord {
+	outputs := make(map[string]mediaOutputRecord, len(record.ReadyOutputs))
+	for name, output := range record.ReadyOutputs {
+		outputs[name] = output
+	}
+	return mediaPreparedRecord{RecordType: "media_prepared", SourceFileID: record.SourceFileID,
+		SourceSHA256: record.SourceSHA256, ProfileDigest: record.ProfileDigest,
+		ProcessorVersion: record.ProcessorVersion, Outputs: outputs}
+}
+
+func mediaPreparedKey(sourceID, sourceSHA256, profileDigest, processorVersion string) (recorddata.RecordKey, error) {
+	identity, err := mediaFingerprint(sourceID, strings.ToLower(sourceSHA256), profileDigest, processorVersion)
+	if err != nil || !sha256HexPattern.MatchString(profileDigest) || !sha256HexPattern.MatchString(sourceSHA256) {
+		return recorddata.RecordKey{}, websiteapi.ErrInvalid
+	}
+	return websiterepo.MediaPreparedKey(identity), nil
+}
+
+func mediaPreparedDataValue(prepared mediaPreparedRecord) ([]byte, []byte, error) {
+	payload, err := json.Marshal(prepared)
+	if err != nil {
+		return nil, nil, websiteapi.ErrUnavailable
+	}
+	index, err := json.Marshal(map[string]string{"record_type": prepared.RecordType,
+		"source_file_id": prepared.SourceFileID, "profile_digest": prepared.ProfileDigest,
+		"processor_version": prepared.ProcessorVersion})
+	if err != nil || len(payload) > 1<<20 || len(index) > 1<<16 {
+		return nil, nil, websiteapi.ErrTooLarge
+	}
+	return payload, index, nil
 }
 
 // validMediaFieldPath applies common size limits; the manifest resolver
@@ -572,17 +846,6 @@ func parseMediaWorkerResult(result platform.TaskResult, record mediaJobRecord, o
 		return mediaWorkerResult{}, errMediaInvalidResult
 	}
 	return decoded, nil
-}
-
-func mediaErrorCode(err error) string {
-	switch {
-	case errors.Is(err, platform.ErrTaskMissing):
-		return "media_task_missing"
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		return "media_timeout"
-	default:
-		return "media_workflow_unavailable"
-	}
 }
 
 func (s *Service) failMedia(ctx context.Context, state mediaState, code string) (websiteapi.MediaJob, error) {

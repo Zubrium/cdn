@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html/template"
 	"io"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -95,9 +94,11 @@ type PlacementView struct {
 // It contains no executable inputs: CSS and JS are accepted only as empty
 // placeholders and always cause a validation error when set.
 type PageView struct {
+	Locale        string
+	ArtifactBase  string
+	ContentPolicy string
 	Title         string
 	Description   string
-	CanonicalURL  string
 	Robots        string
 	OGMetadata    map[string]string
 	StatusCode    int
@@ -140,9 +141,10 @@ type assetData struct {
 }
 
 type documentData struct {
+	Locale            string
+	ContentPolicy     string
 	Title             string
 	Description       string
-	CanonicalURL      string
 	Robots            string
 	OGMetadata        map[string]string
 	MainPlacements    []placementData
@@ -190,14 +192,18 @@ func prepareView(view PageView) (documentData, error) {
 	}
 
 	data := documentData{
-		Title:        view.Title,
-		Description:  view.Description,
-		CanonicalURL: view.CanonicalURL,
-		Robots:       view.Robots,
-		OGMetadata:   view.OGMetadata,
-		BootstrapID:  BootstrapElementID,
-		MainID:       MainElementID,
-		Identity:     view.Identity,
+		Locale:        view.Locale,
+		ContentPolicy: view.ContentPolicy,
+		Title:         view.Title,
+		Description:   view.Description,
+		Robots:        view.Robots,
+		OGMetadata:    view.OGMetadata,
+		BootstrapID:   BootstrapElementID,
+		MainID:        MainElementID,
+		Identity:      view.Identity,
+	}
+	if data.Locale == "" {
+		data.Locale = "en"
 	}
 	if !view.RenderedAt.IsZero() {
 		data.RenderedAt = view.RenderedAt.UTC().Format(time.RFC3339)
@@ -226,6 +232,7 @@ func prepareView(view PageView) (documentData, error) {
 		if err != nil {
 			return documentData{}, fmt.Errorf("%w: runtime asset %d: %v", ErrInvalidView, i, err)
 		}
+		prepared.Path = view.ArtifactBase + prepared.Path
 		switch asset.Kind {
 		case AssetStyle:
 			data.Stylesheets = append(data.Stylesheets, prepared)
@@ -254,13 +261,6 @@ func validateEnvelope(view PageView) error {
 	if strings.TrimSpace(view.CSS) != "" || strings.TrimSpace(view.JS) != "" {
 		return fmt.Errorf("%w: inline CSS and JS are not accepted", ErrInvalidView)
 	}
-	if view.CanonicalURL != "" {
-		if err := validateCanonical(view.CanonicalURL); err != nil {
-			return err
-		}
-	} else if view.StatusCode == 200 {
-		return fmt.Errorf("%w: canonical URL is required for status 200", ErrInvalidView)
-	}
 	if view.StatusCode != 200 && !strings.Contains(strings.ToLower(view.Robots), "noindex") {
 		return fmt.Errorf("%w: error statuses require noindex robots", ErrInvalidView)
 	}
@@ -268,7 +268,7 @@ func validateEnvelope(view PageView) error {
 		if strings.TrimSpace(view.Identity) == "" {
 			return fmt.Errorf("%w: document identity is required for status 200", ErrInvalidView)
 		}
-		if view.RenderedAt.IsZero() {
+		if view.RenderedAt.IsZero() && view.ArtifactBase == "" {
 			return fmt.Errorf("%w: render time is required for status 200", ErrInvalidView)
 		}
 	}
@@ -351,22 +351,6 @@ func validAssetPath(value string) bool {
 		}
 	}
 	return true
-}
-
-func validateCanonical(raw string) error {
-	if strings.TrimSpace(raw) != raw || strings.ContainsAny(raw, "\r\n\t") {
-		return fmt.Errorf("%w: invalid canonical URL", ErrInvalidView)
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("%w: invalid canonical URL: %v", ErrInvalidView, err)
-	}
-	if !parsed.IsAbs() || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
-		parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" ||
-		parsed.Opaque != "" {
-		return fmt.Errorf("%w: invalid canonical URL", ErrInvalidView)
-	}
-	return nil
 }
 
 func encodeBootstrap(value any) (bootstrapJSON, error) {

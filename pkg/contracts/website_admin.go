@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 )
 
 var (
@@ -74,8 +76,15 @@ type AdminWebsiteSnapshot struct {
 }
 
 type AdminWebsiteSnapshotPayload struct {
-	Config   json.RawMessage `json:"config"`
-	Metadata json.RawMessage `json:"metadata"`
+	Config       json.RawMessage     `json:"config"`
+	Metadata     json.RawMessage     `json:"metadata"`
+	DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
+}
+
+type AdminWebsiteSnapshotDesignSystem struct {
+	Snapshot      AdminWebsiteSnapshot        `json:"snapshot"`
+	DesignSystem  designtokens.Theme          `json:"designSystem"`
+	FeatureTokens []designtokens.FeatureToken `json:"featureTokens"`
 }
 
 type AdminWebsiteContentModel struct {
@@ -86,16 +95,7 @@ type AdminWebsiteContentModel struct {
 }
 
 func (schema AdminWebsiteContentModel) ComputeDigest() (string, error) {
-	payload, err := json.Marshal(struct {
-		Version       int             `json:"version"`
-		ModelRevision int64           `json:"model_revision"`
-		DataModel     json.RawMessage `json:"data_model"`
-	}{schema.Version, schema.ModelRevision, schema.DataModel})
-	if err != nil {
-		return "", err
-	}
-	digest := sha256.Sum256(payload)
-	return hex.EncodeToString(digest[:]), nil
+	return AdminContentModelProjection(schema).ComputeDigest()
 }
 
 func (schema AdminWebsiteContentModel) VerifyDigest() bool {
@@ -263,28 +263,23 @@ type AdminWebsiteApplyPageTemplateRequest struct {
 	TemplateRevision         int64  `json:"template_revision"`
 	ExpectedSnapshotID       string `json:"expected_snapshot_id"`
 	ExpectedSnapshotRevision int64  `json:"expected_snapshot_revision"`
-	ExpectedContentRevision  int64  `json:"expected_content_revision"`
 	Confirmed                bool   `json:"confirmed"`
 	IdempotencyKey           string `json:"-"`
 }
 
 type AdminWebsiteCreateSnapshotRequest struct {
-	PageID                  string                      `json:"page_id"`
-	ParentID                string                      `json:"parent_id,omitempty"`
-	Name                    string                      `json:"name"`
-	ExpectedRevision        int64                       `json:"expected_revision"`
-	ExpectedContentRevision int64                       `json:"expected_content_revision"`
-	IdempotencyKey          string                      `json:"-"`
-	Payload                 AdminWebsiteSnapshotPayload `json:"payload"`
+	PageID           string                      `json:"page_id"`
+	ParentID         string                      `json:"parent_id,omitempty"`
+	Name             string                      `json:"name"`
+	ExpectedRevision int64                       `json:"expected_revision"`
+	IdempotencyKey   string                      `json:"-"`
+	Payload          AdminWebsiteSnapshotPayload `json:"payload"`
 }
 
 type AdminWebsiteSnapshotForkWorkflowPayload struct {
-	SourceSnapshotID              string `json:"source_snapshot_id"`
-	TargetSnapshotID              string `json:"target_snapshot_id"`
-	ExpectedSourceContentRevision int64  `json:"expected_source_content_revision"`
-	TargetSnapshotRevision        int64  `json:"target_snapshot_revision"`
-	ContentCopyIdempotencyKey     string `json:"content_copy_idempotency_key"`
-	SelectionPolicy               string `json:"selection_policy,omitempty"`
+	SourceSnapshotID       string `json:"source_snapshot_id"`
+	TargetSnapshotID       string `json:"target_snapshot_id"`
+	TargetSnapshotRevision int64  `json:"target_snapshot_revision"`
 }
 
 type AdminWebsiteDeleteSnapshotRequest struct {
@@ -293,9 +288,11 @@ type AdminWebsiteDeleteSnapshotRequest struct {
 }
 
 type AdminWebsiteBuildSnapshotRequest struct {
-	SnapshotID     string `json:"snapshot_id"`
-	Locale         string `json:"locale"`
-	IdempotencyKey string `json:"-"`
+	SnapshotID               string `json:"snapshot_id"`
+	ExpectedSnapshotRevision int64  `json:"expected_snapshot_revision"`
+	RouteID                  string `json:"route_id"`
+	Locale                   string `json:"locale"`
+	IdempotencyKey           string `json:"-"`
 
 	// ExpectedContentRevision is a composition-only pin for durable
 	// publication builds. HTTP callers cannot set it.
@@ -305,6 +302,8 @@ type AdminWebsiteBuildSnapshotRequest struct {
 type AdminWebsiteBuildJob struct {
 	ID                     string    `json:"id"`
 	SnapshotID             string    `json:"snapshot_id"`
+	RouteID                string    `json:"route_id"`
+	RouteRevision          int64     `json:"route_revision"`
 	Locale                 string    `json:"locale"`
 	LocaleCatalogRevision  int64     `json:"locale_catalog_revision"`
 	InputDigest            string    `json:"input_digest"`
@@ -316,8 +315,10 @@ type AdminWebsiteBuildJob struct {
 }
 
 type AdminWebsiteCreateDerivativeRequest struct {
-	SnapshotID     string `json:"snapshot_id"`
-	PlacementID    string `json:"placement_id"`
+	SnapshotID     string `json:"snapshot_id,omitempty"`
+	PlacementID    string `json:"placement_id,omitempty"`
+	FeatureKey     string `json:"feature_key,omitempty"`
+	FeatureVersion string `json:"feature_version,omitempty"`
 	SchemaKind     string `json:"schema_kind"`
 	FieldPath      string `json:"field_path"`
 	SourceFileID   string `json:"source_file_id"`
@@ -357,6 +358,7 @@ type AdminWebsiteAPI interface {
 	SaveContentModel(context.Context, AdminWebsiteSaveContentModelRequest) (AdminWebsiteContentModel, error)
 	GetPagePlacementProjection(context.Context, string, string) (AdminWebsitePagePlacementProjection, error)
 	GetSnapshot(context.Context, string) (AdminWebsiteSnapshot, error)
+	GetSnapshotDesignSystem(context.Context, string) (AdminWebsiteSnapshotDesignSystem, error)
 	ListSnapshots(context.Context, string, string, int) (AdminWebsiteSnapshotPage, error)
 	CreateSnapshot(context.Context, AdminWebsiteCreateSnapshotRequest) (AdminWebsiteSnapshot, error)
 	DeleteSnapshot(context.Context, AdminWebsiteDeleteSnapshotRequest) error
@@ -598,6 +600,10 @@ func AdminWebsiteGetSnapshotOperation() Operation[AdminWebsiteIDRequest, AdminWe
 	return adminOperation[AdminWebsiteIDRequest, AdminWebsiteSnapshotResponse]("admin.website.snapshot.get", adminWebsiteValidID)
 }
 
+func AdminWebsiteGetSnapshotDesignSystemOperation() Operation[AdminWebsiteIDRequest, AdminWebsiteSnapshotDesignSystem] {
+	return adminOperation[AdminWebsiteIDRequest, AdminWebsiteSnapshotDesignSystem]("admin.website.snapshot.design.get", adminWebsiteValidID)
+}
+
 func AdminWebsiteListSnapshotsOperation() Operation[AdminWebsiteSnapshotListRequest, AdminWebsiteSnapshotPageResponse] {
 	return adminOperation[AdminWebsiteSnapshotListRequest, AdminWebsiteSnapshotPageResponse]("admin.website.snapshots.list", func(request AdminWebsiteSnapshotListRequest) error {
 		if validAdminSubject(request.Subject) != nil || request.Limit < 1 {
@@ -660,6 +666,7 @@ func AdminWebsiteOperationKeys() []Key {
 		AdminWebsiteSaveContentModelOperation().Key,
 		AdminWebsiteGetPagePlacementProjectionOperation().Key,
 		AdminWebsiteGetSnapshotOperation().Key,
+		AdminWebsiteGetSnapshotDesignSystemOperation().Key,
 		AdminWebsiteListSnapshotsOperation().Key,
 		AdminWebsiteCreateSnapshotOperation().Key,
 		AdminWebsiteDeleteSnapshotOperation().Key,

@@ -40,6 +40,8 @@ type targetRecord struct {
 	State                      string `json:"state"`
 	Revision                   int64  `json:"revision"`
 	InputDigest                string `json:"input_digest,omitempty"`
+	RoutePath                  string `json:"route_path,omitempty"`
+	RouteRevision              int64  `json:"route_revision,omitempty"`
 	BuildID                    string `json:"build_id,omitempty"`
 	ArtifactManifestFileID     string `json:"artifact_manifest_file_id,omitempty"`
 	ActivationExpectedRevision int64  `json:"activation_expected_revision,omitempty"`

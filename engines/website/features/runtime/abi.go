@@ -154,9 +154,11 @@ func validateManifestFields(manifest Manifest, files map[string]struct{}) error 
 				Profile map[string]any `json:"profile"`
 			}
 			portDecoder := strictDecoder(field)
-			if len(field) == 0 || portDecoder.Decode(&port) != nil ||
-				port.Path == "" || strings.TrimSpace(port.Path) != port.Path ||
-				!validDataFieldType(port.Type) {
+			if len(field) == 0 || portDecoder.Decode(&port) != nil {
+				return fmt.Errorf("%w: feature dataInput field", ErrManifest)
+			}
+			_, validPath := DataInputPathSegments(port.Path)
+			if !validPath || strings.TrimSpace(port.Path) != port.Path || !validDataFieldType(port.Type) {
 				return fmt.Errorf("%w: dataInput field", ErrManifest)
 			}
 			if err := rejectSecretKeys(port.Profile); err != nil {

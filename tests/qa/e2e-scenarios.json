@@ -10,7 +10,7 @@
         "Disposable PostgreSQL и S3 пространство созданы только для этого run ID",
         "Созданы page, child snapshot, feature version, два маршрута и два локальных артефакта"
       ],
-      "input": "POST /api/admin/content/snapshots/{snapshotID}/workspace/publish?locale=en-US с ожидаемыми revision из workspace; locale en-US; два static-site-artifact route targets; последующий PUT drafts workspace без публикации",
+      "input": "GET /api/admin/content/workspace?locale=en-US без snapshot ID; GET /api/admin/content/pages/{pageID}/selections?locale=en-US; POST /api/admin/content/workspace/publish?locale=en-US с expected_revision из global workspace; два static-site-artifact route targets; последующий PUT global draft без публикации",
       "action": "Опубликовать en-US workspace, дождаться fan-out и попытаться активировать последующий черновик без публикации",
       "expected_result": "Публикация возвращает 200; manifest каждого маршрута для en-US заменяется на новый артефакт с тем же locale; de-DE targets остаются на исходных manifest file ID; публичный GET отдаёт правильные locale marker; последующий черновик не меняет активные target'ы",
       "expected_state": "Все настроенные route targets en-US указывают на один опубликованный artifact manifest; активные артефакты доступны через публичный router; неопубликованные изменения остаются неактивными",
@@ -56,6 +56,198 @@
       "expected_state": "Page остаётся доступной по тому же ID в lifecycle_state retired; snapshot, workspace, form schema и извлечённые файлы feature version сохраняются; исходный ZIP удалён import workflow после проверки результата; route targets больше не ссылаются на артефакты страницы",
       "test_file": "tests/e2e/e2e_shim_test.go",
       "test_symbol": "TestRetirement/E2E-RET-001",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "E2E-ROUTER-PATH-003",
+      "source": "spec/engines/router/SPEC-router-engine.md §4, §6; spec/presentation/openapi/router.yaml; tests/e2e/specs/router-z-cleanup.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "Полный Website Engine E2E профиль запущен на disposable PostgreSQL/S3",
+        "Admin вошёл с router_routes write grant и проверенным build identity",
+        "В системе есть маршруты и возможность создать Core-file route"
+      ],
+      "input": "GET /api/admin/router/routes/clear-preview; POST /api/admin/router/routes/clear с inventory token и точной фразой; затем path-only route create и публичные GET через различные Host/Forwarded headers",
+      "action": "Проверить необходимость явного подтверждения, очистить набор через CAS-fenced batch, повторно создать маршрут и проверить выдачу",
+      "expected_result": "Неверная/устаревшая оценка не удаляет данные; подтверждённая очистка удаляет все route records и idempotency receipts; созданный заново путь обслуживается с одинаковым результатом при разных Host",
+      "expected_state": "Публичные домены остаются политикой внешнего proxy; Router сохраняет только path-only routes и не меняет Core files",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestRouterRouteCleanup/E2E-ROUTER-PATH-003",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "E2E-ROUTER-PATH-004",
+      "source": "spec/engines/router/SPEC-router-engine.md §5.1; spec/engines/forms/SPEC-forms-engine.md; tests/e2e/specs/forms-flow.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "Full Router, Forms and Loader profile is running on disposable PostgreSQL/S3",
+        "Two configured upload paths reference the same form-backed operation",
+        "A visitor session and a valid file upload capability are available"
+      ],
+      "input": "Repeat one upload with the same path, idempotency key and bytes through different Host/Forwarded headers; then change payload and path",
+      "action": "Upload through the first host, replay through a second host, try changed bytes with the same key, and upload through a distinct configured path",
+      "expected_result": "Host does not change the scoped upload identity; the replay returns the same attachment; changed bytes conflict; another path does not return the first attachment",
+      "expected_state": "Only the intended files and FileSet memberships are created; host/domain configuration remains outside Router",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestRouterUploadScope/E2E-ROUTER-PATH-004",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "E2E-ROUTER-PATH-005",
+      "source": "spec/engines/router/SPEC-router-engine.md §4, §6; spec/engines/forms/SPEC-forms-engine.md; Playwright: tests/e2e/specs/router-path-form-publication.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "Full Admin and Router profile is running on disposable PostgreSQL/S3",
+        "Admin has forms_schemas and router_routes write grants",
+        "A uniquely keyed form schema exists and has no published routes"
+      ],
+      "input": "At 390×844 viewport, open the Forms publication dialog by keyboard, cancel with Escape, then publish with Enter using a relative base path; inspect resulting Router route creation requests and route list",
+      "action": "Verify cancel leaves route inventory unchanged; create the form's session and submit routes through the Forms publication dialog, then inspect them in Router UI",
+      "expected_result": "Cancel has no side effects; both created routes use exact relative paths, Router requests contain no host, the list shows both paths without horizontal overflow, and neither UI asks for a host",
+      "expected_state": "Form route bindings are path-only and share the single system-wide Router namespace",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestRouterFormPublicationScope/E2E-ROUTER-PATH-005",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "E2E-ROUTER-PATH-006",
+      "source": "spec/engines/router/SPEC-router-engine.md §4, §6; spec/presentation/openapi/router.yaml; tests/e2e/specs/router-origin-policy.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "Full Admin and Router profile is running on disposable PostgreSQL/S3",
+        "Admin has a cookie session, exact configured Origin and CSRF token",
+        "Route cleanup preview identifies a non-empty route set"
+      ],
+      "input": "POST clear-preview token with an unapproved Origin and valid CSRF; repeat with approved Origin but missing CSRF",
+      "action": "Attempt both cookie-authenticated state changes and compare the route inventory before and after",
+      "expected_result": "Both requests return 403 and preserve route count, receipt count and inventory token",
+      "expected_state": "Exact Origin and CSRF remain enforced by Admin Presentation; Router adds no public CORS policy",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestRouterAdminOriginProtection/E2E-ROUTER-PATH-006",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "E2E-MEDIA-001",
+      "source": "spec/engines/content/SPEC-content-engine.md §Media selections; spec/engines/website/SPEC-website-engine.md §Декларативные media-профили и производные файлы; spec/presentation/openapi/website.yaml#/paths/~1api~1admin~1media~1derivatives; Playwright: tests/e2e/specs/media-picker.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "Полный Admin/Website/Content/Media профиль работает на disposable PostgreSQL/S3 с kernel-enforced Media sandbox",
+        "Feature ZIP закреплён в каталоге и содержит media arguments и dataInputs",
+        "Есть готовые Core media files и Content record в текущей locale",
+        "Browser target identity и exact Origin/CSRF подтверждены harness"
+      ],
+      "input": "В /site добавить несохранённый placement, выбрать media для arguments и получить ready derivative по feature_key/version + schema_kind=arguments + точный JSON Pointer; в /content открыть media picker для существующего record и проверить schema_kind=dataInputs + snapshot/placement/input path; отменить выбор и затем получить 403 при подготовке замены.",
+      "action": "Через реальный Admin browser выбрать media в обоих редакторах, дождаться успешной подготовки, отменить одну замену, симулировать permission denial для другой и проверить сохранение прежнего значения; сохранить Site snapshot и проверить сохранённый argument.",
+      "expected_result": "Unsaved Site placement использует точный feature catalog key/version; Content использует trusted projections всех активных страниц; preparation завершается до onSelect; запросы содержат обязательный schema_kind, точную область и Idempotency-Key.",
+      "expected_state": "Отмена и отказ не заменяют прежний file ID; успешный Content draft восстанавливается к fixture value перед следующими сценариями; публикация и public file access не меняются.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestAdminMediaPicker/E2E-MEDIA-001",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-LIVE-008",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Administrative export limits; spec/presentation/openapi/forms.yaml; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "A disposable full-profile PostgreSQL/S3 stack is running and Admin target identity is verified",
+        "Forms export concurrency is limited to one in-flight request, with a 30-row and 16 KiB bound",
+        "A form schema accepts text values larger than the export byte limit"
+      ],
+      "input": "Create 30 submissions and issue two CSV exports concurrently; then add one accepted value larger than the configured export byte bound and one additional row beyond the row bound.",
+      "action": "Run both exports through the Admin HTTP handler, inspect status/Retry-After and the full winner CSV, then exercise byte and row limit failures.",
+      "expected_result": "Exactly one concurrent export returns a complete CSV and the other returns 429 export_busy with Retry-After: 1; byte and row limit failures return 413 JSON without Content-Disposition or partial CSV.",
+      "expected_state": "All accepted submissions remain immutable; export admission is bounded and each failed export emits no file body.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestFormsFlow/FORMS-LIVE-008",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-LIVE-007",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; §Ответы и права; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "A disposable full-profile PostgreSQL/S3 stack is running and Admin target identity is verified",
+        "Forms visitor-session cleanup is active with a one-minute TTL and a short configured cleanup interval",
+        "A form has a submitted attachment and an additional completed but unused upload"
+      ],
+      "input": "Wait until the submitted visitor session expires, then inspect FileSet membership, Core file access, stale session requests, and the immutable submission.",
+      "action": "Allow periodic cleanup to run without a visitor request; retry a transient unused-file deletion in unit acceptance, then replay GET/submit/cancel requests with the expired capability.",
+      "expected_result": "The cleanup worker removes the expired session and unused file, preserves the file pinned by the accepted submission, rejects stale GET/submit, clears the cookie, and repeated cancellation remains safe.",
+      "expected_state": "Exactly the submitted attachment and immutable submission remain; the session and unused FileSet membership are absent.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestFormsFlow/FORMS-LIVE-007",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-LIVE-009",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; spec/presentation/openapi/files.yaml; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "A disposable full-profile PostgreSQL/S3 stack is running and Admin target identity is verified",
+        "Forms uses a dedicated disposable service principal with features write access; Router uses a separate identity",
+        "A separate temporary administrator has features write access to inspect Core files and restore the service grant"
+      ],
+      "input": "A configured Forms session route and multipart upload route, an active visitor session, and revocation of the dedicated Forms service principal's features grant while Router's grant and public routes remain active.",
+      "action": "Attempt multipart upload after the service grant is changed from write to deny; inspect the route response, all readable Core files in features, and the target FileSet; restore the original grant and deactivate the temporary administrator.",
+      "expected_result": "The existing session route remains available; multipart upload fails closed with 503 unavailable before Loader creates a Core file; no FileSet membership appears; the original service grant is restored even if the assertion fails.",
+      "expected_state": "No files or memberships are added by the denied request, and the disposable E2E principal's original access level is restored before the run continues.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestFormsFlow/FORMS-LIVE-009",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "FORMS-LIVE-010",
+      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; §Ответы и права; tests/ACCEPTANCE-MATRIX.md Forms LIVE",
+      "level": "e2e",
+      "preconditions": [
+        "A disposable full-profile PostgreSQL/S3 stack is running and Admin target identity is verified",
+        "Forms visitor-session cleanup is configured beyond the controlled restart window",
+        "A file attachment has been committed through the public Router upload route"
+      ],
+      "input": "A durable visitor session with one committed attachment and a submit request interrupted after its submitting reservation is stored but before its immutable submission is created.",
+      "action": "Inject one scoped PostgreSQL write failure for the disposable form's submission record, verify the session remains submitting, stop the product, remove the failure injection, restart the same profile, and retry with the same cookie, payload, and idempotency key.",
+      "expected_result": "The first request fails without losing the durable reservation; after restart, retry returns the original deterministic receipt, creates one immutable submission, and preserves the exact attached Core file and FileSet membership.",
+      "expected_state": "The visitor session is submitted; its pinned form key, values, schema version, and attachment are unchanged; no duplicate submission or file is created.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestFormsRestartRecovery/FORMS-LIVE-010",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "DESIGN-008",
+      "source": "spec/engines/website/SPEC-design-tokens.md §§Публичная выдача CSS, API и публичная тема; tests/ACCEPTANCE-MATRIX.md DESIGN-008; Playwright: tests/e2e/specs/design-system.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "Full Admin/Website/Router profile runs on disposable PostgreSQL/S3",
+        "A real feature ZIP declares heading-size, heading-font, and accent tokens",
+        "A v2 themed child snapshot is immutable and pinned in trusted publication bindings for two path-only routes",
+        "The full-profile harness starts from disposable static bootstrap artifacts and waits for locale publication fan-out"
+      ],
+      "input": "The themed child snapshot pins a registered WOFF2 font, PNG logo, 20px heading size, feature-token references, and a 32px base-token override at 768px; locale publications fan out to both configured route IDs.",
+      "action": "Wait for the production publication workflow to build, package the prerender manifest as a static-page artifact, and CAS-activate one immutable artifact per route and locale; open the themed route in Chromium at 390px and 800px and request its assets through an unthemed sibling route.",
+      "expected_result": "Both routes receive distinct artifacts per locale; the themed child applies 20px/32px computed sizes and accent color; the custom FontFace loads from a route-scoped WOFF2 asset and the logo loads through systemAssets.logoUrl.",
+      "expected_state": "The parent design remains unchanged; the sibling path and direct Core-file-ID URLs return 404; the packaged theme artifact contains no source file IDs.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestAdminDesignTokenRuntime/DESIGN-008",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null

@@ -37,6 +37,10 @@ type BuildFilesCapability interface {
 	ReadFile(context.Context, platform.Session, string) (io.ReadCloser, platform.File, error)
 }
 
+type DesignFilesCapability interface {
+	StatFile(context.Context, platform.Session, string) (platform.File, error)
+}
+
 // BuildWorkflowClient is the owner-scoped Coordinator capability used by
 // durable Website builds. It is supplied by composition; no request can choose
 // an operation, owner or task identity.
@@ -102,7 +106,9 @@ type Config struct {
 	BuildWorkflow                BuildWorkflowClient
 	LocaleCatalog                LocaleCatalogResolver
 	BuildInputResolver           BuildInputResolver
+	BuildPlanResolver            BuildPlanResolver
 	BuildFiles                   BuildFilesCapability
+	DesignFiles                  DesignFilesCapability
 	PrerenderImageDigest         string
 	BuildOperationID             string
 	BuildContractVersion         int

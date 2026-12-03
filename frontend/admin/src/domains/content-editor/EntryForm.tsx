@@ -7,6 +7,7 @@ import { ArrayEditorValue } from "./entry-form/array-fields";
 import { ObjectFields } from "./entry-form/object-fields";
 import { EntryFieldValue } from "./entry-form/field-value";
 import { FieldCard, ScalarControl } from "./entry-form/field-controls";
+import { currentMediaPreparations } from "./entry-form/media-preparations";
 import type { EntryFieldsFormProps, MediaPickTarget } from "./entry-form/types";
 
 export type { EntryFieldsFormProps, EntryFormIssue, MediaPickTarget } from "./entry-form/types";
@@ -30,6 +31,8 @@ export function EntryFieldsForm({
   compact = false,
   mediaPreparationsByFieldId,
   mediaAcceptByFieldId,
+  mediaPreparationState = "ready",
+  mediaPreparationError,
 }: EntryFieldsFormProps) {
   const [mediaTarget, setMediaTarget] = useState<MediaPickTarget | null>(null);
   const openMediaPick = useCallback(
@@ -105,6 +108,7 @@ export function EntryFieldsForm({
               <ScalarControl
                 field={field}
                 preparations={mediaPreparationsByFieldId?.[field.id]}
+                preparationFieldId={mediaPreparationsByFieldId !== undefined ? field.id : undefined}
                 acceptOverride={mediaAcceptByFieldId?.[field.id]}
                 value={value as JsonValue}
                 disabled={disabled}
@@ -133,7 +137,9 @@ export function EntryFieldsForm({
         }}
         mode={mediaTarget?.single === false ? "multiple" : "single"}
         accept={mediaTarget?.accept ?? "image"}
-        preparations={mediaTarget?.preparations}
+        preparations={currentMediaPreparations(mediaTarget, mediaPreparationsByFieldId)}
+        preparationState={mediaPreparationState}
+        preparationError={mediaPreparationError}
         title={mediaTarget ? `Выбрать: ${mediaTarget.label}` : "Выбрать файл"}
       />
 

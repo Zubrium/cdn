@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -88,7 +89,7 @@ func (service *Service) GetWorkspace(ctx context.Context, session contracts.Auth
 	if err != nil {
 		return domain.WorkspaceView{}, err
 	}
-	data := workspaceData(stored, schema.PageSnapshotID)
+	data := workspaceData(stored, schema.PageID)
 	if err := domain.ValidateWorkspace(schema.Model, validationPlacements(schema.Placements), data, &data, false); err != nil {
 		return domain.WorkspaceView{}, domain.ErrUnavailable
 	}
@@ -105,7 +106,10 @@ func (service *Service) SaveWorkspaceDraft(ctx context.Context, session contract
 	if err := service.validateSchema(schema, request.SnapshotID, "ready"); err != nil {
 		return domain.WorkspaceView{}, err
 	}
-	if request.ExpectedRevision < 0 || request.ExpectedSelectionRevision < 0 || !domain.ValidID(request.SnapshotID) || request.Records == nil || request.Selections == nil {
+	globalWorkspace := schema.PageID == ""
+	if request.ExpectedRevision < 0 || request.ExpectedSelectionRevision < 0 || request.Records == nil || request.Selections == nil ||
+		(globalWorkspace && (request.SnapshotID != "" || request.ExpectedSelectionRevision != 0 || len(request.Selections) != 0)) ||
+		(!globalWorkspace && (!domain.ValidID(request.SnapshotID) || request.Selections == nil)) {
 		return domain.WorkspaceView{}, domain.ErrInvalid
 	}
 	keyHash, fingerprint, err := mutationIdentity("save", request.IdempotencyKey, struct {
@@ -135,15 +139,18 @@ func (service *Service) SaveWorkspaceDraft(ctx context.Context, session contract
 	if err := service.validateTranslationGroups(ctx, schema.Locale, data.Records); err != nil {
 		return domain.WorkspaceView{}, err
 	}
-	previous := workspaceData(stored, schema.PageSnapshotID)
+	previous := workspaceData(stored, schema.PageID)
 	data.Selections = dropDeletedRecordSelections(data.Selections, previous, data.Records, schema.Placements)
+	for index := range data.Selections {
+		data.Selections[index].PageID = schema.PageID
+	}
 	if err := domain.ValidateWorkspace(schema.Model, validationPlacements(schema.Placements), data, &previous, false); err != nil {
 		return domain.WorkspaceView{}, err
 	}
 	if err := service.validateMediaReferences(ctx, session, schema.Model, data.Records); err != nil {
 		return domain.WorkspaceView{}, err
 	}
-	if pageSelectionRevision(stored, schema.PageSnapshotID) != request.ExpectedSelectionRevision {
+	if !globalWorkspace && pageSelectionRevision(stored, schema.PageID) != request.ExpectedSelectionRevision {
 		return domain.WorkspaceView{}, domain.ErrConflict
 	}
 	receipt := &domain.MutationReceipt{Operation: "save", KeyHash: keyHash, Fingerprint: fingerprint, ClientRecordIDs: cloneStringMap(clientRecordIDs)}
@@ -153,11 +160,15 @@ func (service *Service) SaveWorkspaceDraft(ctx context.Context, session contract
 	next := cloneStoredWorkspace(stored)
 	next.Aggregate.Revision++
 	next.Aggregate.Records = cloneRecords(data.Records)
-	page := next.PageSelections[schema.PageSnapshotID]
-	page.Draft = cloneSelections(data.Selections)
-	page.LastMutation = receipt
-	next.PageSelections[schema.PageSnapshotID] = page
-	next.ChangedPageSelectionIDs = []string{schema.PageSnapshotID}
+	if !globalWorkspace {
+		page := next.PageSelections[schema.PageID]
+		page.Draft = cloneSelections(data.Selections)
+		page.LastMutation = receipt
+		next.PageSelections[schema.PageID] = page
+		next.ChangedPageSelectionIDs = []string{schema.PageID}
+	} else {
+		next.ChangedPageSelectionIDs = []string{}
+	}
 	next.Aggregate.LastMutation = receipt
 	committed, err := service.repository.Commit(ctx, stored.StoreRevision, next, nil)
 	if errors.Is(err, domain.ErrConflict) {
@@ -169,6 +180,68 @@ func (service *Service) SaveWorkspaceDraft(ctx context.Context, session contract
 	return view(committed, schema, clientRecordIDs), nil
 }
 
+func (service *Service) SavePageSelections(ctx context.Context, session contracts.AuthorizationSubject, schema domain.Schema, request contentapi.SavePageSelectionsRequest) (domain.WorkspaceView, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	if schema.PageID == "" || request.SnapshotID == "" || request.ExpectedRevision < 0 || request.ExpectedSelectionRevision < 0 || request.Selections == nil {
+		return domain.WorkspaceView{}, domain.ErrInvalid
+	}
+	if err := service.validateSchema(schema, request.SnapshotID, "ready"); err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	keyHash, fingerprint, err := mutationIdentity("save-page-selections", request.IdempotencyKey, struct {
+		PageID                    string                                `json:"page_id"`
+		ExpectedRevision          int64                                 `json:"expected_revision"`
+		ExpectedSelectionRevision int64                                 `json:"expected_selection_revision"`
+		Selections                []contracts.PublishedContentSelection `json:"selections"`
+	}{schema.PageID, request.ExpectedRevision, request.ExpectedSelectionRevision, request.Selections}, service.maxPayload)
+	if err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	stored, err := service.loadOrInitialize(ctx, schema, request.SnapshotID)
+	if err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	if result, replayed, replayErr := service.replay(ctx, session, stored, schema, "save-page-selections", keyHash, fingerprint); replayed || replayErr != nil {
+		return result, replayErr
+	}
+	if stored.Aggregate.Revision != request.ExpectedRevision || pageSelectionRevision(stored, schema.PageID) != request.ExpectedSelectionRevision {
+		return domain.WorkspaceView{}, domain.ErrConflict
+	}
+	previous := workspaceData(stored, schema.PageID)
+	data := domain.WorkspaceData{Locale: schema.Locale, Records: cloneRecords(stored.Aggregate.Records), Selections: make([]domain.Selection, len(request.Selections))}
+	for index, selection := range request.Selections {
+		if selection.PageID != "" && selection.PageID != schema.PageID {
+			return domain.WorkspaceView{}, domain.ErrInvalid
+		}
+		data.Selections[index] = domain.Selection{PageID: schema.PageID, PlacementID: selection.PlacementID, InputKey: selection.InputKey, Mode: selection.Mode, RecordIDs: append([]string(nil), selection.RecordIDs...)}
+	}
+	if err := domain.ValidateWorkspace(schema.Model, validationPlacements(schema.Placements), data, &previous, false); err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	if stored.Aggregate.Revision == math.MaxInt64 {
+		return domain.WorkspaceView{}, domain.ErrUnavailable
+	}
+	receipt := &domain.MutationReceipt{Operation: "save-page-selections", KeyHash: keyHash, Fingerprint: fingerprint}
+	next := cloneStoredWorkspace(stored)
+	next.Aggregate.Revision++
+	next.Aggregate.LastMutation = receipt
+	page := next.PageSelections[schema.PageID]
+	page.Draft = cloneSelections(data.Selections)
+	page.LastMutation = receipt
+	next.PageSelections[schema.PageID] = page
+	next.ChangedPageSelectionIDs = []string{schema.PageID}
+	committed, err := service.repository.Commit(ctx, stored.StoreRevision, next, nil)
+	if errors.Is(err, domain.ErrConflict) {
+		return service.replayAfterConflict(ctx, session, schema, "save-page-selections", keyHash, fingerprint)
+	}
+	if err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	return view(committed, schema, nil), nil
+}
+
 func (service *Service) PublishWorkspace(ctx context.Context, session contracts.AuthorizationSubject, schema domain.Schema, request contentapi.PublishWorkspaceRequest) (domain.WorkspaceView, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.WorkspaceView{}, err
@@ -176,7 +249,10 @@ func (service *Service) PublishWorkspace(ctx context.Context, session contracts.
 	if err := service.validateSchema(schema, request.SnapshotID, "ready"); err != nil {
 		return domain.WorkspaceView{}, err
 	}
-	if request.ExpectedRevision < 0 || request.ExpectedSelectionRevision < 0 || !domain.ValidID(request.SnapshotID) {
+	globalWorkspace := schema.PageID == ""
+	if request.ExpectedRevision < 0 || request.ExpectedSelectionRevision < 0 ||
+		(globalWorkspace && (request.SnapshotID != "" || request.ExpectedSelectionRevision != 0)) ||
+		(!globalWorkspace && !domain.ValidID(request.SnapshotID)) {
 		return domain.WorkspaceView{}, domain.ErrInvalid
 	}
 	keyHash, fingerprint, err := mutationIdentity("publish", request.IdempotencyKey, struct {
@@ -194,13 +270,13 @@ func (service *Service) PublishWorkspace(ctx context.Context, session contracts.
 	if result, replayed, replayErr := service.replay(ctx, session, stored, schema, "publish", keyHash, fingerprint); replayed || replayErr != nil {
 		return result, replayErr
 	}
-	if pageSelectionRevision(stored, schema.PageSnapshotID) != request.ExpectedSelectionRevision {
+	if !globalWorkspace && pageSelectionRevision(stored, schema.PageID) != request.ExpectedSelectionRevision {
 		return domain.WorkspaceView{}, domain.ErrConflict
 	}
 	if stored.Aggregate.Revision != request.ExpectedRevision {
 		return domain.WorkspaceView{}, domain.ErrConflict
 	}
-	data := workspaceData(stored, schema.PageSnapshotID)
+	data := workspaceData(stored, schema.PageID)
 	if err := domain.ValidateWorkspace(schema.Model, validationPlacements(schema.Placements), data, &data, true); err != nil {
 		return domain.WorkspaceView{}, err
 	}
@@ -217,17 +293,20 @@ func (service *Service) PublishWorkspace(ctx context.Context, session contracts.
 	now := time.Now().UTC()
 	publication := domain.Publication{
 		ID: historyID, Locale: schema.Locale, DraftRevision: stored.Aggregate.Revision, ContentRevision: stored.Aggregate.PublishedRevision + 1,
-		CreatedAt: now, Records: cloneRecords(stored.Aggregate.Records), Selections: cloneSelections(pageState(stored, schema.PageSnapshotID).Draft),
+		CreatedAt: now, Records: cloneRecords(stored.Aggregate.Records), Selections: allPageSelections(stored),
 	}
 	receipt := &domain.MutationReceipt{Operation: "publish", KeyHash: keyHash, Fingerprint: fingerprint, HistoryID: historyID}
 	next := cloneStoredWorkspace(stored)
 	next.Aggregate.Revision++
 	next.Aggregate.PublishedRevision = publication.ContentRevision
-	page := next.PageSelections[schema.PageSnapshotID]
-	page.Published = cloneSelections(pageState(stored, schema.PageSnapshotID).Draft)
-	page.LastMutation = receipt
-	next.PageSelections[schema.PageSnapshotID] = page
-	next.ChangedPageSelectionIDs = []string{schema.PageSnapshotID}
+	for pageID, page := range next.PageSelections {
+		page.Published = cloneSelections(page.Draft)
+		if pageID == schema.PageID {
+			page.LastMutation = receipt
+		}
+		next.PageSelections[pageID] = page
+	}
+	next.ChangedPageSelectionIDs = storedPageSelectionIDs(stored)
 	next.Aggregate.LastMutation = receipt
 	next.PublicationIntent = &domain.PublicationIntent{
 		Locale: schema.Locale, ContentRevision: publication.ContentRevision,
@@ -281,7 +360,9 @@ func (service *Service) RestoreHistory(ctx context.Context, session contracts.Au
 	if err := service.validateSchema(schema, request.SnapshotID, "ready"); err != nil {
 		return domain.WorkspaceView{}, err
 	}
-	if !domain.ValidID(request.SnapshotID) || !domain.ValidID(request.HistoryID) || request.ExpectedRevision < 0 || request.ExpectedSelectionRevision < 0 {
+	globalWorkspace := schema.PageID == ""
+	if (request.SnapshotID != "" && !domain.ValidID(request.SnapshotID)) || !domain.ValidID(request.HistoryID) || request.ExpectedRevision < 0 || request.ExpectedSelectionRevision < 0 ||
+		(globalWorkspace && (request.SnapshotID != "" || request.ExpectedSelectionRevision != 0)) {
 		return domain.WorkspaceView{}, domain.ErrInvalid
 	}
 	keyHash, fingerprint, err := mutationIdentity("restore", request.IdempotencyKey, struct {
@@ -300,7 +381,7 @@ func (service *Service) RestoreHistory(ctx context.Context, session contracts.Au
 	if result, replayed, replayErr := service.replay(ctx, session, stored, schema, "restore", keyHash, fingerprint); replayed || replayErr != nil {
 		return result, replayErr
 	}
-	if pageSelectionRevision(stored, schema.PageSnapshotID) != request.ExpectedSelectionRevision {
+	if !globalWorkspace && pageSelectionRevision(stored, schema.PageID) != request.ExpectedSelectionRevision {
 		return domain.WorkspaceView{}, domain.ErrConflict
 	}
 	if stored.Aggregate.Revision != request.ExpectedRevision {
@@ -310,7 +391,7 @@ func (service *Service) RestoreHistory(ctx context.Context, session contracts.Au
 	if err != nil {
 		return domain.WorkspaceView{}, err
 	}
-	data := domain.WorkspaceData{Locale: schema.Locale, Records: cloneRecords(publication.Records), Selections: cloneSelections(publication.Selections)}
+	data := domain.WorkspaceData{Locale: schema.Locale, Records: cloneRecords(publication.Records), Selections: selectionsForPage(publication.Selections, schema.PageID)}
 	if err := domain.ValidateWorkspace(schema.Model, validationPlacements(schema.Placements), data, &data, false); err != nil {
 		return domain.WorkspaceView{}, err
 	}
@@ -324,11 +405,14 @@ func (service *Service) RestoreHistory(ctx context.Context, session contracts.Au
 	next := cloneStoredWorkspace(stored)
 	next.Aggregate.Revision++
 	next.Aggregate.Records = data.Records
-	page := next.PageSelections[schema.PageSnapshotID]
-	page.Draft = cloneSelections(data.Selections)
-	page.LastMutation = receipt
-	next.PageSelections[schema.PageSnapshotID] = page
-	next.ChangedPageSelectionIDs = []string{schema.PageSnapshotID}
+	for pageID, page := range next.PageSelections {
+		page.Draft = selectionsForPage(publication.Selections, pageID)
+		if pageID == schema.PageID {
+			page.LastMutation = receipt
+		}
+		next.PageSelections[pageID] = page
+	}
+	next.ChangedPageSelectionIDs = storedPageSelectionIDs(stored)
 	next.Aggregate.LastMutation = receipt
 	committed, err := service.repository.Commit(ctx, stored.StoreRevision, next, nil)
 	if errors.Is(err, domain.ErrConflict) {
@@ -341,29 +425,44 @@ func (service *Service) RestoreHistory(ctx context.Context, session contracts.Au
 }
 
 func (service *Service) ReadPublishedContent(ctx context.Context, schema domain.Schema, snapshotID string) (domain.PublishedContent, error) {
+	return service.ReadPublishedContentAt(ctx, schema, snapshotID, 0)
+}
+
+// ReadPublishedContentAt resolves an immutable publication when revision is
+// positive. Revision zero selects the current publication.
+func (service *Service) ReadPublishedContentAt(ctx context.Context, schema domain.Schema, snapshotID string, revision int64) (domain.PublishedContent, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.PublishedContent{}, err
 	}
 	if err := service.validateSchema(schema, snapshotID, "ready"); err != nil {
 		return domain.PublishedContent{}, err
 	}
+	if revision < 0 {
+		return domain.PublishedContent{}, domain.ErrInvalid
+	}
 	stored, err := service.repository.Get(ctx, schema.Locale)
 	if errors.Is(err, domain.ErrNotFound) {
+		if revision > 0 {
+			return domain.PublishedContent{}, domain.ErrNotFound
+		}
 		return domain.PublishedContent{SnapshotID: schema.PageSnapshotID, Locale: schema.Locale, Records: []domain.Record{}, Selections: []domain.Selection{}}, nil
 	}
 	if err != nil {
 		return domain.PublishedContent{}, err
 	}
-	if stored.Aggregate.PublishedRevision == 0 {
+	if revision == 0 {
+		revision = stored.Aggregate.PublishedRevision
+	}
+	if revision == 0 {
 		return domain.PublishedContent{SnapshotID: schema.PageSnapshotID, Locale: schema.Locale, Records: []domain.Record{}, Selections: []domain.Selection{}}, nil
 	}
-	publication, err := service.repository.GetHistoryByContentRevision(ctx, schema.Locale, stored.Aggregate.PublishedRevision)
-	if err != nil || publication.ContentRevision != stored.Aggregate.PublishedRevision {
+	publication, err := service.repository.GetHistoryByContentRevision(ctx, schema.Locale, revision)
+	if err != nil || publication.ContentRevision != revision {
 		return domain.PublishedContent{}, domain.ErrUnavailable
 	}
 	return domain.PublishedContent{
 		SnapshotID: schema.PageSnapshotID, Locale: schema.Locale, ContentRevision: publication.ContentRevision,
-		Records: cloneRecords(publication.Records), Selections: cloneSelections(pageState(stored, schema.PageSnapshotID).Published),
+		Records: cloneRecords(publication.Records), Selections: selectionsForPage(publication.Selections, schema.PageID),
 	}, nil
 }
 
@@ -436,8 +535,16 @@ func (service *Service) CopySnapshotContent(ctx context.Context, _ contracts.Aut
 }
 
 func (service *Service) validateSchema(schema domain.Schema, snapshotID string, requiredState string) error {
-	if !domain.ValidID(snapshotID) || snapshotID != schema.PageSnapshotID ||
-		schema.ModelRevision < 1 || schema.PageRevision < 1 || schema.ModelDigest == "" || schema.PageDigest == "" || schema.LocaleCatalogRevision < 1 || !canonicalLocale(schema.Locale) {
+	if schema.ModelRevision < 1 || schema.ModelDigest == "" || schema.LocaleCatalogRevision < 1 || !canonicalLocale(schema.Locale) {
+		return domain.ErrNotFound
+	}
+	if snapshotID == "" {
+		if schema.PageSnapshotID != "" || schema.PageID != "" || schema.State != "global" {
+			return domain.ErrNotFound
+		}
+		requiredState = "global"
+	} else if !domain.ValidID(snapshotID) || snapshotID != schema.PageSnapshotID || !domain.ValidID(schema.PageID) ||
+		schema.PageRevision < 1 || schema.PageDigest == "" {
 		return domain.ErrNotFound
 	}
 	if schema.State != requiredState {
@@ -464,7 +571,12 @@ func validateCopyTargetSchema(schema domain.Schema, snapshotID string) error {
 }
 
 func (service *Service) loadOrInitialize(ctx context.Context, schema domain.Schema, pageSnapshotID string) (domain.StoredWorkspace, error) {
-	if pageSnapshotID != schema.PageSnapshotID || !domain.ValidID(schema.PageSnapshotID) {
+	if pageSnapshotID != schema.PageSnapshotID || (pageSnapshotID != "" && !domain.ValidID(schema.PageSnapshotID)) ||
+		(pageSnapshotID == "" && (schema.PageID != "" || schema.State != "global")) {
+		return domain.StoredWorkspace{}, domain.ErrInvalid
+	}
+	pageID := schema.PageID
+	if pageSnapshotID != "" && !domain.ValidID(pageID) {
 		return domain.StoredWorkspace{}, domain.ErrInvalid
 	}
 	stored, err := service.repository.Get(ctx, schema.Locale)
@@ -472,9 +584,11 @@ func (service *Service) loadOrInitialize(ctx context.Context, schema domain.Sche
 		if stored.Aggregate.SnapshotID != domain.GlobalScopeID {
 			return domain.StoredWorkspace{}, domain.ErrUnavailable
 		}
-		stored, err = service.ensurePageSelections(ctx, stored, pageSnapshotID, schema.Locale)
-		if err != nil {
-			return domain.StoredWorkspace{}, err
+		if pageID != "" {
+			stored, err = service.ensurePageSelections(ctx, stored, pageID, schema.Locale)
+			if err != nil {
+				return domain.StoredWorkspace{}, err
+			}
 		}
 		return stored, nil
 	}
@@ -486,10 +600,11 @@ func (service *Service) loadOrInitialize(ctx context.Context, schema domain.Sche
 		return domain.StoredWorkspace{}, err
 	}
 	initial := domain.StoredWorkspace{
-		Aggregate: domain.Aggregate{SnapshotID: domain.GlobalScopeID, Locale: schema.Locale, Revision: 0, PublishedRevision: 0, Records: records},
-		PageSelections: map[string]domain.StoredPageSelections{
-			pageSnapshotID: {Draft: []domain.Selection{}, Published: []domain.Selection{}},
-		},
+		Aggregate:      domain.Aggregate{SnapshotID: domain.GlobalScopeID, Locale: schema.Locale, Revision: 0, PublishedRevision: 0, Records: records},
+		PageSelections: map[string]domain.StoredPageSelections{},
+	}
+	if pageID != "" {
+		initial.PageSelections[pageID] = domain.StoredPageSelections{Draft: []domain.Selection{}, Published: []domain.Selection{}}
 	}
 	created, err := service.repository.Create(ctx, initial)
 	if errors.Is(err, domain.ErrConflict) {
@@ -498,9 +613,11 @@ func (service *Service) loadOrInitialize(ctx context.Context, schema domain.Sche
 	if err != nil {
 		return domain.StoredWorkspace{}, err
 	}
-	created, err = service.ensurePageSelections(ctx, created, pageSnapshotID, schema.Locale)
-	if err != nil {
-		return domain.StoredWorkspace{}, err
+	if pageID != "" {
+		created, err = service.ensurePageSelections(ctx, created, pageID, schema.Locale)
+		if err != nil {
+			return domain.StoredWorkspace{}, err
+		}
 	}
 	return created, nil
 }
@@ -769,7 +886,7 @@ func (service *Service) validateMediaReferences(ctx context.Context, session con
 }
 
 func (service *Service) replay(ctx context.Context, session contracts.AuthorizationSubject, stored domain.StoredWorkspace, schema domain.Schema, operation, keyHash, fingerprint string) (domain.WorkspaceView, bool, error) {
-	receipt := pageState(stored, schema.PageSnapshotID).LastMutation
+	receipt := pageState(stored, schema.PageID).LastMutation
 	if receipt == nil || receipt.KeyHash != keyHash {
 		receipt = stored.Aggregate.LastMutation
 	}
@@ -847,6 +964,40 @@ func pageSelectionRevision(stored domain.StoredWorkspace, pageID string) int64 {
 	return pageState(stored, pageID).StoreRevision
 }
 
+func storedPageSelectionIDs(stored domain.StoredWorkspace) []string {
+	ids := make([]string, 0, len(stored.PageSelections))
+	for pageID := range stored.PageSelections {
+		ids = append(ids, pageID)
+	}
+	return ids
+}
+
+func allPageSelections(stored domain.StoredWorkspace) []domain.Selection {
+	ids := storedPageSelectionIDs(stored)
+	// Keep publication payloads deterministic for idempotency and stable digests.
+	sort.Strings(ids)
+	result := make([]domain.Selection, 0)
+	for _, pageID := range ids {
+		for _, selection := range stored.PageSelections[pageID].Draft {
+			selection.PageID = pageID
+			selection.RecordIDs = append([]string(nil), selection.RecordIDs...)
+			result = append(result, selection)
+		}
+	}
+	return result
+}
+
+func selectionsForPage(selections []domain.Selection, pageID string) []domain.Selection {
+	result := make([]domain.Selection, 0)
+	for _, selection := range selections {
+		if selection.PageID == pageID {
+			selection.RecordIDs = append([]string(nil), selection.RecordIDs...)
+			result = append(result, selection)
+		}
+	}
+	return result
+}
+
 func view(stored domain.StoredWorkspace, schema domain.Schema, clientIDs map[string]string) domain.WorkspaceView {
 	dataModel := append(json.RawMessage(nil), schema.DataModel...)
 	if dataModel == nil {
@@ -870,8 +1021,8 @@ func view(stored domain.StoredWorkspace, schema domain.Schema, clientIDs map[str
 		SnapshotID: schema.PageSnapshotID, PageSnapshotID: schema.PageSnapshotID,
 		Locale: schema.Locale, LocaleCatalogRevision: schema.LocaleCatalogRevision,
 		ModelRevision: schema.ModelRevision, ModelDigest: schema.ModelDigest, PageRevision: schema.PageRevision, PageDigest: schema.PageDigest,
-		DataModel: dataModel, Revision: stored.Aggregate.Revision, SelectionRevision: pageSelectionRevision(stored, schema.PageSnapshotID), PublishedRevision: stored.Aggregate.PublishedRevision,
-		Records: cloneRecords(stored.Aggregate.Records), Selections: cloneSelections(pageState(stored, schema.PageSnapshotID).Draft), Placements: placements,
+		DataModel: dataModel, Revision: stored.Aggregate.Revision, SelectionRevision: pageSelectionRevision(stored, schema.PageID), PublishedRevision: stored.Aggregate.PublishedRevision,
+		Records: cloneRecords(stored.Aggregate.Records), Selections: cloneSelections(pageState(stored, schema.PageID).Draft), Placements: placements,
 		ClientRecordIDs: cloneStringMap(clientIDs), ClientTranslationIDs: clientTranslationIDs,
 	}
 }
@@ -885,7 +1036,11 @@ func validationPlacements(placements []domain.PlacementView) []domain.Placement 
 }
 
 func workspaceData(stored domain.StoredWorkspace, pageID string) domain.WorkspaceData {
-	return domain.WorkspaceData{Locale: stored.Aggregate.Locale, Records: cloneRecords(stored.Aggregate.Records), Selections: cloneSelections(pageState(stored, pageID).Draft)}
+	selections := cloneSelections(pageState(stored, pageID).Draft)
+	for index := range selections {
+		selections[index].PageID = pageID
+	}
+	return domain.WorkspaceData{Locale: stored.Aggregate.Locale, Records: cloneRecords(stored.Aggregate.Records), Selections: selections}
 }
 
 func cloneStoredWorkspace(stored domain.StoredWorkspace) domain.StoredWorkspace {

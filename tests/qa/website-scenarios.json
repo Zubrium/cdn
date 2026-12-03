@@ -150,7 +150,7 @@
       "input": "Apply template with/without confirmation, correct/stale page and template revision, and a concurrent incompatible change.",
       "action": "Run explicit structural replacement.",
       "expected_result": "Confirmed operation creates a child in the same page tree and replaces only declared structure; unconfirmed/stale/invalid operation conflicts without partial state.",
-      "expected_state": "Parent, page ID, other trees, Router binding, system model and Content values remain unchanged; only old-placement selections reset in the new child.",
+      "expected_state": "Parent, page ID, other trees, Router binding, system model and Content values remain unchanged; selections stay attached to stable page/placement/input IDs and removed placements become orphaned.",
       "test_file": "tests/go/engines/website/application/website_acceptance_coverage_test.go",
       "test_symbol": "TestWebsiteScenarioTemplateApplicationCoverage/WEB-009",
       "coverage_status": "covered",
@@ -254,7 +254,7 @@
       "action": "Run the server-rendering and runtime contract checks.",
       "expected_result": "Hydration preserves server markup, each placement has one lifecycle root, and output supplies only the declared locale-specific SEO/system-page behavior.",
       "expected_state": "No secret/private context enters public HTML; one placement failure does not corrupt sibling output or activate a partial artifact.",
-      "test_file": "tests/go/engines/website/render/render_acceptance_test.go",
+      "test_file": "tests/go/pkg/render/render_acceptance_test.go",
       "test_symbol": "TestWebsiteScenarioRenderAndSEO/WEB-015",
       "coverage_status": "covered",
       "execution_status": "pass",
@@ -265,12 +265,12 @@
       "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, Media declarations, Проверяемые требования items 3 and 5; SPEC-design-tokens.md §§Публичная выдача CSS, Сравнение с родительским снапшотом, API и публичная тема",
       "level": "contract",
       "preconditions": [
-        "Pinned manifest declares lifecycle, public APIs, exact HTTPS origins and feature-owned token schema."
+        "Pinned manifest declares lifecycle, typed public APIs and exact HTTPS origins."
       ],
-      "input": "Concurrent update/cancellation/dispose; wildcard or undeclared origin; invalid response; credentials in context; invalid or incomplete light/dark token values.",
-      "action": "Validate feature runtime context, network policy and graphical design token state.",
-      "expected_result": "Runtime uses only declared HTTPS origins and typed contracts, propagates cancellation, excludes credentials, and accepts only complete accessible token values.",
-      "expected_state": "Cancelled work cannot mutate DOM; invalid request/token state is rejected without partial saved design change or broader CSP/CORS permission.",
+      "input": "Concurrent update/cancellation/dispose; wildcard or undeclared origin; invalid response; credentials in context; theme design-token values resolved for the artifact.",
+      "action": "Validate feature runtime context and network policy, and verify that theme values are not serialized into FeatureContext.",
+      "expected_result": "Runtime uses only declared HTTPS origins and typed contracts, propagates cancellation, excludes credentials, and receives no design-token payload outside compiled artifact CSS.",
+      "expected_state": "Cancelled work cannot mutate DOM; invalid requests and credentials are rejected without broader CSP/CORS permission, while design-token values remain in the immutable artifact CSS.",
       "test_file": "tests/go/engines/website/features/runtime/website_runtime_acceptance_test.go",
       "test_symbol": "TestWebsiteScenarioFeatureRuntime/WEB-016",
       "coverage_status": "covered",
@@ -319,7 +319,7 @@
       "preconditions": [
         "A disposable Core file store, PostgreSQL, S3, and a Docker/Linux kernel-enforced media sandbox are configured with explicit resource limits."
       ],
-      "input": "Pinned arguments and dataInputs with the same media path and source; invalid source/profile, client profile override, MIME/size/checksum failure, cancellation/retry/restart, profile or processor-version change, and a fresh source under the same caller key.",
+      "input": "Pinned arguments and dataInputs with the same media path and source (`/hero/image`, where `hero` is the input key); an unsaved placement resolved by exact ready-catalog feature key/version; invalid source/profile, client profile override, MIME/size/checksum failure, cancellation/retry/restart, profile or processor-version change, and a fresh source under the same caller key.",
       "action": "Launch the manifest-pinned media derivative workflow in the disposable stack and probe sandbox isolation from inside the container.",
       "expected_result": "Website accepts only the pinned x-media profile and distinguishes schema kinds in durable job identity; ready requires all outputs; retry identity includes source checksum/profile/processor; network and cgroup limits are enforced by the kernel.",
       "expected_state": "Original and prior field value survive failure/cancellation/restart; derivatives are immutable, inherit groups/FileSets and partial outputs are not ready.",
@@ -334,14 +334,184 @@
       "source": "spec/engines/website/SPEC-website-engine.md §§Страничные snapshots и сборка, Prerender, Приёмочные проверки items 7-8; SPEC-feature-runtime.md paragraphs 46-48",
       "level": "integration",
       "preconditions": [
-        "A disposable worker.prerender sandbox, Core artifact store and explicit network policy fixture are configured."
+        "A digest-pinned Node/Playwright image, disposable Core PostgreSQL/S3 and scoped file capability are configured."
       ],
-      "input": "render-plan/v2 with changed locale/catalog/content revision, invalid plan, duplicate keys, digest mismatch, loopback/private/link-local/metadata request, timeout/cancellation/restart and stale result.",
-      "action": "Run locale-bound prerender and artifact verification workflow in a kernel-enforced disposable Docker/Linux sandbox with real headless Chromium.",
-      "expected_result": "Build identity contains trusted revisions/digests; sandbox rejects forbidden network and stale result; only verified artifact is ready for outer orchestration.",
-      "expected_state": "Prior active artifact survives failure; worker writes only through Core and no partial artifact is activated.",
+      "input": "Build a ready snapshot with an immutable Core feature module and a pinned locale projection. Change individual digest inputs, reject malformed plans and cancellation, drop the Coordinator start reply, replay the child and inject a stale result. Exercise render-plan/v5 media projection and scoped variant context.",
+      "action": "Execute the v5 Website workflow and actual Chromium worker through the disposable Core Coordinator. Read the resulting Core manifest and rendered document.",
+      "expected_result": "The pinned feature renders the trusted route path. Sandbox preflight proves seccomp, network and resource constraints. Lost replies and child replay preserve build and immutable file identity. A stale input digest fails the new build.",
+      "expected_state": "The prior ready artifact remains readable after any failed build. A successful build has a route-specific immutable manifest verified against the pinned input digest; browser hydration and Router activation are covered by E2E-PUB-001, WEB-030 and WEB-021.",
       "test_file": "tests/go/main/cmd/zubrium/website_prerender_acceptance_test.go",
       "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-030",
+      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, Проверяемые требования; spec/engines/website/SPEC-public-server-rendering.md §§HTML template, escaping и DOM, Acceptance criteria",
+      "level": "e2e",
+      "preconditions": [
+        "A disposable full profile has a real imported and ready feature ZIP with static-lifecycle entry, styles, and two page placements."
+      ],
+      "input": "A pinned feature whose render export writes distinct semantic markup for each placement; then load the published document in a browser and invoke hydrate on the same roots.",
+      "action": "Build and open the document through production Website build, sandbox worker, Router artifact delivery, and browser runtime.",
+      "expected_result": "The server HTML contains the feature render output, one page-level main, ordered non-nested roots, escaped inert bootstrap and content-addressed assets; browser hydrate preserves the server markup and one placement failure does not mutate its sibling.",
+      "expected_state": "Only manifest-declared ZIP assets execute; feature context has the pinned public inputs and no credentials; unsupported ABI or missing imports fail before an artifact is ready. Hydration preserves the server-rendered semantic markup and stable placement identity.",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestPlacementHydration/WEB-030",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-031",
+      "source": "spec/engines/website/SPEC-design-tokens.md §§Публичная выдача, API и публичная тема, Проверки; spec/engines/website/features/SPEC-feature-runtime.md §§Design tokens, Media declarations",
+      "level": "integration",
+      "preconditions": [
+        "Disposable PostgreSQL/S3 contains two Content publication revisions, a v2 snapshot theme, a real pinned feature ZIP, WOFF2 and PNG Core files, and a configured Router target."
+      ],
+      "input": "Build the earlier Content revision, make and publish a later selection/media change, then edit the draft again without publishing and build both pinned revisions on the same page snapshot and theme.",
+      "action": "Run both production build workflows and request the resulting document, CSS, font, logo, and media through their assigned Router artifact targets.",
+      "expected_result": "The post-publication draft edit changes the current workspace but not either historical publication; each build uses its exact pinned records and selections, the publication digest and output change with the published revision, and CSS values and copied media/font bytes match the snapshot and verified Core metadata.",
+      "expected_state": "Artifacts are immutable and route-scoped; a different route cannot serve these resources; drafts and private Core file identifiers are absent from public markup and bootstrap.",
+      "test_file": "tests/go/main/cmd/zubrium/website_prerender_acceptance_test.go",
+      "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020/WEB-031",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-032",
+      "source": "spec/engines/website/SPEC-public-server-rendering.md §§Prerender worker, Acceptance criteria; spec/engines/website/SPEC-static-site-artifact.md §§Построение, проверка и жизненный цикл; spec/workers/SPEC-workers.md",
+      "level": "integration",
+      "preconditions": [
+        "A run-scoped disposable PostgreSQL/S3 stack, production Node/Playwright sandbox image, Router target and prior active artifact are identified before the test starts."
+      ],
+      "input": "Cancel and time out a render, restart the worker after durable start, corrupt one asset digest, and deliver a stale build result to a competing Router CAS revision.",
+      "action": "Exercise the shell-free sandbox supervisor and durable build/activation workflow; then inspect only resources tagged with this run ID.",
+      "expected_result": "Kernel-enforced no-network/resource limits hold; task identity and pinned input survive retry/restart; partial, corrupt, cancelled and stale outputs never activate; eligible CAS/retry follows the durable target revision.",
+      "expected_state": "The prior Router artifact remains active on every failed path and cleanup removes only this run's containers and temporary paths; no user or production resources are touched.",
+      "test_file": "tests/go/main/cmd/zubrium/website_prerender_acceptance_test.go",
+      "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020/WEB-032",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-033",
+      "source": "spec/engines/website/SPEC-website-engine.md §Страничные snapshots и сборка; spec/engines/website/SPEC-feature-runtime.md §Целевой ABI; spec/engines/website/SPEC-static-site-artifact.md §Target",
+      "level": "integration",
+      "preconditions": [
+        "A single ready page snapshot and locale are assigned to two registered Router routes with different canonical paths in a disposable full profile."
+      ],
+      "input": "Start production builds for each route, then change one route path/revision before its build activates; do not provide a path in the Admin request.",
+      "action": "Resolve route projections through trusted composition, render each route independently, and attempt CAS after the route revision changes.",
+      "expected_result": "Each route receives a distinct build digest and immutable artifact based on its Router path; the stale route build cannot activate after path/revision changes.",
+      "expected_state": "The second route remains independent, no caller-controlled path enters the build, and failed/stale output does not replace an active artifact.",
+      "test_file": "tests/go/main/cmd/zubrium/website_publication_fanout_acceptance_test.go",
+      "test_symbol": "TestWebsitePublicationFanoutAcceptance/WEB-021/WEB-033",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-034",
+      "source": "spec/workers/SPEC-workers.md §§Retry, timeout и граница процесса; spec/engines/website/SPEC-website-engine.md §Декларативные media-профили и производные файлы",
+      "level": "unit",
+      "preconditions": [
+        "A durable queued media job is persisted before its Coordinator workflow receipt is recorded."
+      ],
+      "input": "Coordinator commits a Start request with the job's idempotency key, but its response is lost; a later GET polls the same job.",
+      "action": "Replay Start from persisted media-job fields and then read the job state.",
+      "expected_result": "The replay sends byte-identical payload and the same idempotency key, receives the existing workflow receipt and records its workflow/root task IDs.",
+      "expected_state": "The job remains queued during the lost acknowledgement and becomes running after recovery; no duplicate workflow is created.",
+      "test_file": "tests/go/engines/website/application/media_projection_test.go",
+      "test_symbol": "TestWebsiteMediaRecoveryAcceptance/WEB-034",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-035",
+      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Data inputs, Media declarations; spec/presentation/openapi/website.yaml §POST /api/admin/media/derivatives",
+      "level": "contract",
+      "preconditions": [
+        "A feature manifest declares an x-media dataInput whose key and field path contain JSON Pointer escapable characters."
+      ],
+      "input": "Resolve the declared profile using the encoded dataInput key and field path, then derive the same field_path in the Admin Content media context.",
+      "action": "Parse RFC 6901 segments, resolve the pinned x-media profile, and build the Admin request path without re-encoding the already-encoded field path.",
+      "expected_result": "A slash and tilde inside the input key and field name resolve to their declared profile; malformed pointers or a different segment sequence are rejected; Admin emits the correctly escaped pointer.",
+      "expected_state": "The schema_kind=dataInputs request addresses exactly one manifest declaration and cannot resolve another input or field through ambiguous splitting.",
+      "test_file": "tests/go/engines/website/features/runtime/media_json_pointer_test.go",
+      "test_symbol": "TestWebsiteMediaJSONPointerScenario/WEB-035",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-036",
+      "source": "spec/engines/website/SPEC-static-site-artifact.md §Queued build recovery; docs/WEBSITE-BUILD-WORKFLOW.md §Recovery",
+      "level": "unit",
+      "preconditions": [
+        "A complete immutable build plan and queued Website record are durable, but Coordinator has not accepted the idempotent start."
+      ],
+      "input": "Start a new Website service with no mutable Content, Router, or build-plan resolvers and the existing queued record.",
+      "action": "Run Website startup recovery without sending another HTTP request.",
+      "expected_result": "Coordinator receives the original stored plan bytes and the same build/<build_id> idempotency key exactly once; the Website record advances to resolving.",
+      "expected_state": "Recovery does not re-read mutable projections, require an end-user grant, or create a second workflow after a lost acknowledgement.",
+      "test_file": "tests/go/engines/website/application/website_build_workflow_test.go",
+      "test_symbol": "TestWebsiteBuildRecoveryAcceptance/WEB-036",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-037",
+      "source": "spec/engines/website/SPEC-static-site-artifact.md §Queued build recovery; spec/engines/website/SPEC-snapshot-trees.md §Сохранение и согласованность",
+      "level": "unit",
+      "preconditions": [
+        "A queued Website build has a pinned snapshot identity and immutable plan."
+      ],
+      "input": "Recover jobs whose snapshot is missing, no longer ready, or has a different revision.",
+      "action": "Run Website startup recovery against each durable queued record.",
+      "expected_result": "No Coordinator workflow starts; each affected queued record is CAS-updated to failed with snapshot_missing, snapshot_not_ready, or snapshot_changed.",
+      "expected_state": "The stale job remains visible for diagnosis and no mutable inputs are rebuilt from the replacement snapshot.",
+      "test_file": "tests/go/engines/website/application/website_build_workflow_test.go",
+      "test_symbol": "TestWebsiteBuildRecoveryAcceptance/WEB-037",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-038",
+      "source": "spec/engines/website/SPEC-static-site-artifact.md §Восстановление queued build после рестарта; core/application/coordination/runtime.go §FinalActivator",
+      "level": "integration",
+      "preconditions": [
+        "A disposable full-profile system uses isolated PostgreSQL and S3/Core files, and has a queued Website build without a Coordinator receipt."
+      ],
+      "input": "Start the product from the queued state and inspect the same build after process readiness; restart once after Coordinator accepts Start but before Website records its receipt.",
+      "action": "Exercise Website final activation with real Core Coordinator and the production prerender worker profile.",
+      "expected_result": "Startup recovery creates or reuses exactly one workflow from the persisted plan, records its receipt, and does not expose product readiness until the queue is reconciled.",
+      "expected_state": "A second restart after lost acknowledgement keeps the same workflow identity; cleanup removes only resources created by this run.",
+      "test_file": "tests/qa/run-website-build-recovery-e2e.sh",
+      "test_symbol": "Script/WEB-038",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-039",
+      "source": "spec/engines/website/SPEC-static-site-artifact.md §Восстановление queued build после рестарта",
+      "level": "unit",
+      "preconditions": [
+        "A durable queued build exists and the restarted Website has its scoped Core and Coordinator capabilities."
+      ],
+      "input": "Run recovery with a canceled context, then with a temporary Coordinator outage, then after Coordinator becomes available.",
+      "action": "Observe the workflow attempts and durable Website build state after each recovery call.",
+      "expected_result": "Cancellation starts no work; one failed Start leaves the job queued and returns unavailable; a later call reuses the same idempotency key and payload and advances the job.",
+      "expected_state": "Recovery performs no hidden retry loop, and transient workflow errors never discard the durable queue record.",
+      "test_file": "tests/go/engines/website/application/website_build_workflow_test.go",
+      "test_symbol": "TestWebsiteBuildRecoveryAcceptance/WEB-039",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null

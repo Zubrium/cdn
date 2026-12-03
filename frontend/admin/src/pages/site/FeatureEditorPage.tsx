@@ -5,6 +5,7 @@ import { api } from "@/api";
 import { useConfirm } from "@/components/common/confirm";
 import { ErrorState, useDocumentTitle } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
+import type { MediaRenditionScope } from "@/types";
 import { useSiteWorkspace } from "./SiteWorkspace";
 import { removePlacement } from "./feature-selection";
 import { PlacementEditor } from "./components/page-editor/PlacementEditor";
@@ -13,7 +14,7 @@ import { siteContextQuery } from "./site-query";
 
 export default function FeatureEditorPage() {
   const { pageId = "", placementId = "" } = useParams();
-  const { config, dataModel, update } = useSiteWorkspace();
+  const { config, savedConfig, snapshot, dataModel, update } = useSiteWorkspace();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -32,6 +33,11 @@ export default function FeatureEditorPage() {
       <div><h1 className="text-xl font-semibold">Фича не найдена</h1><p className="mt-2 text-sm text-muted-foreground">Размещение могло быть удалено из страницы.</p><Button asChild variant="outline" className="mt-5 min-h-11"><Link to={pageURL}><ArrowLeft />К странице</Link></Button></div>
     </div>;
   }
+  const persisted = savedConfig?.pages.find((item) => item.id === pageId)?.placements.find((item) => item.id === placementId);
+  const preparation: MediaRenditionScope = snapshot?.state === "ready" &&
+    persisted?.build.featureKey === placement.build.featureKey && persisted.build.version === placement.build.version
+    ? { snapshotId: snapshot.id, placementId, schemaKind: "arguments" }
+    : { featureKey: placement.build.featureKey, featureVersion: placement.build.version, schemaKind: "arguments" };
 
   return <div className="h-full overflow-y-auto bg-background">
     <div className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-7 sm:py-7">
@@ -49,6 +55,7 @@ export default function FeatureEditorPage() {
           config={config}
           dataModel={dataModel}
           snapshotId={snapshotId}
+          preparation={preparation}
           buildsLoading={buildsQuery.isLoading}
           onChange={(next) => update((current) => ({
             ...current,

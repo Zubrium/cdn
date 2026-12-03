@@ -17,6 +17,8 @@ core:
   migration_lock_timeout: 30s
   # An omitted or null level gives the initial administrator level 2.
   # Levels here override engine bootstrap levels for matching group names.
+  # Declare public upload destination and FileSet management groups here.
+  # Each service credential also needs its current write grants in Core.
   access_groups:
     content: 2
     features: 2
@@ -148,6 +150,7 @@ router:
           - text/html
           - text/css
           - application/javascript
+          - text/javascript
           - application/json
           - image/svg+xml
       vary:
@@ -218,6 +221,8 @@ admin_api:
   max_page_size: 200
   # Set true when the admin origin is served over HTTPS.
   session_cookie_secure: false
+  # Exact Origin allowlist for Admin cookie security; this does not enable CORS
+  # or affect public Router path matching. Domain policy belongs to the proxy.
   allowed_origins:
     - http://127.0.0.1:8080
 
@@ -228,7 +233,8 @@ router_api:
   # Router service principal is an ordinary Core user with direct group grants.
   # The same scoped credential reads explicitly routed files and uploads via Loader.
   service_credential_env: ZUBRIUM_ROUTER_SERVICE_CREDENTIAL
-  # One Router process serves a single public listener for all configured hosts.
+  # Router matches configured paths on one public listener. Domain routing and
+  # public CORS are configured by the external proxy.
   # Shared Coordinator settings describe the same system-wide scope.
   # Router has no request-rate limiter. Keep this listener private behind an
   # external proxy; proxy setup and admission policy belong to the deployer.

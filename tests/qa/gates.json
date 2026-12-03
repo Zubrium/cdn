@@ -35,6 +35,30 @@
       "cwd": "."
     },
     {
+      "id": "router-path-ledger",
+      "label": "Router path-only scenario ledger validation",
+      "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/router-path-scenarios.json"],
+      "cwd": "."
+    },
+    {
+      "id": "router-cas-ledger",
+      "label": "Router durable CAS-recovery scenario ledger validation",
+      "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/router-cas-scenarios.json"],
+      "cwd": "."
+    },
+    {
+      "id": "router-cas-unit",
+      "label": "Router committed-CAS lost-ack recovery regression",
+      "command": ["tests/qa/run-router-cas-red.sh", "unit"],
+      "cwd": "."
+    },
+    {
+      "id": "atlas-wrapper-paths",
+      "label": "Atlas wrapper decodes staged file URLs with spaces",
+      "command": ["python3", "-m", "unittest", "tests/qa/test_atlas_wrapper.py"],
+      "cwd": "."
+    },
+    {
       "id": "concurrency-admission-ledger",
       "label": "Concurrency admission scenario ledger validation",
       "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/concurrency-admission-scenarios.json"],
@@ -50,6 +74,18 @@
       "id": "core-cache-ledger",
       "label": "Core cache and cache/concurrency scenario ledger validation",
       "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/core-cache-scenarios.json"],
+      "cwd": "."
+    },
+    {
+      "id": "core-coordinator-ledger",
+      "label": "Coordinator input/result scenario ledger validation",
+      "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/core-coordinator-scenarios.json"],
+      "cwd": "."
+    },
+    {
+      "id": "coordinator-unit",
+      "label": "Coordinator and static allowlist unit scenarios",
+      "command": ["tests/qa/run-coordinator-red.sh", "unit"],
       "cwd": "."
     },
     {
@@ -77,9 +113,27 @@
       "cwd": "."
     },
     {
+      "id": "obs-integration",
+      "label": "Observability OTLP Collector/OpenObserve export and outage recovery (disposable stack)",
+      "command": ["tests/qa/run-obs-red.sh"],
+      "cwd": ".",
+      "requires_env": [
+        "OBS_TEST_OTEL_ENDPOINT",
+        "OBS_TEST_OTEL_FAILURE_ENDPOINT",
+        "OBS_TEST_OQ_SEARCH_URL",
+        "OBS_TEST_OQ_AUTH"
+      ]
+    },
+    {
       "id": "cache-router-scenarios",
       "label": "Router cache executable scenarios",
       "command": ["tests/qa/run-cache-router-red.sh", "go"],
+      "cwd": "."
+    },
+    {
+      "id": "router-path-scenarios",
+      "label": "Router path-only executable scenarios",
+      "command": ["tests/qa/run-router-path-red.sh"],
       "cwd": "."
     },
     {
@@ -140,7 +194,8 @@
         "WEBSITE_TEST_RUN_ID",
         "WEBSITE_TEST_POSTGRES_DSN",
         "WEBSITE_TEST_POSTGRES_MIGRATION_DSN",
-        "WEBSITE_TEST_S3_BUCKET"
+        "WEBSITE_TEST_S3_BUCKET",
+        "WEBSITE_QA_PRERENDER_IMAGE"
       ]
     },
     {
@@ -153,10 +208,24 @@
       ]
     },
     {
+      "id": "core-cache-integration",
+      "label": "Core cache LISTEN/pg_notify reconnect integration (disposable PostgreSQL)",
+      "command": ["tests/qa/run-core-cache-integration.sh"],
+      "cwd": ".",
+      "requires_env": ["TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL"]
+    },
+    {
+      "id": "coordinator-lifecycle-integration",
+      "label": "Coordinator lifecycle and failure-injection acceptance on disposable PostgreSQL",
+      "command": ["tests/qa/run-coordinator-red.sh", "lifecycle"],
+      "cwd": ".",
+      "requires_env": ["TEST_COORDINATOR_LIFECYCLE_DATABASE_URL"]
+    },
+    {
       "id": "boundary-lint",
       "label": "Module boundary and profile lint",
       "command": ["make", "lint-core-boundary"],
-      "cwd": "."
+      "cwd": "main"
     },
     {
       "id": "frontend-typecheck",

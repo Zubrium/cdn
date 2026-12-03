@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
 """Map centralized Go tests and test-support sources onto package paths."""
 import json
+import os
 import sys
 from pathlib import Path
 
-root = Path(__file__).resolve().parent.parent
+script_path = Path(sys.argv[0])
+if not script_path.is_absolute():
+    logical_pwd = os.environ.get("PWD")
+    base = Path.cwd()
+    if logical_pwd and Path(logical_pwd).resolve() == base.resolve():
+        base = Path(logical_pwd)
+    script_path = base / script_path
+root = Path(os.path.abspath(script_path)).parent.parent
 tests = root / "tests" / "go"
 mapping = {}
 for source in sorted(tests.rglob("*.go")):

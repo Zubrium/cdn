@@ -17,6 +17,7 @@ import (
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 )
 
 var snapshotIdempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{16,128}$`)
@@ -25,12 +26,11 @@ const maxSnapshotConfigBytes = 8 << 20
 const maxSnapshotMetadataBytes = 1 << 20
 
 type snapshotCreateFingerprintInput struct {
-	PageID                  string                     `json:"page_id"`
-	ParentID                string                     `json:"parent_id,omitempty"`
-	Name                    string                     `json:"name"`
-	ExpectedRevision        int64                      `json:"expected_revision"`
-	ExpectedContentRevision int64                      `json:"expected_content_revision"`
-	Payload                 websiteapi.SnapshotPayload `json:"payload"`
+	PageID           string                     `json:"page_id"`
+	ParentID         string                     `json:"parent_id,omitempty"`
+	Name             string                     `json:"name"`
+	ExpectedRevision int64                      `json:"expected_revision"`
+	Payload          websiteapi.SnapshotPayload `json:"payload"`
 }
 
 type snapshotCreateReceipt struct {
@@ -51,13 +51,13 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 	}
 	request.PageID = pageRecordValue.ID
 	if !validSnapshotName(request.Name) || !snapshotIdempotencyKeyPattern.MatchString(request.IdempotencyKey) ||
-		!validJSONObjectWithin(request.Payload.Config, maxSnapshotConfigBytes) || !validJSONObjectWithin(request.Payload.Metadata, maxSnapshotMetadataBytes) {
+		!validJSONObjectWithin(request.Payload.Config, maxSnapshotConfigBytes) || !validDomainIndependentMetadata(request.Payload.Metadata) {
 		return websiteapi.Snapshot{}, websiteapi.ErrInvalid
 	}
 	if request.ParentID == "" {
 		return websiteapi.Snapshot{}, websiteapi.ErrInvalid
 	}
-	if !snapshotIDPattern.MatchString(request.ParentID) || request.ExpectedRevision < 1 || request.ExpectedContentRevision < 0 {
+	if !snapshotIDPattern.MatchString(request.ParentID) || request.ExpectedRevision < 1 {
 		return websiteapi.Snapshot{}, websiteapi.ErrInvalid
 	}
 	request.ParentID = strings.ToLower(request.ParentID)
@@ -110,6 +110,10 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 			return websiteapi.Snapshot{}, websiteapi.ErrConflict
 		}
 		parent = &value
+	}
+	request.Payload.DesignSystem, err = s.prepareSnapshotDesign(ctx, request.Payload.DesignSystem, parent, featurePins)
+	if err != nil {
+		return websiteapi.Snapshot{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return websiteapi.Snapshot{}, err
@@ -197,6 +201,42 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 	return created, nil
 }
 
+func validDomainIndependentMetadata(raw json.RawMessage) bool {
+	if !validJSONObjectWithin(raw, maxSnapshotMetadataBytes) {
+		return false
+	}
+	var metadata map[string]json.RawMessage
+	if json.Unmarshal(raw, &metadata) != nil || hasDomainBoundMetadataKey(metadata) {
+		return false
+	}
+	pagesRaw, exists := metadata["pages"]
+	if !exists {
+		return true
+	}
+	var pages map[string]json.RawMessage
+	if json.Unmarshal(pagesRaw, &pages) != nil {
+		return true
+	}
+	for _, pageRaw := range pages {
+		var page map[string]json.RawMessage
+		if json.Unmarshal(pageRaw, &page) == nil && hasDomainBoundMetadataKey(page) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasDomainBoundMetadataKey(fields map[string]json.RawMessage) bool {
+	for key := range fields {
+		normalized := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(key))
+		switch normalized {
+		case "canonicaldomain", "canonicalorigin", "canonicalurl", "domain", "domains", "hostname", "publicdomain", "publicorigin", "publicurl":
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) readSnapshotCreateReceipt(ctx context.Context, pageID, idempotencyKey, fingerprint string) (websiteapi.Snapshot, bool, error) {
 	key := snapshotCreateReceiptKey(pageID, idempotencyKey)
 	record, err := s.store.Get(ctx, key)
@@ -279,7 +319,7 @@ func snapshotCreateFingerprint(request websiteapi.CreateSnapshotRequest) (string
 	}
 	data, err := json.Marshal(snapshotCreateFingerprintInput{
 		PageID: request.PageID, ParentID: request.ParentID, Name: request.Name,
-		ExpectedRevision: request.ExpectedRevision, ExpectedContentRevision: request.ExpectedContentRevision, Payload: canonicalPayload,
+		ExpectedRevision: request.ExpectedRevision, Payload: canonicalPayload,
 	})
 	if err != nil {
 		return "", err
@@ -323,17 +363,19 @@ func snapshotContentDigest(snapshot websiteapi.Snapshot) (string, error) {
 		Sequence       int64             `json:"sequence"`
 		FeaturePins    map[string]string `json:"feature_pins"`
 		Payload        struct {
-			Config   json.RawMessage `json:"config"`
-			Metadata json.RawMessage `json:"metadata"`
+			Config       json.RawMessage     `json:"config"`
+			Metadata     json.RawMessage     `json:"metadata"`
+			DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
 		} `json:"payload"`
 	}{
 		ID: snapshot.ID, PageID: snapshot.PageID, ParentID: snapshot.ParentID,
 		ParentName: snapshot.ParentName, ParentSequence: snapshot.ParentSequence,
 		Name: snapshot.Name, Sequence: snapshot.Sequence, FeaturePins: snapshot.FeaturePins,
 		Payload: struct {
-			Config   json.RawMessage `json:"config"`
-			Metadata json.RawMessage `json:"metadata"`
-		}{Config: config, Metadata: metadata},
+			Config       json.RawMessage     `json:"config"`
+			Metadata     json.RawMessage     `json:"metadata"`
+			DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
+		}{Config: config, Metadata: metadata, DesignSystem: snapshot.Payload.DesignSystem},
 	})
 	if err != nil {
 		return "", err
@@ -349,6 +391,7 @@ func validJSONObjectWithin(raw json.RawMessage, maximum int) bool {
 func cloneSnapshotPayload(payload websiteapi.SnapshotPayload) *websiteapi.SnapshotPayload {
 	return &websiteapi.SnapshotPayload{
 		Config: append(json.RawMessage(nil), payload.Config...), Metadata: append(json.RawMessage(nil), payload.Metadata...),
+		DesignSystem: payload.DesignSystem,
 	}
 }
 

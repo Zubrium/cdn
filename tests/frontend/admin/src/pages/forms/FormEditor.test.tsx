@@ -64,11 +64,12 @@ describe("form schema editor field constraints", () => {
 });
 
 describe("form publication dialog", () => {
-  it("starts with an empty host and keeps publish disabled until it is valid", () => {
+  it("publishes with a path only and keeps invalid base paths disabled", () => {
     const html = renderPublishDialog();
 
     expect(html).not.toContain('value="forms.example.test"');
-    expect(html).toContain("Укажите hostname");
+    expect(html).not.toContain("Host");
+    expect(html).not.toContain("hostname");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Опубликовать<\/button>/);
   });
 

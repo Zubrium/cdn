@@ -334,9 +334,23 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		// Cancellation must not publish outputs or change the pinned field.
 		cancelRequest := baseRequest
 		cancelRequest.IdempotencyKey = scenarioID + "-cancel-key"
+		workflow.dropStartReply.Store(true)
 		cancelJob, err := service.CreateMediaDerivative(writeCtx, cancelRequest)
 		if err != nil || cancelJob.ID == "" {
 			t.Fatalf("CreateMediaDerivative(cancel) = %+v, %v", cancelJob, err)
+		}
+		if cancelJob.State != "queued" {
+			t.Fatalf("job after lost Coordinator Start reply = %+v, want queued", cancelJob)
+		}
+		recoveredJob, err := service.GetMediaJob(writeCtx, cancelJob.ID)
+		if err != nil || recoveredJob.State != "running" {
+			samePayload := len(workflow.startRequests) == 2 && string(workflow.startRequests[0].Payload) == string(workflow.startRequests[1].Payload)
+			var differentPayloadFields []string
+			if len(workflow.startRequests) == 2 {
+				differentPayloadFields = web019DifferentPayloadFields(workflow.startRequests[0].Payload, workflow.startRequests[1].Payload)
+			}
+			t.Fatalf("GET recovery after lost Coordinator Start reply = %+v, %v; want running; media starts=%d same_payload=%t different_fields=%v errors=%q",
+				recoveredJob, err, len(workflow.startRequests), samePayload, differentPayloadFields, workflow.startErrors)
 		}
 		cancelWorkflowID, err := web019JobWorkflowID(ctx, websiteData, cancelJob.ID)
 		if err != nil {
@@ -507,6 +521,28 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		if len(argumentReady.Outputs) != 2 {
 			t.Fatalf("argument job must have both renditions: %+v", argumentReady)
 		}
+
+		// A brand-new placement has no saved snapshot/placement identity yet.
+		// Its media profile is still resolved from the exact ready catalog build.
+		catalogSource := web019CreateFile(t, ctx, files, serviceSession, scenarioID+"-catalog", web019PNG(75), "image/png")
+		catalogRequest := websiteapi.CreateDerivativeRequest{
+			FeatureKey: web019FeatureID, FeatureVersion: web019FeatureVersion, SchemaKind: "arguments",
+			FieldPath: web019FieldPath, SourceFileID: catalogSource, IdempotencyKey: scenarioID + "-catalog-key",
+		}
+		catalogJob, err := service.CreateMediaDerivative(writeCtx, catalogRequest)
+		if err != nil || catalogJob.ID == "" {
+			t.Fatalf("catalog-scoped media preparation = %+v, %v", catalogJob, err)
+		}
+		catalogReady := web019AwaitReady(t, ctx, service, writeCtx, catalogJob.ID)
+		if len(catalogReady.Outputs) != 2 {
+			t.Fatalf("catalog-scoped argument job must produce every rendition: %+v", catalogReady)
+		}
+		for name, outputID := range catalogReady.Outputs {
+			web019TrackFile(t, files, serviceSession, outputID)
+			if _, err := files.StatFile(ctx, serviceSession, outputID); err != nil {
+				t.Fatalf("catalog-scoped output %s is unavailable: %v", name, err)
+			}
+		}
 		web019AssertPinnedValueUnchanged(t, ctx, websiteData, snapshotKey, snapshotBefore, files, serviceSession, validSource, validSourceBefore)
 
 		web019AssertImmutableDerivative(t, ctx, mediaHandler, files, serviceSession, source, snapshotID, profile, expectedDigest)
@@ -521,14 +557,31 @@ type web019SandboxProbe struct{ state websiteapi.MediaSandboxState }
 func (p web019SandboxProbe) MediaSandboxState() websiteapi.MediaSandboxState { return p.state }
 
 type web019WorkflowClient struct {
-	client     websiteapp.BuildWorkflowClient
-	coreClient *core.WorkflowClient
-	control    *core.WorkflowControl
-	maxPages   int
+	client         websiteapp.BuildWorkflowClient
+	coreClient     *core.WorkflowClient
+	control        *core.WorkflowControl
+	maxPages       int
+	dropStartReply atomic.Bool
+	startRequests  []contracts.WorkflowStartInput
+	startErrors    []string
 }
 
 func (c *web019WorkflowClient) Start(ctx context.Context, request contracts.WorkflowStartInput) (contracts.WorkflowStartReceipt, error) {
-	return c.client.Start(ctx, request)
+	if strings.HasPrefix(request.IdempotencyKey, "media/") {
+		c.startRequests = append(c.startRequests, request)
+	}
+	receipt, err := c.client.Start(ctx, request)
+	if err != nil {
+		if strings.HasPrefix(request.IdempotencyKey, "media/") {
+			c.startErrors = append(c.startErrors, err.Error())
+		}
+		return contracts.WorkflowStartReceipt{}, err
+	}
+	if c.dropStartReply.CompareAndSwap(true, false) {
+		c.startErrors = append(c.startErrors, "injected lost Coordinator Start response")
+		return contracts.WorkflowStartReceipt{}, errors.New("web019 injected lost Coordinator Start response")
+	}
+	return receipt, nil
 }
 
 func (c *web019WorkflowClient) Get(ctx context.Context, id uuid.UUID) (contracts.WorkflowState, error) {
@@ -908,7 +961,7 @@ func web019Manifest(t *testing.T) ([]byte, mediaprofile.Profile, []byte) {
 			},
 		},
 		"dataInputs": []any{map[string]any{
-			"key": "hero", "kind": "record", "type": "media", "profile": map[string]any{},
+			"key": "hero", "kind": "record",
 			"fields": []any{map[string]any{
 				"path": "/image", "type": "media", "profile": map[string]any{"x-media": json.RawMessage(raw)},
 			}},
@@ -985,6 +1038,24 @@ func web019SHA(value string) string {
 
 func web019Digest(value []byte) string { return web019SHA(string(value)) }
 
+func web019DifferentPayloadFields(first, second []byte) []string {
+	var firstObject, secondObject map[string]json.RawMessage
+	if json.Unmarshal(first, &firstObject) != nil || json.Unmarshal(second, &secondObject) != nil {
+		return []string{"<invalid-json>"}
+	}
+	different := make([]string, 0)
+	for key, value := range firstObject {
+		if string(value) != string(secondObject[key]) {
+			different = append(different, key)
+		}
+		delete(secondObject, key)
+	}
+	for key := range secondObject {
+		different = append(different, key)
+	}
+	return different
+}
+
 func web019PreflightMediaInputs(t *testing.T, ctx, writeCtx context.Context, service *websiteapp.Service, store contracts.RecordDataStore,
 	files core.FilesCapability, session core.Session, snapshotID, featureID, version, fieldPath, sourceID, processorVersion, idempotencyKey string) {
 	t.Helper()
@@ -1049,10 +1120,8 @@ func web019PreflightMediaInputs(t *testing.T, ctx, writeCtx context.Context, ser
 	if !idPattern.MatchString(snapshotID) || !idPattern.MatchString(sourceID) || !keyPattern.MatchString(idempotencyKey) {
 		t.Fatalf("preflight identifier patterns failed: snapshot=%s source=%s key=%q len=%d", snapshotID, sourceID, idempotencyKey, len(idempotencyKey))
 	}
-	for _, segment := range strings.Split(strings.TrimPrefix(fieldPath, "/"), "/") {
-		if !featureruntime.ValidMediaFieldSegment(segment) {
-			t.Fatalf("preflight field path segment invalid: %q", segment)
-		}
+	if _, valid := featureruntime.DataInputPathSegments(fieldPath); !valid {
+		t.Fatalf("preflight data-input field path invalid: %q", fieldPath)
 	}
 }
 

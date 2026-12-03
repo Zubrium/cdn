@@ -2,11 +2,13 @@
 
 ## Metadata и индексация
 
-Системные и страничные metadata хранятся в payload snapshot. Поддерживаются canonical origin, language, `noIndex`, title, description, Open Graph media и page-level overrides. Canonical принимает только HTTP(S) origin без path, query или userinfo и не строится из `Host` запроса. Пустой canonical разрешён до настройки; sitemap в этом случае пустой.
+Системные и страничные metadata хранятся в payload snapshot: language, `noIndex`, title, description, Open Graph media и page-level overrides. Snapshot не хранит домен, canonical origin или абсолютный публичный URL. Домен, canonical URL, redirects, `robots.txt` и абсолютные sitemap URLs принадлежат внешнему proxy/deployer. Website и Router не читают `Host` или forwarded-host заголовки для построения URL.
 
 Назначенный snapshot — источник metadata публичного runtime для статического route. Индексация разрешена только при согласии политики индексации и metadata сайта/страницы. Preview не является контролем доступа: приватный preview закрывается gateway/auth.
 
-`robots.txt` позволяет crawler прочитать публичные страницы и запрещает административные URL. Он не блокирует необходимые публичные GET runtime/data/theme/assets endpoints. Публичные JSON runtime/data ответы помечаются `X-Robots-Tag: noindex`; это не препятствует их загрузке как данных страницы. Sitemap указывается только для индексируемых публичных route с canonical origin. Неиндексируемые публичные route получают `noindex,nofollow` и не включаются в sitemap (пустой sitemap, если индексируемых route нет); `robots.txt` не используется вместо контроля доступа или как способ удалить URL из индекса.
+Пустой объект metadata означает отсутствие overrides. При сборке заголовок берётся из имени страницы. Заполненный объект metadata использует `formatVersion: 1`.
+
+Public runtime/data responses use `X-Robots-Tag: noindex`; this does not prevent loading them as page data. Proxy generates `robots.txt` and a sitemap only from its explicit domain-to-path configuration and the deployer's chosen canonical domain. Router paths are the only application routing input. `robots.txt` is not access control and does not remove URLs from a search index.
 
 Query-варианты индексируемой страницы получают `noindex,follow`. Preview, query-варианты, ошибки и core fallback не должны становиться индексируемым или shared-cache содержимым.
 
@@ -16,11 +18,11 @@ Sitemap содержит только индексируемые и реальн
 
 Detail route lookup использует уникальное поле из `dataInputs` binding. Для `record` input можно задать один `detailSEO` mapping: `titleFieldId`, `descriptionFieldId`, `ogTitleFieldId`, `ogDescriptionFieldId` и `ogImageFieldId`. Текстовые значения используют поля `text` или `longText`, изображение — `media`. Mapping настраивается в `/site`; значения редактируются в `/content`.
 
-Runtime строит detail metadata только из опубликованных значений выбранной записи. Пустые или отсутствующие значения наследуют page/system SEO. Если отдельные OG title/description не заданы, они следуют за динамическими title/description. OG image публикуется только при доступности публичного файла и выводится относительно canonical origin. Устаревший `fieldId` блокирует structural save; неизвестный detail lookup возвращает 404. Draft values, submissions и private media не попадают в public HTML или cache.
+Runtime строит detail metadata только из опубликованных значений выбранной записи. Пустые или отсутствующие значения наследуют page/system SEO. Если отдельные OG title/description не заданы, они следуют за динамическими title/description. OG image публикуется только при доступности публичного файла и выдаётся по относительному path; домен не встраивается в snapshot или HTML. Устаревший `fieldId` блокирует structural save; неизвестный detail lookup возвращает 404. Draft values, submissions и private media не попадают в public HTML или cache.
 
 Browser prerender и `/api/runtime` используют одинаковую итоговую `RuntimeComposition.Metadata`. Metadata и разрешённое содержимое placements входят в document cache identity, authoritative инвалидация которого определяется [SPEC-caching.md](../../architecture/SPEC-caching.md). Draft save не меняет публичное представление; публикация и restore обновляют `contentRevision`.
 
-Sitemap index делит результат, если XML превышает 50 000 URL или 50 MiB; каждая часть остаётся в пределах обоих лимитов. URL list может кешироваться в памяти только как bounded process-local cache по active snapshot, content revision, structural digest, canonical origin и page indexing policy и подчиняется [SPEC-caching.md](../../architecture/SPEC-caching.md). Draft save не инвалидирует опубликованный результат. XML ETag вычисляется по байтам представления; GET и HEAD поддерживают conditional 304.
+Sitemap construction and its URL-count/byte limits are owned by the external proxy configuration. Application caches never key a response by domain; Router route cache identity is path and method only. The proxy must preserve origin `no-store`, ETag, and `Vary` semantics as described in [SPEC-caching.md](../../architecture/SPEC-caching.md).
 
 ## HTTP cache и статусы документов
 
@@ -34,9 +36,9 @@ Query-варианты, noindex, ошибки, неготовый сайт и fa
 
 Worker запускает отдельный Node/Playwright процесс без shell и использует непостоянный browser context без cookies и credentials. Пути Node, Playwright и browser executable, concurrency, queue, timeouts, retries, viewport, HTML limit, cache limits и JS heap задаются конфигурацией; скрытые runtime defaults не добавляются.
 
-Worker разрешает только GET/HEAD к текущему внутреннему listener и явно разрешённым публичным runtime/data/theme/assets/media endpoints. Внешняя сеть, admin endpoints, service workers, WebSocket и изменяющие методы блокируются. Рекурсивный prerender запрещён внутренней непредсказуемой process-меткой, которая не раскрывается клиенту. Chromium работает в sandbox; если платформа не поддерживает sandbox, worker сообщает ошибку и возвращает server shell без заявления об успешном prerender.
+Browser получает документ и assets из закреплённого плана через внутреннее перехватывание запросов без сетевого listener. Внешняя сеть, admin endpoints, service workers, WebSocket и изменяющие методы недоступны. Chromium запускается с sandbox. При отказе контейнера или feature render артефакт не активируется, Router сохраняет прежнюю выдачу.
 
-Каждый ответ одинаков для всех User-Agent; locale-представление при этом может различаться и регулируется `Vary`/`no-store` из [SPEC-caching.md](../../architecture/SPEC-caching.md). При успешной генерации HTML содержит inert prerendered copy и гидратируемый target runtime без дополнительных page/slot wrappers или вложенных `<main>`. При отключённом или отказавшем worker возвращается актуальная server shell; частичный HTML не кешируется, ошибка не считается успешным prerender и не кешируется.
+HTML содержит готовую разметку и inert JSON bootstrap. Публичный runtime подключает `hydrate` к тем же placement roots. Подробный протокол описан в [спецификации server rendering](SPEC-public-server-rendering.md).
 
 HTML cache локален для процесса, ограничен конфигурацией и использует resolved identity: snapshot, content revision, structural digest, metadata, normalized path и эффективный результат route/argument/data resolution. Этот кэш является process-local подчинённым кэшем [SPEC-caching.md](../../architecture/SPEC-caching.md): он не заменяет Core byte/metadata cache и Router manifest/route cache и не имеет межпроцессного shared состояния. Сырая query string не является cache key: неиспользуемые параметры и порядок независимых query keys не создают отдельные entries; порядок повторных значений array arguments сохраняется. Cache misses с одинаковой identity объединяются; вытеснение использует LRU. Ошибки не кешируются. Каждая генерация повторно сверяет snapshot/content identity до сохранения результата и отклоняет изменившееся состояние.
 
@@ -50,8 +52,8 @@ Worker failure diagnostics ограничены безопасными кода�
 
 ## Acceptance criteria
 
-- Проверить canonical, language, title/description/OG escaping, отсутствие дублирующихся head tags и согласованность metadata между HTML и `/api/runtime`.
-- Проверить robots/sitemap для индексируемых и неиндексируемых route, detail records, system pages, неизвестных routes, query variants и route без snapshot.
+- Проверить отсутствие доменно-зависимого canonical в application, language, title/description/OG escaping, отсутствие дублирующихся head tags и согласованность metadata между HTML и `/api/runtime`.
+- Проверить SEO metadata, robots/sitemap и canonical URLs на внешнем proxy с disposable domain mapping; проверить, что application snapshots, route API, cache keys и rendered HTML не сохраняют/не выбирают domain.
 - Подтвердить, что drafts не меняют public HTML, ETag или sitemap, а publish/restore обновляют корректные представления и инвалидируют кэши по CAS/revision из [SPEC-caching.md](../../architecture/SPEC-caching.md).
 - Проверить HTTP validators, HEAD, 304, ошибки/no-store, allowlist `Cache-Control`, `Vary` для locale и сжатия, а также отсутствие validators у failed prerender fallback.
 - Проверить worker sandbox, сетевые и method ограничения, queue/timeouts, отказ/восстановление, coalescing и bounded-ограничения кэша и отсутствие чувствительных данных в diagnostics.

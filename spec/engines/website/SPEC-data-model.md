@@ -1,7 +1,7 @@
-# Snapshot-scoped flat data model and feature bindings
+# System-wide data model and page bindings
 
 
-Status: target system-wide model/content and page-scoped placements, agreed 19 November 2026. Model-to-model relations and record-to-record relations are retired. This contract supersedes historical snapshot-scoped statements below.
+Status: agreed system-wide model and locale-global Content contract. Model-to-model relations and record-to-record relations are not part of this contract.
 
 ## Product decisions
 
@@ -9,16 +9,16 @@ Status: target system-wide model/content and page-scoped placements, agreed 19 N
 - Content records, drafts, publication pointers and history are system-scoped and locale-specific; each record has a locale-specific ID. Translations are separate records linked by a stable translation ID. Pages share those records for a locale.
 - Each page has an independent Website snapshot tree. A snapshot is exactly one immutable page version, identified by `page_id`; its payload has page structure, metadata, placements, typed bindings and feature dependency lock, but no route or URL.
 - Structural model changes update the system-wide model revision, not page snapshots. Page structure/placement changes create a child snapshot only in that page's tree.
-- `/site` owns page placements, feature arguments and direct typed `dataInputs` bindings. System-level model structure is shared. `/content` owns the Admin-managed system locale catalog/default locale, locale-specific record values, drafts, publication/history, and locale-specific page-snapshot editorial selections/order for placements.
+- `/site` owns page placements, feature arguments and direct typed `dataInputs` bindings. System-level model structure is shared. `/content` owns the Admin-managed system locale catalog/default locale, locale-specific record values, drafts, publication/history, and page-ID-scoped editorial selections/order for placements.
 - Public routes and route-to-artifact assignment belong exclusively to Router. A route has locale-specific artifact targets selected from the negotiated visitor locale; it receives completed single-page artifacts after prerender.
 
 ## Locale catalog and translated records
 
-Content Admin manages the system locale catalog through a revisioned CAS operation. The catalog contains a non-empty set of canonical BCP 47 locale tags and exactly one `default_locale` from that set. Duplicate canonical tags and a default outside the set are invalid. The catalog revision participates in the content workspace and public build projections. A locale cannot be removed while it has draft/published records, page selections, or an active Router target; those references must first be explicitly unpublished or removed.
+Content Admin manages the system locale catalog through a revisioned CAS operation. The catalog contains a non-empty set of canonical BCP 47 locale tags and exactly one `default_locale` from that set. Duplicate canonical tags and a default outside the set are invalid. The catalog revision participates in the content workspace and public build projections. A locale cannot be removed while it has draft/published records, page selections, publication history, a pending delivery intent, or an active Router target; those references must first be explicitly resolved or removed.
 
 Each editorial record belongs to exactly one supported locale and has a server-generated record ID. A translation group uses a server-generated `translation_id`; it contains at most one record for each locale and cannot cross entity boundaries. A record without other locale translations is still an ordinary record in a translation group. Model cardinality, unique field validation, draft revision, publication pointer and history are evaluated per locale. Publishing one locale does not publish, unpublish, or mutate another locale.
 
-Page selections/order are keyed by page snapshot and locale. A selection may only reference records of its own locale. Missing localized records are not replaced with another locale's values. Public route paths do not include locale; Router selects the locale-specific artifact target after locale negotiation.
+Page selections/order are keyed by `(page_id, locale, placement_id, input_key)`, never by snapshot ID. The latest ready snapshot is used only to validate the current placement structure. A selection may only reference records of its own locale. When a placement/input disappears, its saved selection remains as an inactive orphan, is shown with a warning, and is excluded from runtime. Reintroducing the same stable ID activates it again. Snapshot fork does not call Content or copy/reset selections. Missing localized records are not replaced with another locale's values. Public route paths do not include locale; Router selects the locale-specific artifact target after locale negotiation.
 
 ## Model editor
 
@@ -61,7 +61,7 @@ For a collection input, `/content` chooses all published records or an ordered s
 
 Runtime resolves only published records and selected placement order for the negotiated locale. It does not follow record graphs. A feature receives scalar values, record objects, or ordered collection arrays assembled from direct fields of one model and that locale. Missing optional values are omitted or represented by empty records/arrays according to the input kind; values from another locale are never used.
 
-System-wide model revisions and records are shared by all page snapshots in the system. Content drafts, locale-specific publication histories and published pointers use a system-wide locale scope; editorial selections/order use `(page_snapshot_id, locale, placement_id, input_key)`, while referenced locale-specific record IDs remain system-wide. Child page snapshots do not fork records or publication history. A model/schema or locale-catalog change validates all affected page bindings and locale references before commit; incompatible bindings block the change rather than silently changing a page. Cache/build identity includes page snapshot digest, system-model revision/digest, locale-catalog revision, locale-specific published Content revision and page-scoped selection revision.
+System-wide model revisions and records are shared by all page snapshots in the system. Content drafts, locale-specific publication histories and published pointers use a system-wide locale scope; editorial selections/order use `(page_id, locale, placement_id, input_key)`, while referenced locale-specific record IDs remain system-wide. Child page snapshots do not fork records, selections, or publication history. One locale publication atomically captures that locale's records and all pages' current selections, then creates one durable locale-delivery intent. Router activation fans out to each affected route/locale independently; a failed route keeps its previous artifact and can be retried. There is one Router listener and no branch scope. A model/schema or locale-catalog change validates affected page bindings and locale references before commit; incompatible bindings block the change rather than silently changing a page. Cache/build identity includes page snapshot digest, system-model revision/digest, locale-catalog revision, locale-specific published Content revision and page-scoped selection revision.
 
 ## Permissions and failure behavior
 

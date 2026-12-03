@@ -28,6 +28,7 @@ type AdminContentEngine interface {
 	ReplaceLocaleConfig(context.Context, contracts.AdminContentReplaceLocaleConfigRequest) (contracts.AdminContentLocaleConfig, error)
 	GetWorkspace(context.Context, contracts.AdminContentProjections) (contracts.AdminContentWorkspace, error)
 	SaveWorkspaceDraft(context.Context, contracts.AdminContentProjections, contracts.AdminContentSaveWorkspaceDraftRequest) (contracts.AdminContentWorkspace, error)
+	SavePageSelections(context.Context, contracts.AdminContentProjections, contracts.AdminContentSavePageSelectionsRequest) (contracts.AdminContentWorkspace, error)
 	PublishWorkspace(context.Context, contracts.AdminContentProjections, contracts.AdminContentPublishWorkspaceRequest) (contracts.AdminContentWorkspace, error)
 	ListHistory(context.Context, contracts.AdminContentProjections, string, int) (contracts.AdminContentHistoryPage, error)
 	RestoreHistory(context.Context, contracts.AdminContentProjections, contracts.AdminContentRestoreHistoryRequest) (contracts.AdminContentWorkspace, error)
@@ -66,6 +67,7 @@ type AdminWebsiteEngine interface {
 	SaveContentModel(context.Context, contracts.AdminWebsiteSaveContentModelRequest) (contracts.AdminWebsiteContentModel, error)
 	GetPagePlacementProjection(context.Context, string, string) (contracts.AdminWebsitePagePlacementProjection, error)
 	GetSnapshot(context.Context, string) (contracts.AdminWebsiteSnapshot, error)
+	GetSnapshotDesignSystem(context.Context, string) (contracts.AdminWebsiteSnapshotDesignSystem, error)
 	ListSnapshots(context.Context, string, string, int) (contracts.AdminWebsiteSnapshotPage, error)
 	CreateSnapshot(context.Context, contracts.AdminWebsiteCreateSnapshotRequest) (contracts.AdminWebsiteSnapshot, error)
 	DeleteSnapshot(context.Context, contracts.AdminWebsiteDeleteSnapshotRequest) error
@@ -230,10 +232,11 @@ func registerAdminContentEngine(dispatcher *Dispatcher, resolve func() AdminCont
 		if err != nil {
 			return contracts.AdminContentLocaleConfigResponse{}, err
 		}
-		if _, err := adminEngineSubjectContext(ctx, auth, authSession, request.Subject); err != nil {
+		authCtx, err := adminEngineSubjectContext(ctx, auth, authSession, request.Subject)
+		if err != nil {
 			return contracts.AdminContentLocaleConfigResponse{}, err
 		}
-		config, err := service.GetLocaleConfig(ctx)
+		config, err := service.GetLocaleConfig(authCtx)
 		return contracts.AdminContentLocaleConfigResponse{Config: config}, err
 	}); err != nil {
 		return err
@@ -290,6 +293,26 @@ func registerAdminContentEngine(dispatcher *Dispatcher, resolve func() AdminCont
 		input.SnapshotID = request.SnapshotID
 		input.IdempotencyKey = request.IdempotencyKey
 		workspace, err := service.SaveWorkspaceDraft(authCtx, request.Projections, input)
+		return contracts.AdminContentWorkspaceResponse{Workspace: workspace}, err
+	}); err != nil {
+		return err
+	}
+	if err := Register(dispatcher, contracts.AdminContentSavePageSelectionsOperation(), func(ctx context.Context, request contracts.AdminContentSavePageSelectionsRequestMessage) (contracts.AdminContentWorkspaceResponse, error) {
+		if err := adminEngineGuard(ctx); err != nil {
+			return contracts.AdminContentWorkspaceResponse{}, err
+		}
+		service, err := engine()
+		if err != nil {
+			return contracts.AdminContentWorkspaceResponse{}, err
+		}
+		authCtx, err := adminEngineSubjectContext(ctx, auth, authSession, request.Subject)
+		if err != nil {
+			return contracts.AdminContentWorkspaceResponse{}, err
+		}
+		input := request.Request
+		input.SnapshotID = request.SnapshotID
+		input.IdempotencyKey = request.IdempotencyKey
+		workspace, err := service.SavePageSelections(authCtx, request.Projections, input)
 		return contracts.AdminContentWorkspaceResponse{Workspace: workspace}, err
 	}); err != nil {
 		return err
@@ -779,6 +802,16 @@ func registerAdminWebsiteEngine(dispatcher *Dispatcher, resolve func() AdminWebs
 		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
 			snapshot, callErr := service.GetSnapshot(authCtx, request.ID)
 			response.Snapshot = snapshot
+			return callErr
+		})
+		return response, err
+	}); err != nil {
+		return err
+	}
+	if err := Register(dispatcher, contracts.AdminWebsiteGetSnapshotDesignSystemOperation(), func(ctx context.Context, request contracts.AdminWebsiteIDRequest) (response contracts.AdminWebsiteSnapshotDesignSystem, err error) {
+		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
+			result, callErr := service.GetSnapshotDesignSystem(authCtx, request.ID)
+			response = result
 			return callErr
 		})
 		return response, err

@@ -65,6 +65,11 @@ func MediaIdempotencyKey(key string) recorddata.RecordKey {
 		RecordKey: "idempotency/" + digestKey(key)}
 }
 
+func MediaPreparedKey(identity string) recorddata.RecordKey {
+	return recorddata.RecordKey{Namespace: MediaNamespace, ScopeType: "job", ScopeID: MediaScopeID,
+		RecordKey: "prepared/" + digestKey(identity)}
+}
+
 func FeatureImportKey(jobID string) recorddata.RecordKey {
 	return recorddata.RecordKey{Namespace: ImportNamespace, ScopeType: "job", ScopeID: ImportScopeID,
 		RecordKey: "job/" + strings.ToLower(jobID)}

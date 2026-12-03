@@ -36,6 +36,30 @@ func TestAdminBusMessagesCarryServerOnlyFields(t *testing.T) {
 		t.Fatalf("client DTO exposed server-only fields: %s", clientPayload)
 	}
 
+	selectionMessage := AdminContentSavePageSelectionsRequestMessage{
+		Subject: AuthorizationSubject{Credential: "credential"},
+		Request: AdminContentSavePageSelectionsRequest{
+			SnapshotID: "server-only-page-snapshot", IdempotencyKey: "idem-page-selection-123",
+			ExpectedRevision: 5, ExpectedSelectionRevision: 2,
+			Selections: []PublishedContentSelection{},
+		},
+		SnapshotID: "server-only-page-snapshot", IdempotencyKey: "idem-page-selection-123",
+	}
+	selectionPayload, err := json.Marshal(selectionMessage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decodedSelection AdminContentSavePageSelectionsRequestMessage
+	if err := json.Unmarshal(selectionPayload, &decodedSelection); err != nil {
+		t.Fatal(err)
+	}
+	if decodedSelection.Request.SnapshotID != "" || decodedSelection.SnapshotID != "server-only-page-snapshot" {
+		t.Fatalf("page-selection bus message did not keep snapshot scope separate: %+v", decodedSelection)
+	}
+	if err := AdminContentSavePageSelectionsOperation().Validate(decodedSelection); err != nil {
+		t.Fatalf("valid server-scoped page-selection message rejected: %v", err)
+	}
+
 	websiteMessage := AdminWebsiteMessageRequest{
 		Subject:          AuthorizationSubject{Credential: "credential"},
 		Request:          json.RawMessage(`{}`),

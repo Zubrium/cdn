@@ -14,6 +14,7 @@ import (
 )
 
 func TestComposeRejectsInvalidDependencyOrderBeforeSideEffects(t *testing.T) {
+	// acceptance-scenario: CC-002
 	for _, test := range []struct {
 		name     string
 		requires []string
@@ -53,6 +54,7 @@ func TestComposeRejectsInvalidDependencyOrderBeforeSideEffects(t *testing.T) {
 }
 
 func TestTaskExecutorNeverInvokesClaimedJoinTask(t *testing.T) {
+	// acceptance-scenario: CC-004
 	owner := uuid.New()
 	join := workerTestTask(owner)
 	join.Kind = corecoord.TaskKindJoin
@@ -172,6 +174,7 @@ func workflowClientForGaps(t *testing.T, store *capturingWorkflowStore) *Workflo
 }
 
 func TestWorkflowStartCannotBeSpoofedByPayloadOrCallerMetadata(t *testing.T) {
+	// acceptance-scenario: CC-005
 	store := &capturingWorkflowStore{}
 	client := workflowClientForGaps(t, store)
 	spoofedTask := uuid.New()
@@ -207,6 +210,7 @@ func TestWorkflowStartCannotBeSpoofedByPayloadOrCallerMetadata(t *testing.T) {
 }
 
 func TestWorkflowClientPropagatesStoreOutagesForGetCancelAndStart(t *testing.T) {
+	// acceptance-scenario: CC-026
 	outage := errors.New("store unavailable")
 	store := &capturingWorkflowStore{startErr: outage, getErr: outage, cancelErr: outage}
 	client := workflowClientForGaps(t, store)
@@ -241,6 +245,7 @@ func (s *firstStartFailingStore) RegisterInstance(ctx context.Context, id uuid.U
 }
 
 func TestServiceStartFailureIsRetryableAndDoesNotLeakLease(t *testing.T) {
+	// acceptance-scenario: CC-027
 	base := &serviceStore{}
 	store := &firstStartFailingStore{serviceStore: base, failNext: true}
 	config := serviceTestConfig(base)
@@ -319,6 +324,7 @@ func TestTaskOutcomeRejectsCombinedDependencyLimitAndRepeatedRefs(t *testing.T) 
 }
 
 func TestRetryDelayIsBoundedAndDeterministic(t *testing.T) {
+	// acceptance-scenario: CC-014
 	cfg := workerTestConfig(uuid.New())
 	cfg.RetryBase = 100 * time.Millisecond
 	cfg.RetryMaximum = time.Second

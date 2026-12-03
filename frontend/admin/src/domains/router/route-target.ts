@@ -4,6 +4,9 @@ export interface RouterTargetDraft {
   match: RouterRouteMatch;
   targetKind: "core-file" | "static-site-artifact" | "public.form-upload" | "public.form-session" | "public.form-submit";
   file: { id: string } | null;
+  defaultLocale?: string;
+  localeTargets?: Array<{ locale: string; file: { id: string } | null }>;
+  configuredLocales?: string[];
   accessGroup: string;
   fileSetID: string;
   maxBytes: string;
@@ -31,8 +34,17 @@ export function buildRouterTarget(draft: RouterTargetDraft, operations: RouterPu
     };
   }
   if (draft.targetKind === "static-site-artifact") {
-    if (!draft.file) return null;
-    return { kind: "static-site-artifact", file_id: draft.file.id };
+    const localeTargets = draft.localeTargets;
+    if (!draft.defaultLocale || !localeTargets || localeTargets.length < 1 || localeTargets.length > 256 ||
+      !draft.configuredLocales || draft.configuredLocales.length !== localeTargets.length ||
+      !localeTargets.some((item) => item.locale === draft.defaultLocale) ||
+      new Set(localeTargets.map((item) => item.locale)).size !== localeTargets.length ||
+      localeTargets.some((item, index) => !item.locale || item.locale !== draft.configuredLocales?.[index] || !item.file?.id)) return null;
+    return {
+      kind: "static-site-artifact",
+      default_locale: draft.defaultLocale,
+      locale_targets: localeTargets.map(({ locale, file }) => ({ locale, artifact_manifest_file_id: file!.id })),
+    };
   }
 
   if (draft.match !== "exact") return null;

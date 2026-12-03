@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
@@ -12,22 +11,18 @@ import (
 
 var (
 	ErrMediaProfile   = errors.New("invalid media declaration")
-	mediaFieldSegment = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 	mediaFieldPathMax = 512
 )
 
 // validateMediaProfiles rejects unknown x-media declarations before a feature
 // version becomes ready. Profiles never carry commands, paths, URLs, filters
 // or resource limits; the shared canonical validator enforces that schema.
-// ValidMediaFieldSegment reports whether one path segment can address a
-// manifest-declared media input or field.
-func ValidMediaFieldSegment(segment string) bool {
-	return segment != "" && mediaFieldSegment.MatchString(segment) && !strings.Contains(segment, "..")
-}
-
 func validateMediaProfiles(profile map[string]any, requireMediaType bool, mediaType string) error {
 	raw, exists := profile["x-media"]
 	if !exists {
+		if requireMediaType && mediaType == "media" {
+			return fmt.Errorf("%w: media field requires x-media", ErrMediaProfile)
+		}
 		return nil
 	}
 	if requireMediaType && mediaType != "media" {
@@ -56,8 +51,9 @@ func validateArgumentMediaProfiles(schema map[string]any, depth int) error {
 	if depth > 128 {
 		return fmt.Errorf("%w: argument schema depth", ErrMediaProfile)
 	}
-	if raw, ok := schema["x-media"]; ok {
-		if schema["type"] != "string" || schema["format"] != "media" {
+	raw, declared := schema["x-media"]
+	if schema["format"] == "media" || declared {
+		if schema["type"] != "string" || schema["format"] != "media" || !declared {
 			return fmt.Errorf("%w: x-media requires a media argument", ErrMediaProfile)
 		}
 		if err := validateMediaProfiles(map[string]any{"x-media": raw}, false, ""); err != nil {
@@ -118,14 +114,15 @@ func ResolveMediaProfile(data []byte, files map[string]struct{}, schemaKind, fie
 		}
 		return decodePinnedProfile(schema)
 	}
-	if schemaKind != "dataInputs" || len(segments) > 2 {
+	if schemaKind != "dataInputs" {
 		return mediaprofile.Profile{}, fmt.Errorf("%w: schema kind or field path", ErrMediaProfile)
 	}
-	for _, segment := range segments {
-		if !ValidMediaFieldSegment(segment) {
-			return mediaprofile.Profile{}, fmt.Errorf("%w: field path", ErrMediaProfile)
-		}
+	inputSegments, valid := DataInputPathSegments(fieldPath)
+	if !valid {
+		return mediaprofile.Profile{}, fmt.Errorf("%w: field path", ErrMediaProfile)
 	}
+	inputKey := inputSegments[0]
+	fieldSegments := inputSegments[1:]
 	for _, raw := range manifest.DataInputs {
 		var input struct {
 			Key     string            `json:"key"`
@@ -133,10 +130,10 @@ func ResolveMediaProfile(data []byte, files map[string]struct{}, schemaKind, fie
 			Profile map[string]any    `json:"profile"`
 			Fields  []json.RawMessage `json:"fields"`
 		}
-		if json.Unmarshal(raw, &input) != nil || input.Key != segments[0] {
+		if json.Unmarshal(raw, &input) != nil || input.Key != inputKey {
 			continue
 		}
-		if len(segments) == 1 {
+		if len(fieldSegments) == 0 {
 			return decodePinnedProfile(input.Profile)
 		}
 		for _, field := range input.Fields {
@@ -147,12 +144,25 @@ func ResolveMediaProfile(data []byte, files map[string]struct{}, schemaKind, fie
 			if json.Unmarshal(field, &port) != nil {
 				continue
 			}
-			if strings.TrimPrefix(port.Path, "/") == segments[1] {
+			portSegments, ok := DataInputPathSegments(port.Path)
+			if ok && equalMediaPathSegments(portSegments, fieldSegments) {
 				return decodePinnedProfile(port.Profile)
 			}
 		}
 	}
 	return mediaprofile.Profile{}, fmt.Errorf("%w: field has no pinned declaration", ErrMediaProfile)
+}
+
+func equalMediaPathSegments(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
 }
 
 func decodePinnedProfile(values map[string]any) (mediaprofile.Profile, error) {

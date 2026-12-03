@@ -212,6 +212,14 @@ func (engine *Engine) GetVisitorSession(ctx context.Context, request formapi.Get
 }
 
 func (engine *Engine) BeginVisitorUpload(ctx context.Context, request formapi.BeginVisitorUploadRequest) (formapi.VisitorUploadReservation, error) {
+	if !recorddata.ValidAccessGroupKey(request.AccessGroup) {
+		return formapi.VisitorUploadReservation{}, formapi.ErrInvalid
+	}
+	if err := engine.authorization.RequireGroupLevel(ctx, engine.fileSession, []string{request.AccessGroup}, recorddata.AccessLevelWrite); err != nil {
+		// This is a service-side capability check. Keep its failure opaque to
+		// public visitors and reject before reserving an upload or invoking Loader.
+		return formapi.VisitorUploadReservation{}, formapi.ErrUnavailable
+	}
 	reservation, err := engine.visitors.BeginUpload(ctx, sessionapp.BeginUploadInput{
 		Binding: sessionapp.Binding{FormID: request.FormID, SchemaVersion: request.SchemaVersion},
 		Token:   request.Token, FieldID: request.FieldID, IdempotencyKey: request.IdempotencyKey,

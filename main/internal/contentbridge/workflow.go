@@ -51,11 +51,14 @@ func (h *ProjectionStartHandler) WorkerHandler(ctx context.Context, task contrac
 		return contracts.OperationOutcome{}, err
 	}
 	emission := contracts.ContentProjectionEmissionKey(payload.PageSnapshotID, payload.Locale)
+	if payload.PageID != "" {
+		emission = contracts.ContentPageProjectionEmissionKey(payload.PageID, payload.Locale)
+	}
 	if !contracts.ValidContentBridgeEmissionKey(emission) {
 		return contracts.OperationOutcome{}, ErrInvalid
 	}
 	child, err := json.Marshal(contracts.ContentProjectionRequest{
-		PageSnapshotID: payload.PageSnapshotID, Locale: payload.Locale,
+		PageSnapshotID: payload.PageSnapshotID, PageID: payload.PageID, Locale: payload.Locale,
 		AllowProvisioning: payload.AllowProvisioning,
 	})
 	if err != nil {

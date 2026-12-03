@@ -16,8 +16,8 @@ func TestContentScenario(t *testing.T) {
 		TestPublishCreatesImmutableHistoryAndRestoreOnlyChangesDraft(t)
 	})
 	t.Run("CONTENT-004", func(t *testing.T) {
-		TestCopySnapshotContentCopiesDraftAndHistoryAndReplaysReceipt(t)
-		TestCopySnapshotContentRejectsStaleSourceBeforePublishingTargetWorkspace(t)
+		TestPageSelectionsSurviveSnapshotChangesAndShareStablePageScope(t)
+		TestLocalePublicationIsSharedAcrossSnapshotsOfStablePage(t)
 	})
 	t.Run("CONTENT-005", func(t *testing.T) {
 		t.Skip("CONTENT-005 requires the disposable PostgreSQL/S3 and live Router environment declared in tests/qa/content-scenarios.json")

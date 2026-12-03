@@ -53,6 +53,21 @@ func TestEngineEnforcesContentGroupLevelsAndNormalizesEmptyWebsiteModel(t *testi
 	}
 }
 
+func TestEngineLoadsGlobalWorkspaceFromSystemModelProjectionOnly(t *testing.T) {
+	access := &testAuthorization{level: recorddata.AccessLevelRead}
+	engine := newTestEngine(t, access, newEngineStore())
+	ctx, err := engine.Authenticate(context.Background(), "credential")
+	if err != nil {
+		t.Fatalf("Authenticate() error = %v", err)
+	}
+	model := contentapi.ContentModelProjection{Version: contentapi.ProjectionVersion, ModelRevision: 1, DataModel: json.RawMessage(`{"formatVersion":1,"entities":[]}`)}
+	model.Digest, _ = model.ComputeDigest()
+	workspace, err := engine.GetWorkspace(ctx, contentapi.Projections{ContentModel: model, Locale: "en-US"})
+	if err != nil || workspace.Locale != "en-US" || workspace.SnapshotID != "" || workspace.PageSnapshotID != "" || workspace.Records == nil {
+		t.Fatalf("system-model-only GetWorkspace() = %#v, err %v", workspace, err)
+	}
+}
+
 func TestEngineRejectsMalformedSelectionPolicyBeforeAuthorizationOrMutation(t *testing.T) {
 	access := &testAuthorization{level: recorddata.AccessLevelWrite}
 	store := newEngineStore()
@@ -149,7 +164,7 @@ func (testProjectionsProvider) GetContentProjections(_ context.Context, pageSnap
 func schemaSnapshot(state string) contentapi.Projections {
 	model := contentapi.ContentModelProjection{Version: contentapi.ProjectionVersion, ModelRevision: 1, DataModel: json.RawMessage(`{"formatVersion":1,"entities":[]}`)}
 	model.Digest, _ = model.ComputeDigest()
-	page := contentapi.PagePlacementProjection{Version: contentapi.ProjectionVersion, PageSnapshotID: engineSnapshotID, PageID: "page-1", Revision: 1, State: state, Placements: []contentapi.Placement{}}
+	page := contentapi.PagePlacementProjection{Version: contentapi.ProjectionVersion, PageSnapshotID: engineSnapshotID, PageID: "11111111-1111-4111-8111-111111111111", Revision: 1, State: state, Placements: []contentapi.Placement{}}
 	page.Digest, _ = page.ComputeDigest()
 	return contentapi.Projections{ContentModel: model, Page: page, Locale: "en-US"}
 }
@@ -319,7 +334,7 @@ func TestWorkspacePreservesPinnedMediaRequirements(t *testing.T) {
 	projection := schemaSnapshot("ready")
 	projection.ContentModel.DataModel = json.RawMessage(`{"formatVersion":1,"entities":[{"id":"11111111-1111-4111-8111-111111111111","key":"article","name":"Article","cardinality":"many","fields":[{"id":"22222222-2222-4222-8222-222222222222","key":"image","name":"Image","type":"media"}]}]}`)
 	projection.ContentModel.Digest, _ = projection.ContentModel.ComputeDigest()
-	projection.Page.Placements = []contentapi.Placement{{ID: "hero", PageID: "page-1", FeatureKey: "hero", Version: "1.2.3", Inputs: []contentapi.PlacementInput{{InputKey: "product", Kind: "record", EntityID: "11111111-1111-4111-8111-111111111111", Fields: []contentapi.PlacementField{{InputPath: "image", FieldID: "22222222-2222-4222-8222-222222222222", MediaAccept: "raster-image"}}}}}}
+	projection.Page.Placements = []contentapi.Placement{{ID: "hero", PageID: projection.Page.PageID, FeatureKey: "hero", Version: "1.2.3", Inputs: []contentapi.PlacementInput{{InputKey: "product", Kind: "record", EntityID: "11111111-1111-4111-8111-111111111111", Fields: []contentapi.PlacementField{{InputPath: "image", FieldID: "22222222-2222-4222-8222-222222222222", MediaAccept: "raster-image"}}}}}}
 	projection.Page.Digest, _ = projection.Page.ComputeDigest()
 	workspace, err := engine.GetWorkspace(ctx, projection)
 	if err != nil {

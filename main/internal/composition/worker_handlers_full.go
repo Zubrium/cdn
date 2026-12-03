@@ -98,7 +98,7 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 		}
 	}
 	if _, compiled := selected[prerender.DataModuleID]; compiled {
-		if err := register(prerender.DataModuleID, prerender.OperationID, 1, config.Scales.WorkerPools.Prerender.Enabled, func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
+		if err := register(prerender.DataModuleID, prerender.OperationID, prerender.ContractVersion, config.Scales.WorkerPools.Prerender.Enabled, func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
 			configured := component.prerenderHandle.Load()
 			if configured == nil {
 				return contracts.OperationOutcome{}, errors.New("prerender worker is not configured")
@@ -113,7 +113,7 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 		if err != nil {
 			return nil, err
 		}
-		if err := register(websiteworkflow.ComponentID, websiteworkflow.OperationID, 1, config.Scales.WorkerPools.Publication.Enabled, handler.WorkerHandler); err != nil {
+		if err := register(websiteworkflow.ComponentID, websiteworkflow.OperationID, websiteworkflow.ContractVersion, config.Scales.WorkerPools.Publication.Enabled, handler.WorkerHandler); err != nil {
 			return nil, err
 		}
 		if err := register(websiteworkflow.ComponentID, websiteworkflow.MediaOperationID, 1, config.Scales.WorkerPools.Publication.Enabled, handler.MediaWorkerHandler); err != nil {
@@ -125,12 +125,6 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 		}
 		if err := register(websiteworkflow.ComponentID, websiteworkflow.ForkOperationID, 1, config.Scales.WorkerPools.Publication.Enabled, forkHandler.WorkerHandler); err != nil {
 			return nil, err
-		}
-		if _, compiled := selected["engine.content"]; compiled {
-			if err := register("engine.content", websiteworkflow.ForkCopyOperationID, websiteworkflow.ForkChildContractVersion,
-				config.Scales.WorkerPools.Publication.Enabled, snapshotForkContentCopierHandle{component: component}.WorkerHandler); err != nil {
-				return nil, err
-			}
 		}
 		if err := register(websiteworkflow.ComponentID, websiteworkflow.ForkFinalizeOperationID, websiteworkflow.ForkChildContractVersion,
 			config.Scales.WorkerPools.Publication.Enabled, snapshotForkWebsiteFinalizerHandle{component: component}.WorkerHandler); err != nil {
@@ -155,24 +149,33 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 	if config.Scales.Bus.MaxInFlight <= 0 || len(operations) == 0 {
 		return legacyTaskOperations(operations), nil
 	}
+	dispatcher, err := newWorkerTaskDispatcher(bus.ConcurrencyLimits{MaxInFlight: config.Scales.Bus.MaxInFlight}, operations, observer)
+	if err != nil {
+		return nil, err
+	}
+	workflowTaskDispatcher = dispatcher
+	return legacyTaskOperations(operations), nil
+}
+
+func newWorkerTaskDispatcher(limits bus.ConcurrencyLimits, operations map[contracts.Key]TaskOperationBinding, observer *observability.Observer) (*bus.Dispatcher, error) {
 	keys := make([]contracts.Key, 0, len(operations))
 	handlers := make(map[contracts.Key]bus.TaskOperationHandler, len(operations))
 	for key, binding := range operations {
 		keys = append(keys, key)
 		handlers[key] = binding.Handler
 	}
-	dispatcher, err := bus.NewAllowlisted(bus.ConcurrencyLimits{MaxInFlight: config.Scales.Bus.MaxInFlight}, keys...)
+	dispatcher, err := bus.NewAllowlisted(limits, keys...)
 	if err != nil {
 		return nil, err
 	}
 	if err := bus.RegisterTaskOperations(dispatcher, handlers); err != nil {
 		return nil, err
 	}
+	dispatcher.WithObserver(observer)
 	if err := dispatcher.Seal(); err != nil {
 		return nil, err
 	}
-	workflowTaskDispatcher = dispatcher
-	return legacyTaskOperations(operations), nil
+	return dispatcher, nil
 }
 
 // compiledWorkerClasses is the union of task classes present in this binary,
@@ -210,7 +213,7 @@ func workerTaskPools(config appconfig.Resolved, dispatcher *bus.Dispatcher, oper
 		}
 		operations = all
 	}
-	specs := make([]TaskPoolSpec, 0, 5)
+	specs := make([]TaskPoolSpec, 0, 6)
 	add := func(classID string, pool appconfig.ResolvedWorkerPool) {
 		if pool.Enabled {
 			specs = append(specs, TaskPoolSpec{ClassID: classID, Concurrency: pool.Limit,
@@ -221,9 +224,7 @@ func workerTaskPools(config appconfig.Resolved, dispatcher *bus.Dispatcher, oper
 	add(media.DataModuleID, config.Scales.WorkerPools.Media)
 	add(prerender.DataModuleID, config.Scales.WorkerPools.Prerender)
 	add(websiteworkflow.ComponentID, config.Scales.WorkerPools.Publication)
-	if _, registered := operations[contracts.Key{ID: websiteworkflow.ForkCopyOperationID, Version: websiteworkflow.ForkChildContractVersion}]; registered {
-		add("engine.content", config.Scales.WorkerPools.Publication)
-	}
+	add(contentBridgeTaskClassContent, config.Scales.WorkerPools.Publication)
 	add("engine.publication", config.Scales.WorkerPools.Publication)
 	add("engine.router", config.Scales.WorkerPools.Publication)
 	add("composition.retirement", config.Scales.WorkerPools.Publication)

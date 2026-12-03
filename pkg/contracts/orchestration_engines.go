@@ -8,6 +8,7 @@ type OrchestrationObjectRequest struct {
 
 type PublicationInputRequest struct {
 	SnapshotID      string `json:"snapshot_id"`
+	RouteID         string `json:"route_id"`
 	Locale          string `json:"locale"`
 	ContentRevision int64  `json:"content_revision"`
 }
@@ -15,6 +16,8 @@ type PublicationInputRequest struct {
 type PublicationInputResponse struct {
 	Digest              string `json:"digest"`
 	SystemModelRevision int64  `json:"system_model_revision"`
+	RoutePath           string `json:"route_path"`
+	RouteRevision       int64  `json:"route_revision"`
 }
 
 type PublicationWebsiteBuildRequest struct {
@@ -34,6 +37,7 @@ type OrchestrationRouteRequest struct {
 
 type OrchestrationRouteState struct {
 	ID       string                    `json:"id"`
+	Path     string                    `json:"path"`
 	State    string                    `json:"state"`
 	Revision int64                     `json:"revision"`
 	Slot     *OrchestrationLocaleState `json:"slot,omitempty"`
@@ -54,23 +58,30 @@ type RetirementWebsiteTransitionRequest struct {
 }
 
 func PublicationInputOperation() Operation[PublicationInputRequest, PublicationInputResponse] {
-	return Operation[PublicationInputRequest, PublicationInputResponse]{Key: Key{ID: "website.publication.input", Version: 1}}
+	return Operation[PublicationInputRequest, PublicationInputResponse]{Key: Key{ID: "website.publication.input", Version: 2}}
 }
 
 func PublicationWebsiteBuildStartOperation() Operation[PublicationWebsiteBuildRequest, AdminWebsiteBuildJob] {
-	return Operation[PublicationWebsiteBuildRequest, AdminWebsiteBuildJob]{Key: Key{ID: "website.publication.build.start", Version: 1}}
+	return Operation[PublicationWebsiteBuildRequest, AdminWebsiteBuildJob]{Key: Key{ID: "website.publication.build.start", Version: 2}}
 }
 
 func PublicationWebsiteBuildReadOperation() Operation[OrchestrationObjectRequest, AdminWebsiteBuildJob] {
-	return Operation[OrchestrationObjectRequest, AdminWebsiteBuildJob]{Key: Key{ID: "website.publication.build.read", Version: 1}}
+	return Operation[OrchestrationObjectRequest, AdminWebsiteBuildJob]{Key: Key{ID: "website.publication.build.read", Version: 2}}
 }
 
 func OrchestrationRouteReadOperation() Operation[OrchestrationRouteRequest, OrchestrationRouteState] {
-	return Operation[OrchestrationRouteRequest, OrchestrationRouteState]{Key: Key{ID: "router.orchestration.route.read", Version: 1}}
+	return Operation[OrchestrationRouteRequest, OrchestrationRouteState]{Key: Key{ID: "router.orchestration.route.read", Version: 2}}
+}
+
+// WebsiteBuildRouteReadOperation exposes only the authoritative route
+// projection required to bind a Website artifact to one path. Composition
+// registers it only when Website prerender and Router are both compiled.
+func WebsiteBuildRouteReadOperation() Operation[OrchestrationRouteRequest, OrchestrationRouteState] {
+	return Operation[OrchestrationRouteRequest, OrchestrationRouteState]{Key: Key{ID: "website.build.route.read", Version: 1}}
 }
 
 func PublicationRouteCASOperation() Operation[PublicationRouteCASRequest, OrchestrationRouteState] {
-	return Operation[PublicationRouteCASRequest, OrchestrationRouteState]{Key: Key{ID: "router.publication.locale.cas", Version: 1}}
+	return Operation[PublicationRouteCASRequest, OrchestrationRouteState]{Key: Key{ID: "router.publication.locale.cas", Version: 2}}
 }
 
 func RetirementRouteDeleteOperation() Operation[DeleteRouteRequest, struct{}] {

@@ -33,8 +33,10 @@ var (
 type MediaRequest struct {
 	Version          int             `json:"version"`
 	JobID            uuid.UUID       `json:"job_id"`
-	SnapshotID       uuid.UUID       `json:"snapshot_id"`
-	PlacementID      string          `json:"placement_id"`
+	SnapshotID       uuid.UUID       `json:"snapshot_id,omitzero"`
+	PlacementID      string          `json:"placement_id,omitempty"`
+	FeatureKey       string          `json:"feature_key,omitempty"`
+	FeatureVersion   string          `json:"feature_version,omitempty"`
 	FieldPath        string          `json:"field_path"`
 	SourceFileID     uuid.UUID       `json:"source_file_id"`
 	SourceSHA256     string          `json:"source_sha256"`
@@ -89,6 +91,7 @@ func (h *Handler) MediaWorkerHandler(ctx context.Context, task contracts.Operati
 	}
 	emissionKeys := make(map[string]string, len(outputs))
 	children := make([]contracts.OperationTaskChild, 0, len(outputs))
+	snapshotID := request.snapshotID()
 	for _, name := range outputs {
 		emissionKey := "media:" + request.JobID.String() + ":" + name
 		idempotencyKey := emissionKey
@@ -97,7 +100,8 @@ func (h *Handler) MediaWorkerHandler(ctx context.Context, task contracts.Operati
 		}
 		payload, err := json.Marshal(mediaprofile.WorkRequest{
 			Version: mediaprofile.WorkContractVersion, JobID: request.JobID.String(),
-			SnapshotID: request.SnapshotID.String(), PlacementID: request.PlacementID,
+			SnapshotID: snapshotID, PlacementID: request.PlacementID,
+			FeatureKey: request.FeatureKey, FeatureVersion: request.FeatureVersion,
 			FieldPath: request.FieldPath, SourceFileID: request.SourceFileID.String(),
 			SourceSHA256: request.SourceSHA256, ProfileDigest: request.ProfileDigest,
 			ProcessorVersion: request.ProcessorVersion, OutputName: name,
@@ -123,6 +127,13 @@ func (h *Handler) MediaWorkerHandler(ctx context.Context, task contracts.Operati
 	return contracts.OperationOutcome{Result: root, Children: children}, nil
 }
 
+func (request MediaRequest) snapshotID() string {
+	if request.SnapshotID == uuid.Nil {
+		return ""
+	}
+	return request.SnapshotID.String()
+}
+
 func decodeMediaRequest(raw json.RawMessage) (MediaRequest, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -134,8 +145,8 @@ func decodeMediaRequest(raw json.RawMessage) (MediaRequest, error) {
 	if !errors.Is(decoder.Decode(&trailing), io.EOF) {
 		return MediaRequest{}, errInvalidMediaTask
 	}
-	if request.Version != MediaContractVersion || request.JobID == uuid.Nil || request.SnapshotID == uuid.Nil ||
-		request.SourceFileID == uuid.Nil || !identifierToken.MatchString(request.PlacementID) ||
+	if request.Version != MediaContractVersion || request.JobID == uuid.Nil || request.SourceFileID == uuid.Nil ||
+		!mediaprofile.ValidPreparationTarget(request.snapshotID(), request.PlacementID, request.FeatureKey, request.FeatureVersion) ||
 		request.FieldPath == "" || strings.ContainsAny(request.FieldPath, "\x00\r\n") || len(request.FieldPath) > 512 ||
 		!digestPattern.MatchString(request.SourceSHA256) || !digestPattern.MatchString(request.ProfileDigest) ||
 		!digestPattern.MatchString(request.InputDigest) || !identifierToken.MatchString(request.ProcessorVersion) ||

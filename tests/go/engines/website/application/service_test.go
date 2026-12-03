@@ -310,7 +310,7 @@ func TestCreateSnapshotReturnsCoreIssuedRevisionForForkFinalization(t *testing.T
 	}
 	child, err := service.CreateSnapshot(ctx, websiteapi.CreateSnapshotRequest{
 		PageID: page.ID, ParentID: parent.ID, Name: "Revision child", ExpectedRevision: parent.Revision,
-		ExpectedContentRevision: parent.ContentRevision, Payload: *parent.Payload, IdempotencyKey: "global-revision-child-001",
+		Payload: *parent.Payload, IdempotencyKey: "global-revision-child-001",
 	})
 	if err != nil {
 		t.Fatalf("CreateSnapshot(): %v", err)
@@ -397,6 +397,77 @@ func TestContentModelUsesIndependentRevisionAndDigest(t *testing.T) {
 	}
 }
 
+func TestContentModelSaveUsesLogicalRevisionWhenCoreRevisionHasAdvanced(t *testing.T) {
+	store := newGlobalRevisionMemoryStore()
+	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
+	ctx, err := service.Authenticate(context.Background(), "credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := service.SaveContentModel(ctx, websiteapi.SaveContentModelRequest{
+		ExpectedRevision: 0,
+		DataModel:        json.RawMessage(`{"entities":[],"formatVersion":1}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := recorddata.RecordKey{Namespace: "website/content-models", ScopeType: "global", ScopeID: "global", RecordKey: "model"}
+	if first.ModelRevision != 1 || store.records[key].Revision != 8 {
+		t.Fatalf("initial logical/core revisions = %d/%d, want 1/8", first.ModelRevision, store.records[key].Revision)
+	}
+
+	second, err := service.SaveContentModel(ctx, websiteapi.SaveContentModelRequest{
+		ExpectedRevision: first.ModelRevision,
+		DataModel:        json.RawMessage(`{"entities":[],"formatVersion":1,"positions":{}}`),
+	})
+	if err != nil {
+		t.Fatalf("save with current logical revision after Core-assigned revision diverged: %v", err)
+	}
+	if second.ModelRevision != 2 || store.records[key].Revision != 9 {
+		t.Fatalf("updated logical/core revisions = %d/%d, want 2/9", second.ModelRevision, store.records[key].Revision)
+	}
+}
+
+func TestContentModelDigestSurvivesJSONBKeyOrdering(t *testing.T) {
+	store := newMemoryStore()
+	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
+	ctx, err := service.Authenticate(context.Background(), "credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := service.SaveContentModel(ctx, websiteapi.SaveContentModelRequest{
+		ExpectedRevision: 0,
+		DataModel:        json.RawMessage(`{"formatVersion":1,"entities":[],"positions":{}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key := recorddata.RecordKey{Namespace: "website/content-models", ScopeType: "global", ScopeID: "global", RecordKey: "model"}
+	record := store.records[key]
+	databasePayload, err := json.Marshal(struct {
+		Digest    string          `json:"digest"`
+		DataModel json.RawMessage `json:"data_model"`
+	}{Digest: saved.Digest, DataModel: json.RawMessage(`{"entities":[],"positions":{},"formatVersion":1}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Payload = databasePayload
+	store.records[key] = record
+
+	readCtx, err := service.Authenticate(context.Background(), "credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := service.GetContentModel(readCtx)
+	if err != nil {
+		t.Fatalf("GetContentModel after a JSONB key-order round trip: %v", err)
+	}
+	if loaded.ModelRevision != saved.ModelRevision || !loaded.VerifyDigest() {
+		t.Fatalf("loaded content model = %#v, want revision %d with a valid digest", loaded, saved.ModelRevision)
+	}
+}
+
 func TestPagePlacementProjectionIsScopedToExactPage(t *testing.T) {
 	store := newMemoryStore()
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
@@ -409,7 +480,7 @@ func TestPagePlacementProjectionIsScopedToExactPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := websiteapi.Snapshot{ID: snapshotA, PageID: pageA, Name: "Home", Sequence: 1, FeaturePins: map[string]string{"hero": "1.2.0"}, State: "ready",
-		Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Home","placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"},"dataBindings":[{"inputKey":"items","entityId":"66666666-6666-4666-8666-666666666666","fields":[{"inputPath":"title","fieldId":"77777777-7777-4777-8777-777777777777"}]}]}]}}`), Metadata: json.RawMessage(`{}`)}}
+		Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Home","placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"},"dataBindings":[{"inputKey":"items","entityId":"66666666-6666-4666-8666-666666666666","fields":[{"inputPath":"/title","fieldId":"77777777-7777-4777-8777-777777777777"}]}]}]}}`), Metadata: json.RawMessage(`{}`)}}
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -579,7 +650,6 @@ func TestCreatePageRootAndSnapshotChildUseSequenceAndLifecycle(t *testing.T) {
 	childRequest.PageID = root.ID
 	childRequest.ParentID = root.LatestSnapshotID
 	childRequest.ExpectedRevision = rootSnapshot.Revision
-	childRequest.ExpectedContentRevision = 99 // Content owns this precondition.
 	child, err := service.CreateSnapshot(ctx, childRequest)
 	if err != nil {
 		t.Fatal(err)
@@ -622,7 +692,6 @@ func TestCreateChildSnapshotAcceptsUntouchedContentRevisionZero(t *testing.T) {
 	request.PageID = page.ID
 	request.ParentID = root.ID
 	request.ExpectedRevision = root.Revision
-	request.ExpectedContentRevision = 0
 	child, err := service.CreateSnapshot(ctx, request)
 	if err != nil {
 		t.Fatalf("create child from untouched Content workspace: %v", err)
@@ -711,12 +780,12 @@ func TestCreateSnapshotRejectsStaleOrProvisioningParent(t *testing.T) {
 	}
 	initialRecordCount := len(store.records)
 	stale := createSnapshotRequest("Stale child", "idempotency-stale-child-001")
-	stale.ParentID, stale.ExpectedRevision, stale.ExpectedContentRevision = snapshotA, 1, 1
+	stale.ParentID, stale.ExpectedRevision = snapshotA, 1
 	if _, err := service.CreateSnapshot(ctx, stale); !errors.Is(err, websiteapi.ErrConflict) {
 		t.Fatalf("stale parent revision error = %v, want conflict", err)
 	}
 	notReady := createSnapshotRequest("Blocked child", "idempotency-blocked-child-01")
-	notReady.ParentID, notReady.ExpectedRevision, notReady.ExpectedContentRevision = provisioningID, 1, 1
+	notReady.ParentID, notReady.ExpectedRevision = provisioningID, 1
 	if _, err := service.CreateSnapshot(ctx, notReady); !errors.Is(err, websiteapi.ErrConflict) {
 		t.Fatalf("provisioning parent error = %v, want conflict", err)
 	}
@@ -725,7 +794,7 @@ func TestCreateSnapshotRejectsStaleOrProvisioningParent(t *testing.T) {
 	}
 }
 
-func TestCreateSnapshotRequiresZeroContentRevisionForRootsAndNonnegativeForChildren(t *testing.T) {
+func TestCreateSnapshotRequiresParentRevisionAndCannotCreateRoot(t *testing.T) {
 	store := newMemoryStore()
 	putSnapshot(t, store, snapshotA, 1)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
@@ -737,14 +806,10 @@ func TestCreateSnapshotRequiresZeroContentRevisionForRootsAndNonnegativeForChild
 	if _, err := service.CreateSnapshot(ctx, root); !errors.Is(err, websiteapi.ErrInvalid) {
 		t.Fatalf("direct root creation error = %v, want invalid", err)
 	}
-	root.ExpectedContentRevision = 1
-	if _, err := service.CreateSnapshot(ctx, root); !errors.Is(err, websiteapi.ErrInvalid) {
-		t.Fatalf("root with a content revision error = %v, want invalid", err)
-	}
 	child := createSnapshotRequest("Child", "idempotency-child-content-revision")
-	child.ParentID, child.ExpectedRevision, child.ExpectedContentRevision = snapshotA, 1, -1
+	child.ParentID, child.ExpectedRevision = snapshotA, 0
 	if _, err := service.CreateSnapshot(ctx, child); !errors.Is(err, websiteapi.ErrInvalid) {
-		t.Fatalf("child with a negative content revision error = %v, want invalid", err)
+		t.Fatalf("child without a positive parent revision error = %v, want invalid", err)
 	}
 	if len(store.records) != 2 {
 		t.Fatalf("invalid revisions wrote records beyond their page fixture: %d", len(store.records))
@@ -868,7 +933,7 @@ func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 	}
 
 	apply := websiteapi.ApplyPageTemplateRequest{PageID: page.ID, TemplateID: updated.ID, TemplateRevision: updated.Revision,
-		ExpectedSnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision, ExpectedContentRevision: 0, Confirmed: true,
+		ExpectedSnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision, Confirmed: true,
 		IdempotencyKey: "idempotency-template-apply-001"}
 	if _, err := service.ApplyPageTemplate(ctx, websiteapi.ApplyPageTemplateRequest{PageID: page.ID, TemplateID: updated.ID, TemplateRevision: updated.Revision,
 		ExpectedSnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision, Confirmed: false, IdempotencyKey: "idempotency-unconfirmed-template-01"}); !errors.Is(err, websiteapi.ErrInvalid) {
@@ -890,7 +955,7 @@ func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 		t.Fatalf("applied template config = %s", child.Payload.Config)
 	}
 	var childMetadata map[string]map[string]any
-	if json.Unmarshal(child.Payload.Metadata, &childMetadata) != nil || childMetadata["template_application"]["selection_policy"] != "reset" || childMetadata["template_application"]["template_revision"] != float64(2) {
+	if json.Unmarshal(child.Payload.Metadata, &childMetadata) != nil || childMetadata["template_application"]["selection_policy"] != "preserve_stable_ids" || childMetadata["template_application"]["template_revision"] != float64(2) {
 		t.Fatalf("template application provenance = %#v", childMetadata)
 	}
 	parentAfter, err := service.GetSnapshot(ctx, root.ID)

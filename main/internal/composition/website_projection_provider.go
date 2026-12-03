@@ -23,6 +23,10 @@ type websiteProjectionAPI interface {
 	GetFeatureVersion(context.Context, string, string) (websiteapi.FeatureVersion, error)
 }
 
+type websitePageLookupAPI interface {
+	GetPage(context.Context, string) (websiteapi.Page, error)
+}
+
 type websiteContentProjectionProvider struct {
 	website websiteProjectionAPI
 	ctx     context.Context
@@ -40,6 +44,31 @@ func (provider *websiteContentProjectionProvider) GetContentProjections(ctx cont
 	return provider.GetContentProjectionsForLocale(ctx, pageSnapshotID, provider.locale)
 }
 
+// GetContentProjectionsForPage resolves the current ready structural revision
+// inside the Website-owned projection worker. Admin callers request this
+// capability through the ContentProjection workflow bridge.
+func (provider *websiteContentProjectionProvider) GetContentProjectionsForPage(ctx context.Context, pageID, locale string) (contentapi.Projections, error) {
+	if provider == nil || provider.website == nil || provider.ctx == nil || ctx == nil || locale == "" || pageID == "" {
+		return contentapi.Projections{}, contentapi.ErrUnavailable
+	}
+	pageAPI, supported := provider.website.(websitePageLookupAPI)
+	if !supported {
+		return contentapi.Projections{}, contentapi.ErrUnavailable
+	}
+	parsed, err := uuid.Parse(pageID)
+	if err != nil || parsed.String() != pageID {
+		return contentapi.Projections{}, contentapi.ErrInvalid
+	}
+	page, err := pageAPI.GetPage(provider.ctx, pageID)
+	if err != nil {
+		return contentapi.Projections{}, fmt.Errorf("load Website page for Content selection: %w", err)
+	}
+	if page.ID != pageID || page.LifecycleState != "active" || page.LatestSnapshotState != "ready" || page.LatestSnapshotID == "" {
+		return contentapi.Projections{}, contentapi.ErrNotFound
+	}
+	return provider.getContentProjectionsForLocaleAllowState(ctx, page.LatestSnapshotID, locale, false)
+}
+
 func (provider *websiteContentProjectionProvider) GetContentProjectionsForLocale(ctx context.Context, pageSnapshotID, locale string) (contentapi.Projections, error) {
 	return provider.getContentProjectionsForLocaleAllowState(ctx, pageSnapshotID, locale, false)
 }
@@ -54,6 +83,23 @@ func (provider *websiteContentProjectionProvider) getContentProjectionsForLocale
 	if err := provider.ctx.Err(); err != nil {
 		return contentapi.Projections{}, err
 	}
+	model, err := provider.website.GetContentModel(provider.ctx)
+	if err != nil {
+		return contentapi.Projections{}, fmt.Errorf("load content model: %w", err)
+	}
+	contentModel := contentapi.ContentModelProjection{
+		Version: model.Version, ModelRevision: model.ModelRevision, Digest: model.Digest, DataModel: model.DataModel,
+	}
+	if !contentModel.VerifyDigest() {
+		return contentapi.Projections{}, fmt.Errorf("%w: invalid content model projection", contentapi.ErrUnavailable)
+	}
+	if pageSnapshotID == "" {
+		projections := contentapi.Projections{ContentModel: contentModel, Locale: locale}
+		if !projections.VerifyScope("") {
+			return contentapi.Projections{}, fmt.Errorf("%w: system model projection verification failed", contentapi.ErrUnavailable)
+		}
+		return projections, nil
+	}
 	parsed, err := uuid.Parse(pageSnapshotID)
 	if err != nil || parsed.String() != pageSnapshotID {
 		return contentapi.Projections{}, fmt.Errorf("%w: non-canonical page snapshot ID", contentapi.ErrInvalid)
@@ -67,16 +113,6 @@ func (provider *websiteContentProjectionProvider) getContentProjectionsForLocale
 	}
 	if err := ctx.Err(); err != nil {
 		return contentapi.Projections{}, err
-	}
-	model, err := provider.website.GetContentModel(provider.ctx)
-	if err != nil {
-		return contentapi.Projections{}, fmt.Errorf("load content model: %w", err)
-	}
-	contentModel := contentapi.ContentModelProjection{
-		Version: model.Version, ModelRevision: model.ModelRevision, Digest: model.Digest, DataModel: model.DataModel,
-	}
-	if !contentModel.VerifyDigest() {
-		return contentapi.Projections{}, fmt.Errorf("%w: invalid content model projection", contentapi.ErrUnavailable)
 	}
 	page, err := provider.website.GetPagePlacementProjection(provider.ctx, snapshot.PageID, pageSnapshotID)
 	if err != nil {

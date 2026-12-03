@@ -34,7 +34,7 @@ describe("Website contract acceptance", () => {
     expect(specification).toMatch(/^\s{2}version:/m);
     expect(specification).not.toMatch(/\/api\/v\d+\//);
     expect(specification).toContain("operationId: createSnapshot");
-    expect(specification).toContain("required: [page_id, parent_id, name, expected_revision, expected_content_revision, payload]");
+    expect(specification).toContain("required: [page_id, parent_id, name, expected_revision, payload]");
     expect(specification).toContain("additionalProperties: false");
     expect(specification).toContain("'409': { $ref: '#/components/responses/Error' }");
   });
@@ -48,7 +48,6 @@ describe("Website contract acceptance", () => {
       parent_id: "11111111-1111-4111-8111-111111111111",
       name: "Structural child",
       expected_revision: 1,
-      expected_content_revision: 0,
       payload: {
         config: {
           formatVersion: 3,
@@ -82,7 +81,6 @@ describe("Website contract acceptance", () => {
       template_revision: 3,
       expected_snapshot_id: "11111111-1111-4111-8111-111111111111",
       expected_snapshot_revision: 1,
-      expected_content_revision: 2,
       confirmed: true,
     }, "website-acceptance:template-0001");
 
@@ -94,23 +92,25 @@ describe("Website contract acceptance", () => {
       template_revision: 3,
       expected_snapshot_id: "11111111-1111-4111-8111-111111111111",
       expected_snapshot_revision: 1,
-      expected_content_revision: 2,
       confirmed: true,
     });
   });
 
   it("uses the idempotent build contract and rejects unknown snapshot lifecycle states", async () => {
     const buildMock = vi.fn(async () => new Response(JSON.stringify({
-      id: "build-1", snapshot_id: "snapshot-1", locale: "ru-RU", locale_catalog_revision: 4,
+      id: "build-1", snapshot_id: "snapshot-1", route_id: "route-1", route_revision: 2,
+      locale: "ru-RU", locale_catalog_revision: 4,
       input_digest: "a".repeat(64), state: "queued",
       created_at: "2026-11-22T10:00:00Z", updated_at: "2026-11-22T10:00:00Z",
     }), { status: 202, headers: { "Content-Type": "application/json" } }));
     stubAdminWrite(buildMock);
-    await api.website.buildSnapshot("snapshot-1", "ru-RU", "website-acceptance:build-0001");
+    await api.website.buildSnapshot("snapshot-1", 3, "route-1", "ru-RU", "website-acceptance:build-0001");
 
     const [input, init] = buildMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(input).toBe("/api/admin/builds");
-    expect(JSON.parse(String(init.body))).toEqual({ snapshot_id: "snapshot-1", locale: "ru-RU" });
+    expect(JSON.parse(String(init.body))).toEqual({
+      snapshot_id: "snapshot-1", expected_snapshot_revision: 3, route_id: "route-1", locale: "ru-RU",
+    });
     expect(new Headers(init.headers).get("Idempotency-Key")).toBe("website-acceptance:build-0001");
     expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("a".repeat(43));
 

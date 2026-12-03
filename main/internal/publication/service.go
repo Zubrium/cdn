@@ -315,9 +315,13 @@ func (s *Service) FinishBuild(ctx context.Context, payload workflow.PublicationB
 	}
 	if result.Format != workflow.PublicationBuildResultFormat || result.RunID != payload.RunID ||
 		result.RouteID != payload.RouteID || result.Locale != payload.Locale ||
-		result.SnapshotID != payload.PageSnapshotID || result.InputDigest == "" ||
+		result.SnapshotID != payload.PageSnapshotID || result.InputDigest == "" || result.RouteRevision < 1 ||
 		result.ArtifactManifestFileID == "" || !runKeyPattern.MatchString(result.ArtifactManifestFileID) {
 		return fmt.Errorf("%w: invalid build result", ErrInvalid)
+	}
+	canonicalPath, pathErr := workflow.NormalizePath(result.RoutePath)
+	if pathErr != nil || canonicalPath != result.RoutePath {
+		return fmt.Errorf("%w: invalid build route path", ErrInvalid)
 	}
 	key := targetDataKey(payload.RunID, payload.RouteID, payload.Locale)
 	current, target, err := s.loadTarget(ctx, key, payload.RunID)
@@ -346,6 +350,8 @@ func (s *Service) FinishBuild(ctx context.Context, payload workflow.PublicationB
 	target.State = stateBuilt
 	target.Revision++
 	target.InputDigest = result.InputDigest
+	target.RoutePath = result.RoutePath
+	target.RouteRevision = result.RouteRevision
 	target.BuildID = workflow.PublicationBuildIdempotencyKey(payload)
 	target.ArtifactManifestFileID = result.ArtifactManifestFileID
 	target.ErrorCode = ""
@@ -415,6 +421,23 @@ func (s *Service) ArtifactDigest(ctx context.Context, runID, routeID, locale str
 	return artifact.InputDigest, nil
 }
 
+// ArtifactRouteProjection returns the route identity pinned into the durable
+// build result. Older workflow records without this projection cannot activate.
+func (s *Service) ArtifactRouteProjection(ctx context.Context, runID, routeID, locale string) (string, int64, error) {
+	if !runKeyPattern.MatchString(runID) || !runKeyPattern.MatchString(routeID) || workflow.ValidateWorkflowLocale(locale) != nil {
+		return "", 0, ErrInvalid
+	}
+	_, target, err := s.loadTarget(ctx, targetDataKey(runID, routeID, locale), runID)
+	if err != nil {
+		return "", 0, err
+	}
+	canonicalPath, pathErr := workflow.NormalizePath(target.RoutePath)
+	if pathErr != nil || canonicalPath != target.RoutePath || target.RouteRevision < 1 || target.InputDigest == "" {
+		return "", 0, ErrStale
+	}
+	return target.RoutePath, target.RouteRevision, nil
+}
+
 // ReserveActivationRevision pins the Router CAS precondition before the
 // external operation. Retries must use the same precondition and key.
 func (s *Service) ReserveActivationRevision(ctx context.Context, payload workflow.PublicationActivatePayload, observed int64) (int64, error) {
@@ -462,7 +485,7 @@ func (s *Service) BeginActivation(ctx context.Context, payload workflow.Publicat
 	}
 	if target.Attempt != payload.Attempt || target.CASAttempt != payload.CASAttempt ||
 		(target.State != stateBuilt && target.State != stateRunning && target.State != stateSuccess && target.State != stateFailed) ||
-		target.ArtifactManifestFileID != artifact.ArtifactManifestFileID {
+		target.ArtifactManifestFileID != artifact.ArtifactManifestFileID || target.RoutePath == "" || target.RouteRevision < 1 {
 		return fmt.Errorf("%w: target is not built for this artifact", ErrStale)
 	}
 	target.State = stateRunning

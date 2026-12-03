@@ -8,8 +8,7 @@ import (
 )
 
 var (
-	ErrContext          = errors.New("invalid feature context")
-	ErrUnsupportedToken = errors.New("unsupported design token")
+	ErrContext = errors.New("invalid feature context")
 )
 
 // TrustedProjection is the host-provided, page-scoped input for a placement.
@@ -28,8 +27,8 @@ type TrustedProjection struct {
 	Collection  string
 	DetailLink  *DetailLink
 	SDK         []string
+	Media       map[string]map[string]string
 	Locale      string
-	TokenValues map[string]string
 }
 
 // DetailLink is a typed projection of a detail-route binding. The feature never
@@ -44,19 +43,19 @@ type DetailLink struct {
 // It intentionally has no free-form extension field: unknown data cannot leak
 // through it.
 type FeatureContext struct {
-	PlacementID  string            `json:"placementId"`
-	FeatureKey   string            `json:"featureKey"`
-	Version      string            `json:"version"`
-	Arguments    map[string]any    `json:"arguments"`
-	Content      map[string]any    `json:"content"`
-	Route        Route             `json:"route"`
-	SystemAssets SystemAssets      `json:"systemAssets"`
-	Collection   string            `json:"collectionEndpoint,omitempty"`
-	DetailLink   *DetailLink       `json:"detailLink,omitempty"`
-	SDK          []string          `json:"sdk"`
-	Signal       Cancellation      `json:"signal"`
-	Locale       string            `json:"locale"`
-	TokenValues  map[string]string `json:"tokens"`
+	PlacementID  string                       `json:"placementId"`
+	FeatureKey   string                       `json:"featureKey"`
+	Version      string                       `json:"version"`
+	Arguments    map[string]any               `json:"arguments"`
+	Content      map[string]any               `json:"content"`
+	Route        Route                        `json:"route"`
+	SystemAssets SystemAssets                 `json:"systemAssets"`
+	Collection   string                       `json:"collectionEndpoint,omitempty"`
+	DetailLink   *DetailLink                  `json:"detailLink,omitempty"`
+	SDK          []string                     `json:"sdk"`
+	Media        map[string]map[string]string `json:"media,omitempty"`
+	Signal       Cancellation                 `json:"signal"`
+	Locale       string                       `json:"locale"`
 }
 
 // Route is the request projection supplied by Router, never by the feature.
@@ -98,11 +97,6 @@ func BuildContext(projection TrustedProjection, signalID string) (FeatureContext
 			return FeatureContext{}, fmt.Errorf("%w: route parameter %q", ErrSecret, key)
 		}
 	}
-	for _, token := range projection.TokenValues {
-		if !safeTokenValue(token) {
-			return FeatureContext{}, fmt.Errorf("%w: token value", ErrUnsupportedToken)
-		}
-	}
 	context := FeatureContext{
 		PlacementID:  projection.PlacementID,
 		FeatureKey:   projection.FeatureKey,
@@ -114,11 +108,26 @@ func BuildContext(projection TrustedProjection, signalID string) (FeatureContext
 		Collection:   projection.Collection,
 		DetailLink:   projection.DetailLink,
 		SDK:          append([]string(nil), projection.SDK...),
+		Media:        cloneMediaVariants(projection.Media),
 		Signal:       Cancellation{ID: signalID},
 		Locale:       projection.Locale,
-		TokenValues:  cloneStringMap(projection.TokenValues),
 	}
 	return context, nil
+}
+
+func cloneMediaVariants(source map[string]map[string]string) map[string]map[string]string {
+	if source == nil {
+		return nil
+	}
+	result := make(map[string]map[string]string, len(source))
+	for primary, variants := range source {
+		copy := make(map[string]string, len(variants))
+		for name, url := range variants {
+			copy[name] = url
+		}
+		result[primary] = copy
+	}
+	return result
 }
 
 // MarshalContext serializes the public context with deterministic key order.
@@ -129,21 +138,6 @@ func MarshalContext(context FeatureContext) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v", ErrContext, err)
 	}
 	return data, nil
-}
-
-// safeTokenValue rejects CSS injection and executable payloads. Feature-owned
-// token values are graphical settings, never raw stylesheet expressions.
-func safeTokenValue(value string) bool {
-	if value == "" || strings.TrimSpace(value) != value {
-		return false
-	}
-	lowered := strings.ToLower(value)
-	for _, forbidden := range []string{"url(", "javascript:", "expression(", "@import", "<", ">", `"`, "'", ";", "{", "}", "\\", "\n", "\r"} {
-		if strings.Contains(lowered, forbidden) {
-			return false
-		}
-	}
-	return true
 }
 
 func cloneMap(source map[string]any) map[string]any {

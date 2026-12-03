@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en" data-document-identity="{{.Identity}}" data-rendered-at="{{.RenderedAt}}">
+<html lang="{{.Locale}}" data-document-identity="{{.Identity}}"{{if .RenderedAt}} data-rendered-at="{{.RenderedAt}}"{{end}}>
 <head>
 <meta charset="utf-8">
+{{- if .ContentPolicy}}
+<meta http-equiv="Content-Security-Policy" content="{{.ContentPolicy}}">
+{{- end}}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
 {{- if .Description}}
 <meta name="description" content="{{.Description}}">
-{{- end}}
-{{- if .CanonicalURL}}
-<link rel="canonical" href="{{.CanonicalURL}}">
 {{- end}}
 {{- if .Robots}}
 <meta name="robots" content="{{.Robots}}">

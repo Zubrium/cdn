@@ -169,8 +169,8 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 		}
 		child, err := service.CreateSnapshot(websiteCtx, websiteapi.CreateSnapshotRequest{
 			PageID: page.ID, ParentID: root.ID, Name: "WEB-022 child",
-			ExpectedRevision: root.Revision, ExpectedContentRevision: 0,
-			IdempotencyKey: scenarioID + "-snapshot",
+			ExpectedRevision: root.Revision,
+			IdempotencyKey:   scenarioID + "-snapshot",
 			Payload: websiteapi.SnapshotPayload{
 				Config: childConfig, Metadata: json.RawMessage(`{"formatVersion":1,"siteName":"WEB-022"}`),
 			},
@@ -182,14 +182,14 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 		owned.add(contracts.RecordKey{Namespace: "website/snapshots", ScopeType: "global", ScopeID: "global",
 			RecordKey: "idempotency/" + page.ID + "/" + web019SHA(scenarioID+"-snapshot")})
 
-		// Content history, Forms resources and raw Core files predate the
-		// retirement. None of them may be touched by route withdrawal.
-		contentKey := contracts.RecordKey{Namespace: "content/workspaces", ScopeType: "page_snapshot", ScopeID: child.ID, RecordKey: "workspace"}
+		// The locale-global Content workspace, Forms resources and raw Core files
+		// predate the retirement. Route withdrawal must not touch any of them.
+		contentKey := contracts.RecordKey{Namespace: "content/workspaces", ScopeType: "global", ScopeID: "global", RecordKey: "workspace/en-US"}
 		contentOwned.add(contentKey)
-		contentPayload := web020JSON(map[string]any{"record_type": "content_workspace", "page_id": page.ID, "snapshot_id": child.ID, "revision": 3})
+		contentPayload := web020JSON(map[string]any{"snapshot_id": "global", "locale": "en-US", "revision": 3, "published_revision": 2, "records": []any{}})
 		if _, err := contentData.Put(ctx, contentKey, contracts.RecordValue{
 			Payload: contentPayload, PayloadVersion: 1,
-			IndexData: web020JSON(map[string]any{"record_type": "content_workspace", "content_revision": 3}),
+			IndexData: web020JSON(map[string]any{"record_type": "workspace", "locale": "en-US", "content_revision": 2}),
 		}, 0); err != nil {
 			t.Fatalf("seed Content history: %v", err)
 		}
@@ -269,15 +269,16 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 				t.Fatalf("build route target %s: %v", name, err)
 			}
 			key := scenarioID + "-route-" + name
+			path := fmt.Sprintf("/target-%d", index)
 			route, err := routerAdapter.CreateRoute(routerCtx, routerapi.CreateRouteRequest{
-				Host: fmt.Sprintf("web022-%d.example", index), Path: "/",
+				Path:  path,
 				Match: routermodel.MatchExact, Target: target, IdempotencyKey: key,
 			})
 			if err != nil || route.ID == "" {
 				t.Fatalf("create route %s: %+v, %v", name, route, err)
 			}
 			routeIDs = append(routeIDs, route.ID)
-			routerOwned.add(web021RouteKey(fmt.Sprintf("web022-%d.example", index), "/"))
+			routerOwned.add(web021RouteKey(path))
 			routerOwned.add(web021IdempotencyKey(key))
 		}
 		// The injected fault is on one trusted Router CAS withdrawal only.

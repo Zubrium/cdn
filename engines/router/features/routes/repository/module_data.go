@@ -23,6 +23,7 @@ const (
 	routeNamespace = "router/routes"
 	dataVersion    = 1
 	routeScope     = "global"
+	routeSetKey    = "state:route-set"
 )
 
 var (
@@ -30,6 +31,7 @@ var (
 	ErrConflict    = errors.New("Router route revision or key conflict")
 	ErrUnavailable = errors.New("Router route storage unavailable")
 	ErrInvalid     = errors.New("invalid Router route storage data")
+	ErrLimit       = errors.New("Router route operation exceeds the configured atomic batch limit")
 )
 
 type ModuleDataStore interface {
@@ -39,11 +41,13 @@ type ModuleDataStore interface {
 	Batch(context.Context, []recorddata.RecordMutation) error
 	List(context.Context, string, string, string, string, []recorddata.RecordSelector, int) ([]recorddata.RecordKey, []recorddata.Record, string, error)
 	MaxPageSize() int
+	MaxBatchSize() int
 }
 
 type LocaleTargetUpdate struct {
 	Locale                 string
 	ArtifactManifestFileID string
+	ExpectedRouteRevision  int64
 	ExpectedRevision       int64
 	IdempotencyKey         string
 }
@@ -51,11 +55,29 @@ type LocaleTargetUpdate struct {
 type Repository interface {
 	Create(context.Context, model.Route, string, string) (model.Route, error)
 	GetByID(context.Context, string) (model.Route, error)
-	List(context.Context, string, string, int) ([]model.Route, string, error)
-	FindMatch(context.Context, string, string) (model.Route, error)
+	List(context.Context, string, int) ([]model.Route, string, error)
+	FindMatch(context.Context, string) (model.Route, error)
 	ReplaceTarget(context.Context, string, model.Target, int64, time.Time) (model.Route, error)
 	ReplaceLocaleTarget(context.Context, string, LocaleTargetUpdate, time.Time) (model.Route, error)
 	Delete(context.Context, string, int64) error
+	PreviewRouteCleanup(context.Context) (RouteCleanupPreview, error)
+	ClearRouteData(context.Context, string) (RouteCleanupResult, error)
+}
+
+type RouteCleanupPreview struct {
+	Token                   string
+	RouteCount              int
+	IdempotencyReceiptCount int
+	MaxAtomicRecords        int
+}
+
+type RouteCleanupResult struct {
+	RouteCount                   int
+	IdempotencyReceiptCount      int
+	RemainingRouteCount          int
+	RemainingIdempotencyReceipts int
+	NextToken                    string
+	Complete                     bool
 }
 
 type ModuleDataRepository struct {
@@ -81,6 +103,30 @@ type idempotencyPayload struct {
 	RouteID     string `json:"route_id"`
 }
 
+type routeSetPayload struct {
+	Kind       string `json:"kind"`
+	Generation uint64 `json:"generation"`
+}
+
+type routeSetState struct {
+	Generation uint64
+	Revision   int64
+}
+
+type routeCleanupEntry struct {
+	Key      recorddata.RecordKey `json:"key"`
+	Revision int64                `json:"revision"`
+	Kind     string               `json:"kind"`
+}
+
+type routeCleanupSnapshot struct {
+	State    routeSetState
+	Entries  []routeCleanupEntry
+	Routes   int
+	Receipts int
+	Token    string
+}
+
 func (repository *ModuleDataRepository) Create(ctx context.Context, route model.Route, idempotencyKey, fingerprint string) (model.Route, error) {
 	if repository == nil || repository.data == nil || ctx == nil || route.ID == "" || idempotencyKey == "" || fingerprint == "" {
 		return model.Route{}, ErrInvalid
@@ -88,17 +134,8 @@ func (repository *ModuleDataRepository) Create(ctx context.Context, route model.
 	if route.Revision != 1 || route.ValidateForStorage() != nil {
 		return model.Route{}, ErrInvalid
 	}
-	routeKey := routeRecordKey(route.Host, route.Path)
+	routeKey := routeRecordKey(route.Path)
 	idemKey := idempotencyRecordKey(idempotencyKey)
-	if prior, err := repository.readIdempotency(ctx, idemKey); err == nil {
-		if prior.Fingerprint != fingerprint {
-			return model.Route{}, ErrConflict
-		}
-		return repository.GetByID(ctx, prior.RouteID)
-	} else if !errors.Is(err, ErrNotFound) {
-		return model.Route{}, err
-	}
-
 	idemEncoded, err := json.Marshal(idempotencyPayload{Kind: "idempotency", Fingerprint: fingerprint, RouteKey: routeKey, RouteID: route.ID})
 	if err != nil {
 		return model.Route{}, ErrInvalid
@@ -108,25 +145,314 @@ func (repository *ModuleDataRepository) Create(ctx context.Context, route model.
 		return model.Route{}, err
 	}
 	idemIndex, _ := json.Marshal(map[string]any{"record_type": "idempotency"})
-	mutations := []recorddata.RecordMutation{
-		{Key: dataKey(routeKey), ExpectedRevision: 0, Value: routeValue},
-		{Key: dataKey(idemKey), ExpectedRevision: 0, Value: &recorddata.RecordValue{Payload: idemEncoded, PayloadVersion: dataVersion, IndexData: idemIndex}},
+	if repository.data.MaxBatchSize() < 3 {
+		return model.Route{}, ErrLimit
 	}
-	if err := repository.data.Batch(ctx, mutations); err != nil {
-		if !errors.Is(err, recorddata.ErrRecordConflict) {
-			return model.Route{}, mapDataError(err)
-		}
+	for attempt := 0; attempt < 16; attempt++ {
 		if prior, readErr := repository.readIdempotency(ctx, idemKey); readErr == nil {
-			if prior.Fingerprint != fingerprint {
+			if prior.Fingerprint != fingerprint || prior.RouteKey != routeKey {
 				return model.Route{}, ErrConflict
 			}
 			return repository.GetByID(ctx, prior.RouteID)
 		} else if !errors.Is(readErr, ErrNotFound) {
 			return model.Route{}, readErr
 		}
-		return model.Route{}, ErrConflict
+		state, readErr := repository.readRouteSet(ctx)
+		if readErr != nil {
+			return model.Route{}, readErr
+		}
+		setValue, err := encodeRouteSet(state.Generation)
+		if err != nil {
+			return model.Route{}, err
+		}
+		mutations := []recorddata.RecordMutation{
+			{Key: dataKey(routeKey), ExpectedRevision: 0, Value: routeValue},
+			{Key: dataKey(idemKey), ExpectedRevision: 0, Value: &recorddata.RecordValue{Payload: idemEncoded, PayloadVersion: dataVersion, IndexData: idemIndex}},
+			{Key: dataKey(routeSetKey), ExpectedRevision: state.Revision, Value: setValue},
+		}
+		if err := repository.data.Batch(ctx, mutations); err == nil {
+			return route, nil
+		} else if !errors.Is(err, recorddata.ErrRecordConflict) {
+			return model.Route{}, mapDataError(err)
+		}
+		if prior, readErr := repository.readIdempotency(ctx, idemKey); readErr == nil {
+			if prior.Fingerprint != fingerprint || prior.RouteKey != routeKey {
+				return model.Route{}, ErrConflict
+			}
+			return repository.GetByID(ctx, prior.RouteID)
+		} else if !errors.Is(readErr, ErrNotFound) {
+			return model.Route{}, readErr
+		}
+		if _, readErr := repository.data.Get(ctx, dataKey(routeKey)); readErr == nil {
+			return model.Route{}, ErrConflict
+		} else if !errors.Is(readErr, recorddata.ErrRecordNotFound) {
+			return model.Route{}, mapDataError(readErr)
+		}
+		if err := ctx.Err(); err != nil {
+			return model.Route{}, err
+		}
 	}
-	return route, nil
+	return model.Route{}, ErrConflict
+}
+
+func (repository *ModuleDataRepository) PreviewRouteCleanup(ctx context.Context) (RouteCleanupPreview, error) {
+	if repository == nil || repository.data == nil || ctx == nil || repository.data.MaxPageSize() < 1 || repository.data.MaxBatchSize() < 1 {
+		return RouteCleanupPreview{}, ErrInvalid
+	}
+	snapshot, err := repository.routeCleanupSnapshot(ctx)
+	if err != nil {
+		return RouteCleanupPreview{}, err
+	}
+	return RouteCleanupPreview{
+		Token: snapshot.Token, RouteCount: snapshot.Routes,
+		IdempotencyReceiptCount: snapshot.Receipts, MaxAtomicRecords: repository.data.MaxBatchSize() - 1,
+	}, nil
+}
+
+// ClearRouteData removes the complete observed route set and its idempotency
+// receipts in one Core batch. The revisioned route-set record fences route
+// creation between inventory and commit. Startup never invokes this operation.
+func (repository *ModuleDataRepository) ClearRouteData(ctx context.Context, expectedToken string) (RouteCleanupResult, error) {
+	if repository == nil || repository.data == nil || ctx == nil || !validCleanupToken(expectedToken) {
+		return RouteCleanupResult{}, ErrInvalid
+	}
+	snapshot, err := repository.routeCleanupSnapshot(ctx)
+	if err != nil {
+		return RouteCleanupResult{}, err
+	}
+	if snapshot.Token != expectedToken {
+		if len(snapshot.Entries) == 0 {
+			return RouteCleanupResult{Complete: true, NextToken: snapshot.Token}, nil
+		}
+		return RouteCleanupResult{}, ErrConflict
+	}
+	maxDeletes := repository.data.MaxBatchSize() - 1
+	if maxDeletes < 1 && len(snapshot.Entries) > 0 {
+		return RouteCleanupResult{}, ErrLimit
+	}
+	if snapshot.State.Revision == math.MaxInt64 {
+		return RouteCleanupResult{}, ErrLimit
+	}
+	setValue, err := encodeRouteSet(snapshot.State.Generation)
+	if err != nil {
+		return RouteCleanupResult{}, err
+	}
+	deleteCount := min(maxDeletes, len(snapshot.Entries))
+	selected := snapshot.Entries[:deleteCount]
+	remaining := snapshot.Entries[deleteCount:]
+	mutations := make([]recorddata.RecordMutation, 0, deleteCount+1)
+	removedRoutes, removedReceipts := 0, 0
+	for _, entry := range selected {
+		mutations = append(mutations, recorddata.RecordMutation{Key: entry.Key, ExpectedRevision: entry.Revision})
+		if entry.Kind == "route" {
+			removedRoutes++
+		} else {
+			removedReceipts++
+		}
+	}
+	mutations = append(mutations, recorddata.RecordMutation{
+		Key: dataKey(routeSetKey), ExpectedRevision: snapshot.State.Revision, Value: setValue,
+	})
+	if err := repository.data.Batch(ctx, mutations); err != nil {
+		return RouteCleanupResult{}, mapDataError(err)
+	}
+	nextState := routeSetState{Generation: snapshot.State.Generation + 1, Revision: snapshot.State.Revision + 1}
+	remainingRoutes, remainingReceipts := 0, 0
+	for _, entry := range remaining {
+		if entry.Kind == "route" {
+			remainingRoutes++
+		} else {
+			remainingReceipts++
+		}
+	}
+	nextToken, err := routeCleanupToken(nextState, remaining)
+	if err != nil {
+		return RouteCleanupResult{}, err
+	}
+	return RouteCleanupResult{
+		RouteCount: removedRoutes, IdempotencyReceiptCount: removedReceipts,
+		RemainingRouteCount: remainingRoutes, RemainingIdempotencyReceipts: remainingReceipts,
+		NextToken: nextToken, Complete: len(remaining) == 0,
+	}, nil
+}
+
+func (repository *ModuleDataRepository) routeCleanupSnapshot(ctx context.Context) (routeCleanupSnapshot, error) {
+	before, err := repository.readRouteSet(ctx)
+	if err != nil {
+		return routeCleanupSnapshot{}, err
+	}
+	routes, err := repository.listCleanupRecords(ctx, "route")
+	if err != nil {
+		return routeCleanupSnapshot{}, err
+	}
+	receipts, err := repository.listCleanupRecords(ctx, "idempotency")
+	if err != nil {
+		return routeCleanupSnapshot{}, err
+	}
+	after, err := repository.readRouteSet(ctx)
+	if err != nil {
+		return routeCleanupSnapshot{}, err
+	}
+	if before != after {
+		return routeCleanupSnapshot{}, ErrConflict
+	}
+	entries := append(routes, receipts...)
+	sort.Slice(entries, func(i, j int) bool {
+		left, right := entries[i].Key, entries[j].Key
+		if left.Namespace != right.Namespace {
+			return left.Namespace < right.Namespace
+		}
+		if left.ScopeType != right.ScopeType {
+			return left.ScopeType < right.ScopeType
+		}
+		if left.ScopeID != right.ScopeID {
+			return left.ScopeID < right.ScopeID
+		}
+		return left.RecordKey < right.RecordKey
+	})
+	token, err := routeCleanupToken(before, entries)
+	if err != nil {
+		return routeCleanupSnapshot{}, err
+	}
+	return routeCleanupSnapshot{
+		State: before, Entries: entries, Routes: len(routes), Receipts: len(receipts), Token: token,
+	}, nil
+}
+
+func routeCleanupToken(state routeSetState, entries []routeCleanupEntry) (string, error) {
+	encoded, err := json.Marshal(struct {
+		State   routeSetState       `json:"state"`
+		Entries []routeCleanupEntry `json:"entries"`
+	}{State: state, Entries: entries})
+	if err != nil {
+		return "", ErrInvalid
+	}
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func (repository *ModuleDataRepository) listCleanupRecords(ctx context.Context, recordType string) ([]routeCleanupEntry, error) {
+	if recordType != "route" && recordType != "idempotency" {
+		return nil, ErrInvalid
+	}
+	limit := repository.data.MaxPageSize()
+	if limit < 1 {
+		return nil, ErrUnavailable
+	}
+	selector := []recorddata.RecordSelector{{Field: "record_type", Operator: recorddata.RecordSelectorEqual, Values: []any{recordType}}}
+	cursor := ""
+	entries := make([]routeCleanupEntry, 0)
+	for {
+		keys, records, next, err := repository.data.List(ctx, routeNamespace, routeScope, routeScope, cursor, selector, limit)
+		if err != nil {
+			return nil, mapDataError(err)
+		}
+		if len(keys) != len(records) || (next != "" && (next == cursor || len(keys) == 0)) {
+			return nil, ErrInvalid
+		}
+		for index, record := range records {
+			if record.Revision < 1 || keys[index].Namespace != routeNamespace || keys[index].ScopeType != routeScope || keys[index].ScopeID != routeScope {
+				return nil, ErrInvalid
+			}
+			if recordType == "route" {
+				if err := validateCleanupRouteRecord(keys[index], record); err != nil {
+					return nil, err
+				}
+			} else if err := validateCleanupReceiptRecord(keys[index], record); err != nil {
+				return nil, err
+			}
+			entries = append(entries, routeCleanupEntry{Key: keys[index], Revision: record.Revision, Kind: recordType})
+		}
+		if next == "" {
+			return entries, nil
+		}
+		cursor = next
+	}
+}
+
+func validateCleanupRouteRecord(key recorddata.RecordKey, record recorddata.Record) error {
+	route, decodeErr := decodeRoute(record)
+	if decodeErr != nil && !errors.Is(decodeErr, errLegacyFileRoute) && !errors.Is(decodeErr, errLegacyHostRoute) {
+		return ErrInvalid
+	}
+	var index struct {
+		RecordType string `json:"record_type"`
+		RouteID    string `json:"route_id"`
+		Host       string `json:"host"`
+		Path       string `json:"path"`
+		State      string `json:"state"`
+	}
+	if json.Unmarshal(record.IndexData, &index) != nil || index.RecordType != "route" || index.RouteID != route.ID ||
+		index.Path != route.Path || index.State != route.State || route.ID == "" {
+		return ErrInvalid
+	}
+	expected := routeRecordKey(route.Path)
+	if index.Host != "" {
+		expected = legacyHostRouteRecordKey(index.Host, route.Path)
+	}
+	if key != dataKey(expected) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func validateCleanupReceiptRecord(key recorddata.RecordKey, record recorddata.Record) error {
+	if !strings.HasPrefix(key.RecordKey, "idem:") || len(key.RecordKey) != len("idem:")+sha256.Size*2 {
+		return ErrInvalid
+	}
+	var index struct {
+		RecordType string `json:"record_type"`
+	}
+	var payload idempotencyPayload
+	if json.Unmarshal(record.IndexData, &index) != nil || index.RecordType != "idempotency" || record.PayloadVersion != dataVersion ||
+		json.Unmarshal(record.Payload, &payload) != nil || payload.Kind != "idempotency" || payload.Fingerprint == "" ||
+		payload.RouteKey == "" || payload.RouteID == "" {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func (repository *ModuleDataRepository) readRouteSet(ctx context.Context) (routeSetState, error) {
+	record, err := repository.data.Get(ctx, dataKey(routeSetKey))
+	if errors.Is(err, recorddata.ErrRecordNotFound) {
+		return routeSetState{}, nil
+	}
+	if err != nil {
+		return routeSetState{}, mapDataError(err)
+	}
+	var index struct {
+		RecordType string `json:"record_type"`
+	}
+	var payload routeSetPayload
+	if record.Revision < 1 || record.PayloadVersion != dataVersion || json.Unmarshal(record.IndexData, &index) != nil ||
+		index.RecordType != "route-set" || json.Unmarshal(record.Payload, &payload) != nil ||
+		payload.Kind != "route-set" || payload.Generation < 1 {
+		return routeSetState{}, ErrInvalid
+	}
+	return routeSetState{Generation: payload.Generation, Revision: record.Revision}, nil
+}
+
+func encodeRouteSet(generation uint64) (*recorddata.RecordValue, error) {
+	if generation == math.MaxUint64 {
+		return nil, ErrLimit
+	}
+	payload, err := json.Marshal(routeSetPayload{Kind: "route-set", Generation: generation + 1})
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	index, err := json.Marshal(map[string]any{"record_type": "route-set"})
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	return &recorddata.RecordValue{Payload: payload, PayloadVersion: dataVersion, IndexData: index}, nil
+}
+
+func validCleanupToken(value string) bool {
+	if len(value) != sha256.Size*2 {
+		return false
+	}
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size && hex.EncodeToString(decoded) == value
 }
 
 func (repository *ModuleDataRepository) GetByID(ctx context.Context, id string) (model.Route, error) {
@@ -134,20 +460,17 @@ func (repository *ModuleDataRepository) GetByID(ctx context.Context, id string) 
 		return model.Route{}, ErrInvalid
 	}
 	_, _, route, err := repository.findRecord(ctx, id)
-	if errors.Is(err, errLegacyFileRoute) {
+	if errors.Is(err, errLegacyFileRoute) || errors.Is(err, errLegacyHostRoute) {
 		return model.Route{}, ErrNotFound
 	}
 	return route, err
 }
 
-func (repository *ModuleDataRepository) List(ctx context.Context, host, cursor string, limit int) ([]model.Route, string, error) {
+func (repository *ModuleDataRepository) List(ctx context.Context, cursor string, limit int) ([]model.Route, string, error) {
 	if repository == nil || repository.data == nil || ctx == nil || limit < 1 || len(cursor) > 256 {
 		return nil, "", ErrInvalid
 	}
 	selectors := []recorddata.RecordSelector{{Field: "record_type", Operator: recorddata.RecordSelectorEqual, Values: []any{"route"}}}
-	if host != "" {
-		selectors = append(selectors, recorddata.RecordSelector{Field: "host", Operator: recorddata.RecordSelectorEqual, Values: []any{host}})
-	}
 	keys, records, next, err := repository.data.List(ctx, routeNamespace, routeScope, routeScope, cursor, selectors, limit)
 	if err != nil {
 		return nil, "", mapDataError(err)
@@ -161,7 +484,7 @@ func (repository *ModuleDataRepository) List(ctx context.Context, host, cursor s
 		if errors.Is(err, errLegacyFileRoute) {
 			continue
 		}
-		if err != nil || (host != "" && route.Host != host) {
+		if err != nil {
 			return nil, "", ErrInvalid
 		}
 		items = append(items, route)
@@ -169,8 +492,8 @@ func (repository *ModuleDataRepository) List(ctx context.Context, host, cursor s
 	return items, next, nil
 }
 
-func (repository *ModuleDataRepository) FindMatch(ctx context.Context, host, path string) (model.Route, error) {
-	if repository == nil || repository.data == nil || ctx == nil || host == "" || path == "" {
+func (repository *ModuleDataRepository) FindMatch(ctx context.Context, path string) (model.Route, error) {
+	if repository == nil || repository.data == nil || ctx == nil || path == "" {
 		return model.Route{}, ErrInvalid
 	}
 	prefixes, err := model.PathPrefixes(path)
@@ -187,7 +510,6 @@ func (repository *ModuleDataRepository) FindMatch(ctx context.Context, host, pat
 	}
 	selectors := []recorddata.RecordSelector{
 		{Field: "record_type", Operator: recorddata.RecordSelectorEqual, Values: []any{"route"}},
-		{Field: "host", Operator: recorddata.RecordSelectorEqual, Values: []any{host}},
 		{Field: "path", Operator: recorddata.RecordSelectorIn, Values: pathValues},
 	}
 	cursor := ""
@@ -202,10 +524,7 @@ func (repository *ModuleDataRepository) FindMatch(ctx context.Context, host, pat
 		}
 		for _, record := range records {
 			route, err := decodeRoute(record)
-			if errors.Is(err, errLegacyFileRoute) {
-				if route.Host == host && route.Path == path {
-					return model.Route{}, ErrNotFound
-				}
+			if errors.Is(err, errLegacyFileRoute) || errors.Is(err, errLegacyHostRoute) {
 				continue
 			}
 			if err != nil {
@@ -214,7 +533,7 @@ func (repository *ModuleDataRepository) FindMatch(ctx context.Context, host, pat
 			// The path selector is a prefix filter: sibling routes with an exact
 			// path that is a prefix of the request are valid records and must be
 			// skipped instead of failing the whole lookup.
-			if route.Host != host || !model.PathMatches(route.Path, path, route.Match) {
+			if !model.PathMatches(route.Path, path, route.Match) {
 				continue
 			}
 			if best.ID == "" || route.Match == model.MatchExact ||
@@ -287,7 +606,7 @@ func (repository *ModuleDataRepository) ReplaceLocaleTarget(ctx context.Context,
 
 func (repository *ModuleDataRepository) replaceLocaleTargetOnce(ctx context.Context, id string, update LocaleTargetUpdate, now time.Time) (model.Route, error) {
 	if repository == nil || repository.data == nil || ctx == nil || id == "" ||
-		update.Locale == "" || update.ArtifactManifestFileID == "" || update.ExpectedRevision < 1 ||
+		update.Locale == "" || update.ArtifactManifestFileID == "" || update.ExpectedRouteRevision < 1 || update.ExpectedRevision < 1 ||
 		update.ExpectedRevision == math.MaxInt64 || update.IdempotencyKey == "" || now.IsZero() {
 		return model.Route{}, ErrInvalid
 	}
@@ -310,6 +629,9 @@ func (repository *ModuleDataRepository) replaceLocaleTargetOnce(ctx context.Cont
 		return current, nil
 	} else if !errors.Is(err, ErrNotFound) {
 		return model.Route{}, err
+	}
+	if current.Revision != update.ExpectedRouteRevision {
+		return model.Route{}, ErrConflict
 	}
 	index := -1
 	for position, localeTarget := range current.Target.LocaleTargets {
@@ -387,6 +709,12 @@ func (repository *ModuleDataRepository) Delete(ctx context.Context, id string, e
 		return ErrInvalid
 	}
 	key, observed, current, err := repository.findRecord(ctx, id)
+	if errors.Is(err, errLegacyHostRoute) {
+		// Legacy host-scoped routes are intentionally unavailable to ordinary
+		// route CRUD. They can only be removed through the previewed, explicit
+		// route-set cleanup operation.
+		return ErrConflict
+	}
 	if err != nil && !errors.Is(err, errLegacyFileRoute) {
 		return err
 	}
@@ -411,9 +739,22 @@ func (repository *ModuleDataRepository) findRecord(ctx context.Context, id strin
 		return recorddata.RecordKey{}, recorddata.Record{}, model.Route{}, ErrInvalid
 	}
 	route, err := decodeRoute(records[0])
-	if (err != nil && !errors.Is(err, errLegacyFileRoute)) || route.ID != id ||
-		keys[0] != dataKey(routeRecordKey(route.Host, route.Path)) {
+	var index struct {
+		Host string `json:"host"`
+	}
+	if json.Unmarshal(records[0].IndexData, &index) != nil {
 		return recorddata.RecordKey{}, recorddata.Record{}, model.Route{}, ErrInvalid
+	}
+	expectedKey := routeRecordKey(route.Path)
+	if index.Host != "" {
+		expectedKey = legacyHostRouteRecordKey(index.Host, route.Path)
+	}
+	if (err != nil && !errors.Is(err, errLegacyFileRoute) && !errors.Is(err, errLegacyHostRoute)) || route.ID != id ||
+		keys[0] != dataKey(expectedKey) {
+		return recorddata.RecordKey{}, recorddata.Record{}, model.Route{}, ErrInvalid
+	}
+	if index.Host != "" {
+		return keys[0], records[0], route, errLegacyHostRoute
 	}
 	return keys[0], records[0], route, err
 }
@@ -439,7 +780,7 @@ func encodeRoute(route model.Route) (*recorddata.RecordValue, error) {
 		return nil, ErrInvalid
 	}
 	index, err := json.Marshal(map[string]any{
-		"record_type": "route", "route_id": route.ID, "host": route.Host, "path": route.Path,
+		"record_type": "route", "route_id": route.ID, "path": route.Path,
 		"state": route.State, "locale_revisions": encodeLocaleRevisions(route.Target.LocaleTargets),
 	})
 	if err != nil {
@@ -449,6 +790,7 @@ func encodeRoute(route model.Route) (*recorddata.RecordValue, error) {
 }
 
 var errLegacyFileRoute = errors.New("Router core-file route lacks disposition")
+var errLegacyHostRoute = errors.New("Router route has legacy host scope")
 
 func decodeRoute(record recorddata.Record) (model.Route, error) {
 	var payload routePayload
@@ -464,6 +806,12 @@ func decodeRoute(record recorddata.Record) (model.Route, error) {
 	if json.Unmarshal(record.IndexData, &index) != nil {
 		return model.Route{}, ErrInvalid
 	}
+	var indexedRoute struct {
+		Host string `json:"host"`
+	}
+	if json.Unmarshal(record.IndexData, &indexedRoute) != nil {
+		return model.Route{}, ErrInvalid
+	}
 	revisions, err := decodeLocaleRevisions(index.LocaleRevisions)
 	if err != nil || len(revisions) != len(payload.Route.Target.LocaleTargets) {
 		return model.Route{}, ErrInvalid
@@ -475,6 +823,9 @@ func decodeRoute(record recorddata.Record) (model.Route, error) {
 			return model.Route{}, ErrInvalid
 		}
 		item.Revision = revision
+	}
+	if indexedRoute.Host != "" {
+		return payload.Route, errLegacyHostRoute
 	}
 	if payload.Route.ValidateForStorage() != nil {
 		if legacyFileRoute(payload.Route, record.Payload) {
@@ -545,7 +896,12 @@ func dataKey(key string) recorddata.RecordKey {
 	return recorddata.RecordKey{Namespace: routeNamespace, ScopeType: routeScope, ScopeID: routeScope, RecordKey: key}
 }
 
-func routeRecordKey(host, path string) string {
+func routeRecordKey(path string) string {
+	digest := sha256.Sum256([]byte(path))
+	return "route:" + hex.EncodeToString(digest[:])
+}
+
+func legacyHostRouteRecordKey(host, path string) string {
 	digest := sha256.Sum256([]byte(host + "\x00" + path))
 	return "route:" + hex.EncodeToString(digest[:])
 }
@@ -559,8 +915,9 @@ func localeTargetFingerprint(routeID string, update LocaleTargetUpdate) (string,
 		RouteID                string `json:"route_id"`
 		Locale                 string `json:"locale"`
 		ArtifactManifestFileID string `json:"artifact_manifest_file_id"`
+		ExpectedRouteRevision  int64  `json:"expected_route_revision"`
 		ExpectedRevision       int64  `json:"expected_revision"`
-	}{routeID, update.Locale, update.ArtifactManifestFileID, update.ExpectedRevision})
+	}{routeID, update.Locale, update.ArtifactManifestFileID, update.ExpectedRouteRevision, update.ExpectedRevision})
 	if err != nil {
 		return "", err
 	}
@@ -581,7 +938,9 @@ func mapDataError(err error) error {
 		return ErrNotFound
 	case errors.Is(err, recorddata.ErrRecordConflict):
 		return ErrConflict
-	case errors.Is(err, recorddata.ErrRecordInvalid), errors.Is(err, recorddata.ErrRecordLimit):
+	case errors.Is(err, recorddata.ErrRecordLimit):
+		return ErrLimit
+	case errors.Is(err, recorddata.ErrRecordInvalid):
 		return ErrInvalid
 	default:
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)

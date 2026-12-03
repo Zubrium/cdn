@@ -26,17 +26,24 @@ LEDGER_PATHS = (
     ROOT / "tests/qa/e2e-scenarios.json",
     ROOT / "tests/qa/obs-scenarios.json",
     ROOT / "tests/qa/cache-router-scenarios.json",
+    ROOT / "tests/qa/router-path-scenarios.json",
+    ROOT / "tests/qa/router-cas-scenarios.json",
     ROOT / "tests/qa/concurrency-admission-scenarios.json",
     ROOT / "tests/qa/conc-limits-scenarios.json",
     ROOT / "tests/qa/core-cache-scenarios.json",
     ROOT / "tests/qa/content-scenarios.json",
     ROOT / "tests/qa/forms-scenarios.json",
     ROOT / "tests/qa/loader-scenarios.json",
+    ROOT / "tests/qa/core-coordinator-scenarios.json",
 )
 DEFAULT_REPORT = ROOT / "output/test-report.json"
 LOG_DIR = ROOT / "output/test-logs"
 SCENARIO_RESULT = re.compile(
     r"^\s*--- (PASS|FAIL|SKIP): (Test[A-Za-z0-9_]+/[A-Z][A-Z0-9-]*-[0-9]{3})\s+\(",
+    re.MULTILINE,
+)
+TOP_LEVEL_TEST_RESULT = re.compile(
+    r"^\s*--- (PASS|FAIL|SKIP): (Test[A-Za-z0-9_]+)\s+\(",
     re.MULTILINE,
 )
 ERROR_HINT = re.compile(
@@ -77,14 +84,20 @@ def workspace_modules() -> list[dict[str, str]]:
     if result.returncode != 0:
         raise SystemExit(f"cannot enumerate go.work modules: {result.stderr.strip()}")
     modules: list[dict[str, str]] = []
+    root = ROOT.resolve()
     for line in result.stdout.splitlines():
         if not line.strip():
             continue
         directory, module_path = line.split("|", 1)
+        resolved_directory = Path(directory).resolve()
+        try:
+            relative_directory = resolved_directory.relative_to(root)
+        except ValueError as error:
+            raise SystemExit(f"Go workspace module is outside project root: {resolved_directory}") from error
         modules.append({
             "id": module_path,
             "path": module_path,
-            "dir": str(Path(directory).relative_to(ROOT)),
+            "dir": str(relative_directory),
         })
     return modules
 
@@ -197,6 +210,11 @@ def observed_scenario_statuses(gates: list[dict[str, Any]]) -> dict[str, str]:
         if not log_path.is_file():
             continue
         for match in SCENARIO_RESULT.finditer(log_path.read_text(encoding="utf-8")):
+            action, symbol = match.groups()
+            status = {"PASS": "pass", "FAIL": "fail", "SKIP": "blocked"}[action]
+            if symbol not in observed or priority[status] > priority[observed[symbol]]:
+                observed[symbol] = status
+        for match in TOP_LEVEL_TEST_RESULT.finditer(log_path.read_text(encoding="utf-8")):
             action, symbol = match.groups()
             status = {"PASS": "pass", "FAIL": "fail", "SKIP": "blocked"}[action]
             if symbol not in observed or priority[status] > priority[observed[symbol]]:

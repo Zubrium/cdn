@@ -30,7 +30,7 @@
 
 ## Продуктовые контракты
 
-- Router обслуживает один публичный listener по адресу `public_listen_address` из startup-конфигурации. Все настроенные hosts используют один набор маршрутов. Изменение listener и host policy требует YAML и полного restart.
+- Router обслуживает один публичный listener по адресу `public_listen_address` из startup-конфигурации. Маршруты определяются только path; домены и публичная CORS policy принадлежат внешнему proxy. Изменение listener требует YAML и полного restart.
 - Website snapshots образуют независимые деревья по страницам. Структурные изменения создают child snapshot; route-to-artifact mapping принадлежит Router. Защищай корень и непосредственные ссылки дерева согласно Website snapshot contract.
 - `/site` управляет страницами, маршрутами, размещениями, аргументами фич, flat data model и структурными bindings; `/site` не редактирует record values. `/content` владеет drafts/publication и редакционным выбором/порядком записей. Загрузка файлов остаётся в `/media`.
 - Model entities имеют cardinality `many` или `singleton`. Новый singleton получает одну пустую draft-запись и не публикуется автоматически. Очистка сохраняет record ID; сервер отклоняет изменения cardinality, теряющие records. Typed singleton `record`/`scalar` разрешается автоматически, `collection` остаётся массивом из нуля или одной записи.

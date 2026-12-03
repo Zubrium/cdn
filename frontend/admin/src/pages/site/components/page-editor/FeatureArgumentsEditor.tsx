@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/input";
 import { SortableItem, SortableList } from "@/components/ui/sortable-list";
 import { MediaPickerDialog } from "@/domains/media/MediaPickerDialog";
 import { manifestMediaAccept } from "@/domains/media/media-acceptance";
-import type { FeatureArgumentBinding, FeatureArgumentRouteBinding, FormSchema, JsonValue, MediaRenditionContext } from "@/types";
+import type { FeatureArgumentBinding, FeatureArgumentRouteBinding, FormSchema, JsonValue, MediaRenditionContext, MediaRenditionScope } from "@/types";
 import type { FormRouteSuggestion } from "@/domains/forms/publication";
 import { staleFormBindingWarning } from "@/domains/forms/publication";
 import { appendSchemaPath, initialValue, pointerSegment, type SchemaField } from "./schema";
@@ -283,22 +283,16 @@ function RouteArgumentEditor({ route, suggestions, formSchemas, onChange }: {
   onChange: (route?: FeatureArgumentRouteBinding) => void;
 }) {
   const current = route ?? { mode: "path" as const, path: "" };
-  const hostId = useId();
   const pathId = useId();
-  const suggestionValue = (suggestion: FormRouteSuggestion) => `${suggestion.host ? `${suggestion.host}|` : ""}${suggestion.path}`;
-  const selected = suggestions.find((suggestion) => suggestion.path === current.path && suggestion.host === current.host);
+  const suggestionValue = (suggestion: FormRouteSuggestion) => `${suggestion.id}|${suggestion.path}`;
+  const selected = suggestions.find((suggestion) => suggestion.path === current.path && (!current.routeId || suggestion.id === current.routeId));
   const warning = current.formId
     ? staleFormBindingWarning(current.schemaVersion, formSchemas.find((schema) => schema.id === current.formId)?.version ?? current.schemaVersion ?? 1, selected !== undefined)
     : null;
-  const setMode = (mode: "path" | "absolute") => onChange({
-    ...current,
-    mode,
-    ...(mode === "absolute" ? { host: current.host ?? "" } : {}),
-  });
   return <div className="space-y-2 rounded-md border border-border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Label className="text-xs text-muted-foreground">Публичный маршрут</Label>
-      <select aria-label="Режим маршрута" className="min-h-11 rounded-md border border-input bg-background px-2 text-xs" value={current.mode} onChange={(event) => setMode(event.currentTarget.value as "path" | "absolute")}><option value="path">Относительный путь</option><option value="absolute">Абсолютный URL</option></select>
+      <span className="text-xs text-muted-foreground">Относительный путь</span>
     </div>
     {suggestions.length > 0 && <div className="space-y-1">
       <Label className="text-xs text-muted-foreground">Доступные публичные маршруты</Label>
@@ -306,18 +300,16 @@ function RouteArgumentEditor({ route, suggestions, formSchemas, onChange }: {
         const suggestion = suggestions.find((item) => suggestionValue(item) === event.currentTarget.value);
         if (!suggestion) return;
         onChange({
-          mode: suggestion.host ? "absolute" : "path",
-          host: suggestion.host,
+          mode: "path",
           path: suggestion.path,
           routeId: suggestion.id,
           ...(suggestion.formId ? { formId: suggestion.formId } : {}),
           ...(suggestion.schemaVersion !== undefined ? { schemaVersion: suggestion.schemaVersion } : {}),
         });
-      }}><option value="">Ввести вручную</option>{suggestions.map((suggestion) => <option key={`${suggestion.id}-${suggestion.path}`} value={suggestionValue(suggestion)}>{suggestion.host ? `https://${suggestion.host}` : ""}{suggestion.path}{suggestion.operationId ? ` · ${suggestion.operationId}${suggestion.operationCompiled === false ? " · операция недоступна" : ""}` : ""}</option>)}</select>
+      }}><option value="">Ввести вручную</option>{suggestions.map((suggestion) => <option key={`${suggestion.id}-${suggestion.path}`} value={suggestionValue(suggestion)}>{suggestion.path}{suggestion.operationId ? ` · ${suggestion.operationId}${suggestion.operationCompiled === false ? " · операция недоступна" : ""}` : ""}</option>)}</select>
     </div>}
-    {current.mode === "absolute" && <div className="space-y-1"><Label htmlFor={hostId} className="text-xs text-muted-foreground">Host</Label><Input id={hostId} className="min-h-11" value={current.host ?? ""} onChange={(event) => onChange({ ...current, host: event.currentTarget.value })} placeholder="forms.example.com" /></div>}
     <div className="space-y-1"><Label htmlFor={pathId} className="text-xs text-muted-foreground">Путь</Label><Input id={pathId} className="min-h-11" value={current.path} onChange={(event) => onChange({ ...current, path: event.currentTarget.value })} placeholder="/forms/contact" /></div>
-    <p className="text-xs text-muted-foreground">В конфигурацию снапшота попадёт строка: {current.mode === "path" ? current.path || "/…" : `https://${current.host || "host"}${current.path || "/…"}`}. Структура привязки остаётся только в редакторе.</p>
+    <p className="text-xs text-muted-foreground">В конфигурацию снапшота попадёт относительный путь: {current.path || "/…"}. Структура привязки остаётся только в редакторе.</p>
     {warning && <p role="alert" className="text-xs text-warning">{warning}</p>}
     {selected === undefined && suggestions.length > 0 && current.formId && <p role="note" className="text-xs text-muted-foreground">Маршрут не найден среди доступных — проверьте публикацию формы в Router.</p>}
   </div>;
@@ -482,7 +474,7 @@ export function FeatureArgumentsEditor({ fields, requiredKeys, arguments: bindin
   requiredKeys: ReadonlySet<string>;
   arguments?: Record<string, FeatureArgumentBinding>;
   captures: string[];
-  preparation?: Omit<MediaRenditionContext, "fieldPath">;
+  preparation?: MediaRenditionScope;
   routeSuggestions?: FormRouteSuggestion[];
   formSchemas?: FormSchema[];
   onChange: (key: string, binding?: FeatureArgumentBinding) => void;

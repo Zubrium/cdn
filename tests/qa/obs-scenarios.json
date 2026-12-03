@@ -95,12 +95,12 @@
       "source": "spec/observability/SPEC-observability.md §2.2 (OTLP to Collector/OpenObserve, three signal pipelines); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-006",
       "level": "integration",
       "preconditions": [
-        "A disposable OTLP/HTTP Collector and OpenObserve v1.1.2 stack is reachable.",
-        "OBS_TEST_OTEL_ENDPOINT names the Collector base URL; OBS_TEST_OQ_SEARCH_URL points to /api/default/_search; OBS_TEST_OQ_AUTH holds base64(email:password) for the authenticated OpenObserve search API."
+        "A disposable OTLP Collector and OpenObserve stack is available.",
+        "OBS_TEST_OTEL_ENDPOINT, OBS_TEST_OQ_SEARCH_URL and OBS_TEST_OQ_AUTH are configured."
       ],
-      "input": "One HTTP request, one worker.task operation and one bus.dispatch with a shared trace ID in otel mode, then three stream queries by trace ID after flush.",
-      "action": "Export through the real OTLP SDK and query the logs, traces and metrics streams in OpenObserve.",
-      "expected_result": "All three streams contain the same trace ID with service.name, deployment.profile, module/component/operation identity and the expected signal names/metrics; debug exporter evidence is available for accepted batches.",
+      "input": "An OTLP Observer sends one trace through an HTTP test handler, the bus-dispatch instrumentation boundary, and a worker operation.",
+      "action": "Close the Observer to flush; query OpenObserve logs, traces, and metric streams by trace ID and required markers.",
+      "expected_result": "OpenObserve contains the common trace, HTTP/bus/worker spans and required metrics with service/profile/module/component/operation identity.",
       "expected_state": "Export is asynchronous and does not change the HTTP/business result; no credential is present in headers beyond the environment-provided values.",
       "test_file": "tests/go/pkg/observability/obs_scenarios_test.go",
       "test_symbol": "TestObsScenario/OBS-006",
@@ -130,15 +130,15 @@
       "source": "spec/observability/SPEC-observability.md §§2.2, 6 (Collector outage, async bounded export, recovery); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-008",
       "level": "integration",
       "preconditions": [
-        "A disposable product stack in otel mode is available with a running Collector and a controllable outage endpoint.",
+        "A disposable Collector/OpenObserve stack and a closed OTLP endpoint are available.",
         "OBS_TEST_OTEL_ENDPOINT, OBS_TEST_OTEL_FAILURE_ENDPOINT, OBS_TEST_OQ_SEARCH_URL and OBS_TEST_OQ_AUTH are configured."
       ],
-      "input": "HTTP and worker calls with an unreachable OTLP endpoint, then the same calls with the live endpoint and a query for the recovery trace ID.",
-      "action": "Measure business status and shutdown duration during the outage, then verify that export resumes for the recovered endpoint.",
-      "expected_result": "HTTP/bus/worker results and process lifetime do not depend on telemetry; shutdown is bounded by timeout; after recovery the trace is present in the telemetry sink.",
-      "expected_state": "Lost batches are an honest limitation of the run; no business result or durable state changes during telemetry failure.",
-      "test_file": "tests/go/pkg/observability/obs_scenarios_test.go",
-      "test_symbol": "TestObsScenario/OBS-008",
+      "input": "The full-profile fixture sends GET /api/obs/ping through Observer.HTTP; the handler makes a typed contracts.Call through the worker-task Dispatcher constructor shared with production worker-pool wiring, invoking the production worker observation wrapper. The outage fixture uses a closed Collector endpoint, then recovery uses the live Collector and a new random trace ID.",
+      "action": "Assert the HTTP and typed task results stay successful through outage, request and shutdown stay within their bounds, then query OpenObserve by the unique recovery trace and require http.server, bus.dispatch and worker.task spans in the same trace.",
+      "expected_result": "Telemetry failure does not alter HTTP or bus results; recovery exports the production Dispatcher span and worker task span under the same trace ID, and shutdown remains bounded.",
+      "expected_state": "The first run may lose telemetry batches; the failed exporter does not change operation results or persistent business state.",
+      "test_file": "tests/go/main/internal/composition/obs_scenarios_test.go",
+      "test_symbol": "TestObsDispatcherScenario/OBS-008",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null

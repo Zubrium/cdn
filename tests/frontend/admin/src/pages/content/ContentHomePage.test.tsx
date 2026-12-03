@@ -8,7 +8,6 @@ import { ConfirmProvider } from "../../../../../../frontend/admin/src/components
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
   api: {
-    website: { allSnapshots: vi.fn() },
     contentEngine: { localeConfig: vi.fn(), workspace: vi.fn() },
   },
 }));
@@ -19,26 +18,13 @@ vi.mock("@/domains/media/MediaPickerDialog", () => ({ MediaPickerDialog: () => n
 
 import ContentHomePage from "../../../../../../frontend/admin/src/pages/content/ContentHomePage";
 
-const snapshotID = "11111111-1111-4111-8111-111111111111";
 const entityID = "33333333-3333-4333-8333-333333333333";
 const fieldID = "44444444-4444-4444-8444-444444444444";
 const recordID = "55555555-5555-4555-8555-555555555555";
-const pageID = "home";
-
-const snapshot = {
-  id: snapshotID,
-  page_id: pageID,
-  name: "Homepage",
-  sequence: 1,
-  revision: 2,
-  feature_pins: {},
-  state: "ready" as "ready" | "provisioning" | "failed",
-};
-
 const localeConfig = { default_locale: "ru", locales: ["ru"] };
 
 const workspace = {
-  snapshot: { id: snapshotID, page_id: pageID },
+  snapshot: { id: "", page_id: "" },
   dataModel: {
     formatVersion: 1,
     entities: [{
@@ -56,13 +42,12 @@ const workspace = {
   placements: [],
 };
 
-function renderPage(contentLevel: 1 | 2, selectedSnapshot = snapshot) {
+function renderPage(contentLevel: 1 | 2) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["website", "snapshots", "content", ""], [selectedSnapshot]);
   client.setQueryData(["content", "locales"], localeConfig);
-  client.setQueryData(["content", "model-workspace", snapshotID, "ru"], workspace);
+  client.setQueryData(["content", "model-workspace", "ru"], workspace);
   mocks.useAuth.mockReturnValue({ principal: { group_access: { content: contentLevel } } });
-  const router = createMemoryRouter([{ path: "*", element: createElement(ContentHomePage) }], { initialEntries: [`/content?snapshot=${snapshotID}`] });
+  const router = createMemoryRouter([{ path: "*", element: createElement(ContentHomePage) }], { initialEntries: ["/content?locale=ru"] });
 
   return renderToStaticMarkup(createElement(
     QueryClientProvider,
@@ -74,12 +59,11 @@ function renderPage(contentLevel: 1 | 2, selectedSnapshot = snapshot) {
 
 describe("Content workspace page", () => {
   beforeEach(() => {
-    mocks.api.website.allSnapshots.mockResolvedValue([snapshot]);
     mocks.api.contentEngine.localeConfig.mockResolvedValue(localeConfig);
     mocks.api.contentEngine.workspace.mockResolvedValue(workspace);
   });
 
-  it("renders the selected snapshot's model and records from the Content workspace", () => {
+  it("renders locale-wide model and records without a selected snapshot", () => {
     const rendered = renderPage(1);
 
     expect(rendered).toContain("Контент");
@@ -93,11 +77,10 @@ describe("Content workspace page", () => {
     expect(renderPage(2)).toContain("Опубликовать");
   });
 
-  it("does not load or expose content while its snapshot is provisioning", () => {
-    const rendered = renderPage(2, { ...snapshot, state: "provisioning" });
+  it("does not depend on snapshot readiness to load global records", () => {
+    const rendered = renderPage(2);
 
-    expect(rendered).toContain("Снапшот готовится");
-    expect(rendered).not.toContain("Молоко");
-    expect(rendered).not.toContain("Опубликовать");
+    expect(rendered).toContain("Молоко");
+    expect(rendered).toContain("Опубликовать");
   });
 });

@@ -12,7 +12,7 @@ import { Checkbox, Input, Textarea } from "@/components/ui/input";
 import { errorMessage } from "@/lib/errors";
 import type { FormSchema, RouterPublicOperation, RouterRoute } from "@/types";
 import { buildFormFieldDefinitions, formFieldToDraft, newFormFieldDraft, type FormFieldDraft, type FormFieldType } from "@/domains/forms/schema-draft";
-import { formPublicationSteps, formPublicationWarnings, formSaveErrorMessage, formUploadSettingsError, hasFileFields, normalizedFormBasePath, validFormKey, validRouterHost, type FormUploadSettings } from "@/domains/forms/publication";
+import { formPublicationSteps, formPublicationWarnings, formSaveErrorMessage, formUploadSettingsError, hasFileFields, normalizedFormBasePath, validFormKey, type FormUploadSettings } from "@/domains/forms/publication";
 import { schemaDetailQueryKey, schemaQueryKey } from "./forms-query";
 
 const fieldTypes: { value: FormFieldType; label: string }[] = [
@@ -329,11 +329,10 @@ export function PublishFormDialog({
   routes: RouterRoute[];
   initialBasePath?: string;
   onClose: () => void;
-  onPublished: (host: string, basePath: string, version: number) => void;
+  onPublished: (basePath: string, version: number) => void;
 }) {
   const confirm = useConfirm();
   const queryClient = useQueryClient();
-  const [host, setHost] = useState("");
   const [basePath, setBasePath] = useState(initialBasePath ?? normalizedFormBasePath(schema.key));
   const fileField = Object.values(schema.fields).find((field) => field.type === "file");
   const [accessGroup, setAccessGroup] = useState("");
@@ -350,14 +349,13 @@ export function PublishFormDialog({
     allowedContentTypes: parseMimeTypes(allowedTypes),
   } : undefined, [fileField, accessGroup, fileSetID, maxBytes, allowedTypes]);
   const uploadError = fileField ? formUploadSettingsError(upload, operations) : null;
-  const hostError = validRouterHost(host.trim()) ? null : "Укажите hostname без порта, например forms.example.test.";
   const basePathError = basePath.trim().startsWith("/") ? null : "Базовый путь должен начинаться с «/».";
-  const steps = useMemo(() => formPublicationSteps({ schema, host: host.trim(), basePath: normalizedFormBasePath(schema.key, basePath), operations, existingRoutes: routes, upload, decisions }), [schema, host, basePath, operations, routes, upload, decisions]);
+  const steps = useMemo(() => formPublicationSteps({ schema, basePath: normalizedFormBasePath(schema.key, basePath), operations, existingRoutes: routes, upload, decisions }), [schema, basePath, operations, routes, upload, decisions]);
   const warnings = formPublicationWarnings(steps, schema.version);
   const pending = steps.filter((step) => step.action !== "skip");
 
   const publish = async () => {
-    if (hostError || basePathError || pending.length === 0 || uploadError) return;
+    if (basePathError || pending.length === 0 || uploadError) return;
     if (pending.some((step) => step.action === "update")) {
       const accepted = await confirm({
         title: "Обновить привязку маршрутов?",
@@ -373,12 +371,12 @@ export function PublishFormDialog({
         if (step.action === "update" && step.existing) {
           await api.router.routes.replaceTarget(step.existing.id, step.target, step.existing.revision);
         } else {
-          await api.router.routes.create({ host: host.trim(), path: step.path, match: "exact", target: step.target }, `form:${schema.id}:${step.operationId}:${crypto.randomUUID()}`);
+          await api.router.routes.create({ path: step.path, match: "exact", target: step.target }, `form:${schema.id}:${step.operationId}:${crypto.randomUUID()}`);
         }
       }
       await queryClient.invalidateQueries({ queryKey: ["router", "routes"] });
-      onPublished(host.trim(), normalizedFormBasePath(schema.key, basePath), schema.version);
-      toast.success(`Форма опубликована: ${host.trim()}${normalizedFormBasePath(schema.key, basePath)} · версия ${schema.version}`);
+      onPublished(normalizedFormBasePath(schema.key, basePath), schema.version);
+      toast.success(`Форма опубликована: ${normalizedFormBasePath(schema.key, basePath)} · версия ${schema.version}`);
     } catch (cause) {
       setError(errorMessage(cause));
       toast.error(errorMessage(cause));
@@ -394,11 +392,7 @@ export function PublishFormDialog({
         <DialogDescription>Создаются явные публичные маршруты сессии и отправки с привязкой к форме и текущей версии схемы. Загрузка добавляется только при наличии файловых полей.</DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1.5 text-sm"><span>Host</span><Input id="form-publish-host" value={host} maxLength={253} disabled={busy} aria-invalid={Boolean(hostError)} aria-describedby={hostError ? "form-publish-host-error" : undefined} onChange={(event) => { setHost(event.currentTarget.value); setError(""); }} placeholder="forms.example.com" /></label>
-          <label className="space-y-1.5 text-sm"><span>Базовый путь</span><Input id="form-publish-base-path" value={basePath} maxLength={1024} disabled={busy} aria-invalid={Boolean(basePathError)} aria-describedby={basePathError ? "form-publish-base-path-error" : undefined} onChange={(event) => { setBasePath(event.currentTarget.value); setError(""); }} placeholder={normalizedFormBasePath(schema.key)} /></label>
-        </div>
-        {hostError && <p id="form-publish-host-error" role="alert" className="text-sm text-destructive">{hostError}</p>}
+        <label className="block space-y-1.5 text-sm"><span>Базовый путь</span><Input id="form-publish-base-path" value={basePath} maxLength={1024} disabled={busy} aria-invalid={Boolean(basePathError)} aria-describedby={basePathError ? "form-publish-base-path-error" : undefined} onChange={(event) => { setBasePath(event.currentTarget.value); setError(""); }} placeholder={normalizedFormBasePath(schema.key)} /></label>
         {basePathError && <p id="form-publish-base-path-error" role="alert" className="text-sm text-destructive">{basePathError}</p>}
         {fileField && <fieldset className="space-y-3 rounded-md border border-border p-3" disabled={busy}>
           <legend className="px-1 text-sm font-medium">Настройки загрузки вложений</legend>
@@ -414,7 +408,7 @@ export function PublishFormDialog({
         {warnings.map((warning, index) => <p key={index} role="note" className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">{warning}</p>)}
         <ul className="divide-y divide-border rounded-md border border-border text-sm">
           {steps.map((step) => <li key={step.operationId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-            <span className="break-all font-mono text-xs">{host.trim()}{step.path}</span>
+            <span className="break-all font-mono text-xs">{step.path}</span>
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">{step.operationId}</span>
               <Badge variant="outline">{step.action === "create" ? "Создать" : step.action === "update" ? "Обновить" : "Пропустить"}</Badge>
@@ -427,7 +421,7 @@ export function PublishFormDialog({
         </ul>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </div>
-      <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Отмена</Button><Button type="button" disabled={busy || pending.length === 0 || Boolean(hostError) || Boolean(basePathError) || Boolean(uploadError)} loading={busy} onClick={() => void publish()}>Опубликовать</Button></div>
+      <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Отмена</Button><Button type="button" disabled={busy || pending.length === 0 || Boolean(basePathError) || Boolean(uploadError)} loading={busy} onClick={() => void publish()}>Опубликовать</Button></div>
     </DialogContent>
   </Dialog>;
 }

@@ -44,6 +44,7 @@ type openAPIParameter struct {
 type openAPIBuildSchema struct {
 	Type                 string               `yaml:"type"`
 	Ref                  string               `yaml:"$ref"`
+	Description          string               `yaml:"description"`
 	AdditionalProperties bool                 `yaml:"additionalProperties"`
 	Required             []string             `yaml:"required"`
 	Properties           map[string]yaml.Node `yaml:"properties"`
@@ -66,6 +67,7 @@ type openAPIPath struct {
 
 type openAPIOperation struct {
 	OperationID string                 `yaml:"operationId"`
+	Description string                 `yaml:"description"`
 	Security    *[]map[string][]string `yaml:"security"`
 	Parameters  []openAPIParameter     `yaml:"parameters"`
 	RequestBody *struct {
@@ -557,6 +559,8 @@ func TestRouterOpenAPIRegistersUploadAndReservesPublicDeliveryBoundary(t *testin
 		{path: "/api/admin/router/operations", method: "GET", level: 1},
 		{path: "/api/admin/router/routes", method: "GET", level: 1},
 		{path: "/api/admin/router/routes", method: "POST", level: 2},
+		{path: "/api/admin/router/routes/clear-preview", method: "GET", level: 2},
+		{path: "/api/admin/router/routes/clear", method: "POST", level: 2},
 		{path: "/api/admin/router/routes/{id}", method: "GET", level: 1},
 		{path: "/api/admin/router/routes/{id}", method: "DELETE", level: 2},
 		{path: "/api/admin/router/routes/{id}/target", method: "PUT", level: 2},
@@ -566,6 +570,9 @@ func TestRouterOpenAPIRegistersUploadAndReservesPublicDeliveryBoundary(t *testin
 		if operation == nil || operation.GroupLevel == nil || operation.GroupLevel.Group != "router_routes" || operation.GroupLevel.Level != test.level {
 			t.Errorf("%s %s must require router_routes level %d", test.method, test.path, test.level)
 		}
+	}
+	if clear := contract.Paths["/api/admin/router/routes/clear"].Post; clear == nil || !clear.CSRF {
+		t.Fatal("route cleanup must require CSRF protection for cookie-authenticated requests")
 	}
 	public, ok := contract.Paths["/"]
 	if !ok {
@@ -633,6 +640,36 @@ func TestRouterOpenAPIRouteTargetDeclaresDisposition(t *testing.T) {
 	t.Fatal("RouteTarget must require file_id and disposition for core-file")
 }
 
+func TestRouterOpenAPIRequiresLocaleTargetsForStaticArtifacts(t *testing.T) {
+	contract := loadOpenAPIContract(t, "router.yaml")
+	routeTarget, ok := contract.Components.Schemas["RouteTarget"]
+	if !ok {
+		t.Fatal("Router contract is missing RouteTarget")
+	}
+	for _, rule := range routeTarget.AllOf {
+		if rule.If == nil || rule.Then == nil {
+			continue
+		}
+		kind, exists := rule.If.Properties["kind"]
+		if !exists {
+			continue
+		}
+		var discriminator struct {
+			Const string `yaml:"const"`
+		}
+		if err := kind.Decode(&discriminator); err != nil {
+			t.Fatal(err)
+		}
+		if discriminator.Const == "static-site-artifact" {
+			if !reflect.DeepEqual(rule.Then.Required, []string{"default_locale", "locale_targets"}) {
+				t.Fatalf("static artifact requirements = %v, want default_locale and locale_targets", rule.Then.Required)
+			}
+			return
+		}
+	}
+	t.Fatal("RouteTarget must require the locale catalog for static-site-artifact")
+}
+
 func TestAdminIdentityOpenAPIHasNoRoleOrPrincipalKindFields(t *testing.T) {
 	contract := loadOpenAPIContract(t, "admin-identity.yaml")
 	principal, ok := contract.Components.Schemas["Principal"]
@@ -669,8 +706,9 @@ func TestWebsiteBuildContractFieldsMatchGoTypes(t *testing.T) {
 		t.Fatal("POST /api/admin/builds must declare a request body")
 	}
 	body := build.RequestBody.Content["application/json"].Schema
-	if body.Type != "object" || body.AdditionalProperties || !reflect.DeepEqual(body.Required, []string{"snapshot_id", "locale"}) || len(body.Properties) != 2 {
-		t.Fatalf("build body must allow only snapshot_id and locale: %+v", body)
+	wantRequestFields := []string{"snapshot_id", "expected_snapshot_revision", "route_id", "locale"}
+	if body.Type != "object" || body.AdditionalProperties || !reflect.DeepEqual(body.Required, wantRequestFields) || len(body.Properties) != len(wantRequestFields) {
+		t.Fatalf("build body must require a snapshot revision and one registered route: %+v", body)
 	}
 	requestFields := jsonTagFields(reflect.TypeOf(websiteapi.BuildSnapshotRequest{}))
 	for field := range body.Properties {
@@ -680,7 +718,7 @@ func TestWebsiteBuildContractFieldsMatchGoTypes(t *testing.T) {
 	}
 
 	buildJob := contract.Components.Schemas["BuildJob"]
-	wantJobFields := []string{"id", "snapshot_id", "locale", "locale_catalog_revision", "input_digest", "state", "created_at", "updated_at"}
+	wantJobFields := []string{"id", "snapshot_id", "route_id", "route_revision", "locale", "locale_catalog_revision", "input_digest", "state", "created_at", "updated_at"}
 	if !reflect.DeepEqual(buildJob.Required, wantJobFields) {
 		t.Fatalf("BuildJob required fields = %v, want %v", buildJob.Required, wantJobFields)
 	}
@@ -704,6 +742,48 @@ func TestWebsiteBuildContractFieldsMatchGoTypes(t *testing.T) {
 	digestNode := buildJob.Properties["input_digest"]
 	if err := digestNode.Decode(&digestSchema); err != nil || digestSchema.Pattern != `^[a-f0-9]{64}$` {
 		t.Fatalf("BuildJob.input_digest must require 64 lowercase hex characters: pattern=%q error=%v", digestSchema.Pattern, err)
+	}
+}
+
+func TestWebsiteMediaDerivativeJSONPointerContract(t *testing.T) {
+	contract := loadOpenAPIContract(t, "website.yaml")
+	operation := contract.Paths["/api/admin/media/derivatives"].Post
+	if operation == nil || operation.RequestBody == nil {
+		t.Fatal("POST /api/admin/media/derivatives must declare its request contract")
+	}
+	body := operation.RequestBody.Content["application/json"].Schema
+	wantRequired := []string{"schema_kind", "field_path", "source_file_id"}
+	if body.Type != "object" || body.AdditionalProperties || !reflect.DeepEqual(body.Required, wantRequired) {
+		t.Fatalf("media derivative body must require its schema and field path: %+v", body)
+	}
+	var schemaKind struct {
+		Type string   `yaml:"type"`
+		Enum []string `yaml:"enum"`
+	}
+	schemaKindNode := body.Properties["schema_kind"]
+	if err := schemaKindNode.Decode(&schemaKind); err != nil {
+		t.Fatalf("decode schema_kind: %v", err)
+	}
+	if schemaKind.Type != "string" || !reflect.DeepEqual(schemaKind.Enum, []string{"arguments", "dataInputs"}) {
+		t.Fatalf("schema_kind must distinguish arguments from dataInputs: %+v", schemaKind)
+	}
+	var fieldPath struct {
+		Type        string `yaml:"type"`
+		Description string `yaml:"description"`
+	}
+	fieldPathNode := body.Properties["field_path"]
+	if err := fieldPathNode.Decode(&fieldPath); err != nil {
+		t.Fatalf("decode field_path: %v", err)
+	}
+	for _, required := range []string{"RFC 6901", "~0", "~1"} {
+		if !strings.Contains(fieldPath.Description, required) {
+			t.Errorf("field_path description %q must include %q", fieldPath.Description, required)
+		}
+	}
+	for _, required := range []string{"Both arguments and dataInputs", "first segment", "remaining segments"} {
+		if !strings.Contains(body.Description, required) {
+			t.Errorf("media request schema description %q must include %q", body.Description, required)
+		}
 	}
 }
 

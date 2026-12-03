@@ -2,7 +2,7 @@
 
 ## Границы владения
 
-Go `html/template` формирует полный публичный HTML document: `head`, status, route output, metadata, placement roots и inert runtime bootstrap. Go владеет публичной маршрутизацией, snapshot resolution, published data projection, canonical/robots/OG metadata и начальным HTML. Публичные маршруты не используют Vite shell или SPA fallback. В `pkg/runtime/scripts` остаётся только browser runtime для target feature ABI и последующих navigation events.
+Go `html/template` формирует полный публичный HTML document: `head`, status, route output, metadata, placement roots и inert runtime bootstrap. Go владеет path-маршрутизацией, snapshot resolution, published data projection, robots/OG metadata и начальным HTML. Домен, canonical URL и redirects принадлежат внешнему proxy; приложение не строит их из запроса. Публичные маршруты не используют Vite shell или SPA fallback. В `pkg/runtime/scripts` остаётся только browser runtime для target feature ABI и последующих navigation events.
 
 `/api/runtime` остаётся отдельным JSON API-контрактом. Начальный document получает разрешённую composition и опубликованные данные через `PageDocument`; browser runtime не обязан повторно загружать ту же composition при первоначальной загрузке. Последующие запросы и навигация используют только явно разрешённые API-контракты.
 
@@ -28,11 +28,11 @@ Feature runtime использует только `static-lifecycle`, описа
 
 ## Prerender worker
 
-Chromium worker запускается отдельным Node/Playwright процессом без shell и использует непостоянный browser context без cookies и credentials. Node, Playwright, browser executable, concurrency, queue, timeout, retries, viewport, HTML limit, cache bounds и JS heap задаются конфигурацией.
+Chromium worker запускает фиксированный Node/Playwright runner без shell и использует непостоянный browser context без cookies и credentials. Node, Playwright, browser executable, concurrency, queue, timeout, retries, viewport, HTML limit, cache bounds и JS heap задаются конфигурацией.
 
-Worker выполняет только GET/HEAD к внутреннему listener и разрешённым публичным runtime/assets/media/collection endpoints. Внешняя сеть, admin endpoints, service workers, WebSocket и изменяющие методы запрещены. Рекурсивный prerender блокируется внутренней непредсказуемой меткой, не публикуемой клиенту. Chromium работает в sandbox; если платформа не поддерживает его, worker сообщает отказ и renderer не заявляет успешный prerender.
+Контейнер не имеет сетевого интерфейса для исходящих запросов. Feature ESM, CSS и объявленные локальные assets берутся только из pinned Core references, предварительно сверяются по MIME Core, размеру и checksum и staged в run-owned директории. Для извлечённого Archive файла с MIME `application/octet-stream` media type выдачи выбирается из allowlist по закреплённому пути ZIP entry. Тот же scoped путь используется для prerender и browser hydration. Chromium работает в sandbox; если платформа не поддерживает его, worker сообщает отказ и artifact не становится ready.
 
-Результат сериализуется только после runtime readiness, разрешения необходимых публичных данных и проверки актуальности snapshot/content revision. Частичный HTML не кешируется. При worker failure Go возвращает безопасный server shell с корректными metadata/status; ошибки страницы и сетевые запреты не повторяются автоматически. Повтор допустим только для сбоя до создания browser context, в пределах общего timeout и исходного queue slot.
+Результат сериализуется только после runtime readiness, завершения lifecycle `render`, проверки всех файлов и актуальности snapshot/content/route revisions. Частичный HTML не кешируется и не активируется. При worker failure сохраняется предыдущий активный Router artifact; новый shell или placeholder не выдаётся как успешный render. Повтор допустим только для сбоя до создания browser context, в пределах общего timeout и исходного queue slot.
 
 Diagnostics ограничены allowlisted стадиями и безопасными кодами ошибок. URL, query, cache keys, HTML, stderr, snapshot identifiers и пользовательские данные не записываются.
 

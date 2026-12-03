@@ -264,8 +264,16 @@ func (s *DockerSandbox) Process(ctx context.Context, request mediaprofile.WorkRe
 
 const sandboxFFmpegBinary = "/bin/ffmpeg"
 
+// sandboxFFmpegThreads keeps FFmpeg's automatic host-CPU detection from
+// creating more threads than the explicitly bounded worker container allows.
+// The sandbox may have a fractional or single-CPU quota and a small PID limit.
+const sandboxFFmpegThreads = "1"
+
 func ffmpegArgs(profile mediaprofile.Profile, outputName string) ([]string, string, error) {
-	args := []string{"-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", "/work/source.input"}
+	args := []string{
+		"-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "file,pipe",
+		"-filter_threads", sandboxFFmpegThreads, "-threads", sandboxFFmpegThreads, "-i", "/work/source.input",
+	}
 	switch profile.Accept {
 	case "raster-image":
 		for _, rendition := range profile.Renditions {
@@ -276,7 +284,7 @@ func ffmpegArgs(profile mediaprofile.Profile, outputName string) ([]string, stri
 			if rendition.Fit == "cover" {
 				filter += fmt.Sprintf(",crop=%d:%d", rendition.Width, rendition.Height)
 			}
-			return append(args, "-vf", filter, "-frames:v", "1", "-an", "-c:v", "libwebp", "-f", "image2"), "image/webp", nil
+			return append(args, "-vf", filter, "-frames:v", "1", "-an", "-threads", sandboxFFmpegThreads, "-c:v", "libwebp", "-f", "image2"), "image/webp", nil
 		}
 	case "video":
 		if profile.Video == nil {
@@ -285,9 +293,9 @@ func ffmpegArgs(profile mediaprofile.Profile, outputName string) ([]string, stri
 		scale := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", profile.Video.MaxWidth, profile.Video.MaxHeight)
 		switch outputName {
 		case "video":
-			return append(args, "-vf", scale, "-c:v", "libx264", "-c:a", "aac", "-f", "mp4"), "video/mp4", nil
+			return append(args, "-vf", scale, "-threads", sandboxFFmpegThreads, "-c:v", "libx264", "-c:a", "aac", "-f", "mp4"), "video/mp4", nil
 		case "poster":
-			return append(args, "-vf", "scale=640:-2", "-frames:v", "1", "-an", "-c:v", "libwebp", "-f", "image2"), "image/webp", nil
+			return append(args, "-vf", "scale=640:-2", "-frames:v", "1", "-an", "-threads", sandboxFFmpegThreads, "-c:v", "libwebp", "-f", "image2"), "image/webp", nil
 		}
 	}
 	return nil, "", ErrInvalidPreset

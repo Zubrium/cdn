@@ -112,7 +112,7 @@ func TestPublicUploadSuccessResponseContract(t *testing.T) {
 		t.Fatalf("route config: %v", err)
 	}
 	response, err := operation.Execute(context.Background(), raw, contracts.PublicOperationRequest{
-		Method: "POST", Host: "example.test", EscapedPath: "/upload", ContentType: "image/png",
+		Method: "POST", EscapedPath: "/upload", ContentType: "image/png",
 		ContentLength: 5, IdempotencyKey: "1111111111111111",
 		Body: testBody{Reader: strings.NewReader("hello"), ref: streams.ref}, Streams: streams,
 	})
@@ -143,7 +143,7 @@ func TestPublicUploadRejectsMissingScopedStream(t *testing.T) {
 	operation, _ := newTestOperation(t)
 	raw := json.RawMessage(`{"enabled":true,"access_group":"uploads","max_bytes":10,"allowed_content_types":["image/png"]}`)
 	_, err := operation.Execute(context.Background(), raw, contracts.PublicOperationRequest{
-		Method: "POST", Host: "example.test", EscapedPath: "/upload", ContentType: "image/png",
+		Method: "POST", EscapedPath: "/upload", ContentType: "image/png",
 		ContentLength: 5, IdempotencyKey: "1111111111111111", Body: strings.NewReader("hello"),
 	})
 	if !errors.Is(err, contracts.ErrPublicInvalid) {

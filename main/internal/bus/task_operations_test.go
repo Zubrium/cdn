@@ -9,6 +9,7 @@ import (
 )
 
 func TestTaskOperationsDispatchThroughAllowlistedBus(t *testing.T) {
+	// acceptance-scenario: CC-001
 	key := contracts.Key{ID: "inspect", Version: 1}
 	taskID := "task-opaque"
 	handlers := map[contracts.Key]TaskOperationHandler{key: func(_ context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {

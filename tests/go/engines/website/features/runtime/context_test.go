@@ -17,7 +17,6 @@ func TestBuildContextIsSecretFreeAndSerializable(t *testing.T) {
 		RoutePath: "/products/:id", RouteParams: map[string]string{"id": "42"}, RouteSearch: "?sort=asc",
 		SystemLogo: "https://cdn.example.com/logo.svg",
 		Locale:     "de-DE", SDK: []string{"api"},
-		TokenValues: map[string]string{"hero_color": "#123456"},
 	}
 	context, err := runtime.BuildContext(projection, "signal-1")
 	if err != nil {
@@ -40,7 +39,7 @@ func TestBuildContextIsSecretFreeAndSerializable(t *testing.T) {
 	}
 }
 
-func TestBuildContextRejectsCredentialsAndInvalidTokens(t *testing.T) {
+func TestBuildContextRejectsCredentials(t *testing.T) {
 	base := runtime.TrustedProjection{PlacementID: "p", FeatureKey: "f"}
 	if _, err := runtime.BuildContext(base, "s"); err != nil {
 		t.Fatal(err)
@@ -59,11 +58,6 @@ func TestBuildContextRejectsCredentialsAndInvalidTokens(t *testing.T) {
 	secretRoute.RouteParams = map[string]string{"api_key": "secret"}
 	if _, err := runtime.BuildContext(secretRoute, "s"); !errors.Is(err, runtime.ErrSecret) {
 		t.Fatalf("route credentials: err=%v", err)
-	}
-	badToken := base
-	badToken.TokenValues = map[string]string{"hero": "url(javascript:alert(1))"}
-	if _, err := runtime.BuildContext(badToken, "s"); !errors.Is(err, runtime.ErrUnsupportedToken) {
-		t.Fatalf("invalid token value: err=%v", err)
 	}
 }
 

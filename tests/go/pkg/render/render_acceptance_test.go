@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/cdn/engines/website/render"
+	"github.com/Zubrium/cdn/pkg/render"
 )
 
 func scenarioReadyHTML(t *testing.T, value string) render.ReadyHTML {
@@ -26,12 +26,11 @@ func scenarioReadyHTML(t *testing.T, value string) render.ReadyHTML {
 func scenarioPublishedView(t *testing.T) render.PageView {
 	t.Helper()
 	return render.PageView{
-		Title:        `Public <b>title</b>`,
-		Description:  `A "quoted" description with 'single'`,
-		CanonicalURL: "https://example.com/pages/home?view=full",
-		Robots:       "index, follow",
-		OGMetadata:   map[string]string{"title": `<script>alert(1)</script>`},
-		StatusCode:   200,
+		Title:       `Public <b>title</b>`,
+		Description: `A "quoted" description with 'single'`,
+		Robots:      "index, follow",
+		OGMetadata:  map[string]string{"title": `<script>alert(1)</script>`},
+		StatusCode:  200,
 		Placements: []render.PlacementView{
 			{
 				ID:        "hero",
@@ -90,10 +89,10 @@ func TestWebsiteScenarioRenderAndSEO(t *testing.T) {
 		if !strings.Contains(document, `data-lifecycle="hydrate" data-feature-key="hero" data-signal-id="signal-1"`) {
 			t.Error("hydrate runtime contract attributes are missing")
 		}
-		if !strings.Contains(document, `rel="canonical" href="https://example.com/pages/home?view=full"`) ||
+		if strings.Contains(document, `rel="canonical"`) ||
 			!strings.Contains(document, `<meta name="robots" content="index, follow">`) ||
 			!strings.Contains(document, `<meta property="og:title"`) {
-			t.Error("public SEO metadata is missing")
+			t.Error("public SEO metadata is missing or contains a domain-dependent canonical URL")
 		}
 
 		for _, escaped := range []string{"&lt;script&gt;", "&#34;", "&#39;"} {
@@ -132,7 +131,6 @@ func TestWebsiteScenarioRenderAndSEO(t *testing.T) {
 		missing := view
 		missing.StatusCode = 404
 		missing.Robots = "noindex"
-		missing.CanonicalURL = ""
 		missing.OGMetadata = nil
 		missing.Description = ""
 		missing.Placements = nil
