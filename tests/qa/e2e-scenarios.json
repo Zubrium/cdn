@@ -251,6 +251,25 @@
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null
+    },
+    {
+      "id": "CONTENT-006",
+      "source": "spec/presentation/openapi/content.yaml#/paths/~1api~1admin~1content~1workspace~1publish; spec/presentation/openapi/coordinator.yaml#/paths/~1api~1coordinator~1workflows; Playwright: tests/e2e/specs/content-short-idempotency.spec.ts",
+      "level": "e2e",
+      "preconditions": [
+        "The full Admin/Content/Coordinator/Website/Router profile runs against this checkout and disposable PostgreSQL/S3 resources",
+        "The bootstrap administrator has the required Content and Coordinator read/write grants",
+        "A global en-US Content workspace and configured publication routes exist"
+      ],
+      "input": "Two identical POST /api/admin/content/workspace/publish?locale=en-US requests with the current expected_revision and the one-character Idempotency-Key x, using the authenticated Admin cookie and CSRF header",
+      "action": "Publish the locale once, replay the identical request with the same short key, then inspect the global workspace and durable Coordinator publication workflows",
+      "expected_result": "Both HTTP responses are 200 and carry the same resulting workspace and publication revisions; the workspace advances once and exactly one engine.publication workflow completes successfully",
+      "expected_state": "One immutable locale history entry and one durable publication workflow exist for key x; all publication targets settle successfully",
+      "test_file": "tests/e2e/e2e_shim_test.go",
+      "test_symbol": "TestContentPublicationShortKey/CONTENT-006",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     }
   ]
 }

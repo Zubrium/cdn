@@ -4,14 +4,14 @@
 
 ## Состояние acceptance на текущем checkout
 
-Проверяемая ветка readiness-20261123, база source HEAD `ade5aa28e57ca574db079b44c05c812184f742ab`; evidence ниже дополнена текущими тестовыми изменениями этого sweep. r231 static/release report: 97/97 gates PASS (static-only scenario snapshot 91/148, 54 not_run, 3 blocked); r226 integration results remain the source for integration scenarios. r226 disposable integration: 5/6 gates PASS, один OBS gate ждал live endpoints; он закрыт отдельным r227 run. r227 подтвердил OBS 10/10; r229 прошёл 31/31 уникальный browser ID и CACHE-009 через disposable nginx; r230 прошёл 3/3 UI-POL-013 browser tests. Построчный exact-ID union текущего machine ledger — 148/148 PASS. UI-POL — отдельные 13/13 PASS. r232 прошёл ROUTER-DISP-005; r233–r237 закрыли 13/13 Content workspace inputs и live dispatch-failure/recovery на disposable PostgreSQL/S3.
+Проверяемая ветка readiness-20261123, source base HEAD `f0653dfc52f5e9b70833d54ca22e22b26a6839d9` плюс изменения CONTENT-006. r231 static/release report: 97/97 gates PASS (static-only scenario snapshot 91/148, 54 not_run, 3 blocked); r226 integration results remain the source for integration scenarios. r226 disposable integration: 5/6 gates PASS, один OBS gate ждал live endpoints; он закрыт отдельным r227 run. r227 подтвердил OBS 10/10; r229 прошёл 31/31 browser IDs и CACHE-009 через disposable nginx; r230 прошёл 3/3 UI-POL-013 browser tests. r241 прошёл CONTENT-006, а также повторно LOADER-005 и WEB-038 на disposable full-profile target. Построчный exact-ID union текущего machine ledger — 149/149 PASS (предыдущие 148 ID по reconciliation r231 плюс CONTENT-006 r241). UI-POL — отдельные 13/13 PASS. r232 прошёл ROUTER-DISP-005; r233–r237 закрыли 13/13 Content workspace inputs и live dispatch-failure/recovery на disposable PostgreSQL/S3.
 
-Суммарный индекс объявленного acceptance scope: **176/186 = 94.6%**. Дополнительно к 148 tracked сценариям и 13 UI-POL в знаменатель добавлены 13 Content workspace inputs, 2 live Content HTTP/failure inputs, 9 worker operational inputs и один legacy Router cleanup input. Исторические результаты r198–r221 и r203–r205 не засчитываются, если exact current-checkout run отсутствует. Browser suite 31/31 пересекается с machine ledger и отдельно к 186 не прибавляется. Один live Admin short-key сценарий и 9 worker operational inputs остаются открыты; Compose runtime blocker учитывается отдельно.
+Суммарный индекс объявленного acceptance scope: **177/186 = 95.2%**. В знаменатель входят 149 tracked machine IDs, 13 UI-POL inputs, 13 Content workspace inputs, один дополнительный live dispatch-recovery input, 9 worker operational inputs и один legacy Router cleanup input. CONTENT-006 входит в 149 tracked IDs и в Content scope, поэтому отдельно повторно не считается. Исторические результаты r198–r221 и r203–r205 не засчитываются, если exact current-checkout run отсутствует. Browser suite — 32/32 уникальных ID по свежему evidence r229+r241; он пересекается с machine ledger и отдельно к 186 не прибавляется. Остаются 9 worker operational inputs; Compose runtime blocker учитывается отдельно.
 
 | Ledger / область | Знаменатель | Текущий PASS | Остаток |
 | --- | ---: | ---: | --- |
-| Tracked machine scenario IDs | 148 | 148 | — |
-| Browser/E2E unique IDs | 31 | 31 | Пересекаются с machine ledger; отдельно не суммируются |
+| Tracked machine scenario IDs | 149 | 149 | — |
+| Browser/E2E unique IDs | 32 | 32 | r229: 31; r241: CONTENT-006; пересекаются с machine ledger |
 | UI policy | 13 | 13 | — |
 | Coordinator CC | 31 | 31 | — |
 | Core cache | 9 | 9 | — |
@@ -19,16 +19,16 @@
 | Cache, оба слоя | 15 | 15 | — |
 | Content formal ledger | 5 | 5 | Не включает workspace/API extensions |
 | Content workspace | 13 | 13 | 13 current-checkout inputs passed; [evidence](qa/evidence/20261205-content-workspace-current.md) |
-| Content live HTTP/failure inputs | 2 | 1 | Dispatch-failure/recovery PASS r237; live Admin short-key replay not_run |
+| Additional Content dispatch-recovery input | 1 | 1 | PASS r237; CONTENT-006 counted in tracked machine IDs and Content total |
 | Forms | 15 | 15 | — |
 | Loader | 5 | 5 | — |
 | Observability | 10 | 10 | — |
 | Router path + CAS | 7 | 7 | — |
 | Legacy Router cleanup | 1 | 1 | ROUTER-DISP-005 PASS r232 on disposable PostgreSQL/MinIO |
 | Worker operational checks | 9 | 0 | Archive 0/3, Media 0/3, Prerender 0/3 |
-| Declared system scope | 186 | 162 | 24 not_run; 0 failing scenarios in the measured union |
+| Declared system scope | 186 | 177 | 9 not_run (workers); 0 failing scenarios in the measured union |
 
-Команды, module readiness, cleanup verification и ограничения описаны в [QA report](../docs/QA_REPORT.md). Точные источники для каждого из 148 tracked ID — в [scenario reconciliation](qa/evidence/20261204-r231-scenario-reconciliation.json); Router cleanup — в [r232 evidence](qa/evidence/20261205-r232-router-disp-005.md). Raw logs/reports живут в ignored output/; они оставлены на этой машине и намеренно не коммитятся.
+Команды, module readiness, cleanup verification и ограничения описаны в [QA report](../docs/QA_REPORT.md). Источники для 148 исходных tracked ID — в [scenario reconciliation](qa/evidence/20261204-r231-scenario-reconciliation.json); CONTENT-006 — в [r241 evidence](qa/evidence/20261205-r241-content-shortkey.md); Router cleanup — в [r232 evidence](qa/evidence/20261205-r232-router-disp-005.md). Raw logs/reports живут в ignored output/; они оставлены на этой машине и намеренно не коммитятся.
 
 Старые PASS-строки в разделах ниже сохраняют описания прежних прогонов. Они не входят в current-checkout индекс, если новый run не указан в строке или в scenario reconciliation.
 ## Целевой Website/Content контракт
@@ -62,7 +62,7 @@ Admin-чтение требует Website group level 1, изменение — 
 | --- | --- | --- |
 | Деревья и retirement | WEB-001..011, WEB-022, WEB-040..041; Website tests and disposable PostgreSQL/S3. | Current machine ledger 42/42 PASS; WEB-022 and WEB-040/041 also passed in r226 disposable PostgreSQL/S3. [Report](../output/test-report-mvp-20261204-r226-integration.json). |
 | Feature import и runtime | WEB-012, WEB-023..030; Archive, Website runtime and feature ZIP. | WEB-012 passed in r226; WEB-030 hydration passed in r229. Worker lifecycle acceptance is measured separately as 0/9 operational checks. [Integration](../output/test-report-mvp-20261204-r226-integration.json), [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
-| Content и fan-out | CONTENT-WORKSPACE, CONTENT-005, WEB-021, WEB-031..033; locale publication, durable workflow and PostgreSQL. | CONTENT-005 passed in r229; WEB-021 and WEB-031..033 passed in r226. Formal ledger 5/5; workspace 13/13 and live dispatch recovery 1/1 passed; live short-key HTTP replay remains open. [Current evidence](qa/evidence/20261205-content-workspace-current.md). |
+| Content и fan-out | CONTENT-WORKSPACE, CONTENT-005/006, WEB-021, WEB-031..033; locale publication, durable workflow and PostgreSQL. | CONTENT-005 passed in r229; CONTENT-006 passed live in r241; WEB-021 and WEB-031..033 passed in r226. Formal ledger 5/5; workspace 13/13; dispatch recovery 1/1. [Current evidence](qa/evidence/20261205-content-workspace-current.md). |
 | Дизайн | DESIGN-001..008; HTTP, unit and browser tests. | E2E-DESIGN-001/002 and DESIGN-008 passed in r229; child snapshot, validation, v2 tokens/media and path-scoped artifact were exercised. [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
 | Media | WEB-017, WEB-019, WEB-034, WEB-035 and E2E-MEDIA-001; feature profile, Loader, Media worker, JSON Pointer and Admin browser. | WEB-019 and E2E-MEDIA-001 passed in r226/r229; linked functional flows 4/4. Media worker operational checks are separate: 0/3. [Integration](../output/test-report-mvp-20261204-r226-integration.json), [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
 | Prerender и Router | WEB-020, WEB-030..033, ROUTER-DISP-001..006 and Router ledger; disposable PostgreSQL/S3 and browser via test proxy. | WEB-020..033/CAS passed in r226; WEB-030/038, E2E-PUB-001 and E2E-ROUTER-PATH-003..006 passed in r229. CACHE-009 passed via nginx in r229; ROUTER-DISP-005 legacy cleanup passed in r232. |

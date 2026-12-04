@@ -31,6 +31,12 @@ func TestContentPublication(t *testing.T) {
 	})
 }
 
+func TestContentPublicationShortKey(t *testing.T) {
+	t.Run("CONTENT-006", func(t *testing.T) {
+		runPlaywrightScenario(t, "CONTENT-006", "specs/content-short-idempotency.spec.ts")
+	})
+}
+
 func TestAdminDesignSystem(t *testing.T) {
 	for _, id := range []string{"E2E-DESIGN-001", "E2E-DESIGN-002"} {
 		t.Run(id, func(t *testing.T) {
