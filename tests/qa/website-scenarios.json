@@ -564,7 +564,24 @@
       "test_file": "tests/go/main/cmd/zubrium/website_page_retirement_acceptance_test.go",
       "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022/WEB-040",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-041",
+      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; spec/core/SPEC-core-architecture.md §Atomic record batches; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
+      "level": "integration",
+      "preconditions": [
+        "Disposable active Website page has a trusted Router route binding and Core PostgreSQL is available."
+      ],
+      "input": "Start two concurrent retire preparations for the same page and If-Match with different idempotency keys; pause the first after its receipt miss until the second commits.",
+      "action": "Release the first preparation and inspect both receipts, the page tombstone, job index and untouched page/route state.",
+      "expected_result": "Exactly one request wins and commits one job, one receipt and the page-identity tombstone; the other receives a conflict and creates no receipt or job.",
+      "expected_state": "The winning preparation does not mutate Website lifecycle or Router route before the workflow is launched.",
+      "test_file": "tests/go/main/cmd/zubrium/website_page_retirement_acceptance_test.go",
+      "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022/WEB-041",
+      "coverage_status": "covered",
+      "execution_status": "pass",
       "blocker": null
     },
     {

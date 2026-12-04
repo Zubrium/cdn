@@ -286,6 +286,111 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 			routerOwned.add(web021RouteKey(path))
 			routerOwned.add(web021IdempotencyKey(key))
 		}
+		racePage, err := service.CreatePage(websiteCtx, websiteapi.CreatePageRequest{
+			Name: "WEB-041 different-key retirement race", IdempotencyKey: scenarioID + "-race-page",
+		})
+		if err != nil || racePage.ID == "" {
+			t.Fatalf("create disposable race page: %+v, %v", racePage, err)
+		}
+		owned.add(websiterepo.PageKey(racePage.ID))
+		owned.add(websiterepo.PageCreateReceiptKey(scenarioID + "-race-page"))
+		owned.add(contracts.RecordKey{Namespace: "website/snapshots", ScopeType: "global", ScopeID: "global", RecordKey: "registry/" + racePage.ID})
+		owned.add(websiteSnapshotKey(racePage.ID, racePage.LatestSnapshotID))
+		sampleRoute, err := routerAdapter.GetRoute(routerCtx, routeIDs[0])
+		if err != nil {
+			t.Fatalf("read route target for retirement race: %v", err)
+		}
+		raceRouteKey := scenarioID + "-race-route"
+		raceRoute, err := routerAdapter.CreateRoute(routerCtx, routerapi.CreateRouteRequest{
+			Path: "/retirement-race-" + scenarioID, Match: routermodel.MatchExact,
+			Target: sampleRoute.Target, IdempotencyKey: raceRouteKey,
+		})
+		if err != nil || raceRoute.ID == "" {
+			t.Fatalf("create disposable route for retirement race: %+v, %v", raceRoute, err)
+		}
+		routerOwned.add(web021RouteKey(raceRoute.Path), web021IdempotencyKey(raceRouteKey))
+		raceGate := newWeb022RetirementReceiptGate(retirementData)
+		t.Cleanup(raceGate.release)
+		raceRetirement, err := retirement.NewService(retirement.Config{
+			Store: raceGate, Routes: map[string][]string{racePage.ID: {raceRoute.ID}}, MaxAttempts: 3,
+		})
+		if err != nil {
+			t.Fatalf("construct different-key retirement race service: %v", err)
+		}
+		if !t.Run("WEB-041", func(t *testing.T) {
+			firstRequest := contracts.RetirePageRequest{
+				PageID: racePage.ID, IfMatch: strconv.Quote(strconv.FormatInt(racePage.Revision, 10)),
+				IdempotencyKey: scenarioID + "-race-first",
+			}
+			secondRequest := firstRequest
+			secondRequest.IdempotencyKey = scenarioID + "-race-second"
+			type prepareResult struct {
+				job retirement.Job
+				err error
+			}
+			firstResult := make(chan prepareResult, 1)
+			go func() {
+				job, err := raceRetirement.Prepare(ctx, firstRequest)
+				firstResult <- prepareResult{job: job, err: err}
+			}()
+			select {
+			case <-raceGate.firstReceiptMiss:
+			case <-ctx.Done():
+				t.Fatal("first different-key request did not reach the receipt-miss barrier")
+			}
+			winningJob, err := raceRetirement.Prepare(ctx, secondRequest)
+			if err != nil || winningJob.ID == "" {
+				t.Fatalf("second different-key request should claim the tombstone: job=%+v err=%v", winningJob, err)
+			}
+			raceGate.release()
+			var losing prepareResult
+			select {
+			case losing = <-firstResult:
+			case <-ctx.Done():
+				t.Fatal("first different-key request did not observe the tombstone")
+			}
+			if !errors.Is(losing.err, retirement.ErrConflict) {
+				t.Fatalf("different-key loser error=%v, want conflict", losing.err)
+			}
+			if _, exists, err := raceRetirement.FindReceipt(ctx, secondRequest); err != nil || !exists {
+				t.Fatalf("winning receipt exists=%v err=%v", exists, err)
+			}
+			if _, exists, err := raceRetirement.FindReceipt(ctx, firstRequest); err != nil || exists {
+				t.Fatalf("losing receipt exists=%v err=%v", exists, err)
+			}
+			retired, err := raceRetirement.PageIsRetired(ctx, racePage.ID)
+			if err != nil || !retired {
+				t.Fatalf("winner did not commit the page tombstone: retired=%v err=%v", retired, err)
+			}
+			jobKeys, _, _, err := retirementData.List(ctx, "main/retirement", "global", "global", "", []contracts.RecordSelector{
+				{Field: "record_type", Operator: contracts.RecordSelectorEqual, Values: []any{"retirement_job"}},
+				{Field: "page_id", Operator: contracts.RecordSelectorEqual, Values: []any{racePage.ID}},
+			}, 100)
+			if err != nil || len(jobKeys) != 1 {
+				t.Fatalf("race page durable jobs=%v err=%v, want exactly one job", jobKeys, err)
+			}
+			receiptKeys, _, _, err := retirementData.List(ctx, "main/retirement", "global", "global", "", []contracts.RecordSelector{
+				{Field: "record_type", Operator: contracts.RecordSelectorEqual, Values: []any{"retirement_receipt"}},
+				{Field: "page_id", Operator: contracts.RecordSelectorEqual, Values: []any{racePage.ID}},
+			}, 100)
+			if err != nil || len(receiptKeys) != 1 {
+				t.Fatalf("race page durable receipts=%v err=%v, want exactly one receipt", receiptKeys, err)
+			}
+			if _, err := retirementData.Get(ctx, contracts.RecordKey{
+				Namespace: "main/retirement", ScopeType: "global", ScopeID: "global", RecordKey: "page/" + racePage.ID,
+			}); err != nil {
+				t.Fatalf("read durable page tombstone: %v", err)
+			}
+			currentPage, err := service.GetPage(websiteCtx, racePage.ID)
+			if err != nil || currentPage.LifecycleState != contracts.RetirementPageStateActive {
+				t.Fatalf("Prepare-only race changed page lifecycle: page=%+v err=%v", currentPage, err)
+			}
+			if _, err := routerAdapter.GetRoute(routerCtx, raceRoute.ID); err != nil {
+				t.Fatalf("Prepare-only race changed Router route: %v", err)
+			}
+		}) {
+			t.Fatal("WEB-041 different-key durable retirement acceptance failed")
+		}
 		// The injected fault is on one trusted Router CAS withdrawal only.
 		router.failDelete[routeIDs[1]] = true
 		releaseRouteDelete := make(chan struct{})

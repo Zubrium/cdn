@@ -2,7 +2,18 @@ import { randomUUID } from "node:crypto";
 import { expect, request, test } from "@playwright/test";
 import { adminGet, adminWrite } from "../helpers/api";
 import { uploadPNGFixture } from "../helpers/files";
-import { adminURL, credential, expectedBuildIdentity, idempotencyKey, loginAdmin } from "../helpers/target";
+import { adminURL, credential, expectedBuildIdentity, idempotencyKey, loadRunState, loginAdmin, runId } from "../helpers/target";
+
+interface ContentWorkspaceView {
+  revision: number;
+  records: Array<{
+    id: string;
+    translation_id: string;
+    entity_id: string;
+    sort_order: number;
+    values: Record<string, unknown>;
+  }>;
+}
 
 test("UI-POL-001 targets the current disposable build and readiness endpoint", async ({ browser }) => {
   const { context } = await loginAdmin(browser);
@@ -107,7 +118,7 @@ test("UI-POL-005 reports an invalid Go RE2 pattern without creating a form", asy
   }
 });
 
-test("UI-POL-006 confirms dirty Form and Site navigation and preserves Site draft", async ({ browser }) => {
+test("UI-POL-006 confirms dirty Form, Content and Site navigation and preserves local drafts", async ({ browser }) => {
   const { context, headers, page } = await loginAdmin(browser);
   try {
     await page.goto("/admin/forms/new");
@@ -122,15 +133,78 @@ test("UI-POL-006 confirms dirty Form and Site navigation and preserves Site draf
     await page.getByRole("alertdialog", { name: "Есть несохранённые изменения" }).getByRole("button", { name: "Покинуть страницу" }).click();
     await expect(page).toHaveURL(/\/admin\/submissions/);
 
+    const state = await loadRunState();
+    const workspace = await adminGet<ContentWorkspaceView>(
+      context.request,
+      headers,
+      "/api/admin/content/workspace?locale=en-US",
+    );
+    expect(workspace.status).toBe(200);
     const unique = randomUUID();
+    const originalContentTitle = `content-dirty-${runId}-${unique}`;
+    const createdWorkspace = await adminWrite<ContentWorkspaceView>(
+      context.request,
+      headers,
+      "PUT",
+      "/api/admin/content/workspace?locale=en-US",
+      {
+        body: {
+          expected_revision: workspace.body.revision,
+          records: [
+            ...workspace.body.records.map((record) => ({
+              id: record.id,
+              translation_id: record.translation_id,
+              entity_id: record.entity_id,
+              sort_order: record.sort_order,
+              values: record.values,
+            })),
+            {
+              client_key: `ui-pol-006-${unique}`,
+              entity_id: state.contentEntityID,
+              sort_order: Math.max(-1, ...workspace.body.records.map((record) => record.sort_order)) + 1,
+              values: { title: originalContentTitle, cover: state.privateMediaID },
+            },
+          ],
+        },
+        extraHeaders: { "Idempotency-Key": idempotencyKey(`ui-pol-006-content-${unique}`) },
+      },
+    );
+    expect(createdWorkspace.status, "create isolated Content draft fixture").toBe(200);
+    const contentRecord = createdWorkspace.body.records.find((record) => record.values.title === originalContentTitle);
+    expect(contentRecord, "isolated Content draft fixture").toBeTruthy();
+    const contentPath = `/admin/content/entities/e2e_article/records/${encodeURIComponent(contentRecord!.id)}?locale=en-US`;
+    await page.goto(contentPath);
+    const contentTitle = page.getByRole("textbox", { name: "Title" });
+    const editedContentTitle = `unsaved-${randomUUID()}`;
+    await expect(contentTitle).toHaveValue(originalContentTitle);
+    await contentTitle.fill(editedContentTitle);
+    await page.getByRole("link", { name: "Заявки", exact: true }).click();
+    const contentGuard = page.getByRole("alertdialog", { name: "Есть несохранённые изменения" });
+    await expect(contentGuard).toBeVisible();
+    await contentGuard.getByRole("button", { name: "Остаться" }).click();
+    await expect(contentTitle).toHaveValue(editedContentTitle);
+    await page.getByRole("link", { name: "Заявки", exact: true }).click();
+    await page.getByRole("alertdialog", { name: "Есть несохранённые изменения" }).getByRole("button", { name: "Покинуть страницу" }).click();
+    await expect(page).toHaveURL(/\/admin\/submissions/);
+    await page.goto(contentPath);
+    await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(editedContentTitle);
+    const savedWorkspace = await adminGet<ContentWorkspaceView>(
+      context.request,
+      headers,
+      "/api/admin/content/workspace?locale=en-US",
+    );
+    expect(savedWorkspace.body.records.find((record) => record.id === contentRecord!.id)?.values.title)
+      .toBe(originalContentTitle);
+
+    const siteUnique = randomUUID();
     const created = await adminWrite<{ id: string; latest_snapshot_id: string }>(context.request, headers, "POST", "/api/admin/pages", {
-      body: { name: `QA Dirty ${unique}` },
-      extraHeaders: { "Idempotency-Key": idempotencyKey(`ui-pol-dirty-${unique}`) },
+      body: { name: `QA Dirty ${siteUnique}` },
+      extraHeaders: { "Idempotency-Key": idempotencyKey(`ui-pol-dirty-${siteUnique}`) },
     });
     expect(created.status).toBe(201);
     const pagePath = `/admin/site/pages/${created.body.id}?${new URLSearchParams({ snapshot: created.body.latest_snapshot_id, page_id: created.body.id })}`;
     await page.goto(pagePath);
-    const editedName = `Unsaved ${unique}`;
+    const editedName = `Unsaved ${siteUnique}`;
     await page.getByRole("textbox", { name: "Название страницы" }).fill(editedName);
     await page.getByRole("link", { name: "Заявки", exact: true }).click();
     const siteGuard = page.getByRole("alertdialog", { name: "Есть несохранённые изменения" });

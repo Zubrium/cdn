@@ -58,6 +58,8 @@ var websiteScenarioIDs = map[string]struct{}{
 	"WEB-037": {},
 	"WEB-038": {},
 	"WEB-039": {},
+	"WEB-040": {},
+	"WEB-041": {},
 }
 
 type websiteScenarioLedger struct {

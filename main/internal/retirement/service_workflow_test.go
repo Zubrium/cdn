@@ -3,7 +3,10 @@ package retirement
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 )
@@ -111,6 +114,129 @@ func TestRetirementRetryDoesNotOverwriteConcurrentCompletion(t *testing.T) {
 	if err != nil || result.State != stateSucceeded || len(starter.inputs) != 0 {
 		t.Fatalf("concurrent completion: result=%+v starts=%d err=%v", result, len(starter.inputs), err)
 	}
+}
+
+func TestRetirementDifferentIdempotencyKeysRaceCommitsOnlyOneJob(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	store := newDifferentKeyRetirementRaceStore()
+	service, err := NewService(Config{
+		Store: store, Starter: &retirementStarter{}, MaxAttempts: 3,
+		Routes: map[string][]string{retirePageID: {retireRouteA}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstRequest := contracts.RetirePageRequest{PageID: retirePageID, IfMatch: retireIfMatch, IdempotencyKey: "retire-first-key"}
+	secondRequest := contracts.RetirePageRequest{PageID: retirePageID, IfMatch: retireIfMatch, IdempotencyKey: "retire-second-key"}
+	type result struct {
+		job Job
+		err error
+	}
+	firstResult := make(chan result, 1)
+	go func() {
+		job, err := service.Prepare(ctx, firstRequest)
+		firstResult <- result{job: job, err: err}
+	}()
+	select {
+	case <-store.firstReceiptMiss:
+	case <-ctx.Done():
+		t.Fatal("first request did not reach the receipt-miss barrier")
+	}
+
+	secondJob, err := service.Prepare(ctx, secondRequest)
+	if err != nil {
+		t.Fatalf("second request should win the atomic tombstone claim: %v", err)
+	}
+	store.releaseFirstReceiptMissOnce.Do(func() { close(store.releaseFirstReceiptMiss) })
+	var first result
+	select {
+	case first = <-firstResult:
+	case <-ctx.Done():
+		t.Fatal("first request did not observe the committed page tombstone")
+	}
+	if !errors.Is(first.err, ErrConflict) {
+		t.Fatalf("different-key loser error = %v, want ErrConflict", first.err)
+	}
+	if secondJob.ID == "" || secondJob.PageID != retirePageID {
+		t.Fatalf("winning durable job = %+v", secondJob)
+	}
+	if _, exists, err := service.FindReceipt(ctx, secondRequest); err != nil || !exists {
+		t.Fatalf("winning receipt exists=%v err=%v", exists, err)
+	}
+	if _, exists, err := service.FindReceipt(ctx, firstRequest); err != nil || exists {
+		t.Fatalf("losing receipt exists=%v err=%v", exists, err)
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if len(store.records) != 3 {
+		t.Fatalf("committed records = %d, want one job, one receipt, and one tombstone", len(store.records))
+	}
+}
+
+type differentKeyRetirementRaceStore struct {
+	*retirementMemoryStore
+	mu                          sync.Mutex
+	firstReceiptMiss            chan struct{}
+	releaseFirstReceiptMiss     chan struct{}
+	firstMissOnce               sync.Once
+	releaseFirstReceiptMissOnce sync.Once
+	receiptGateArmed            bool
+}
+
+func newDifferentKeyRetirementRaceStore() *differentKeyRetirementRaceStore {
+	return &differentKeyRetirementRaceStore{
+		retirementMemoryStore: newRetirementMemoryStore(),
+		firstReceiptMiss:      make(chan struct{}), releaseFirstReceiptMiss: make(chan struct{}),
+		receiptGateArmed: true,
+	}
+}
+
+func (store *differentKeyRetirementRaceStore) Get(ctx context.Context, key contracts.RecordKey) (contracts.Record, error) {
+	if err := ctx.Err(); err != nil {
+		return contracts.Record{}, err
+	}
+	store.mu.Lock()
+	record, exists := store.records[key]
+	gate := !exists && store.receiptGateArmed && strings.HasPrefix(key.RecordKey, "idem/")
+	if gate {
+		store.receiptGateArmed = false
+	}
+	store.mu.Unlock()
+	if exists {
+		return record, nil
+	}
+	if gate {
+		store.firstMissOnce.Do(func() { close(store.firstReceiptMiss) })
+		select {
+		case <-store.releaseFirstReceiptMiss:
+		case <-ctx.Done():
+			return contracts.Record{}, ctx.Err()
+		}
+	}
+	return contracts.Record{}, contracts.ErrRecordNotFound
+}
+
+func (store *differentKeyRetirementRaceStore) Batch(ctx context.Context, mutations []contracts.RecordMutation) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for _, mutation := range mutations {
+		current, exists := store.records[mutation.Key]
+		if mutation.ExpectedRevision == 0 && exists ||
+			mutation.ExpectedRevision > 0 && (!exists || current.Revision != mutation.ExpectedRevision) {
+			return contracts.ErrRecordConflict
+		}
+	}
+	for _, mutation := range mutations {
+		store.records[mutation.Key] = contracts.Record{
+			Payload: append([]byte(nil), mutation.Value.Payload...), PayloadVersion: mutation.Value.PayloadVersion,
+			IndexData: append([]byte(nil), mutation.Value.IndexData...), Revision: 1,
+		}
+	}
+	return nil
 }
 
 func TestRetirementCompletedJobRejectsLateStateRegression(t *testing.T) {
