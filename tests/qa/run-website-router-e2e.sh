@@ -253,6 +253,7 @@ printf '==> starting disposable PostgreSQL and S3\n'
 # tears down any partial stack created by this invocation.
 docker_cleanup_required=1
 WEBSITE_TEST_RUN_ID="$run_id" \
+WEBSITE_TEST_MEDIA_IMAGE="$WEBSITE_QA_MEDIA_IMAGE" \
 QA_PG_PORT="$pg_port" \
 QA_S3_API_PORT="$s3_port" \
 QA_S3_CONSOLE_PORT="$s3_console_port" \

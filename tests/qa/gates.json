@@ -23,6 +23,12 @@
       "cwd": "."
     },
     {
+      "id": "router-e2e-runner-config",
+      "label": "E2E runner forwards the pinned Media image to its disposable stack",
+      "command": ["python3", "-m", "unittest", "tests/qa/test_website_router_e2e_runner.py"],
+      "cwd": "."
+    },
+    {
       "id": "obs-ledger",
       "label": "Observability scenario ledger validation",
       "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/obs-scenarios.json"],
