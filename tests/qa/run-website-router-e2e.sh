@@ -105,7 +105,7 @@ export PLAYWRIGHT_BROWSERS_PATH="$playwright_browsers_path"
 state_file="$run_dir/state.json"
 env_file="$tmp_root/website-qa-${run_id}.env"
 [ ! -e "$env_file" ] && [ ! -L "$env_file" ] || fail "run environment already exists"
-docker_started=0
+docker_cleanup_required=0
 server_pid=''
 proxy_pid=''
 cache_proxy_pid=''
@@ -130,7 +130,7 @@ cleanup() {
 		kill "$cache_proxy_pid" >/dev/null 2>&1 || true
 		wait "$cache_proxy_pid" 2>/dev/null || true
 	fi
-	if [ "$docker_started" -eq 1 ]; then
+	if [ "$docker_cleanup_required" -eq 1 ]; then
 		"$docker_bin" logs "website-qa-$run_id-postgres-1" >"$evidence_dir/postgres.log" 2>&1 || true
 		"$docker_bin" logs "website-qa-$run_id-minio-1" >"$evidence_dir/minio.log" 2>&1 || true
 		TMPDIR="$tmp_root" "$root/tests/qa/docker/down.sh" "$run_id" >/dev/null 2>&1 || true
@@ -248,6 +248,10 @@ chmod 600 "$resources_file"
 
 cat "$resources_file"
 printf '==> starting disposable PostgreSQL and S3\n'
+# Compose may create the network or one service and then fail during health
+# checks. Mark the exact run as owned before invoking `up.sh` so cleanup still
+# tears down any partial stack created by this invocation.
+docker_cleanup_required=1
 WEBSITE_TEST_RUN_ID="$run_id" \
 QA_PG_PORT="$pg_port" \
 QA_S3_API_PORT="$s3_port" \
@@ -256,7 +260,6 @@ QA_S3_CONSOLE_PORT="$s3_console_port" \
 		cat "$evidence_dir/docker-up.log" >&2
 		fail "disposable stack failed to start"
 	}
-docker_started=1
 env_file="$tmp_root/website-qa-${run_id}.env"
 [ -f "$env_file" ] || fail "private environment file was not created"
 chmod 600 "$env_file"
