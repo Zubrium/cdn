@@ -171,6 +171,7 @@ test("UI-POL-007 supports Media grid/list, search, details, upload dialog and Es
     await page.getByRole("button", { name: `Открыть ${media.name}` }).click();
     const detail = page.getByRole("dialog", { name: media.name });
     await expect(detail).toBeVisible();
+    await expect(detail.getByRole("textbox", { name: "Имя файла" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
     await page.getByRole("button", { name: "Загрузить" }).click();

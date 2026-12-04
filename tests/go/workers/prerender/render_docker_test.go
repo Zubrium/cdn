@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -32,6 +33,58 @@ func (m artifactMemory) WriteArtifact(_ context.Context, key, _ string, sizeType
 	return id, nil
 }
 
+func dockerForExplicitTestContext(t *testing.T, docker string) string {
+	t.Helper()
+	context := os.Getenv("DOCKER_CONTEXT")
+	if context == "" || context == "default" {
+		t.Fatal("set DOCKER_CONTEXT to the verified disposable context for the prerender container acceptance test")
+	}
+	docker, err := filepath.Abs(docker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dockerConfig := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dockerConfig, "config.json"), []byte(`{"auths":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	configSource := os.Getenv("DOCKER_CONFIG")
+	if configSource == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		configSource = filepath.Join(home, ".docker")
+	}
+	contexts := filepath.Join(configSource, "contexts")
+	if info, err := os.Stat(contexts); err != nil || !info.IsDir() {
+		t.Fatalf("explicit Docker context metadata is unavailable in the selected Docker config")
+	}
+	if err := os.Symlink(contexts, filepath.Join(dockerConfig, "contexts")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(root, "go.work")); err == nil {
+			break
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			t.Fatal("cannot locate repository root for Docker context wrapper")
+		}
+		root = parent
+	}
+	helper := filepath.Join(root, "tests", "qa", "docker", "context_wrapper.py")
+	wrapper := filepath.Join(dockerConfig, "docker-context-wrapper")
+	cmd := exec.Command("python3", helper, wrapper, docker, context, dockerConfig)
+	if _, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("cannot create run-scoped Docker context wrapper: %v", err)
+	}
+	return wrapper
+}
+
 func TestDockerWorkerPublishesPinnedLifecycleArtifact(t *testing.T) {
 	image := os.Getenv("WEBSITE_QA_PRERENDER_IMAGE")
 	if image == "" {
@@ -41,6 +94,7 @@ func TestDockerWorkerPublishesPinnedLifecycleArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	docker = dockerForExplicitTestContext(t, docker)
 	staging := t.TempDir()
 	if err := os.Chmod(staging, 0o700); err != nil {
 		t.Fatal(err)
