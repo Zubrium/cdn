@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zubrium/cdn/engines/content/application"
 	"github.com/Zubrium/cdn/engines/content/domain"
@@ -89,6 +91,77 @@ func TestContentWorkspaceCanBeCreatedAndPublishedWithoutPageOrSnapshot(t *testin
 	})
 	if err != nil || published.PublishedRevision != 1 || published.SnapshotID != "" {
 		t.Fatalf("global PublishWorkspace() = %#v, err %v", published, err)
+	}
+}
+
+func TestGlobalContentRecordsHistoryAndRestoreWithoutPage(t *testing.T) {
+	repo := newMemoryRepository()
+	service, err := application.New(repo, inertFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := readySchema(false)
+	schema.State = "global"
+	schema.PageSnapshotID = ""
+	schema.PageID = ""
+	schema.PageRevision = 0
+	schema.PageDigest = ""
+	schema.Placements = nil
+	ctx := context.Background()
+	initial, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, schema, "")
+	if err != nil || initial.SnapshotID != "" || initial.Locale != schema.Locale {
+		t.Fatalf("global initial workspace = %+v, %v", initial, err)
+	}
+	savedA, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schema, contentapi.SaveWorkspaceDraftRequest{
+		IdempotencyKey: "global-record-a", ExpectedRevision: initial.Revision,
+		Records:    []contentapi.RecordInput{{ClientKey: "global-record", EntityID: entityID, Values: map[string]any{"title": "A"}}},
+		Selections: []contentapi.Selection{},
+	})
+	if err != nil || len(savedA.Records) != 1 {
+		t.Fatalf("save global record A = %+v, %v", savedA, err)
+	}
+	publishedA, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, schema, contentapi.PublishWorkspaceRequest{
+		IdempotencyKey: "global-publish-a", ExpectedRevision: savedA.Revision,
+	})
+	if err != nil || publishedA.PublishedRevision != 1 {
+		t.Fatalf("publish global record A = %+v, %v", publishedA, err)
+	}
+	savedB, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schema, contentapi.SaveWorkspaceDraftRequest{
+		IdempotencyKey: "global-record-b", ExpectedRevision: publishedA.Revision,
+		Records:    []contentapi.RecordInput{{ID: savedA.Records[0].ID, EntityID: entityID, Values: map[string]any{"title": "B"}}},
+		Selections: []contentapi.Selection{},
+	})
+	if err != nil {
+		t.Fatalf("save global record B: %v", err)
+	}
+	publishedB, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, schema, contentapi.PublishWorkspaceRequest{
+		IdempotencyKey: "global-publish-b", ExpectedRevision: savedB.Revision,
+	})
+	if err != nil || publishedB.PublishedRevision != 2 {
+		t.Fatalf("publish global record B = %+v, %v", publishedB, err)
+	}
+	history, err := service.ListHistory(ctx, schema, "", "", 10)
+	if err != nil || len(history.Items) != 2 {
+		t.Fatalf("global history = %+v, %v", history, err)
+	}
+	var first domain.HistorySummary
+	for _, item := range history.Items {
+		if item.ContentRevision == 1 {
+			first = item
+		}
+	}
+	if first.ID == "" {
+		t.Fatalf("first global publication missing from history: %+v", history.Items)
+	}
+	restored, err := service.RestoreHistory(ctx, contracts.AuthorizationSubject{}, schema, contentapi.RestoreHistoryRequest{
+		HistoryID: first.ID, IdempotencyKey: "global-restore-a", ExpectedRevision: publishedB.Revision,
+	})
+	if err != nil || len(restored.Records) != 1 || restored.Records[0].Values["title"] != "A" || restored.PublishedRevision != 2 {
+		t.Fatalf("restore global history A = %+v, %v", restored, err)
+	}
+	public, err := service.ReadPublishedContent(ctx, schema, "")
+	if err != nil || public.ContentRevision != 2 || len(public.Records) != 1 || public.Records[0].Values["title"] != "B" {
+		t.Fatalf("global published content after restore = %+v, %v", public, err)
 	}
 }
 
@@ -224,7 +297,8 @@ func TestLocalePublicationCapturesSelectionsForEveryPage(t *testing.T) {
 	workspace, err := service.SaveWorkspaceDraft(ctx, contracts.AuthorizationSubject{}, schemaA, contentapi.SaveWorkspaceDraftRequest{
 		SnapshotID: schemaA.PageSnapshotID, IdempotencyKey: "save-page-a-selection",
 		ExpectedRevision: initial.Revision, ExpectedSelectionRevision: initial.SelectionRevision,
-		Records: []contentapi.RecordInput{}, Selections: []contentapi.Selection{{PlacementID: "placement-one", InputKey: "articles", Mode: "all"}},
+		Records:    []contentapi.RecordInput{{ClientKey: "published-article", EntityID: entityID, Values: map[string]any{"title": "Published article"}}},
+		Selections: []contentapi.Selection{{PlacementID: "placement-one", InputKey: "articles", Mode: "all"}},
 	})
 	if err != nil {
 		t.Fatalf("save page A draft selections: %v", err)
@@ -237,8 +311,8 @@ func TestLocalePublicationCapturesSelectionsForEveryPage(t *testing.T) {
 		t.Fatalf("publish locale: %v", err)
 	}
 	history, err := repo.GetHistoryByContentRevision(ctx, schemaA.Locale, published.PublishedRevision)
-	if err != nil || len(history.Selections) != 2 {
-		t.Fatalf("publication history selections = %#v, err %v", history.Selections, err)
+	if err != nil || len(history.Records) != 1 || history.Records[0].Values["title"] != "Published article" || len(history.Selections) != 2 {
+		t.Fatalf("publication history records=%#v selections=%#v, err %v", history.Records, history.Selections, err)
 	}
 	if history.Selections[0].PageID == "" || history.Selections[1].PageID == "" || history.Selections[0].PageID == history.Selections[1].PageID {
 		t.Fatalf("publication selections did not retain distinct page IDs: %#v", history.Selections)
@@ -253,6 +327,115 @@ func TestLocalePublicationCapturesSelectionsForEveryPage(t *testing.T) {
 	if len(published.Selections) != 1 || published.Selections[0].PageID != schemaA.PageID {
 		t.Fatalf("workspace response exposed another page's selection as current: %#v", published.Selections)
 	}
+}
+
+func TestConcurrentPageSelectionSaveAndLocalePublicationUseOneCASWinner(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	base := newMemoryRepository()
+	setup, err := application.New(base, inertFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := readySchema(false)
+	initial, err := setup.GetWorkspace(ctx, contracts.AuthorizationSubject{}, schema, schema.PageSnapshotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := &pagePublicationCommitBarrier{memoryRepository: base, ready: make(chan struct{})}
+	service, err := application.New(repository, inertFiles{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		operation string
+		err       error
+	}
+	results := make(chan result, 2)
+	go func() {
+		_, err := service.SavePageSelections(ctx, contracts.AuthorizationSubject{}, schema, contentapi.SavePageSelectionsRequest{
+			SnapshotID: schema.PageSnapshotID, IdempotencyKey: "race-selection-save", ExpectedRevision: initial.Revision,
+			ExpectedSelectionRevision: initial.SelectionRevision,
+			Selections:                []contracts.PublishedContentSelection{{PlacementID: "placement-one", InputKey: "articles", Mode: "all"}},
+		})
+		results <- result{operation: "selection save", err: err}
+	}()
+	go func() {
+		_, err := service.PublishWorkspace(ctx, contracts.AuthorizationSubject{}, schema, contentapi.PublishWorkspaceRequest{
+			SnapshotID: schema.PageSnapshotID, IdempotencyKey: "race-locale-publish", ExpectedRevision: initial.Revision,
+			ExpectedSelectionRevision: initial.SelectionRevision,
+		})
+		results <- result{operation: "locale publication", err: err}
+	}()
+	var succeeded, conflicted string
+	for range 2 {
+		select {
+		case outcome := <-results:
+			if outcome.err == nil {
+				succeeded = outcome.operation
+			} else if errors.Is(outcome.err, domain.ErrConflict) {
+				conflicted = outcome.operation
+			} else {
+				t.Fatalf("%s error = %v, want success or CAS conflict", outcome.operation, outcome.err)
+			}
+		case <-ctx.Done():
+			t.Fatalf("concurrent operations did not reach a stable result: %v", ctx.Err())
+		}
+	}
+	if succeeded == "" || conflicted == "" || succeeded == conflicted {
+		t.Fatalf("CAS outcomes: success=%q conflict=%q", succeeded, conflicted)
+	}
+	latest, err := service.GetWorkspace(ctx, contracts.AuthorizationSubject{}, schema, schema.PageSnapshotID)
+	if err != nil || latest.Revision != initial.Revision+1 {
+		t.Fatalf("workspace after concurrent CAS = revision %d, err %v", latest.Revision, err)
+	}
+	if succeeded == "selection save" {
+		if latest.PublishedRevision != initial.PublishedRevision || len(latest.Selections) != 1 || latest.Selections[0].Mode != "all" {
+			t.Fatalf("selection winner produced a partial publication state: %+v", latest)
+		}
+		if _, err := base.GetHistoryByContentRevision(ctx, schema.Locale, 1); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("losing publication wrote history: %v", err)
+		}
+		return
+	}
+	if latest.PublishedRevision != initial.PublishedRevision+1 || len(latest.Selections) != 0 {
+		t.Fatalf("publication winner included losing selection write: %+v", latest)
+	}
+	history, err := base.GetHistoryByContentRevision(ctx, schema.Locale, latest.PublishedRevision)
+	if err != nil || len(history.Selections) != 0 {
+		t.Fatalf("publication history after losing selection save = %+v, %v", history, err)
+	}
+}
+
+type pagePublicationCommitBarrier struct {
+	*memoryRepository
+	ready    chan struct{}
+	mu       sync.Mutex
+	commitMu sync.Mutex
+	arrived  int
+}
+
+func (repo *pagePublicationCommitBarrier) Get(ctx context.Context, locale string) (domain.StoredWorkspace, error) {
+	repo.commitMu.Lock()
+	defer repo.commitMu.Unlock()
+	return repo.memoryRepository.Get(ctx, locale)
+}
+
+func (repo *pagePublicationCommitBarrier) Commit(ctx context.Context, expected int64, value domain.StoredWorkspace, publication *domain.Publication) (domain.StoredWorkspace, error) {
+	repo.mu.Lock()
+	repo.arrived++
+	if repo.arrived == 2 {
+		close(repo.ready)
+	}
+	repo.mu.Unlock()
+	select {
+	case <-repo.ready:
+	case <-ctx.Done():
+		return domain.StoredWorkspace{}, ctx.Err()
+	}
+	repo.commitMu.Lock()
+	defer repo.commitMu.Unlock()
+	return repo.memoryRepository.Commit(ctx, expected, value, publication)
 }
 
 func TestPublishCreatesImmutableHistoryAndRestoreOnlyChangesDraft(t *testing.T) {

@@ -22,6 +22,8 @@ type contentHandlerAPI struct {
 	engine.AdminContentAPI
 	workspace engine.AdminContentWorkspace
 	saved     engine.AdminContentSavePageSelectionsRequest
+	published []engine.AdminContentPublishWorkspaceRequest
+	receipts  map[string]engine.AdminContentWorkspace
 }
 
 func (api *contentHandlerAPI) Authenticate(ctx context.Context, _ string) (context.Context, error) {
@@ -40,12 +42,29 @@ func (api *contentHandlerAPI) SavePageSelections(_ context.Context, _ engine.Adm
 	return api.workspace, nil
 }
 
+func (api *contentHandlerAPI) PublishWorkspace(_ context.Context, _ engine.AdminContentProjections, request engine.AdminContentPublishWorkspaceRequest) (engine.AdminContentWorkspace, error) {
+	api.published = append(api.published, request)
+	if result, exists := api.receipts[request.IdempotencyKey]; exists {
+		return result, nil
+	}
+	if api.receipts == nil {
+		api.receipts = make(map[string]engine.AdminContentWorkspace)
+	}
+	api.workspace.PublishedRevision++
+	api.receipts[request.IdempotencyKey] = api.workspace
+	return api.workspace, nil
+}
+
 type contentHandlerSchemas struct {
 	projections engine.AdminContentProjections
 }
 
-func (schemas contentHandlerSchemas) GetContentProjections(context.Context, string) (engine.AdminContentProjections, error) {
-	return schemas.projections, nil
+func (schemas contentHandlerSchemas) GetContentProjections(_ context.Context, pageSnapshotID string) (engine.AdminContentProjections, error) {
+	projections := schemas.projections
+	if pageSnapshotID == "" {
+		projections.Page = engine.AdminContentPagePlacementProjection{}
+	}
+	return projections, nil
 }
 
 func (schemas contentHandlerSchemas) GetContentProjectionsForPage(_ context.Context, pageID, locale string) (engine.AdminContentProjections, error) {
@@ -114,5 +133,35 @@ func TestPageSelectionSaveUsesLocaleAndPageCASAndTrustedSnapshotScope(t *testing
 	}
 	if api.saved.SnapshotID != contentTestSnapshotID || api.saved.ExpectedRevision != 7 || api.saved.ExpectedSelectionRevision != 2 || len(api.saved.Selections) != 1 || api.saved.Selections[0].PageID != contentTestPageID {
 		t.Fatalf("selection save request = %+v", api.saved)
+	}
+}
+
+func TestWorkspacePublishAcceptsAndForwardsShortIdempotencyKeyReplay(t *testing.T) {
+	handler, api := newContentHandlerFixture(t)
+	api.workspace.SnapshotID = ""
+	api.workspace.PageSnapshotID = ""
+	body := `{"expected_revision":7}`
+	responses := make([]engine.AdminContentWorkspace, 0, 2)
+	for range 2 {
+		request := httptest.NewRequest(http.MethodPost, apiPrefix+"/workspace/publish?locale=ru", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer credential")
+		request.Header.Set("Idempotency-Key", "x")
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("publish status = %d body=%s", response.Code, response.Body.String())
+		}
+		var result engine.AdminContentWorkspace
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		responses = append(responses, result)
+	}
+	if len(api.published) != 2 || api.published[0].IdempotencyKey != "x" || api.published[1].IdempotencyKey != "x" {
+		t.Fatalf("publish API requests = %+v", api.published)
+	}
+	if responses[0].PublishedRevision != 5 || responses[1].PublishedRevision != responses[0].PublishedRevision {
+		t.Fatalf("short-key replay revisions = %d, %d", responses[0].PublishedRevision, responses[1].PublishedRevision)
 	}
 }

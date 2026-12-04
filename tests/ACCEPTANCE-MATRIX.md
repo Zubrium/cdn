@@ -4,9 +4,9 @@
 
 ## Состояние acceptance на текущем checkout
 
-Проверяемая ветка readiness-20261123, source HEAD c856a2e0575ece2445266aaa7de5c5c2fc39c504 плюс проверяемые незакоммиченные изменения. r231 static/release report: 97/97 gates PASS (static-only scenario snapshot 91/148, 54 not_run, 3 blocked); r226 integration results remain the source for integration scenarios. r226 disposable integration: 5/6 gates PASS, один OBS gate ждал live endpoints; он закрыт отдельным r227 run. r227 подтвердил OBS 10/10; r229 прошёл 31/31 уникальный browser ID и CACHE-009 через disposable nginx; r230 прошёл 3/3 UI-POL-013 browser tests. Построчный exact-ID union текущего machine ledger — 148/148 PASS. UI-POL — отдельные 13/13 PASS.
+Проверяемая ветка readiness-20261123, база source HEAD `ade5aa28e57ca574db079b44c05c812184f742ab`; evidence ниже дополнена текущими тестовыми изменениями этого sweep. r231 static/release report: 97/97 gates PASS (static-only scenario snapshot 91/148, 54 not_run, 3 blocked); r226 integration results remain the source for integration scenarios. r226 disposable integration: 5/6 gates PASS, один OBS gate ждал live endpoints; он закрыт отдельным r227 run. r227 подтвердил OBS 10/10; r229 прошёл 31/31 уникальный browser ID и CACHE-009 через disposable nginx; r230 прошёл 3/3 UI-POL-013 browser tests. Построчный exact-ID union текущего machine ledger — 148/148 PASS. UI-POL — отдельные 13/13 PASS. r232 прошёл ROUTER-DISP-005; r233–r237 закрыли 13/13 Content workspace inputs и live dispatch-failure/recovery на disposable PostgreSQL/S3.
 
-Суммарный индекс объявленного acceptance scope: 161/186 = 86.6%. Дополнительно к 148 tracked сценариям и 13 UI-POL в знаменатель добавлены 13 Content workspace inputs, 2 live Content HTTP/failure inputs, 9 worker operational inputs и один legacy Router cleanup input. Исторические результаты r198–r221 и r203–r205 не засчитываются, если exact current-checkout run отсутствует. Browser suite 31/31 пересекается с machine ledger и отдельно к 186 не прибавляется. Deployment Compose startup failure остаётся отдельным operational blocker вне этого сценарного индекса.
+Суммарный индекс объявленного acceptance scope: **176/186 = 94.6%**. Дополнительно к 148 tracked сценариям и 13 UI-POL в знаменатель добавлены 13 Content workspace inputs, 2 live Content HTTP/failure inputs, 9 worker operational inputs и один legacy Router cleanup input. Исторические результаты r198–r221 и r203–r205 не засчитываются, если exact current-checkout run отсутствует. Browser suite 31/31 пересекается с machine ledger и отдельно к 186 не прибавляется. Один live Admin short-key сценарий и 9 worker operational inputs остаются открыты; Compose runtime blocker учитывается отдельно.
 
 | Ledger / область | Знаменатель | Текущий PASS | Остаток |
 | --- | ---: | ---: | --- |
@@ -18,17 +18,17 @@
 | Router cache | 6 | 6 | — |
 | Cache, оба слоя | 15 | 15 | — |
 | Content formal ledger | 5 | 5 | Не включает workspace/API extensions |
-| Content workspace | 13 | 0 full acceptance | 13 not_run; старые partial/unit результаты не засчитываются как full scenario |
-| Content live HTTP/failure inputs | 2 | 0 | 2 not_run |
+| Content workspace | 13 | 13 | 13 current-checkout inputs passed; [evidence](qa/evidence/20261205-content-workspace-current.md) |
+| Content live HTTP/failure inputs | 2 | 1 | Dispatch-failure/recovery PASS r237; live Admin short-key replay not_run |
 | Forms | 15 | 15 | — |
 | Loader | 5 | 5 | — |
 | Observability | 10 | 10 | — |
 | Router path + CAS | 7 | 7 | — |
-| Legacy Router cleanup | 1 | 0 | ROUTER-DISP-005 not_run on current checkout |
+| Legacy Router cleanup | 1 | 1 | ROUTER-DISP-005 PASS r232 on disposable PostgreSQL/MinIO |
 | Worker operational checks | 9 | 0 | Archive 0/3, Media 0/3, Prerender 0/3 |
-| Declared system scope | 186 | 161 | 25 not_run; 0 failing scenarios in the measured union |
+| Declared system scope | 186 | 162 | 24 not_run; 0 failing scenarios in the measured union |
 
-Команды, module readiness, cleanup verification и ограничения описаны в [QA report](../docs/QA_REPORT.md). Точные источники для каждого из 148 tracked ID — в [scenario reconciliation](qa/evidence/20261204-r231-scenario-reconciliation.json). Raw logs/reports живут в ignored output/; они оставлены на этой машине и намеренно не коммитятся.
+Команды, module readiness, cleanup verification и ограничения описаны в [QA report](../docs/QA_REPORT.md). Точные источники для каждого из 148 tracked ID — в [scenario reconciliation](qa/evidence/20261204-r231-scenario-reconciliation.json); Router cleanup — в [r232 evidence](qa/evidence/20261205-r232-router-disp-005.md). Raw logs/reports живут в ignored output/; они оставлены на этой машине и намеренно не коммитятся.
 
 Старые PASS-строки в разделах ниже сохраняют описания прежних прогонов. Они не входят в current-checkout индекс, если новый run не указан в строке или в scenario reconciliation.
 ## Целевой Website/Content контракт
@@ -62,10 +62,10 @@ Admin-чтение требует Website group level 1, изменение — 
 | --- | --- | --- |
 | Деревья и retirement | WEB-001..011, WEB-022, WEB-040..041; Website tests and disposable PostgreSQL/S3. | Current machine ledger 42/42 PASS; WEB-022 and WEB-040/041 also passed in r226 disposable PostgreSQL/S3. [Report](../output/test-report-mvp-20261204-r226-integration.json). |
 | Feature import и runtime | WEB-012, WEB-023..030; Archive, Website runtime and feature ZIP. | WEB-012 passed in r226; WEB-030 hydration passed in r229. Worker lifecycle acceptance is measured separately as 0/9 operational checks. [Integration](../output/test-report-mvp-20261204-r226-integration.json), [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
-| Content и fan-out | CONTENT-WORKSPACE, CONTENT-005, WEB-021, WEB-031..033; locale publication, durable workflow and PostgreSQL. | CONTENT-005 passed in r229; WEB-021 and WEB-031..033 passed in r226. Formal ledger 5/5; extended workspace/live HTTP acceptance is 0/15 current full inputs. |
+| Content и fan-out | CONTENT-WORKSPACE, CONTENT-005, WEB-021, WEB-031..033; locale publication, durable workflow and PostgreSQL. | CONTENT-005 passed in r229; WEB-021 and WEB-031..033 passed in r226. Formal ledger 5/5; workspace 13/13 and live dispatch recovery 1/1 passed; live short-key HTTP replay remains open. [Current evidence](qa/evidence/20261205-content-workspace-current.md). |
 | Дизайн | DESIGN-001..008; HTTP, unit and browser tests. | E2E-DESIGN-001/002 and DESIGN-008 passed in r229; child snapshot, validation, v2 tokens/media and path-scoped artifact were exercised. [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
 | Media | WEB-017, WEB-019, WEB-034, WEB-035 and E2E-MEDIA-001; feature profile, Loader, Media worker, JSON Pointer and Admin browser. | WEB-019 and E2E-MEDIA-001 passed in r226/r229; linked functional flows 4/4. Media worker operational checks are separate: 0/3. [Integration](../output/test-report-mvp-20261204-r226-integration.json), [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
-| Prerender и Router | WEB-020, WEB-030..033, ROUTER-DISP-001..006 and Router ledger; disposable PostgreSQL/S3 and browser via test proxy. | WEB-020..033/CAS passed in r226; WEB-030/038, E2E-PUB-001 and E2E-ROUTER-PATH-003..006 passed in r229. CACHE-009 passed via nginx in r229; ROUTER-DISP-005 legacy cleanup was not repeated. |
+| Prerender и Router | WEB-020, WEB-030..033, ROUTER-DISP-001..006 and Router ledger; disposable PostgreSQL/S3 and browser via test proxy. | WEB-020..033/CAS passed in r226; WEB-030/038, E2E-PUB-001 and E2E-ROUTER-PATH-003..006 passed in r229. CACHE-009 passed via nginx in r229; ROUTER-DISP-005 legacy cleanup passed in r232. |
 | Независимость от домена | ROUTER-PATH-001..006; six path-only scenarios. Domains and public CORS belong to proxy; Admin cookie writes retain exact Origin and CSRF. | 6/6 confirmed by current r226/r229 evidence, including E2E-ROUTER-PATH-003..006. [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
 | Durable Router target CAS recovery | ROUTER-CAS-001; commit locale CAS with lost acknowledgement, competing target CAS, repository reconstruction and replay. | PASS r226 on disposable PostgreSQL; [integration report](../output/test-report-mvp-20261204-r226-integration.json). |
 
@@ -162,27 +162,27 @@ Admin-чтение требует Website group level 1, изменение — 
 
 | Сценарий | Ожидаемый результат | Evidence и ограничение |
 | --- | --- | --- |
-| CONTENT-WORKSPACE-001 | Начальная загрузка Content для настроенной locale при отсутствии pages и snapshots. | NOT RUN for current checkout. |
-| CONTENT-WORKSPACE-002 | Создать, изменить, сохранить и восстановить records/history без выбора страницы. | NOT RUN for current checkout. |
-| CONTENT-WORKSPACE-003 | Выбрать страницу и изменить placement selections. | NOT RUN for current checkout. |
-| CONTENT-WORKSPACE-004 | Новый snapshot той же страницы сохраняет placement/input IDs. | NOT RUN for current checkout. |
-| CONTENT-WORKSPACE-005 | Snapshot удалил placement или input с сохранённым выбором. | NOT RUN for current checkout. |
-| CONTENT-WORKSPACE-006 | Опубликовать locale с records и selections нескольких страниц. | NOT RUN for current checkout. |
-| CONTENT-WORKSPACE-007 | Конкурирующий page selection save во время locale publication. | NOT RUN for current checkout. |
-| CONTENT-WORKSPACE-008 | Перезапустить систему с несколькими pending publication intents и потерянным подтверждением; конкурентно доставить следующую publication. | Historical pass only (r203–r205); not credited for current checkout. Fresh full acceptance NOT RUN. |
-| CONTENT-WORKSPACE-011 | Recovery loop после activation, dispatch failure до Start и параллельный replay одного intent. | Historical r203/r204/r206 unit/race evidence only; not credited as the full current workspace/recovery input. Fresh full acceptance NOT RUN. |
-| CONTENT-WORKSPACE-012 | Опубликовать locale, для которой нет configured Router target. | Service unit behavior passes; disposable DB-level no-target input NOT RUN for current checkout. |
-| CONTENT-WORKSPACE-013 | Активировать publication recovery hook при уже сохранённом pending intent. | Historical pass only (r203–r205); not credited for current checkout. Fresh full acceptance NOT RUN. |
-| CONTENT-WORKSPACE-009 | Применить чистый переход со snapshot-scoped legacy selections. | Historical pass only (r203–r205); not credited for current checkout. Fresh full acceptance NOT RUN. |
-| CONTENT-WORKSPACE-010 | Fork snapshot при Content выключенном или пустом. | NOT RUN for current checkout. |
+| CONTENT-WORKSPACE-001 | Начальная загрузка Content для настроенной locale при отсутствии pages и snapshots. | PASS, current application test; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-002 | Создать, изменить, сохранить и восстановить records/history без выбора страницы. | PASS, current global application test; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-003 | Выбрать страницу и изменить placement selections. | PASS, current application test; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-004 | Новый snapshot той же страницы сохраняет placement/input IDs. | PASS, current stable-page/snapshot application tests; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-005 | Текущая trusted projection больше не содержит сохранённый placement/input. | PASS, Admin возвращает сохранённый выбор как orphan; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-006 | Опубликовать locale с records и selections нескольких страниц. | PASS, текущая multi-page publication application test; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-007 | Конкурирующий page selection save во время locale publication. | PASS, application CAS race с `-race`; один победитель и отсутствие частичного состояния; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-008 | Перезапустить систему с несколькими pending publication intents и потерянным подтверждением; конкурентно доставить следующую publication. | PASS r233 на disposable PostgreSQL/S3; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-011 | Recovery loop после activation, dispatch failure до Start и параллельный replay одного intent. | PASS r237 live activation/failure/retry плюс current composition replay tests; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-012 | Опубликовать locale, для которой нет configured Router target. | PASS r237: pending `fr-FR` intent не подтверждён, durable run отсутствует; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-013 | Активировать publication recovery hook при уже сохранённом pending intent. | PASS r237, full Core/Coordinator activation drain после контролируемого первого отказа; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-009 | Применить чистый переход со snapshot-scoped legacy selections. | PASS r235 на disposable PostgreSQL; [evidence](qa/evidence/20261205-content-workspace-current.md). |
+| CONTENT-WORKSPACE-010 | Fork snapshot при Content выключенном или пустом. | PASS, current Website application test; [evidence](qa/evidence/20261205-content-workspace-current.md). |
 | CONTENT-005 | Создать feature-backed record с `media` полем, выбрать его по стабильному page/placement ID, опубликовать locale и запросить public content-runtime. | PASS r229; feature-backed publication and private media boundary. [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) |
 
 | Сценарий | Ожидаемый результат | Evidence и ограничение |
 | --- | --- | --- |
-| Content publication с допустимым HTTP `Idempotency-Key` длиной 1–15 символов и повтором запроса. | Workflow key детерминированно сохраняет caller key; повтор не создаёт новый run. | Unit: `TestContentPublicationTriggerKeyIsValidAndStable` в текущем `pkg` static CI; короткий key через disposable Admin HTTP остаётся незапущенным. |
-| Dispatch не подтвердил запуск после успешного Content commit. | Intent остаётся pending; recovery продолжает с другими intents, затем повторяет тот же idempotency identity. | Unit `TestPublicationDeliveryContinuesPastUnconfirmedStart` и `TestPublicationDeliveryRetriesDispatchFailureWithoutAcknowledging` прошли в текущих Go static tests и r206 race run. Живой HTTP/PostgreSQL dispatch-failure input отдельно не запускался. |
-| Повтор доставки старой locale publication после более новой revision той же locale. | Старый receipt возвращает прежний workflow identity и не подтверждает/не заменяет более новую publication. | PASS r203: persisted revisions 1/2, recovery старого workflow и конкурентная доставка новой revision сошлись на одной idempotent задаче. [Log](../output/readiness-20261204-mvp-r188-static/r203-contentpub/content-publication-restart.log). |
-| Crash после Content commit до запуска workflow; потерянное подтверждение запуска, параллельное восстановление и более новая publication. | Атомарно сохранённый intent переживает startup; создаётся одна logical task, stale receipt не подтверждает новую revision, Content commit не откатывается. | PASS r203/r204: потерянное подтверждение после Start, pending intent до Start, Core restart, конкурентный replay и production activation drain. [r203](../output/readiness-20261204-mvp-r188-static/r203-contentpub/content-publication-restart.log), [r204](../output/readiness-20261204-mvp-r188-static/r204-contentact/publication-activation-drain.log). Live dispatch failure до Start остаётся отдельным непокрытым input. |
+| Content publication с допустимым HTTP `Idempotency-Key` длиной 1–15 символов и повтором запроса. | Workflow key детерминированно сохраняет caller key; повтор не создаёт новый run. | Adapter fake и contract key tests проходят; live disposable Admin/PostgreSQL replay остаётся NOT RUN и не засчитан. [Unit evidence](qa/evidence/20261205-content-workspace-current.md). |
+| Dispatch не подтвердил запуск после успешного Content commit. | Intent остаётся pending; recovery продолжает с другими intents, затем повторяет тот же idempotency identity. | PASS r237 live Core/PostgreSQL/Coordinator: отказ до Start оставил intent pending и один failed run; retry стартовал тот же durable run и подтвердил intent. [Evidence](qa/evidence/20261205-content-workspace-current.md). |
+| Повтор доставки старой locale publication после более новой revision той же locale. | Старый receipt возвращает прежний workflow identity и не подтверждает/не заменяет более новую publication. | PASS r233 current disposable PostgreSQL/S3: persisted revisions, lost acknowledgement, Core restart and concurrent newer publication converged without replacing the old workflow identity. [Evidence](qa/evidence/20261205-content-workspace-current.md). |
+| Crash после Content commit до запуска workflow; потерянное подтверждение запуска, параллельное восстановление и более новая publication. | Атомарно сохранённый intent переживает startup; создаётся одна logical task, stale receipt не подтверждает новую revision, Content commit не откатывается. | PASS r233/r237 current disposable PostgreSQL/S3: lost acknowledgement, restart, concurrent next revision and controlled pre-Start failure with same-run recovery. [Evidence](qa/evidence/20261205-content-workspace-current.md). |
 
 ## Router с одним публичным listener
 
@@ -201,7 +201,7 @@ Admin-чтение требует Website group level 1, изменение — 
 | ROUTER-DISP-002 | Явное `attachment` для inline-safe MIME. | GET возвращает `attachment` с тем же MIME и телом. | pass (Go) |
 | ROUTER-DISP-003 | Небезопасный MIME при явном `inline`. | Router принудительно выставляет `attachment`. | pass (Go) |
 | ROUTER-DISP-004 | HEAD и conditional GET для inline-safe файла с явным `inline`. | HEAD → 200 без body; conditional GET → 304 с `inline`. | pass (Go) |
-| ROUTER-DISP-005 | На одноразовой БД есть старый и валидный route; рестарт Core, GET и точечный Admin DELETE. | Старый route сохраняется при рестарте и получает 404. DELETE без авторизации и с чужой ревизией отклоняется. При совпавшей ревизии удаляется ровно старый route; валидный route и исходный файл доступны. HTTP create и replace требуют явный режим. | NOT RUN for current checkout; r198 is historical only. Run exact legacy-target cleanup on disposable PostgreSQL before crediting. |
+| ROUTER-DISP-005 | Disposable БД содержит legacy и валидные core-file routes; Core restart; cleanup preview, stale inventory, неверное и верное подтверждение. | Startup сохраняет legacy запись; legacy и неактивный route дают 404, валидный receipt route отдаёт исходный файл. Неавторизованный запрос, stale inventory и неверная фраза отклоняются без изменения записей. После подтверждённой очистки inventory исчезает; валидный route пересоздаётся и отдаёт исходный файл. | PASS r232, 1/1. [Run evidence](../tests/qa/evidence/20261205-r232-router-disp-005.md). |
 | ROUTER-DISP-006 | Файловый маршрут в Admin Router и `/site`. | Router form требует выбрать режим, запрос и ответ содержат `disposition`. GET отдаёт `inline` и исходные байты; после правки HEAD отдаёт `attachment`. В `/site` нет этого поля. | PASS r229 via E2E-ROUTER-006. [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) |
 
 ## Изоляция HTTP/OpenAPI API-модулей
