@@ -3,7 +3,8 @@
 Исполняемые продуктовые scenarios и знаменатели находятся в
 [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и JSON ledgers. Свежие команды,
 результаты и ограничения — в [QA report](QA_REPORT.md). Cross-run ledger evidence
-подтверждает 145 PASS из 145; `ROUTER-CAS-001` прошёл на HEAD `69c2fb0` в r161
+подтверждает 145 PASS из 146 текущих scenarios; новый `WEB-040` same-key retirement
+race пока `not_run`. `ROUTER-CAS-001` прошёл на HEAD `69c2fb0` в r161
 с disposable PostgreSQL/S3. r162 подтвердил 66/66 Go test/vet/build и 4/4 Admin
 gates на HEAD `69c2fb0`; последующий `ee6beb6` изменил QA/docs и test harness,
 не product implementation. r164 прошёл 96/96 static gates, но полный

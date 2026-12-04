@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -256,7 +258,10 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("authenticate Router facade: %v", err)
 		}
-		router := &web022Router{Contract: routerAdapter, failDelete: map[string]bool{}}
+		router := &web022Router{
+			Contract: routerAdapter, failDelete: map[string]bool{},
+			holdDelete: map[string]chan struct{}{}, deleteStarted: map[string]chan struct{}{},
+		}
 		const targetCount = 3
 		routeIDs := make([]string, 0, targetCount)
 		for index := 0; index < targetCount; index++ {
@@ -283,9 +288,18 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 		}
 		// The injected fault is on one trusted Router CAS withdrawal only.
 		router.failDelete[routeIDs[1]] = true
+		releaseRouteDelete := make(chan struct{})
+		var releaseRouteDeleteOnce sync.Once
+		releaseRoute := func() { releaseRouteDeleteOnce.Do(func() { close(releaseRouteDelete) }) }
+		deleteStarted := make(chan struct{})
+		router.holdDelete[routeIDs[1]] = releaseRouteDelete
+		router.deleteStarted[routeIDs[1]] = deleteStarted
+		t.Cleanup(releaseRoute)
 
 		fixture := composition.OrchestrationAcceptance{Runtime: runtime, Website: service, Router: router, Credential: credential}
-		retirePage, service2, bindings, cleanup, err := fixture.Retirement(retirementData, map[string][]string{page.ID: routeIDs})
+		receiptGate := newWeb022RetirementReceiptGate(retirementData)
+		t.Cleanup(receiptGate.release)
+		retirePage, service2, bindings, cleanup, err := fixture.Retirement(receiptGate, map[string][]string{page.ID: routeIDs})
 		if err != nil {
 			t.Fatalf("construct retirement workflow: %v", err)
 		}
@@ -300,12 +314,61 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 			t.Fatalf("page must start active with a revision: %+v", page)
 		}
 		idempotency := scenarioID + "-retire"
-		job, err := retirePage(ctx, contracts.RetirePageRequest{
+		request := contracts.RetirePageRequest{
 			PageID: page.ID, IfMatch: strconv.Quote(strconv.FormatInt(page.Revision, 10)), IdempotencyKey: idempotency,
-		})
-		if err != nil {
-			t.Fatalf("start retirement: %v", err)
 		}
+		var job contracts.PageRetirement
+		if !t.Run("WEB-040", func(t *testing.T) {
+			type retirementResult struct {
+				job contracts.PageRetirement
+				err error
+			}
+			firstResult := make(chan retirementResult, 1)
+			go func() {
+				current, err := retirePage(ctx, request)
+				firstResult <- retirementResult{job: current, err: err}
+			}()
+			select {
+			case <-receiptGate.firstReceiptMiss:
+			case <-ctx.Done():
+				t.Fatal("first request did not reach the durable-receipt barrier")
+			}
+
+			secondResult := make(chan retirementResult, 1)
+			go func() {
+				current, err := retirePage(ctx, request)
+				secondResult <- retirementResult{job: current, err: err}
+			}()
+			var second retirementResult
+			select {
+			case second = <-secondResult:
+			case <-ctx.Done():
+				t.Fatal("winning same-key request did not return")
+			}
+			if second.err != nil || second.job.ID == "" {
+				t.Fatalf("winning same-key request: job=%+v err=%v", second.job, second.err)
+			}
+			select {
+			case <-deleteStarted:
+			case <-ctx.Done():
+				t.Fatal("workflow did not reach the held route withdrawal")
+			}
+			receiptGate.release()
+
+			var first retirementResult
+			select {
+			case first = <-firstResult:
+			case <-ctx.Done():
+				t.Fatal("racing same-key request did not return")
+			}
+			if first.err != nil || first.job.ID != second.job.ID {
+				t.Fatalf("same-key race must reuse one durable job: first=%+v err=%v second=%+v", first.job, first.err, second.job)
+			}
+			job = second.job
+		}) {
+			t.Fatal("WEB-040 concurrent same-key acceptance failed")
+		}
+		releaseRoute()
 		job = web022AwaitRetirement(t, ctx, service2, job)
 		if job.State != "retryable_failed" || len(job.Routes) != targetCount {
 			t.Fatalf("partial retirement result: %+v", job)
@@ -445,17 +508,68 @@ func web022AwaitRetirement(t *testing.T, ctx context.Context, service *retiremen
 
 type web022Router struct {
 	contracts.Contract
-	mu         sync.Mutex
-	failDelete map[string]bool
+	mu            sync.Mutex
+	failDelete    map[string]bool
+	holdDelete    map[string]chan struct{}
+	deleteStarted map[string]chan struct{}
 }
 
 func (r *web022Router) DeleteRoute(ctx context.Context, request routerapi.DeleteRouteRequest) error {
 	r.mu.Lock()
 	fail := r.failDelete[request.RouteID]
-	delete(r.failDelete, request.RouteID)
+	hold := r.holdDelete[request.RouteID]
+	started := r.deleteStarted[request.RouteID]
+	delete(r.holdDelete, request.RouteID)
+	delete(r.deleteStarted, request.RouteID)
 	r.mu.Unlock()
+	if hold != nil {
+		close(started)
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	if fail {
+		r.mu.Lock()
+		delete(r.failDelete, request.RouteID)
+		r.mu.Unlock()
 		return routerapi.ErrUnavailable
 	}
 	return r.Contract.DeleteRoute(ctx, request)
+}
+
+type web022RetirementReceiptGate struct {
+	contracts.RecordDataStore
+	firstReceiptMiss        chan struct{}
+	releaseFirstReceiptMiss chan struct{}
+	receiptGateArmed        atomic.Bool
+	releaseOnce             sync.Once
+}
+
+func newWeb022RetirementReceiptGate(store contracts.RecordDataStore) *web022RetirementReceiptGate {
+	gate := &web022RetirementReceiptGate{
+		RecordDataStore: store, firstReceiptMiss: make(chan struct{}),
+		releaseFirstReceiptMiss: make(chan struct{}),
+	}
+	gate.receiptGateArmed.Store(true)
+	return gate
+}
+
+func (gate *web022RetirementReceiptGate) Get(ctx context.Context, key contracts.RecordKey) (contracts.Record, error) {
+	record, err := gate.RecordDataStore.Get(ctx, key)
+	if errors.Is(err, contracts.ErrRecordNotFound) && key.Namespace == "main/retirement" &&
+		strings.HasPrefix(key.RecordKey, "idem/") && gate.receiptGateArmed.CompareAndSwap(true, false) {
+		close(gate.firstReceiptMiss)
+		select {
+		case <-gate.releaseFirstReceiptMiss:
+		case <-ctx.Done():
+			return contracts.Record{}, ctx.Err()
+		}
+	}
+	return record, err
+}
+
+func (gate *web022RetirementReceiptGate) release() {
+	gate.releaseOnce.Do(func() { close(gate.releaseFirstReceiptMiss) })
 }

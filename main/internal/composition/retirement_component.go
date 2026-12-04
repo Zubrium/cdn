@@ -85,17 +85,24 @@ func (component *retirementComponent) retirePage(ctx context.Context, request co
 		return contracts.PageRetirement{}, err
 	}
 	if exists {
-		if err := markPageRetiring(ctx, component.core, job); err != nil {
-			return contracts.PageRetirement{}, err
-		}
-		return component.service.Retry(ctx, job.ID)
+		return component.resumePageRetirement(ctx, job)
 	}
 	retired, err := component.service.PageIsRetired(ctx, request.PageID)
 	if err != nil {
 		return contracts.PageRetirement{}, err
 	}
 	if retired {
-		return contracts.PageRetirement{}, retirement.ErrConflict
+		// Another request may have atomically committed both the receipt and
+		// tombstone after the initial receipt lookup. Preserve same-key
+		// idempotency while still rejecting requests with a different key.
+		job, exists, err = component.service.FindReceipt(ctx, request)
+		if err != nil {
+			return contracts.PageRetirement{}, err
+		}
+		if !exists {
+			return contracts.PageRetirement{}, retirement.ErrConflict
+		}
+		return component.resumePageRetirement(ctx, job)
 	}
 	if err := validateRetirementPage(ctx, component, request); err != nil {
 		return contracts.PageRetirement{}, err
@@ -108,6 +115,13 @@ func (component *retirementComponent) retirePage(ctx context.Context, request co
 		return contracts.PageRetirement{}, err
 	}
 	return component.service.Launch(ctx, job)
+}
+
+func (component *retirementComponent) resumePageRetirement(ctx context.Context, job retirement.Job) (contracts.PageRetirement, error) {
+	if err := markPageRetiring(ctx, component.core, job); err != nil {
+		return contracts.PageRetirement{}, err
+	}
+	return component.service.Retry(ctx, job.ID)
 }
 
 func validateRetirementPage(ctx context.Context, component *retirementComponent, request contracts.RetirePageRequest) error {

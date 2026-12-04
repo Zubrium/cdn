@@ -551,6 +551,23 @@
       "blocker": null
     },
     {
+      "id": "WEB-040",
+      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
+      "level": "integration",
+      "preconditions": [
+        "Disposable Website page has registered Router route targets; Core Coordinator and the durable retirement module are active."
+      ],
+      "input": "Start two concurrent retire requests with identical page ID, If-Match and Idempotency-Key. Hold the first request after its receipt miss until the second commits the receipt and tombstone and starts the workflow.",
+      "action": "Release the first request and observe both durable workflow responses and the stored retirement receipt.",
+      "expected_result": "Both requests return the same durable job without a false conflict; both workflow starts use the same idempotency key and only one retirement job/receipt/tombstone exists.",
+      "expected_state": "The page is owned by that retirement job and remains retiring while the held route withdrawal is pending.",
+      "test_file": "tests/go/main/cmd/zubrium/website_page_retirement_acceptance_test.go",
+      "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022/WEB-040",
+      "coverage_status": "covered",
+      "execution_status": "not_run",
+      "blocker": null
+    },
+    {
       "id": "WEB-023",
       "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, Проверяемые требования item 1",
       "level": "unit",
