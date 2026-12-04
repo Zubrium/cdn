@@ -124,6 +124,9 @@ type Config struct {
 	MediaContractVersion         int
 	MediaProcessorVersion        string
 	MediaSandbox                 MediaSandboxProbe
+	// Notifications is explicitly supplied only by profiles that compile the
+	// optional Admin notification component.
+	Notifications platform.AdminNotificationPublisher
 }
 
 type Service struct {
@@ -134,7 +137,8 @@ type Service struct {
 }
 
 type actor struct {
-	session platform.Session
+	session     platform.Session
+	principalID string
 }
 
 type actorContextKey struct{}
@@ -171,11 +175,14 @@ func (s *Service) Authenticate(ctx context.Context, credential string) (context.
 	if s == nil || ctx == nil || strings.TrimSpace(credential) == "" {
 		return nil, websiteapi.ErrUnauthorized
 	}
-	session, _, err := s.authority.Authenticate(ctx, credential)
+	session, principal, err := s.authority.Authenticate(ctx, credential)
 	if err != nil {
 		return nil, mapCoreError(err)
 	}
-	return context.WithValue(ctx, actorContextKey{}, actor{session: session}), nil
+	if !validPrincipalUUID(principal.ID) {
+		return nil, websiteapi.ErrUnavailable
+	}
+	return context.WithValue(ctx, actorContextKey{}, actor{session: session, principalID: principal.ID}), nil
 }
 
 func (s *Service) AuthenticateSession(ctx context.Context, token string) (context.Context, error) {
@@ -186,11 +193,39 @@ func (s *Service) AuthenticateSession(ctx context.Context, token string) (contex
 	if validInterface(s.config.Sessions) {
 		sessions = s.config.Sessions
 	}
-	session, _, err := sessions.AuthenticateSession(ctx, token)
+	session, principal, err := sessions.AuthenticateSession(ctx, token)
 	if err != nil {
 		return nil, mapCoreError(err)
 	}
-	return context.WithValue(ctx, actorContextKey{}, actor{session: session}), nil
+	if !validPrincipalUUID(principal.ID) {
+		return nil, websiteapi.ErrUnavailable
+	}
+	return context.WithValue(ctx, actorContextKey{}, actor{session: session, principalID: principal.ID}), nil
+}
+
+func validPrincipalUUID(value string) bool {
+	id, err := uuid.Parse(value)
+	return err == nil && id != uuid.Nil
+}
+
+func principalIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	current, ok := ctx.Value(actorContextKey{}).(actor)
+	if !ok {
+		return ""
+	}
+	return current.principalID
+}
+
+func (s *Service) publishNotification(ctx context.Context, principalID string, event platform.AdminNotificationEvent) {
+	if s == nil || !validPrincipalUUID(principalID) || !validInterface(s.config.Notifications) {
+		return
+	}
+	// Events are best-effort hints. A lost event never rolls back a committed
+	// Website transition; the authenticated resource API remains authoritative.
+	_ = s.config.Notifications.Publish(ctx, principalID, event)
 }
 
 func (s *Service) requireLevel(ctx context.Context, minimum platform.AccessLevel) error {

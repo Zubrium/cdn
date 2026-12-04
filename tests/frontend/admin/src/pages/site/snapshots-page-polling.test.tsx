@@ -24,8 +24,6 @@ vi.mock("@/components/common/page", () => ({
 
 import SnapshotsPage from "../../../../../../frontend/admin/src/pages/site/SnapshotsPage";
 
-type RefetchInterval = (query: { state: { data?: { items: Array<{ state: string }> } } }) => number | false;
-
 function renderWithItems(items: Array<{ id: string; state: string }>) {
   mocks.useQuery.mockReturnValue({
     data: { items },
@@ -35,23 +33,26 @@ function renderWithItems(items: Array<{ id: string; state: string }>) {
     refetch: vi.fn(),
   });
   const markup = renderToStaticMarkup(<MemoryRouter><SnapshotsPage /></MemoryRouter>);
-  const options = mocks.useQuery.mock.calls[0]?.[0] as { refetchInterval: RefetchInterval };
+  const options = mocks.useQuery.mock.calls[0]?.[0] as { refetchInterval?: number | false | ((query: { state: { data?: { items: Array<{ state: string }> } } }) => number | false) };
   return { markup, options };
 }
 
-describe("snapshots page state polling", () => {
+describe("snapshots page refresh policy", () => {
   beforeEach(() => {
     mocks.useQuery.mockReset();
     mocks.useQueryClient.mockReturnValue({ invalidateQueries: vi.fn() });
     mocks.useConfirm.mockReturnValue(vi.fn(async () => true));
   });
 
-  it("polls only while a snapshot is provisioning", () => {
+  it("leaves provisioning status refresh to SSE and the manual refresh control", () => {
     const { markup, options } = renderWithItems([{ id: "snapshot-1", state: "provisioning" }]);
 
     expect(markup).toContain("Готовится");
-    expect(options.refetchInterval({ state: { data: { items: [{ state: "provisioning" }] } } })).toBe(5000);
-    expect(options.refetchInterval({ state: { data: { items: [{ state: "ready" }, { state: "failed" }] } } })).toBe(false);
-    expect(options.refetchInterval({ state: {} })).toBe(false);
+    const interval = options.refetchInterval;
+    const scheduled = typeof interval === "function"
+      ? interval({ state: { data: { items: [{ state: "provisioning" }] } } })
+      : interval;
+    expect(scheduled ?? false).toBe(false);
+    expect(markup).toContain("Обновить состояние");
   });
 });

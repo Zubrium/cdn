@@ -170,11 +170,44 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("construct Website media workflow handler: %v", err)
 		}
+		var serviceHandle atomic.Pointer[websiteapp.Service]
+		finalizeHandler := func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
+			request, err := contracts.DecodePayload[websiteworkflow.MediaFinalizePayload](task.Payload)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			service := serviceHandle.Load()
+			if service == nil {
+				return contracts.OperationOutcome{}, errors.New("media service is not initialized")
+			}
+			authCtx, err := service.Authenticate(ctx, credential)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			job, err := service.GetMediaJob(authCtx, request.JobID)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			switch job.State {
+			case "ready", "retryable_failed", "rejected", "cancelled":
+			default:
+				return contracts.OperationOutcome{}, errors.New("media job did not reach a terminal state")
+			}
+			result, err := json.Marshal(websiteworkflow.MediaFinalizeOutcome{
+				Format: websiteworkflow.MediaFinalizeResult, JobID: job.ID, State: job.State,
+			})
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			return contracts.OperationOutcome{Result: result}, nil
+		}
 		workflowKey := contracts.Key{ID: websiteworkflow.MediaOperationID, Version: 1}
 		mediaKey := contracts.Key{ID: media.OperationID, Version: 2}
+		finalizeKey := contracts.Key{ID: websiteworkflow.MediaFinalizeOperationID, Version: websiteworkflow.MediaFinalizeVersion}
 		bindings := map[contracts.Key]composition.TaskOperationBinding{
 			workflowKey: {TaskClass: websiteworkflow.ComponentID, Handler: workflowHandler.MediaWorkerHandler},
 			mediaKey:    {TaskClass: media.DataModuleID, Handler: mediaHandler.WorkerHandler},
+			finalizeKey: {TaskClass: websiteworkflow.ComponentID, Handler: finalizeHandler},
 		}
 		dispatcher := websiteAcceptanceExecutor(t, bindings)
 		fingerprint := sha256.Sum256([]byte("web019-" + scenarioID))
@@ -235,6 +268,7 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("construct configured Website service: %v", err)
 		}
+		serviceHandle.Store(service)
 		writeCtx, err := service.Authenticate(ctx, credential)
 		if err != nil {
 			t.Fatalf("authenticate Website service: %v", err)
@@ -506,8 +540,17 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 			t.Fatalf("same key for both schema kinds: got %v, want conflict", err)
 		}
 		argumentRequest.IdempotencyKey = scenarioID + "-argument"
+		argumentProfile, err := featureruntime.ResolveMediaProfile(manifest,
+			map[string]struct{}{"assets/app.js": {}}, "arguments", web019FieldPath)
+		if err != nil {
+			t.Fatalf("resolve arguments-scoped media profile: %v", err)
+		}
+		expectedArgumentDigest, err := mediaprofile.Digest(argumentProfile, web019ProcessorVersion)
+		if err != nil || expectedArgumentDigest == expectedDigest {
+			t.Fatalf("arguments fixture must have a distinct profile digest: digest=%q err=%v", expectedArgumentDigest, err)
+		}
 		argumentJob, err := restarted.CreateMediaDerivative(restartedCtx, argumentRequest)
-		if err != nil || argumentJob.ID == "" || argumentJob.ID == validJob.ID || argumentJob.ProfileDigest != expectedDigest {
+		if err != nil || argumentJob.ID == "" || argumentJob.ID == validJob.ID || argumentJob.ProfileDigest != expectedArgumentDigest {
 			t.Fatalf("create job for argument with the same path and source: %+v, %v", argumentJob, err)
 		}
 		argumentReady := web019AwaitReady(t, ctx, restarted, restartedCtx, argumentJob.ID)
@@ -930,6 +973,17 @@ func web019WorkRequest(jobID, snapshotID, sourceID, sourceSHA, inputDigest, proc
 
 func web019Manifest(t *testing.T) ([]byte, mediaprofile.Profile, []byte) {
 	t.Helper()
+	argumentMedia := map[string]any{
+		"accept": "raster-image",
+		"renditions": []any{
+			map[string]any{"name": web019RenditionSmall, "width": 120, "height": 120, "fit": "cover"},
+			map[string]any{"name": web019RenditionLarge, "width": 360, "height": 360, "fit": "contain"},
+		},
+	}
+	argumentRaw, err := json.Marshal(argumentMedia)
+	if err != nil {
+		t.Fatalf("marshal arguments x-media declaration: %v", err)
+	}
 	xMedia := map[string]any{
 		"accept": "raster-image",
 		"renditions": []any{
@@ -954,7 +1008,7 @@ func web019Manifest(t *testing.T) ([]byte, mediaprofile.Profile, []byte) {
 				"hero": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"image": map[string]any{"type": "string", "format": "media", "x-media": json.RawMessage(raw)},
+						"image": map[string]any{"type": "string", "format": "media", "x-media": json.RawMessage(argumentRaw)},
 					},
 				},
 			},

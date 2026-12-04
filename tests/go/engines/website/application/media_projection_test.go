@@ -153,6 +153,9 @@ func TestWebsiteMediaRecoveryAcceptance(t *testing.T) {
 	t.Run("WEB-034", func(t *testing.T) {
 		testGetMediaJobRecoversCoordinatorStartAfterLostAcknowledgement(t)
 	})
+	t.Run("WEB-042", func(t *testing.T) {
+		testGetMediaJobUsesRootTaskResultBeforeWorkflowFinalizerCompletes(t)
+	})
 }
 
 func testGetMediaJobRecoversCoordinatorStartAfterLostAcknowledgement(t *testing.T) {
@@ -231,6 +234,70 @@ func TestGetMediaJobDoesNotFailJobOnTransientCoordinatorRead(t *testing.T) {
 	}
 }
 
+func TestGetMediaJobUsesRootTaskResultBeforeWorkflowFinalizerCompletes(t *testing.T) {
+	testGetMediaJobUsesRootTaskResultBeforeWorkflowFinalizerCompletes(t)
+}
+
+func testGetMediaJobUsesRootTaskResultBeforeWorkflowFinalizerCompletes(t *testing.T) {
+	const jobID = "55555555-5555-4555-8555-555555555555"
+	const outputID = "66666666-6666-4666-8666-666666666666"
+	const outputTaskID = "77777777-7777-4777-8777-777777777777"
+	job := queuedMediaJobForTest(jobID)
+	job.State = mediaStateRunning
+	job.WorkflowID = workflowIDForTest.String()
+	job.RootTaskID = rootTaskIDForTest.String()
+	job.Revision = 7
+	jobPayload, jobIndex, err := mediaModuleDataValue(job, job.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &globalRevisionBuildStore{records: map[recorddata.RecordKey]recorddata.Record{
+		websiterepo.MediaJobKey(jobID): {Payload: jobPayload, PayloadVersion: mediaPayloadVersion, IndexData: jobIndex, Revision: 7},
+	}, nextRevision: 20}
+
+	rootResult, err := json.Marshal(mediaRootResult{
+		Format: mediaRootFormat, JobID: job.ID, ProfileDigest: job.ProfileDigest,
+		ProcessorVersion: job.ProcessorVersion, InputDigest: job.Fingerprint,
+		OutputNames: []string{"card"}, EmissionKeys: map[string]string{"card": "output/card"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerResult, err := json.Marshal(mediaWorkerResult{
+		Version: mediaWorkerResultVer, Ready: true, OutputName: "card", FileID: outputID,
+		Checksum: strings.Repeat("d", 64), ContentType: "image/webp", Size: 64,
+		ProfileDigest: job.ProfileDigest, ProcessorVersion: job.ProcessorVersion, Fingerprint: job.Fingerprint,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := &recoveringMediaWorkflow{
+		getState:      "running",
+		workflowResult: json.RawMessage(`null`),
+		emissionTaskIDs: map[string]uuid.UUID{"output/card": uuid.MustParse(outputTaskID)},
+		taskResults: map[uuid.UUID]platform.TaskResult{
+			rootTaskIDForTest: {WorkflowID: workflowIDForTest, TaskID: rootTaskIDForTest, State: "succeeded", Result: rootResult},
+			uuid.MustParse(outputTaskID): {WorkflowID: workflowIDForTest, TaskID: uuid.MustParse(outputTaskID), State: "succeeded", Result: workerResult,
+				Operation: &platform.OperationRef{ClassID: mediaWorkerComponent, ID: mediaWorkerOperation, Version: mediaprofile.WorkContractVersion}},
+		},
+	}
+	source := platform.File{ID: job.SourceFileID, ContentType: "image/jpeg", SHA256: job.SourceSHA256, Size: 128}
+	output := platform.File{ID: outputID, ContentType: "image/webp", SHA256: strings.Repeat("d", 64), Size: 64}
+	service := mediaWorkflowTestService(store, workflow)
+	service.config.MediaFiles = mediaWorkflowTestFiles{files: map[string]platform.File{source.ID: source, output.ID: output}}
+
+	got, err := service.GetMediaJob(mediaReadContext(), jobID)
+	if err != nil || got.State != mediaStateReady || got.Outputs["card"] != outputID {
+		stored, _ := service.loadMediaState(context.Background(), jobID)
+		t.Fatalf("media job while finalizer waits = %#v, %v; stored tasks=%#v, result reads=%#v; want ready with verified output",
+			got, err, stored.record.TaskIDs, workflow.taskResultReads)
+	}
+	stored, err := service.loadMediaState(context.Background(), jobID)
+	if err != nil || stored.record.State != mediaStateReady || stored.record.ReadyOutputs["card"].FileID != outputID {
+		t.Fatalf("verified output was not durably published before workflow completion: %#v, %v", stored.record, err)
+	}
+}
+
 var (
 	workflowIDForTest = uuid.MustParse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 	rootTaskIDForTest = uuid.MustParse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
@@ -278,6 +345,11 @@ type recoveringMediaWorkflow struct {
 	loseFirstStartAck bool
 	getError          error
 	committed         bool
+	getState          string
+	workflowResult    json.RawMessage
+	emissionTaskIDs   map[string]uuid.UUID
+	taskResults       map[uuid.UUID]platform.TaskResult
+	taskResultReads   []uuid.UUID
 }
 
 func (f *recoveringMediaWorkflow) Start(_ context.Context, request platform.WorkflowStartRequest) (platform.WorkflowReceipt, error) {
@@ -295,20 +367,36 @@ func (f *recoveringMediaWorkflow) Get(_ context.Context, id uuid.UUID) (platform
 	if f.getError != nil {
 		return platform.Workflow{}, f.getError
 	}
-	return platform.Workflow{ID: id, RootTaskID: rootTaskIDForTest, State: "queued"}, nil
+	state := f.getState
+	if state == "" {
+		state = "queued"
+	}
+	return platform.Workflow{ID: id, RootTaskID: rootTaskIDForTest, State: state, Result: append(json.RawMessage(nil), f.workflowResult...)}, nil
 }
 
-func (*recoveringMediaWorkflow) GetTaskResult(context.Context, uuid.UUID, uuid.UUID) (platform.TaskResult, error) {
-	return platform.TaskResult{}, errors.New("unexpected task result lookup")
+func (f *recoveringMediaWorkflow) GetTaskResult(_ context.Context, _ uuid.UUID, taskID uuid.UUID) (platform.TaskResult, error) {
+	f.taskResultReads = append(f.taskResultReads, taskID)
+	if result, ok := f.taskResults[taskID]; ok {
+		return result, nil
+	}
+	return platform.TaskResult{}, platform.ErrTaskMissing
 }
 
-func (*recoveringMediaWorkflow) ResolveTaskID(context.Context, uuid.UUID, string) (uuid.UUID, error) {
+func (f *recoveringMediaWorkflow) ResolveTaskID(_ context.Context, _ uuid.UUID, emissionKey string) (uuid.UUID, error) {
+	if taskID, ok := f.emissionTaskIDs[emissionKey]; ok {
+		return taskID, nil
+	}
 	return uuid.Nil, errors.New("unexpected task ID lookup")
 }
 
-type mediaWorkflowTestFiles struct{}
+type mediaWorkflowTestFiles struct {
+	files map[string]platform.File
+}
 
-func (mediaWorkflowTestFiles) StatFile(context.Context, platform.Session, string) (platform.File, error) {
+func (f mediaWorkflowTestFiles) StatFile(_ context.Context, _ platform.Session, id string) (platform.File, error) {
+	if file, ok := f.files[id]; ok {
+		return file, nil
+	}
 	return platform.File{}, errors.New("unexpected file stat")
 }
 

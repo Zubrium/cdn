@@ -95,6 +95,13 @@ func (component *websiteEngineComponent) Start(ctx context.Context) error {
 		BuildContractVersion:   websiteworkflow.ContractVersion,
 		FeatureImportFileSetID: component.config.FeatureImport.TargetFileSetID,
 	}
+	if _, enabled := component.core.selected["admin.notifications"]; enabled {
+		publisher, err := contracts.NewAdminNotificationPublisher(moduleDispatcher)
+		if err != nil {
+			return err
+		}
+		serviceConfig.Notifications = publisher
+	}
 	if component.config.FeatureImport.Enabled {
 		importDispatcher := bus.NewModuleDispatcher(component.core.dispatcher, "engine.website.import")
 		importFiles, err := contracts.NewCoreFilesClient(importDispatcher, func() contracts.StreamRegistrar {

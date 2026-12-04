@@ -16,13 +16,14 @@ import (
 func TestFullProfileStaticAllowlistIsExact(t *testing.T) {
 	assertCompiledDispatcherAllowlist(t, BuildPlan(), []contracts.Key{
 		{ID: archive.OperationID, Version: 1},
+		{ID: archive.OperationID, Version: archive.FeatureImportContractVersionV2},
 		{ID: media.OperationID, Version: 1},
 		{ID: media.OperationID, Version: mediaprofile.WorkContractVersion},
 		{ID: prerender.OperationID, Version: prerender.ContractVersion},
 		{ID: websiteworkflow.OperationID, Version: websiteworkflow.ContractVersion},
 		{ID: websiteworkflow.MediaOperationID, Version: 1},
 		{ID: websiteworkflow.ForkOperationID, Version: 1},
-		{ID: websiteworkflow.ForkFinalizeOperationID, Version: websiteworkflow.ForkChildContractVersion},
+		contracts.AdminNotificationPublishOperation().Key,
 		contracts.PublishedContentReadOperation().Key,
 		contracts.PublicationPublishOperation().Key,
 		contracts.ListContentPublicationIntentsOperation().Key,
@@ -45,4 +46,16 @@ func TestFullProfileStaticAllowlistIsExact(t *testing.T) {
 		{ID: contracts.ContentLocaleOperationID, Version: contracts.ContentBridgeRootVersion},
 		{ID: contracts.ContentLocaleReadOperationID, Version: contracts.ContentBridgeChildVersion},
 	}...)
+}
+
+func TestWebsiteFinalizersUseWorkflowTaskDispatch(t *testing.T) {
+	for _, operationID := range []string{
+		websiteworkflow.ForkFinalizeOperationID,
+		websiteworkflow.FeatureImportFinalizeOperationID,
+		websiteworkflow.MediaFinalizeOperationID,
+	} {
+		if !isWorkflowOnlyOperation(operationID) {
+			t.Errorf("workflow child operation %q is not classified for workflow dispatch", operationID)
+		}
+	}
 }

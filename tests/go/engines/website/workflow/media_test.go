@@ -38,8 +38,8 @@ func TestMediaRootWorkflowEmitsOnlyPinnedRenditionChildren(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handle media root: %v", err)
 	}
-	if len(outcome.Children) != 2 {
-		t.Fatalf("expected two children, got %d", len(outcome.Children))
+	if len(outcome.Children) != 3 {
+		t.Fatalf("expected two rendition children and one finalizer, got %d", len(outcome.Children))
 	}
 	for i, name := range []string{"card", "full"} {
 		child := outcome.Children[i]
@@ -58,6 +58,15 @@ func TestMediaRootWorkflowEmitsOnlyPinnedRenditionChildren(t *testing.T) {
 		if request.Version != mediaprofile.WorkContractVersion || request.OutputName != name || request.Profile.Accept != "raster-image" {
 			t.Fatalf("unexpected child request: %+v", request)
 		}
+	}
+	finalizer := outcome.Children[2]
+	if finalizer.OperationID != websiteworkflow.MediaFinalizeOperationID || finalizer.Version != websiteworkflow.MediaFinalizeVersion ||
+		len(finalizer.DependsOnEmissions) != 2 || finalizer.MaxAttempts != 3 {
+		t.Fatalf("unexpected media finalizer: %+v", finalizer)
+	}
+	var finalizePayload websiteworkflow.MediaFinalizePayload
+	if err := json.Unmarshal(finalizer.Payload, &finalizePayload); err != nil || finalizePayload.JobID == "" {
+		t.Fatalf("invalid media finalizer payload: %#v (%v)", finalizePayload, err)
 	}
 	var root websiteworkflow.MediaRootResult
 	if err := json.Unmarshal(outcome.Result, &root); err != nil || root.Format != websiteworkflow.MediaRootFormat || len(root.EmissionKeys) != 2 {

@@ -140,7 +140,8 @@ func allowedKeysForModule(moduleID string) []contracts.Key {
 
 	switch moduleID {
 	case "engine.website":
-		return join(core, access, files, records, workflow, websiteBuildRoute)
+		return join(core, access, files, records, workflow, websiteBuildRoute,
+			[]contracts.Key{contracts.AdminNotificationPublishOperation().Key})
 	case "engine.website.import":
 		return join(core, access, files, records, workflow)
 	case "engine.content":

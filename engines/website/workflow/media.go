@@ -15,9 +15,12 @@ import (
 )
 
 const (
-	MediaOperationID     = "media-derivative"
-	MediaContractVersion = 1
-	MediaRootFormat      = "website.media-root/v1"
+	MediaOperationID         = "media-derivative"
+	MediaContractVersion     = 1
+	MediaRootFormat          = "website.media-root/v1"
+	MediaFinalizeOperationID = "media.finalize"
+	MediaFinalizeVersion     = 1
+	MediaFinalizeResult      = "website.media-finalize/v1"
 
 	mediaWorkerOperation = "derivative"
 )
@@ -57,6 +60,16 @@ type MediaRootResult struct {
 	InputDigest      string            `json:"input_digest"`
 	OutputNames      []string          `json:"output_names"`
 	EmissionKeys     map[string]string `json:"emission_keys"`
+}
+
+type MediaFinalizePayload struct {
+	JobID string `json:"job_id"`
+}
+
+type MediaFinalizeOutcome struct {
+	Format string `json:"format"`
+	JobID  string `json:"job_id"`
+	State  string `json:"state"`
 }
 
 // MediaWorkerHandler emits one bounded derivative child for every rendition
@@ -116,6 +129,19 @@ func (h *Handler) MediaWorkerHandler(ctx context.Context, task contracts.Operati
 			EmissionKey: emissionKey, Payload: payload, MaxAttempts: h.config.MaxAttempts,
 		})
 	}
+	finalizePayload, err := json.Marshal(MediaFinalizePayload{JobID: request.JobID.String()})
+	if err != nil || len(finalizePayload) == 0 || len(finalizePayload) > maxPayloadBytes {
+		return contracts.OperationOutcome{}, errInvalidMediaTask
+	}
+	dependencies := make([]string, len(outputs))
+	for index, name := range outputs {
+		dependencies[index] = emissionKeys[name]
+	}
+	children = append(children, contracts.OperationTaskChild{
+		OperationID: MediaFinalizeOperationID, Version: MediaFinalizeVersion,
+		EmissionKey: "media:finalize:" + request.JobID.String(), Payload: finalizePayload,
+		MaxAttempts: h.config.MaxAttempts, DependsOnEmissions: dependencies,
+	})
 	root, err := json.Marshal(MediaRootResult{
 		Format: MediaRootFormat, JobID: request.JobID, ProfileDigest: request.ProfileDigest,
 		ProcessorVersion: request.ProcessorVersion, InputDigest: request.InputDigest,

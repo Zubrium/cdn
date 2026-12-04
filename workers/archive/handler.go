@@ -108,6 +108,43 @@ func (h *Handler) WorkerHandler(ctx context.Context, task contracts.OperationTas
 		return contracts.OperationOutcome{}, errors.New("invalid archive task")
 	}
 	request.TaskID = task.TaskID
+	return h.executeWorkerImport(ctx, request)
+}
+
+// WorkerHandlerV2 accepts the versioned opaque correlation ID consumed by
+// static composition. Archive still scopes durable progress by Coordinator
+// Task.ID and treats the correlation ID as uninterpreted metadata.
+func (h *Handler) WorkerHandlerV2(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
+	if h == nil || task.TaskID == "" || len(task.Payload) == 0 || len(task.Payload) > 16<<10 {
+		return contracts.OperationOutcome{}, errors.New("invalid archive task")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(task.Payload))
+	decoder.DisallowUnknownFields()
+	var request RequestV2
+	if err := decoder.Decode(&request); err != nil {
+		return contracts.OperationOutcome{}, errors.New("invalid archive task")
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) ||
+		!validCorrelationID(request.CorrelationID) || strings.TrimSpace(request.SourceFileID) == "" {
+		return contracts.OperationOutcome{}, errors.New("invalid archive task")
+	}
+	return h.executeWorkerImport(ctx, Request{TaskID: task.TaskID, SourceFileID: request.SourceFileID})
+}
+
+func validCorrelationID(value string) bool {
+	if value == "" || len(value) > 256 || strings.TrimSpace(value) != value {
+		return false
+	}
+	for _, char := range value {
+		if char < 0x20 || char == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *Handler) executeWorkerImport(ctx context.Context, request Request) (contracts.OperationOutcome, error) {
 	result, err := h.Import(ctx, request)
 	if err != nil {
 		return contracts.OperationOutcome{}, err

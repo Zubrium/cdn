@@ -28,13 +28,13 @@ const (
 	importStateReady         = "ready"
 	importStateFailed        = "failed"
 	importDefaultOperationID = "feature-import"
-	importContractVersion    = 1
+	importContractVersion    = 2
 	importLeaseDuration      = time.Minute
 	importManifestLimit      = 1 << 16
 	importSourceReadLimit    = 1 << 20
 	importWorkerComponentID  = "worker.archive"
 	importWorkerOperationID  = "feature-import"
-	importWorkerContractVer  = 1
+	importWorkerContractVer  = 2
 )
 
 var errImportInvalidResult = errors.New("invalid feature import workflow result")
@@ -43,26 +43,27 @@ var errImportInvalidResult = errors.New("invalid feature import workflow result"
 // FileSet and operation selection are pinned by trusted configuration; a client
 // request supplies only an opaque source file ID and an idempotency key.
 type importRecord struct {
-	ID            string      `json:"id"`
-	SourceFileID  string      `json:"source_file_id"`
-	Fingerprint   string      `json:"fingerprint"`
-	SourceDigest  string      `json:"source_digest,omitempty"`
-	FeatureID     string      `json:"feature_id,omitempty"`
-	Version       string      `json:"version,omitempty"`
-	FileSetID     string      `json:"file_set_id,omitempty"`
-	EntryPaths    []string    `json:"entry_paths,omitempty"`
-	Manifest      []byte      `json:"manifest,omitempty"`
-	State         string      `json:"state"`
-	WorkflowID    string      `json:"workflow_id,omitempty"`
-	RootTaskID    string      `json:"root_task_id,omitempty"`
-	StepIDs       []string    `json:"step_ids,omitempty"`
-	Lease         importLease `json:"lease"`
-	ArtifactFiles []string    `json:"artifact_files,omitempty"`
-	ErrorCode     string      `json:"error_code,omitempty"`
-	SourceDeleted bool        `json:"source_deleted"`
-	Revision      int64       `json:"revision"`
-	CreatedAt     time.Time   `json:"created_at"`
-	UpdatedAt     time.Time   `json:"updated_at"`
+	ID                   string      `json:"id"`
+	InitiatorPrincipalID string      `json:"initiator_principal_id,omitempty"`
+	SourceFileID         string      `json:"source_file_id"`
+	Fingerprint          string      `json:"fingerprint"`
+	SourceDigest         string      `json:"source_digest,omitempty"`
+	FeatureID            string      `json:"feature_id,omitempty"`
+	Version              string      `json:"version,omitempty"`
+	FileSetID            string      `json:"file_set_id,omitempty"`
+	EntryPaths           []string    `json:"entry_paths,omitempty"`
+	Manifest             []byte      `json:"manifest,omitempty"`
+	State                string      `json:"state"`
+	WorkflowID           string      `json:"workflow_id,omitempty"`
+	RootTaskID           string      `json:"root_task_id,omitempty"`
+	StepIDs              []string    `json:"step_ids,omitempty"`
+	Lease                importLease `json:"lease"`
+	ArtifactFiles        []string    `json:"artifact_files,omitempty"`
+	ErrorCode            string      `json:"error_code,omitempty"`
+	SourceDeleted        bool        `json:"source_deleted"`
+	Revision             int64       `json:"revision"`
+	CreatedAt            time.Time   `json:"created_at"`
+	UpdatedAt            time.Time   `json:"updated_at"`
 }
 
 type importLease struct {
@@ -85,11 +86,12 @@ type importReceipt struct {
 	State       string `json:"state"`
 }
 
-// importWorkflowPayload deliberately carries only the opaque Core file ID.
-// The registered archive worker derives its task identity from its own durable
-// task and rejects any additional wire fields.
+// importWorkflowPayload carries an opaque source reference and the Website job
+// correlation ID. Archive v2 treats that ID as uninterpreted metadata; its
+// durable progress remains scoped to the Coordinator task identity.
 type importWorkflowPayload struct {
-	SourceFileID string `json:"source_file_id"`
+	CorrelationID string `json:"correlation_id"`
+	SourceFileID  string `json:"source_file_id"`
 }
 
 type importWorkerResult struct {
@@ -177,7 +179,8 @@ func (s *Service) BeginFeatureImport(ctx context.Context, request websiteapi.Imp
 	now := time.Now().UTC()
 	record := importRecord{
 		ID: jobID, SourceFileID: sourceID, Fingerprint: fingerprint, SourceDigest: strings.ToLower(source.SHA256),
-		FeatureID: featureID, Version: version, FileSetID: s.config.FeatureImportFileSetID,
+		InitiatorPrincipalID: principalIDFromContext(ctx),
+		FeatureID:            featureID, Version: version, FileSetID: s.config.FeatureImportFileSetID,
 		EntryPaths: entryPaths, Manifest: manifest, State: importStateQueued,
 		Lease:    importLease{ExpiresAt: now.Add(importLeaseDuration)},
 		Revision: 1, CreatedAt: now, UpdatedAt: now,
@@ -214,7 +217,7 @@ func (s *Service) BeginFeatureImport(ctx context.Context, request websiteapi.Imp
 	}
 	record = state.record
 
-	startPayload, err := json.Marshal(importWorkflowPayload{SourceFileID: sourceID})
+	startPayload, err := json.Marshal(importWorkflowPayload{CorrelationID: jobID, SourceFileID: sourceID})
 	if err != nil || len(startPayload) > s.store.MaxPayloadBytes() {
 		job, _ := s.failImport(ctx, state, "invalid_workflow_payload")
 		return job, websiteapi.ErrUnavailable
@@ -246,6 +249,7 @@ func (s *Service) BeginFeatureImport(ctx context.Context, request websiteapi.Imp
 		}
 		return importJobFromRecord(current.record), nil
 	}
+	s.publishImportStateChanged(ctx, record, record.State)
 	return importJobFromRecord(record), nil
 }
 
@@ -387,6 +391,7 @@ func (s *Service) reconcileImportResult(ctx context.Context, state importState, 
 		}
 		return importJobFromRecord(updated), nil
 	}
+	s.publishImportStateChanged(ctx, updated, updated.State)
 	return importJobFromRecord(updated), nil
 }
 
@@ -452,7 +457,15 @@ func (s *Service) failImport(ctx context.Context, state importState, code string
 	if err := s.putImportRecord(ctx, state.key, state.revision, updated); err != nil {
 		return importJobFromRecord(state.record), err
 	}
+	s.publishImportStateChanged(ctx, updated, updated.State)
 	return importJobFromRecord(updated), nil
+}
+
+func (s *Service) publishImportStateChanged(ctx context.Context, record importRecord, state string) {
+	s.publishNotification(ctx, record.InitiatorPrincipalID, platform.AdminNotificationEvent{
+		Type: platform.AdminNotificationFeatureImportStateChanged, ImportID: record.ID,
+		State: state, ErrorCode: record.ErrorCode,
+	})
 }
 
 func (s *Service) readImportReceipt(ctx context.Context, key recorddata.RecordKey, fingerprint string) (string, bool, error) {
@@ -500,6 +513,9 @@ func (s *Service) loadImportState(ctx context.Context, jobID string) (importStat
 		index.State != stored.State || index.SourceFileID != stored.SourceFileID || index.FeatureID != stored.FeatureID ||
 		stored.ID != id || len(stored.Fingerprint) != sha256.Size*2 ||
 		stored.SourceFileID == "" || !validImportState(stored.State) {
+		return importState{}, websiteapi.ErrUnavailable
+	}
+	if stored.InitiatorPrincipalID != "" && !validPrincipalUUID(stored.InitiatorPrincipalID) {
 		return importState{}, websiteapi.ErrUnavailable
 	}
 	return importState{record: stored, key: key, revision: record.Revision}, nil

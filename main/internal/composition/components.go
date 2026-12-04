@@ -956,6 +956,11 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	if _, ok := selected["admin.identity"]; ok {
 		keys = append(keys, bus.AdminIdentityOperationKeys()...)
 	}
+	if _, notificationsEnabled := selected["admin.notifications"]; notificationsEnabled {
+		if _, websiteEnabled := selected["engine.website"]; websiteEnabled {
+			keys = append(keys, contracts.AdminNotificationPublishOperation().Key)
+		}
+	}
 	if hasWorkflowConsumers(selected) {
 		keys = append(keys,
 			contracts.WorkflowStartOperation().Key,
@@ -1014,6 +1019,13 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	_, fileAPI.developmentFixtures = selected["development.fixtures"]
 	if _, enabled := selected["admin.notifications"]; enabled {
 		fileAPI.notifications = adminnotification.NewHub()
+		if _, websiteEnabled := selected["engine.website"]; websiteEnabled {
+			if err := bus.RegisterAdminNotificationPublisher(dispatcher, func(_ context.Context, principalID string, event contracts.AdminNotificationEvent) error {
+				return fileAPI.notifications.Publish(principalID, event)
+			}); err != nil {
+				return nil, nil, nil, nil, fmt.Errorf("register Admin notification publisher: %w", err)
+			}
+		}
 	}
 	_, fileAPI.formsAdminEnabled = selected["admin.forms"]
 	_, fileAPI.websiteAdminEnabled = selected["admin.website"]

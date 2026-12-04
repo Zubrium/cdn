@@ -14,30 +14,22 @@ import (
 	"time"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	adminhttpauth "github.com/Zubrium/cdn/presentation/httpauth"
 	adminapi "github.com/Zubrium/cdn/presentation/admin/base/admin/main"
+	adminhttpauth "github.com/Zubrium/cdn/presentation/httpauth"
 	"github.com/google/uuid"
 )
 
 const (
-	NotificationSnapshotStateChanged       = "snapshot.state_changed"
-	NotificationFeatureImportStateChanged  = "feature_import.state_changed"
-	NotificationMediaRenditionStateChanged = "media_rendition.state_changed"
+	NotificationSnapshotStateChanged       = contracts.AdminNotificationSnapshotStateChanged
+	NotificationFeatureImportStateChanged  = contracts.AdminNotificationFeatureImportStateChanged
+	NotificationMediaRenditionStateChanged = contracts.AdminNotificationMediaRenditionStateChanged
 	notificationsPath                      = "/api/admin/notifications"
 	notificationQueueSize                  = 16
 	notificationHeartbeat                  = 10 * time.Second
 	notificationWriteTimeout               = 30 * time.Second
 )
 
-type NotificationEvent struct {
-	Type          string `json:"type"`
-	SnapshotID    string `json:"snapshot_id,omitempty"`
-	ImportID      string `json:"import_id,omitempty"`
-	MediaID       string `json:"media_id,omitempty"`
-	ProfileDigest string `json:"profile_digest,omitempty"`
-	State         string `json:"state"`
-	ErrorCode     string `json:"error_code,omitempty"`
-}
+type NotificationEvent = contracts.AdminNotificationEvent
 
 type notificationSubscriber struct {
 	principalID string
@@ -92,41 +84,7 @@ func validNotification(principalID string, event NotificationEvent) bool {
 	if id, err := uuid.Parse(principalID); err != nil || id == uuid.Nil || len(event.State) == 0 || len(event.State) > 64 {
 		return false
 	}
-	for _, character := range event.State {
-		if !(character >= 'a' && character <= 'z' || character >= '0' && character <= '9' || character == '_' || character == '-') {
-			return false
-		}
-	}
-	if len(event.ErrorCode) > 64 {
-		return false
-	}
-	switch event.Type {
-	case NotificationSnapshotStateChanged:
-		return validNotificationID(event.SnapshotID) && event.ImportID == "" && event.MediaID == "" && event.ProfileDigest == ""
-	case NotificationFeatureImportStateChanged:
-		return validNotificationID(event.ImportID) && event.SnapshotID == "" && event.MediaID == "" && event.ProfileDigest == ""
-	case NotificationMediaRenditionStateChanged:
-		return validNotificationID(event.MediaID) && validProfileDigest(event.ProfileDigest) && event.SnapshotID == "" && event.ImportID == ""
-	default:
-		return false
-	}
-}
-
-func validNotificationID(value string) bool {
-	id, err := uuid.Parse(value)
-	return err == nil && id != uuid.Nil
-}
-
-func validProfileDigest(value string) bool {
-	if len(value) != 64 {
-		return false
-	}
-	for _, character := range value {
-		if !(character >= '0' && character <= '9' || character >= 'a' && character <= 'f') {
-			return false
-		}
-	}
-	return true
+	return event.Validate() == nil
 }
 
 type Handler struct {

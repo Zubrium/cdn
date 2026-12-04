@@ -5,10 +5,12 @@ import recorddata "github.com/Zubrium/cdn/pkg/contracts"
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
+	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 )
 
 // DeleteSnapshot removes a snapshot and reparents its children in one Core
@@ -74,11 +76,21 @@ func (s *Service) DeleteSnapshot(ctx context.Context, request websiteapi.DeleteS
 	if err != nil {
 		return err
 	}
-	if len(childrenKeys)+2 > s.store.MaxBatchSize() {
+	initiatorKey := websiterepo.SnapshotInitiatorKey(target.ID)
+	initiatorRecord, initiatorErr := s.store.Get(ctx, initiatorKey)
+	deleteInitiator := initiatorErr == nil
+	if initiatorErr != nil && !errors.Is(initiatorErr, recorddata.ErrRecordNotFound) {
+		return websiteapi.ErrUnavailable
+	}
+	additionalMutations := 2
+	if deleteInitiator {
+		additionalMutations++
+	}
+	if len(childrenKeys)+additionalMutations > s.store.MaxBatchSize() {
 		return websiteapi.ErrTooLarge
 	}
 
-	mutations := make([]recorddata.RecordMutation, 0, len(childrenKeys)+2)
+	mutations := make([]recorddata.RecordMutation, 0, len(childrenKeys)+additionalMutations)
 	for i, childRecord := range childrenRecords {
 		childKey := childrenKeys[i]
 		child, err := decodeSnapshotRecord(childKey, childRecord)
@@ -124,6 +136,9 @@ func (s *Service) DeleteSnapshot(ctx context.Context, request websiteapi.DeleteS
 		})
 	}
 	mutations = append(mutations, recorddata.RecordMutation{Key: targetKey, ExpectedRevision: targetRecord.Revision})
+	if deleteInitiator {
+		mutations = append(mutations, recorddata.RecordMutation{Key: initiatorKey, ExpectedRevision: initiatorRecord.Revision})
+	}
 	registryMutation, err := pageTreeRegistryMutation(target.PageID, registryRecord, registryState.LastSequence)
 	if err != nil {
 		return err

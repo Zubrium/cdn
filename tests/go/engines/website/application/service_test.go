@@ -654,6 +654,10 @@ func TestCreatePageRootAndSnapshotChildUseSequenceAndLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	initiator, exists := store.records[websiterepo.SnapshotInitiatorKey(child.ID)]
+	if !exists || !json.Valid(initiator.IndexData) || string(initiator.IndexData) != `{}` {
+		t.Fatalf("snapshot initiator index projection = %s, exists=%v; want explicit empty JSON object", initiator.IndexData, exists)
+	}
 	if child.State != "provisioning" || child.Sequence != 2 || child.ParentID != root.LatestSnapshotID || child.ParentName != root.Name || child.ParentSequence != rootSnapshot.Sequence {
 		t.Fatalf("child snapshot = %#v", child)
 	}
@@ -1207,7 +1211,7 @@ func (a *fakeAuthority) Authenticate(_ context.Context, credential string) (plat
 	if credential != "credential" {
 		return platform.Session{}, platform.Principal{}, platform.ErrUnauthorized
 	}
-	return platform.Session{}, platform.Principal{ID: "principal-1", Active: true}, nil
+	return platform.Session{}, platform.Principal{ID: "11111111-1111-4111-8111-111111111111", Active: true}, nil
 }
 
 func (a *fakeAuthority) RequireGroupLevel(_ context.Context, _ platform.Session, groups []string, minimum platform.AccessLevel) error {
@@ -1235,7 +1239,7 @@ func (fakeSessions) AuthenticateSession(_ context.Context, token string) (platfo
 	if token != "session" {
 		return platform.Session{}, platform.Principal{}, platform.ErrUnauthorized
 	}
-	return platform.Session{}, platform.Principal{ID: "principal-1", Active: true}, nil
+	return platform.Session{}, platform.Principal{ID: "11111111-1111-4111-8111-111111111111", Active: true}, nil
 }
 
 func (fakeSessions) RevokeSession(context.Context, string) error { return nil }

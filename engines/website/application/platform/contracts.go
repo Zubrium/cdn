@@ -13,6 +13,8 @@ type Session = contracts.AuthorizationSubject
 type Principal = contracts.Principal
 type File = contracts.File
 type FileSet = contracts.FileSet
+type AdminNotificationEvent = contracts.AdminNotificationEvent
+type AdminNotificationPublisher = contracts.AdminNotificationPublisher
 type AccessLevel = contracts.AccessLevel
 type WorkflowStartRequest = contracts.WorkflowStartInput
 type WorkflowReceipt = contracts.WorkflowStartReceipt
@@ -21,9 +23,12 @@ type TaskResult = contracts.WorkflowTaskResult
 type OperationRef = contracts.WorkflowOperationRef
 
 const (
-	AccessLevelDenied = contracts.AccessLevelDenied
-	AccessLevelRead   = contracts.AccessLevelRead
-	AccessLevelWrite  = contracts.AccessLevelWrite
+	AccessLevelDenied                           = contracts.AccessLevelDenied
+	AccessLevelRead                             = contracts.AccessLevelRead
+	AccessLevelWrite                            = contracts.AccessLevelWrite
+	AdminNotificationSnapshotStateChanged       = contracts.AdminNotificationSnapshotStateChanged
+	AdminNotificationFeatureImportStateChanged  = contracts.AdminNotificationFeatureImportStateChanged
+	AdminNotificationMediaRenditionStateChanged = contracts.AdminNotificationMediaRenditionStateChanged
 )
 
 var (

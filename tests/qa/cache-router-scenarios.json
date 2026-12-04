@@ -70,8 +70,8 @@
       "test_file": "tests/go/presentation/router/cache_scenarios_test.go",
       "test_symbol": "TestCacheRouterScenario/CACHE-009",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Current r221 integration run did not run the disposable nginx/browser proxy acceptance; historical r198 evidence is not current-checkout evidence."
     },
     {
       "id": "CACHE-014",

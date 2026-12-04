@@ -702,6 +702,23 @@
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null
+    },
+    {
+      "id": "WEB-042",
+      "source": "spec/engines/website/SPEC-website-engine.md §Декларативные media-профили и производные файлы; spec/workers/SPEC-workers.md §§Durable workflows, Finalizer operations, Retry",
+      "level": "unit",
+      "preconditions": [
+        "A durable media job has a running Coordinator workflow whose root task and derivative child have succeeded while the aggregate workflow is still waiting for its finalizer."
+      ],
+      "input": "The process-local JSON bus represents the unset workflow aggregate result as raw `null`; the scoped root TaskResult and child TaskResult are already available, and Core revisions are database-wide rather than consecutive for this record.",
+      "action": "Read the media job while the finalizer polls it; resolve emitted child IDs from the root result, verify the immutable output file, and persist the ready receipt.",
+      "expected_result": "The job reaches ready and publishes only the verified derivative; the job update and prepared-media receipt use the current Core-issued revision after the task-ID mapping write.",
+      "expected_state": "The finalizer can observe terminal job state before aggregate workflow completion, so it does not exhaust retries in a wait cycle; malformed or mismatched task results fail closed.",
+      "test_file": "tests/go/engines/website/application/media_projection_test.go",
+      "test_symbol": "TestWebsiteMediaRecoveryAcceptance/WEB-042",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     }
   ]
 }

@@ -28,7 +28,10 @@ func isWorkflowOnlyOperation(id string) bool {
 	case contracts.PublicationStartOperationID, contracts.PublicationBuildOperationID,
 		contracts.PublicationActivateOperationID, contracts.PublicationFinalizeOperationID,
 		contracts.RetirementStartOperationID, contracts.RetirementRouteRemoveOperationID,
-		contracts.RetirementPageFinalizeOperationID:
+		contracts.RetirementPageFinalizeOperationID,
+		websiteworkflow.ForkFinalizeOperationID,
+		websiteworkflow.FeatureImportFinalizeOperationID,
+		websiteworkflow.MediaFinalizeOperationID:
 		return true
 	default:
 		return false
@@ -82,6 +85,20 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 		}); err != nil {
 			return nil, err
 		}
+		_, websiteCompiled := selected[websiteworkflow.ComponentID]
+		if err := register(archive.DataModuleID, archive.OperationID, archive.FeatureImportContractVersionV2,
+			config.Scales.WorkerPools.Archive.Enabled && config.FeatureImport.Enabled && websiteCompiled, func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
+				if !config.FeatureImport.Enabled {
+					return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
+				}
+				configured := component.archiveHandle.Load()
+				if configured == nil {
+					return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
+				}
+				return withFeatureImportFinalize(configured.WorkerHandlerV2, config.Coordinator.MaxAttempts)(ctx, task)
+			}); err != nil {
+			return nil, err
+		}
 	}
 	if _, compiled := selected[media.DataModuleID]; compiled {
 		if err := register(media.DataModuleID, media.OperationID, 1, true, failClosedOperation(media.DataModuleID)); err != nil {
@@ -129,6 +146,18 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 		if err := register(websiteworkflow.ComponentID, websiteworkflow.ForkFinalizeOperationID, websiteworkflow.ForkChildContractVersion,
 			config.Scales.WorkerPools.Publication.Enabled, snapshotForkWebsiteFinalizerHandle{component: component}.WorkerHandler); err != nil {
 			return nil, err
+		}
+		if _, compiled := selected[archive.DataModuleID]; compiled {
+			if err := register(websiteworkflow.ComponentID, websiteworkflow.FeatureImportFinalizeOperationID, websiteworkflow.FeatureImportFinalizeVersion,
+				config.Scales.WorkerPools.Publication.Enabled, featureImportFinalizeHandle{component: component}.WorkerHandler); err != nil {
+				return nil, err
+			}
+		}
+		if _, compiled := selected[media.DataModuleID]; compiled {
+			if err := register(websiteworkflow.ComponentID, websiteworkflow.MediaFinalizeOperationID, websiteworkflow.MediaFinalizeVersion,
+				config.Scales.WorkerPools.Publication.Enabled, mediaFinalizeHandle{component: component}.WorkerHandler); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := registerContentBridgeWorkerHandlers(register, selected, config, component); err != nil {

@@ -45,6 +45,13 @@ func PageTemplateCreateReceiptKey(idempotencyKey string) recorddata.RecordKey {
 	return recorddata.RecordKey{Namespace: TemplateNamespace, ScopeType: "global", ScopeID: "global", RecordKey: "idempotency/" + digestKey(idempotencyKey)}
 }
 
+// SnapshotInitiatorKey stores the initiating principal for an asynchronous
+// snapshot transition without exposing it through the public snapshot DTO.
+func SnapshotInitiatorKey(snapshotID string) recorddata.RecordKey {
+	return recorddata.RecordKey{Namespace: SnapshotNamespace, ScopeType: "global", ScopeID: "global",
+		RecordKey: "initiator/" + strings.ToLower(snapshotID)}
+}
+
 func BuildKey(id string) recorddata.RecordKey {
 	return recorddata.RecordKey{Namespace: BuildNamespace, ScopeType: "job", ScopeID: BuildScopeID,
 		RecordKey: "build/" + strings.ToLower(id)}

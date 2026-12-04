@@ -165,7 +165,25 @@ func (s *Service) MarkSnapshotReady(ctx context.Context, snapshotID string, expe
 	if err != nil {
 		return websiteapi.Snapshot{}, err
 	}
+	s.publishSnapshotStateChanged(ctx, ready.ID, ready.State)
 	return ready, nil
+}
+
+func (s *Service) publishSnapshotStateChanged(ctx context.Context, snapshotID, state string) {
+	if s == nil || !snapshotIDPattern.MatchString(snapshotID) {
+		return
+	}
+	record, err := s.store.Get(ctx, websiterepo.SnapshotInitiatorKey(snapshotID))
+	if err != nil || record.PayloadVersion != 1 || record.Revision < 1 {
+		return
+	}
+	var initiator snapshotInitiatorRecord
+	if json.Unmarshal(record.Payload, &initiator) != nil || !validPrincipalUUID(initiator.PrincipalID) {
+		return
+	}
+	s.publishNotification(ctx, initiator.PrincipalID, platform.AdminNotificationEvent{
+		Type: platform.AdminNotificationSnapshotStateChanged, SnapshotID: snapshotID, State: state,
+	})
 }
 
 func (s *Service) findSnapshot(ctx context.Context, snapshotID string) (websiteapi.Snapshot, recorddata.RecordKey, recorddata.Record, error) {

@@ -570,3 +570,59 @@ test("UI-POL-013 opens the authorized notification stream and reconnects after a
     await context.close();
   }
 });
+
+test("UI-POL-013 does not poll a provisioning snapshot when notifications are disabled", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: adminURL, extraHTTPHeaders: { Origin: adminURL } });
+  const page = await context.newPage();
+  const pageID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  let snapshotReads = 0;
+  let notificationStreams = 0;
+
+  await context.route("**/api/admin/notifications", async (route) => {
+    if (route.request().method() === "HEAD") {
+      await route.fulfill({ status: 404 });
+      return;
+    }
+    notificationStreams += 1;
+    await route.fulfill({ status: 404 });
+  });
+  await context.route("**/api/admin/snapshots**", async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    snapshotReads += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [{
+          id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          page_id: pageID,
+          name: "Pending snapshot",
+          sequence: 2,
+          revision: 1,
+          feature_pins: {},
+          state: "provisioning",
+        }],
+      }),
+    });
+  });
+
+  try {
+    await page.goto("/admin/login");
+    await page.locator("#credential").fill(credential);
+    await page.getByRole("button", { name: "Войти" }).click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 30_000 });
+    await page.goto("/admin/snapshots");
+    await expect(page.getByText("Pending snapshot")).toBeVisible();
+    await expect.poll(() => snapshotReads).toBe(1);
+    await page.waitForTimeout(11_000);
+
+    expect(snapshotReads).toBe(1);
+    expect(notificationStreams).toBe(0);
+    await expect(page.getByRole("button", { name: "Обновить состояние" })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

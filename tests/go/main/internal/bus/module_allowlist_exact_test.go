@@ -60,8 +60,10 @@ func allBusOperationKeys() []contracts.Key {
 		contracts.PublishedContentReadOperation().Key,
 	}
 	keys = append(keys, bus.AdminIdentityOperationKeys()...)
+	keys = append(keys, contracts.AdminNotificationPublishOperation().Key)
 	return append(keys, []contracts.Key{
 		{ID: archive.OperationID, Version: 1},
+		{ID: archive.OperationID, Version: archive.FeatureImportContractVersionV2},
 		{ID: media.OperationID, Version: 1},
 		{ID: media.OperationID, Version: mediaprofile.WorkContractVersion},
 		{ID: prerender.OperationID, Version: 1},
@@ -140,10 +142,11 @@ func expectedKeysForModule(t *testing.T, moduleID string) map[contracts.Key]stru
 	publication := keySet(contracts.PublicationPublishOperation().Key)
 	retirement := keySet(contracts.RetirePageOperation().Key, contracts.GetPageRetirementOperation().Key)
 	publishedContent := keySet(contracts.PublishedContentReadOperation().Key)
+	adminNotifications := keySet(contracts.AdminNotificationPublishOperation().Key)
 
 	switch moduleID {
 	case "engine.website":
-		return unionKeySets(core, access, files, records, workflow)
+		return unionKeySets(core, access, files, records, workflow, adminNotifications)
 	case "engine.website.import":
 		return unionKeySets(core, access, files, records, workflow)
 	case "engine.content":

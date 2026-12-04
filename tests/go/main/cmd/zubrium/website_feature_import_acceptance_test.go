@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/workers/archive"
@@ -126,10 +129,57 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("construct real Archive handler: %v", err)
 		}
-		operationKey := contracts.Key{ID: archive.OperationID, Version: 1}
-		bindings := map[contracts.Key]composition.TaskOperationBinding{operationKey: {
-			TaskClass: archive.DataModuleID, Handler: handler.WorkerHandler,
-		}}
+		var serviceHandle atomic.Pointer[websiteapp.Service]
+		archiveHandler := func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
+			request, err := contracts.DecodePayload[archive.RequestV2](task.Payload)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			finalize, err := websiteworkflow.NewFeatureImportFinalizeChild(request.CorrelationID, 2)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			outcome, err := handler.WorkerHandlerV2(ctx, task)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			outcome.Children = append(outcome.Children, finalize)
+			return outcome, nil
+		}
+		finalizeHandler := func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
+			request, err := contracts.DecodePayload[websiteworkflow.FeatureImportFinalizePayload](task.Payload)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			service := serviceHandle.Load()
+			if service == nil {
+				return contracts.OperationOutcome{}, fmt.Errorf("feature import service is not initialized")
+			}
+			authCtx, err := service.Authenticate(ctx, credential)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			job, err := service.GetFeatureImport(authCtx, request.JobID)
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			if job.State != "ready" && job.State != "failed" {
+				return contracts.OperationOutcome{}, fmt.Errorf("feature import did not reach a terminal state")
+			}
+			result, err := json.Marshal(websiteworkflow.FeatureImportFinalizeOutcome{
+				Format: websiteworkflow.FeatureImportFinalizeResult, JobID: job.ID, State: job.State,
+			})
+			if err != nil {
+				return contracts.OperationOutcome{}, err
+			}
+			return contracts.OperationOutcome{Result: result}, nil
+		}
+		operationKey := contracts.Key{ID: archive.OperationID, Version: archive.FeatureImportContractVersionV2}
+		finalizeKey := contracts.Key{ID: websiteworkflow.FeatureImportFinalizeOperationID, Version: websiteworkflow.FeatureImportFinalizeVersion}
+		bindings := map[contracts.Key]composition.TaskOperationBinding{
+			operationKey: {TaskClass: archive.DataModuleID, Handler: archiveHandler},
+			finalizeKey:  {TaskClass: websiteworkflow.ComponentID, Handler: finalizeHandler},
+		}
 		dispatcher := websiteAcceptanceExecutor(t, bindings)
 		fingerprint := sha256.Sum256([]byte("web012-" + env.runID))
 		if err := runtime.StartCoordinator(ctx, core.CoordinatorRuntimeConfig{
@@ -138,9 +188,10 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			RetryBase:         50 * time.Millisecond, RetryMaximum: 250 * time.Millisecond,
 			MaxAttempts: 2, MaxWorkflowTasks: 16, MaxChildrenPerTask: 4,
 			WorkflowRetention: 24 * time.Hour, ShutdownTimeout: 15 * time.Second,
-			TaskClasses: []string{archive.DataModuleID},
+			TaskClasses: []string{archive.DataModuleID, websiteworkflow.ComponentID},
 			Pools: websiteAcceptancePools(t, dispatcher, bindings,
-				composition.TaskPoolSpec{ClassID: archive.DataModuleID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond}),
+				composition.TaskPoolSpec{ClassID: archive.DataModuleID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond},
+				composition.TaskPoolSpec{ClassID: websiteworkflow.ComponentID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond}),
 		}); err != nil {
 			t.Fatalf("start disposable Coordinator: %v", err)
 		}
@@ -162,11 +213,13 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		service, err := websiteapp.NewService(websiteapp.Config{
 			AccessGroup: "features", CoordinatorAccessGroup: "features",
 			Files: ports.Files, Workflow: workflow, Sessions: ports.Sessions,
+			FeatureImportOperationID: archive.OperationID, FeatureImportContractVersion: archive.FeatureImportContractVersionV2,
 			FeatureImportFileSetID: fileSet.ID,
 		}, websiteData, ports.Authority, ports.Sessions)
 		if err != nil {
 			t.Fatalf("construct Website service: %v", err)
 		}
+		serviceHandle.Store(service)
 		writeCtx, err := service.Authenticate(ctx, credential)
 		if err != nil {
 			t.Fatalf("authenticate Website service: %v", err)

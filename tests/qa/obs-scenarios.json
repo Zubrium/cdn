@@ -105,8 +105,8 @@
       "test_file": "tests/go/pkg/observability/obs_scenarios_test.go",
       "test_symbol": "TestObsScenario/OBS-006",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Current disposable run r221 lacked OTLP and OpenObserve endpoints; historical r202 evidence is not current-checkout evidence."
     },
     {
       "id": "OBS-007",
@@ -140,8 +140,8 @@
       "test_file": "tests/go/main/internal/composition/obs_scenarios_test.go",
       "test_symbol": "TestObsDispatcherScenario/OBS-008",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Current disposable run r221 lacked live Collector/OpenObserve endpoints and credentials; historical r202 evidence is not current-checkout evidence."
     },
     {
       "id": "OBS-009",

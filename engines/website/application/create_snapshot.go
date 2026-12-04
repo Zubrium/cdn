@@ -38,6 +38,10 @@ type snapshotCreateReceipt struct {
 	SnapshotID  string `json:"snapshot_id"`
 }
 
+type snapshotInitiatorRecord struct {
+	PrincipalID string `json:"principal_id"`
+}
+
 func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateSnapshotRequest) (websiteapi.Snapshot, error) {
 	if err := s.requireLevel(ctx, platform.AccessLevelWrite); err != nil {
 		return websiteapi.Snapshot{}, err
@@ -79,7 +83,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 	} else if found {
 		return existing, nil
 	}
-	if s.store.MaxBatchSize() < 4 {
+	if s.store.MaxBatchSize() < 5 {
 		return websiteapi.Snapshot{}, websiteapi.ErrTooLarge
 	}
 	if pageRecord.Revision == math.MaxInt64 {
@@ -176,9 +180,21 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 		return websiteapi.Snapshot{}, err
 	}
 	snapshotRecordKey := snapshotKey(request.PageID, snapshot.ID)
+	initiatorKey := websiterepo.SnapshotInitiatorKey(snapshot.ID)
 	receiptKey := snapshotCreateReceiptKey(request.PageID, request.IdempotencyKey)
+	initiatorID := principalIDFromContext(ctx)
+	if !validPrincipalUUID(initiatorID) {
+		return websiteapi.Snapshot{}, websiteapi.ErrUnauthorized
+	}
+	initiatorPayload, err := json.Marshal(snapshotInitiatorRecord{PrincipalID: initiatorID})
+	if err != nil {
+		return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
+	}
 	mutations := []recorddata.RecordMutation{
 		{Key: snapshotRecordKey, ExpectedRevision: 0, Value: &recorddata.RecordValue{Payload: snapshotPayload, PayloadVersion: 1, IndexData: snapshotIndex}},
+		{Key: initiatorKey, ExpectedRevision: 0, Value: &recorddata.RecordValue{
+			Payload: initiatorPayload, PayloadVersion: 1, IndexData: json.RawMessage(`{}`),
+		}},
 		{Key: receiptKey, ExpectedRevision: 0, Value: &recorddata.RecordValue{Payload: receiptPayload, PayloadVersion: 1, IndexData: receiptIndex}},
 		registryMutation,
 		{Key: websiterepo.PageKey(request.PageID), ExpectedRevision: pageRecord.Revision, Value: pageValue},

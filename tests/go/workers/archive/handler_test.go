@@ -311,6 +311,31 @@ func TestWorkerHandlerDispatchesOnlyRegisteredArchiveOperation(t *testing.T) {
 	}
 }
 
+func TestWorkerHandlerV2AcceptsOpaqueCorrelationID(t *testing.T) {
+	manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+	files := &fakeCoreFiles{}
+	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
+	task := contracts.OperationTask{
+		TaskID:  uuid.New().String(),
+		Payload: json.RawMessage(`{"source_file_id":"source-v2","correlation_id":"opaque-website-job"}`),
+	}
+	outcome, err := handler.WorkerHandlerV2(context.Background(), task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result Result
+	if err := json.Unmarshal(outcome.Result, &result); err != nil || !result.Ready || len(result.FileIDs) != 2 {
+		t.Fatalf("result=%+v decode error=%v", result, err)
+	}
+	if files.sourceID != "source-v2" {
+		t.Fatalf("archive source = %q, want source-v2", files.sourceID)
+	}
+	invalid := contracts.OperationTask{TaskID: uuid.New().String(), Payload: json.RawMessage(`{"source_file_id":"source-v2"}`)}
+	if _, err := handler.WorkerHandlerV2(context.Background(), invalid); err == nil {
+		t.Fatal("accepted v2 archive request without an explicit correlation ID")
+	}
+}
+
 func TestHandlerRejectsInvalidArchiveBeforeAnyWrite(t *testing.T) {
 	files := &fakeCoreFiles{}
 	_, err := testHandler(t, files, []byte("not a ZIP")).Import(context.Background(), Request{TaskID: "task-1", SourceFileID: "source-1"})

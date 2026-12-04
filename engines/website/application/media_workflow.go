@@ -46,28 +46,29 @@ type mediaOutputRecord struct {
 }
 
 type mediaJobRecord struct {
-	ID               string                       `json:"id"`
-	SnapshotID       string                       `json:"snapshot_id,omitempty"`
-	PlacementID      string                       `json:"placement_id,omitempty"`
-	FieldPath        string                       `json:"field_path"`
-	SourceFileID     string                       `json:"source_file_id"`
-	SourceSHA256     string                       `json:"source_sha256"`
-	FeatureID        string                       `json:"feature_id"`
-	Version          string                       `json:"version"`
-	ProfileDigest    string                       `json:"profile_digest"`
-	ProcessorVersion string                       `json:"processor_version"`
-	Profile          json.RawMessage              `json:"profile"`
-	Outputs          []string                     `json:"outputs"`
-	Fingerprint      string                       `json:"fingerprint"`
-	State            string                       `json:"state"`
-	WorkflowID       string                       `json:"workflow_id,omitempty"`
-	RootTaskID       string                       `json:"root_task_id,omitempty"`
-	TaskIDs          map[string]string            `json:"task_ids,omitempty"`
-	ReadyOutputs     map[string]mediaOutputRecord `json:"ready_outputs,omitempty"`
-	ErrorCode        string                       `json:"error_code,omitempty"`
-	Revision         int64                        `json:"revision"`
-	CreatedAt        time.Time                    `json:"created_at"`
-	UpdatedAt        time.Time                    `json:"updated_at"`
+	ID                   string                       `json:"id"`
+	InitiatorPrincipalID string                       `json:"initiator_principal_id,omitempty"`
+	SnapshotID           string                       `json:"snapshot_id,omitempty"`
+	PlacementID          string                       `json:"placement_id,omitempty"`
+	FieldPath            string                       `json:"field_path"`
+	SourceFileID         string                       `json:"source_file_id"`
+	SourceSHA256         string                       `json:"source_sha256"`
+	FeatureID            string                       `json:"feature_id"`
+	Version              string                       `json:"version"`
+	ProfileDigest        string                       `json:"profile_digest"`
+	ProcessorVersion     string                       `json:"processor_version"`
+	Profile              json.RawMessage              `json:"profile"`
+	Outputs              []string                     `json:"outputs"`
+	Fingerprint          string                       `json:"fingerprint"`
+	State                string                       `json:"state"`
+	WorkflowID           string                       `json:"workflow_id,omitempty"`
+	RootTaskID           string                       `json:"root_task_id,omitempty"`
+	TaskIDs              map[string]string            `json:"task_ids,omitempty"`
+	ReadyOutputs         map[string]mediaOutputRecord `json:"ready_outputs,omitempty"`
+	ErrorCode            string                       `json:"error_code,omitempty"`
+	Revision             int64                        `json:"revision"`
+	CreatedAt            time.Time                    `json:"created_at"`
+	UpdatedAt            time.Time                    `json:"updated_at"`
 }
 
 type mediaState struct {
@@ -243,7 +244,7 @@ func (s *Service) CreateMediaDerivative(ctx context.Context, request websiteapi.
 	jobID := uuid.NewString()
 	now := time.Now().UTC()
 	record := mediaJobRecord{
-		ID: jobID, SnapshotID: snapshotID, PlacementID: placementID, FieldPath: request.FieldPath,
+		ID: jobID, InitiatorPrincipalID: principalIDFromContext(ctx), SnapshotID: snapshotID, PlacementID: placementID, FieldPath: request.FieldPath,
 		SourceFileID: sourceID, SourceSHA256: strings.ToLower(source.SHA256), FeatureID: featureID, Version: version,
 		ProfileDigest: profileDigest, ProcessorVersion: s.config.MediaProcessorVersion, Profile: profileJSON,
 		Outputs: outputNames, Fingerprint: fingerprint, State: mediaStateQueued, Revision: 1, CreatedAt: now, UpdatedAt: now,
@@ -352,6 +353,7 @@ func (s *Service) ensureMediaWorkflowStarted(ctx context.Context, state mediaSta
 		current.record.RootTaskID != updated.RootTaskID {
 		return current, websiteapi.ErrConflict
 	}
+	s.publishMediaStateChanged(ctx, current.record)
 	return current, nil
 }
 
@@ -467,15 +469,47 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 		if err := s.putMediaRecord(ctx, state.key, state.revision, updated); err != nil {
 			return mediaJobFromRecord(state.record), nil
 		}
+		s.publishMediaStateChanged(ctx, updated)
 		return mediaJobFromRecord(updated), nil
 	default:
 		return s.failMedia(ctx, state, "invalid_workflow_state")
 	}
 
 	if len(state.record.TaskIDs) == 0 {
-		selector, err := parseMediaRootResult(workflow.Result, state.record, s.store.MaxPayloadBytes())
+		rootResult := workflow.Result
+		fromCompletedRootTask := false
+		// The aggregate result belongs to the workflow and is populated only
+		// when every task, including this finalizer, has completed. The JSON bus
+		// represents a nil RawMessage as the non-empty literal `null`, so while
+		// the workflow is queued/running always read the completed root task
+		// directly instead of treating aggregate bytes as a readiness signal.
+		if workflow.State != "succeeded" || len(rootResult) == 0 {
+			result, resultErr := s.config.MediaWorkflow.GetTaskResult(ctx, workflowID, rootID)
+			if resultErr != nil {
+				if errors.Is(resultErr, platform.ErrTaskMissing) && workflow.State != "succeeded" {
+					return mediaJobFromRecord(state.record), nil
+				}
+				if !errors.Is(resultErr, platform.ErrTaskMissing) {
+					return websiteapi.MediaJob{}, mapCoreError(resultErr)
+				}
+				return s.failMedia(ctx, state, "media_root_missing")
+			}
+			if result.WorkflowID != uuid.Nil && result.WorkflowID != workflowID ||
+				result.TaskID != uuid.Nil && result.TaskID != rootID {
+				return s.failMedia(ctx, state, "workflow_identity_mismatch")
+			}
+			if result.State != "succeeded" {
+				if workflow.State == "succeeded" {
+					return s.failMedia(ctx, state, "invalid_root_result")
+				}
+				return mediaJobFromRecord(state.record), nil
+			}
+			rootResult = result.Result
+			fromCompletedRootTask = true
+		}
+		selector, err := parseMediaRootResult(rootResult, state.record, s.store.MaxPayloadBytes())
 		if err != nil {
-			if errors.Is(err, errMediaInvalidResult) && workflow.State != "succeeded" {
+			if errors.Is(err, errMediaInvalidResult) && workflow.State != "succeeded" && !fromCompletedRootTask {
 				return mediaJobFromRecord(state.record), nil
 			}
 			return s.failMedia(ctx, state, "invalid_root_result")
@@ -512,8 +546,12 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 				return mediaJobFromRecord(current.record), nil
 			}
 		} else {
-			state.record = updated
-			state.revision = state.record.Revision
+			// Core assigns revisions from a database-wide sequence. Reload the
+			// record before the next CAS instead of reusing the prior revision.
+			state, err = s.loadMediaState(ctx, state.record.ID)
+			if err != nil {
+				return websiteapi.MediaJob{}, err
+			}
 		}
 	}
 
@@ -571,6 +609,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 		}
 		return websiteapi.MediaJob{}, err
 	}
+	s.publishMediaStateChanged(ctx, updated)
 	return mediaJobFromRecord(updated), nil
 }
 
@@ -860,7 +899,16 @@ func (s *Service) failMedia(ctx context.Context, state mediaState, code string) 
 	if err := s.putMediaRecord(ctx, state.key, state.revision, updated); err != nil {
 		return mediaJobFromRecord(state.record), err
 	}
+	s.publishMediaStateChanged(ctx, updated)
 	return mediaJobFromRecord(updated), nil
+}
+
+func (s *Service) publishMediaStateChanged(ctx context.Context, record mediaJobRecord) {
+	s.publishNotification(ctx, record.InitiatorPrincipalID, platform.AdminNotificationEvent{
+		Type:    platform.AdminNotificationMediaRenditionStateChanged,
+		MediaID: record.ID, ProfileDigest: record.ProfileDigest,
+		State: record.State, ErrorCode: record.ErrorCode,
+	})
 }
 
 // lookupMediaRequest first validates the caller key, then binds a new key to
@@ -963,6 +1011,9 @@ func (s *Service) loadMediaState(ctx context.Context, jobID string) (mediaState,
 		index.SourceFileID != stored.SourceFileID || index.ProfileDigest != stored.ProfileDigest ||
 		stored.ID != id || !sha256HexPattern.MatchString(stored.Fingerprint) ||
 		!sha256HexPattern.MatchString(stored.ProfileDigest) || stored.ProcessorVersion == "" || len(stored.Outputs) == 0 {
+		return mediaState{}, websiteapi.ErrUnavailable
+	}
+	if stored.InitiatorPrincipalID != "" && !validPrincipalUUID(stored.InitiatorPrincipalID) {
 		return mediaState{}, websiteapi.ErrUnavailable
 	}
 	stored.Revision = record.Revision
