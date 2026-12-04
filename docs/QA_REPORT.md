@@ -1,62 +1,63 @@
 # QA report — Website Engine MVP
 
-Состояние на 4 декабря 2026 года. Checkout: ветка readiness-20261123, source HEAD до этого изменения — 1a12bfc0f4ad09b682043f2070f1d05a5b7ab0b4. Release sweep r223 проверял текущее рабочее дерево после implementation, QA docs и ledger status corrections. Пользовательские .claude/ и .idea/LanguageServersSettings.xml не включались в QA и не менялись.
+Состояние на 4 декабря 2026 года. Checkout: readiness-20261123, исходный HEAD перед текущим коммитом c856a2e0575ece2445266aaa7de5c5c2fc39c504; проверяемые изменения находились в рабочем дереве. Пользовательские .claude/ и .idea/LanguageServersSettings.xml не включены в изменения.
 
 ## Свежие проверки
 
 | Область | Команда / результат | Evidence и границы |
 | --- | --- | --- |
-| Release/static sweep | bash tests/qa/run-release-checks.sh --report-prefix output/test-report-mvp-20261204-r223-static — exit 0; **97/97 gates PASS**, 0 fail, 0 blocked. Включены архитектурный lint, Go test/vet/build и профили, frontend checks, ledgers и unified QA. | [r223 static report](../output/test-report-mvp-20261204-r223-static.json). Report содержит 91/148 сценариев PASS, 54 not_run, 3 blocked; это static-only result без интеграционных запусков. |
-| Все Go-модули | Основной Makefile отдельно проходит test/vet/build для 19 модулей; дополнительно из presentation/httpauth/ и presentation/admin/base/notification/ выполнены go test ./..., go vet ./..., go build ./.... Итого **21/21 модуль, 63/63 module-command checks PASS**. | Основной sweep: [r223 static report](../output/test-report-mvp-20261204-r223-static.json). Два вложенных модуля явно проверены после обнаружения, что их нет в MODULES Makefile. |
-| main, full profile | test-full и build-full из release sweep прошли; отдельно go vet -tags=full ./... из main/ прошёл. Обычный main test/vet/build также входит в 21 module checks. | 3/3 full-profile checks PASS; команды выполнены на текущем checkout. |
-| Admin | pnpm --dir frontend typecheck, lint, test, build — PASS; **303/303 теста**. Production Vite build обновил embedded pkg/static/dist/index.html на актуальный asset hash. | Выполнено внутри release sweep r222. |
-| Disposable integration | r221: **100/101 gates PASS**, 0 fail, 1 blocked. Scenario result: 114/148 PASS, 31 not_run, 3 blocked. | [r221 integration report](../output/test-report-integration-mvp-20261204-r221-full.json), [full log](../output/e2e/mvp-20261204-r221-full/full-ci-integration.log). OBS live endpoint gate был blocked из-за отсутствующих Collector/OpenObserve inputs. |
-| Website integration | WEB-012, 018–022, 031–033, 040–042 и другие declared Website inputs прошли на disposable PostgreSQL/S3; WEB-019 дополнительно проверен с одинаковым JSON Pointer и разными profiles в arguments/dataInputs. | [r221 integration report](../output/test-report-integration-mvp-20261204-r221-full.json), [WEB-019 log](../output/e2e/mvp-20261204-r220-web019/website-integration.log). |
-| Browser/E2E | Playwright **31/31 PASS** на r216 disposable target. UI-POL-001..012 прошли; UI-POL-013 частичен: authorized SSE, reconnect, disabled profile и отсутствие polling проверены; initial empty state и delivered-event refresh не проверены. | [Playwright log](../output/e2e/mvp-20261204-r216/playwright.log), [Lighthouse](../output/e2e/mvp-20261204-r216/lighthouse-ui-pol-004.json). |
-| Сводная acceptance | По точному union текущих r221 integration scenario IDs и r216 browser/E2E evidence: **132/148 (89.19%) PASS**, 13 not_run, 3 blocked, 0 fail. | [Scenario-by-scenario reconciliation](../output/readiness-20261204-mvp-r221/reconciled-scenarios-r221.json). Not_run: 12 Coordinator IDs и ROUTER-CAS-001. Blocked: OBS-006, OBS-008, CACHE-009. |
-| r221 cleanup | Удалены только containers/network проекта r221; оба сервиса были tmpfs, named volumes не существовали. Run ports, project labels и private QA files проверены после cleanup. | [Cleanup verification](../output/readiness-20261204-mvp-r221/cleanup-verification-r221.md). |
+| Release/static sweep | r231: 97/97 gates PASS, 0 fail, 0 blocked. Static-only scenario snapshot: 91/148 pass, 54 not_run, 3 blocked; separate exact-run reconciliation resolves those IDs where r227/r229 evidence exists. | [r231 report](../output/test-report-mvp-20261204-r231-static.json); [scenario reconciliation](../tests/qa/evidence/20261204-r231-scenario-reconciliation.json). |
+| Go-модули | r231: 21/21 модуль × go test ./..., go vet ./..., go build ./... = 63/63 checks PASS. | [r231 static report](../output/test-report-mvp-20261204-r231-static.json). |
+| main, full profile | make test-full, make build-full, full-tag smoke build и go vet -tags=full ./... прошли. | r231 release sweep плюс отдельный full-tag vet из main/. Compose runtime smoke описан ниже отдельно. |
+| Admin | r231: typecheck, ESLint, test, build — 4/4 PASS; Vitest 303/303. Embedded static asset manifest rebuilt. | [r231 static report](../output/test-report-mvp-20261204-r231-static.json), [r230 browser log](../output/e2e/mvp-20261204-r230-ui013/playwright.log). |
+| Disposable integration r226 | 5/6 gates PASS; единственный BLOCKED — live Observability endpoints отсутствовали в этом прогоне. Website, Core, Core cache reconnect, Coordinator lifecycle, Router CAS прошли. | [r226 integration report](../output/test-report-mvp-20261204-r226-integration.json). |
+| Observability r227 | 1/1 gate и 10/10 OBS сценариев PASS на отдельном disposable Collector/OpenObserve stack. | [r227 report](../output/e2e/mvp-20261204-r227-obs/obs-integration-report.json), [cleanup verification](../output/e2e/mvp-20261204-r227-obs/cleanup-verification.txt). |
+| Browser/E2E r229 | 31/31 уникальный ожидаемый browser scenario ID PASS на disposable target; CACHE-009 также прошёл через disposable nginx. | [Playwright log](../output/e2e/mvp-20261204-r229/playwright.log), [cache proxy log](../output/e2e/mvp-20261204-r229/cache-proxy-acceptance.log), [cleanup verification](../output/e2e/mvp-20261204-r229/cleanup-verification.txt). |
+| Notifications r230 | UI-POL-013: 3/3 browser tests прошли, включая empty state и обновление после доставленного SSE event; всего 5/5 subchecks. UI-POL-001..013: 13/13. | [r230 Playwright log](../output/e2e/mvp-20261204-r230-ui013/playwright.log), [cleanup verification](../output/e2e/mvp-20261204-r230-ui013/cleanup-verification.txt). |
+| Дополнительные recovery checks | WEB-038 прошёл после двух full-profile process restarts; FORMS-LIVE-010 и LOADER-005 прошли после restart; MEDIA picker arguments/dataInputs flow прошёл. | [r229 recovery log](../output/e2e/mvp-20261204-r229/website-build-recovery-runner.log), [Forms](../output/e2e/mvp-20261204-r229/forms-live-010.log), [Loader](../output/e2e/mvp-20261204-r229/loader-resume.log), [Media browser](../output/e2e/mvp-20261204-r229/playwright.log). |
+| Точный union сценариев | 148/148 tracked machine input/result scenarios имеют свежую PASS запись в текущем evidence union r226+r227+r229; дополнительно 13/13 UI-POL прошли r229/r230. | [Построчная сверка 148 ID](../tests/qa/evidence/20261204-r231-scenario-reconciliation.json). Raw reports находятся в локальном output/, который намеренно исключён из Git. |
+| Cleanup disposable runs | Точные проекты r227/r229/r230, listeners, сети, volumes и private temp roots отсутствуют после cleanup. | Cleanup verification приложены к каждому run; имена ресурсов и порты перечислены в соответствующих run manifests. |
 
-Static report и сводная acceptance отвечают на разные вопросы: первая показывает сценарии, исполненные static-only run r222; union добавляет только exact-ID evidence disposable integration r221 и browser run r216. Исторические результаты r198–r202 не использованы для текущего union.
+r231 static report и scenario reconciliation отвечают на разные вопросы: r231 фиксирует результаты одного static run (91/148 scenario status), а reconciliation соединяет успешные exact-ID evidence r226/r227/r229/r230. Три static-only not_run/blocked статуса разрешены отдельными disposable evidence там, где сценарии были исполнены. Старые r198–r221 результаты не используются для оценки текущих 148 сценариев.
 
 ## Оценка модулей
 
-Процент acceptance считается как текущие PASS / явный независимый знаменатель. Сценарии not_run и blocked остаются в знаменателе. Go quality — отдельная метрика: каждый из 21 workspace Go-модуля прошёл test/vet/build (3/3). Для модулей без собственного acceptance знаменателя не выдаю фиктивный функциональный процент; показываю связанные flows и отмечаю отсутствие знаменателя. Таблица включает 21 Go-модуль и две отдельные runtime-capability Core.
+Для всех 21 Go-модуля пройдены три команды: go test ./..., go vet ./..., go build ./... (63/63, 100%). Admin отдельно прошёл 4/4 команды: typecheck, test, build, ESLint; Vitest — 303/303. Acceptance readiness ниже считается по указанному независимому input/result знаменателю. Когда отдельного знаменателя нет, это прямо указано; процент Go-проверок не трактуется как полнота продуктового scope.
 
-| Модуль | Go checks | Функциональная готовность по acceptance | Ограничение |
+| Go-модуль / capability | Проверки модуля | Измеренная acceptance readiness | Ограничение |
 | --- | ---: | ---: | --- |
-| core | 100% (3/3) | 100% (CORE-001: 1/1) | Проверен durable owner-scoped task result на disposable PostgreSQL. |
-| Core Coordinator | входит в core | **61.3% (19/31 CC)** | 12 текущих not_run: CC-006, CC-015..022, CC-024, CC-025, CC-030. |
-| Core cache | входит в core | **93.3% (14/15)** | CACHE-009 blocked: свежего disposable proxy/browser запуска не было. |
-| engines/website | 100% (3/3) | **100% (42/42 WEB)** | Отдельная эксплуатационная приёмка worker resource limits/retry/cleanup в эти 42 сценария не входит. |
-| engines/content | 100% (3/3) | **100% formal ledger (5/5)** | Это только формальный JSON ledger. Расширенные CONTENT-WORKSPACE, короткий HTTP idempotency key и live dispatch-failure inputs остаются незавершёнными. |
-| engines/forms | 100% (3/3) | **100% (15/15 linked)** | Schema/session/upload/expiry/export/restart и browser flows прошли. |
-| engines/loader | 100% (3/3) | **100% (5/5)** | Включая restart recovery upload. |
-| engines/router | 100% (3/3) | **66.7% (2/3 Router core ledger)** | ROUTER-CAS-001 not_run; path-only HTTP/E2E flows прошли отдельно. |
-| workers/archive | 100% (3/3) | **100% linked flow (1/1)** | WEB-012 прошёл; самостоятельный denominator для resource limits, cancellation, retry и cleanup не установлен. |
-| workers/media | 100% (3/3) | **100% linked flows (2/2)** | WEB-019 и E2E-MEDIA-001 прошли; worker operational denominator отсутствует. |
-| workers/prerender | 100% (3/3) | **100% linked flows (4/4)** | WEB-020/031/032/038 прошли; worker operational denominator отсутствует. |
-| presentation/router | 100% (3/3) | **100% path flows (6/6)** | CACHE-009 proxy/cache acceptance остаётся blocked; CAS покрывается отдельным Router ledger. |
-| presentation/admin/sites | 100% (3/3) | N/A — входит в Website ledger | Собственный независимый scenario denominator не задан. |
-| presentation/admin/files | 100% (3/3) | N/A — linked Loader/Forms flows прошли | Собственного ledger нет. |
-| presentation/admin/ui | 100% (3/3) | **92.3% (UI-POL: 12/13)** | UI-POL-013 частичен: 3/5 browser subchecks подтверждены. |
-| presentation/admin/content | 100% (3/3) | **100% formal Content ledger (5/5)** | Расширенный Content workspace scope остаётся открытым. |
-| presentation/admin/forms | 100% (3/3) | **100% linked Forms flows (15/15)** | Отдельного adapter-only знаменателя нет. |
-| presentation/admin/router | 100% (3/3) | **100% tested UI/path flows** | Router CAS recovery всё ещё not_run в текущем integration run. |
-| presentation/admin/base | 100% (3/3) | N/A — собственного acceptance ledger нет | Auth flows проверяются в связанных browser/API scenarios. |
-| presentation/admin/base/notification | 100% (3/3) | **60% проверки UI-POL-013 (3/5)** | Не проверены начальный empty state и refresh после SSE delivery. |
-| presentation/httpauth | 100% (3/3) | N/A — собственного acceptance ledger нет | Отдельно проверены все три Go-команды; поведение используется через Presentation. |
-| pkg | 100% (3/3) | N/A — контрактный пакет | Проверен через cross-module contract/acceptance; собственного product denominator нет. |
-| main | 100% default + full profile | N/A — composition root | Full test/vet/build прошли; фактическое end-to-end состояние ограничено acceptance модулей выше. |
+| core | 100% (3/3); CORE 100% (1/1) | 100% | CORE owner-scoped durable result прошёл на disposable PostgreSQL. |
+| Core Coordinator (внутри core) | 100% (3/3); 31/31 CC | 100% | PostgreSQL concurrency, restart, fencing, cancellation и idempotency прошли в r226. |
+| Core cache (внутри core) | 100% (3/3); 9/9 Core CACHE | 100% | LISTEN/pg_notify reconnect прошёл в r226. |
+| engines/website | 100% (3/3); 42/42 WEB | 100% | Отдельный operational знаменатель workers не включён в эти 42. |
+| engines/content | 100% (3/3); полный Content scope 5/20 | 25% | Formal ledger 5/5; 13 Content workspace inputs и 2 live HTTP/failure inputs не прошли текущую полную приёмку. |
+| engines/forms | 100% (3/3); Forms scope 15/15 | 100% | Схемы, сессии, uploads, expiry, CSV, revocation и restart покрыты текущими тестами. |
+| engines/loader | 100% (3/3); 5/5 LOADER | 100% | Включая восстановление multipart upload после restart. |
+| engines/router | 100% (3/3); Router acceptance 7/8 | 87.5% | Шесть path flows и CAS прошли; точная disposable очистка старого target ROUTER-DISP-005 требует свежего прогона. |
+| workers/archive | 100% (3/3); сводный scope 1/4 | 25% | WEB-012 прошёл; 3 operational checks resource limits/cancel-retry/cleanup не пройдены. |
+| workers/media | 100% (3/3); сводный scope 4/7 | 57.1% | WEB-019/034/035 и E2E-MEDIA-001 прошли; 3 operational checks не пройдены. |
+| workers/prerender | 100% (3/3); сводный scope 5/8 | 62.5% | WEB-020/030/031/032/038 прошли; 3 operational checks не пройдены. |
+| presentation/router | 100% (3/3); route/cache scope 13/14 | 92.9% | Path/CAS и 6 cache checks прошли; uncredited ROUTER-DISP-005 остаётся. |
+| presentation/admin/sites | 100% (3/3); 2/2 выделенных UI flows | 100% в указанном scope | UI-POL-006 и UI-POL-008 прошли; это не отдельный полный Website UI denominator. |
+| presentation/admin/files | 100% (3/3); отдельного знаменателя нет | 100% проверок модуля; functional % N/A | File flows проверены совместно через Forms, Loader и Media. |
+| presentation/admin/ui | 100% (3/3); UI-POL 13/13 | 100% | Responsive, theme, dirty state, keyboard, media и notifications browser scenarios прошли. |
+| presentation/admin/content | 100% (3/3); полный Content scope 5/20 | 25% | Сохраняет тот же Content workspace/API blocker, что engines/content. |
+| presentation/admin/forms | 100% (3/3); Forms scope 15/15 | 100% | UI и API сценарии проверены через disposable E2E. |
+| presentation/admin/router | 100% (3/3); 6/6 выделенных route browser flows | 100% в указанном scope | Общий backend Router acceptance дополнительно имеет один незапущенный legacy cleanup case. |
+| presentation/admin/base | 100% (3/3); отдельного знаменателя нет | 100% проверок модуля; functional % N/A | Authorization покрыта связанной Admin/browser приёмкой. |
+| presentation/admin/base/notification | 100% (3/3); 5/5 UI-POL-013 subchecks | 100% | SSE authorization, reconnect, disabled profile, empty state и event refresh прошли. |
+| presentation/httpauth | 100% (3/3); отдельного знаменателя нет | 100% проверок модуля; functional % N/A | Browser transport проверен через Presentation flows. |
+| pkg | 100% (3/3); отдельного product знаменателя нет | 100% проверок модуля; functional % N/A | Контракты включены в cross-module tests. |
+| main | 100% default module checks; full test/build прошли | 100% Go verification | Disposable Compose app startup в r227 завершился prerender sandbox preflight error; deployment path не подтверждён. |
 
-Content formal 100% и linked worker flows 100% не означают полной готовности этих областей. Их расширенные scope items пока не имеют полного свежего numerator/denominator. В workspace 21 Go-модуль, все прошли 63/63 модульные команды; кроме того, main full-profile test/vet/build прошли.
+Суммарный system acceptance index на текущем заявленном scope — 161/186 = 86.6%. Знаменатель складывается из 148 tracked machine scenarios, 13 UI-POL, 13 дополнительных Content workspace scenarios, 2 live Content request/failure inputs, 9 worker operational checks и 1 legacy Router cleanup scenario. Не прошли текущую полную приёмку 15 Content inputs, 9 worker operational inputs и ROUTER-DISP-005. Это простой счётчик сценариев, без statement coverage и без веса по критичности.
 
-## Блокеры release readiness
+## Оставшиеся блокеры
 
-- 12 Coordinator integration сценариев и ROUTER-CAS-001 не запускались в свежем integration run.
-- CACHE-009 требует отдельного disposable proxy/browser run.
-- OBS-006 и OBS-008 требуют отдельного live Collector/OpenObserve stack и run-scoped credentials/endpoints.
-- UI-POL-013 требует initial empty-state и delivered-event refresh browser inputs.
-- Расширенный Content workspace acceptance, короткий HTTP idempotency key и live dispatch-failure input не пройдены в текущем цикле.
-- Archive/Media/Prerender worker operational acceptance ещё без согласованного независимого знаменателя и сценариев.
+- Content: 13 независимых workspace inputs, live HTTP idempotency key длиной 1–15 символов и live dispatch-failure/recovery input требуют приёмки текущего checkout. Старые r203–r205 evidence остаются историческими и в показатель не включены.
+- Workers: определить и пройти 9 независимых operational inputs — по 3 для Archive, Media и Prerender: явные resource bounds; cancellation/retry после отказа или restart; cleanup/retention без удаления immutable результата.
+- Router: ROUTER-DISP-005 — точечная контролируемая очистка legacy target на disposable PostgreSQL — не входила в текущие r226/r229 acceptance runs; старый r198 результат не засчитывается.
+- Deployment: отдельный disposable Compose запуск приложения в r227 завершился ошибкой prerender sandbox preflight. Live Observability сценарии прошли host-process acceptance, но это не доказывает запуск full-profile контейнера. Host Docker socket не подключать как обход; нужен поддерживаемый изолированный executor boundary.
+- Финальный r231 release/static sweep завершился 97/97 gates PASS; отдельный go vet -tags=full ./... из main завершился exit 0.
 
-Измеренный общий acceptance index равен **89.2% (132/148)**, но не включает незаданный worker operational scope и весь расширенный Content workspace. Поэтому система пока не подтверждена как release-ready или 100% готовая. Актуальные блокеры и сценарии ведутся в [общем TODO](TODO-admin-snapshots-content-files.md), [Observability TODO](TODO-observability.md) и [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md).
+Система не подтверждена как полностью release-ready или на 100%: 86.6% относится только к явно подсчитанным input/result сценариям и не снимает deployment blocker.

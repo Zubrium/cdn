@@ -225,10 +225,42 @@
     },
     {
       "id": "coordinator-lifecycle-integration",
-      "label": "Coordinator lifecycle and failure-injection acceptance on disposable PostgreSQL",
+      "label": "All Coordinator PostgreSQL acceptance scenarios with per-scenario fresh databases",
       "command": ["tests/qa/run-coordinator-red.sh", "lifecycle"],
       "cwd": ".",
-      "requires_env": ["TEST_COORDINATOR_LIFECYCLE_DATABASE_URL"]
+      "requires_env": [
+        "TEST_COORDINATOR_WORKFLOW_DATABASE_URL",
+        "TEST_COORDINATOR_EXHAUSTED_DATABASE_URL",
+        "TEST_COORDINATOR_RESTART_DATABASE_URL",
+        "TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL",
+        "TEST_COORDINATOR_DELAYED_DATABASE_URL",
+        "TEST_COORDINATOR_RETENTION_DATABASE_URL",
+        "TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL",
+        "TEST_COORDINATOR_DEPENDENCY_DATABASE_URL",
+        "TEST_COORDINATOR_DATABASE_URL",
+        "TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL",
+        "TEST_COORDINATOR_CANCEL_DATABASE_URL",
+        "TEST_COORDINATOR_JOIN_DATABASE_URL",
+        "TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL",
+        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL"
+      ]
+    },
+    {
+      "id": "router-cas-integration",
+      "label": "Router committed CAS recovery after lost acknowledgement on disposable PostgreSQL",
+      "command": ["tests/qa/run-router-cas-red.sh", "integration"],
+      "cwd": ".",
+      "requires_env": [
+        "WEBSITE_TEST_DISPOSABLE",
+        "WEBSITE_TEST_RUN_ID",
+        "WEBSITE_TEST_POSTGRES_DSN",
+        "WEBSITE_TEST_POSTGRES_MIGRATION_DSN",
+        "WEBSITE_TEST_S3_BUCKET",
+        "WEBSITE_TEST_S3_ENDPOINT",
+        "WEBSITE_TEST_S3_ACCESS_KEY",
+        "WEBSITE_TEST_S3_SECRET_KEY",
+        "TMPDIR"
+      ]
     },
     {
       "id": "boundary-lint",

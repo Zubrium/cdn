@@ -16,7 +16,7 @@
       "test_file": "tests/go/main/cmd/zubrium/router_cas_acceptance_test.go",
       "test_symbol": "TestRouterCASAcceptance/ROUTER-CAS-001",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     }
   ]

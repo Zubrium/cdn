@@ -1,0 +1,2159 @@
+{
+  "schema_version": 1,
+  "run_id": "20261204-r231",
+  "generated_at": "2026-12-04T18:40:02.481781+00:00",
+  "checkout": {
+    "branch": "readiness-20261123",
+    "head": "c856a2e0575ece2445266aaa7de5c5c2fc39c504",
+    "worktree_changes_included": true
+  },
+  "summary": {
+    "scenario_ids": 148,
+    "pass": 148,
+    "not_run": 0,
+    "blocked": 0,
+    "fail": 0,
+    "scope": "union of the 14 committed scenario ledgers under tests/qa/*-scenarios.json; excludes extended Content workspace and worker operational scope"
+  },
+  "runs": [
+    {
+      "run_id": "r226-static",
+      "command": "bash tests/qa/run-release-checks.sh --report-prefix output/test-report-mvp-20261204-r226",
+      "result": "97/97 static gates passed; static report carried 91 pass, 54 not_run and 3 blocked scenario states before later run-specific evidence was reconciled",
+      "evidence": "output/test-report-mvp-20261204-r226.json"
+    },
+    {
+      "run_id": "r226-integration",
+      "command": "python3 tests/qa/run-test-suite.py ci --integration --only website-integration --only core-integration --only core-cache-integration --only coordinator-lifecycle-integration --only router-cas-integration --only obs-integration",
+      "result": "5/6 gates passed; 1 observability gate blocked for absent live endpoints in this run; Coordinator and Router CAS scenarios passed",
+      "evidence": "output/test-report-mvp-20261204-r226-integration.json"
+    },
+    {
+      "run_id": "r227-obs",
+      "command": "python3 tests/qa/run-test-suite.py ci --integration --only obs-integration (run-scoped disposable Collector/OpenObserve stack)",
+      "result": "1/1 gate and 10/10 OBS scenarios passed",
+      "evidence": "output/e2e/mvp-20261204-r227-obs/obs-integration-report.json"
+    },
+    {
+      "run_id": "r229-browser-e2e",
+      "command": "tests/qa/run-website-router-e2e.sh on run-scoped disposable stack; CACHE-009 through disposable nginx",
+      "result": "31/31 unique expected browser scenario IDs passed; CACHE-009, WEB-038, FORMS-LIVE-010, LOADER-005 also passed in their dedicated run logs",
+      "evidence": "output/e2e/mvp-20261204-r229/playwright.log"
+    },
+    {
+      "run_id": "r230-ui013",
+      "command": "WEBSITE_E2E_GO_TEST_RUN=^TestAdminUIPolicy$/^UI-POL-013$ WEBSITE_E2E_EXPECTED_SCENARIOS=UI-POL-013 tests/qa/run-website-router-e2e.sh",
+      "result": "3/3 UI-POL-013 browser tests passed, including initial empty state and delivered-event refresh; exact-run cleanup verified",
+      "evidence": "output/e2e/mvp-20261204-r230-ui013/playwright.log"
+    },
+    {
+      "run_id": "r231-static",
+      "command": "bash tests/qa/run-release-checks.sh --report-prefix output/test-report-mvp-20261204-r231-static",
+      "result": "97/97 static gates passed; report scenario snapshot 91 pass, 54 not_run and 3 blocked before cross-run exact-ID reconciliation",
+      "evidence": "output/test-report-mvp-20261204-r231-static.json"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "CACHE-006",
+      "ledger": "tests/qa/cache-router-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCacheRouterScenario/CACHE-006"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-007",
+      "ledger": "tests/qa/cache-router-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCacheRouterScenario/CACHE-007"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-008",
+      "ledger": "tests/qa/cache-router-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCacheRouterScenario/CACHE-008"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-009",
+      "ledger": "tests/qa/cache-router-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-cache-proxy",
+          "path": "output/e2e/mvp-20261204-r229/cache-proxy-acceptance.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-014",
+      "ledger": "tests/qa/cache-router-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCacheRouterScenario/CACHE-014"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-012",
+      "ledger": "tests/qa/cache-router-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCacheRouterScenario/CACHE-012"
+        }
+      ]
+    },
+    {
+      "id": "CONC-002",
+      "ledger": "tests/qa/conc-limits-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestConcurrencyLimitsScenario/CONC-002"
+        }
+      ]
+    },
+    {
+      "id": "CONC-004",
+      "ledger": "tests/qa/conc-limits-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestConcurrencyBudgetScenario/CONC-004"
+        }
+      ]
+    },
+    {
+      "id": "CONC-008",
+      "ledger": "tests/qa/conc-limits-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableIsolatedWorkerPoolsRunIndependently/CONC-008"
+        }
+      ]
+    },
+    {
+      "id": "CONC-010",
+      "ledger": "tests/qa/conc-limits-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestConcurrencyLimitsScenario/CONC-010"
+        }
+      ]
+    },
+    {
+      "id": "CONC-012",
+      "ledger": "tests/qa/conc-limits-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestRouterTopologyScenario/CONC-012"
+        }
+      ]
+    },
+    {
+      "id": "CONC-001",
+      "ledger": "tests/qa/concurrency-admission-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestConcurrencyAdmissionScenario/CONC-001"
+        }
+      ]
+    },
+    {
+      "id": "CONC-003",
+      "ledger": "tests/qa/concurrency-admission-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestConcurrencyAdmissionScenario/CONC-003"
+        }
+      ]
+    },
+    {
+      "id": "CONC-009",
+      "ledger": "tests/qa/concurrency-admission-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestConcurrencyAdmissionScenario/CONC-009"
+        }
+      ]
+    },
+    {
+      "id": "CONC-011",
+      "ledger": "tests/qa/concurrency-admission-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestConcurrencyAdmissionScenario/CONC-011"
+        }
+      ]
+    },
+    {
+      "id": "CONTENT-001",
+      "ledger": "tests/qa/content-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestContentScenario/CONTENT-001"
+        }
+      ]
+    },
+    {
+      "id": "CONTENT-002",
+      "ledger": "tests/qa/content-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestContentScenario/CONTENT-002"
+        }
+      ]
+    },
+    {
+      "id": "CONTENT-003",
+      "ledger": "tests/qa/content-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestContentScenario/CONTENT-003"
+        }
+      ]
+    },
+    {
+      "id": "CONTENT-004",
+      "ledger": "tests/qa/content-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestContentScenario/CONTENT-004"
+        }
+      ]
+    },
+    {
+      "id": "CONTENT-005",
+      "ledger": "tests/qa/content-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-001",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CACHE-001"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-002",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CACHE-002"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-003",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CACHE-003"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-004",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CACHE-004"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-005",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CACHE-005"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-015",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCacheInvalidationReconnect/CACHE-015"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-010",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CACHE-010"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-011",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CACHE-011"
+        }
+      ]
+    },
+    {
+      "id": "CACHE-013",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWarmupSourceScenarios/CACHE-013"
+        }
+      ]
+    },
+    {
+      "id": "CONC-005",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CONC-005"
+        }
+      ]
+    },
+    {
+      "id": "CONC-006",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CONC-006"
+        }
+      ]
+    },
+    {
+      "id": "CONC-007",
+      "ledger": "tests/qa/core-cache-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestCoreCacheScenarios/CONC-007"
+        }
+      ]
+    },
+    {
+      "id": "CC-001",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestTaskOperationsDispatchThroughAllowlistedBus"
+        }
+      ]
+    },
+    {
+      "id": "CC-002",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestComposeRejectsInvalidDependencyOrderBeforeSideEffects"
+        }
+      ]
+    },
+    {
+      "id": "CC-003",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestTaskExecutorRejectsUnregisteredDynamicChildBeforePersistence"
+        }
+      ]
+    },
+    {
+      "id": "CC-004",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestTaskExecutorNeverInvokesClaimedJoinTask"
+        }
+      ]
+    },
+    {
+      "id": "CC-005",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWorkflowStartCannotBeSpoofedByPayloadOrCallerMetadata"
+        }
+      ]
+    },
+    {
+      "id": "CC-006",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableWorkflowIdempotencyIsScopedAndPayloadBound"
+        }
+      ]
+    },
+    {
+      "id": "CC-007",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-007"
+        }
+      ]
+    },
+    {
+      "id": "CC-008",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-008"
+        }
+      ]
+    },
+    {
+      "id": "CC-009",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-009"
+        }
+      ]
+    },
+    {
+      "id": "CC-010",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-010"
+        }
+      ]
+    },
+    {
+      "id": "CC-011",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-011"
+        }
+      ]
+    },
+    {
+      "id": "CC-012",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-012"
+        }
+      ]
+    },
+    {
+      "id": "CC-013",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-013"
+        }
+      ]
+    },
+    {
+      "id": "CC-014",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestRetryDelayIsBoundedAndDeterministic"
+        }
+      ]
+    },
+    {
+      "id": "CC-015",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow"
+        }
+      ]
+    },
+    {
+      "id": "CC-016",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCompletedWorkflowResultSurvivesInstanceRestart"
+        }
+      ]
+    },
+    {
+      "id": "CC-017",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableRunningTaskResumesAfterInstanceRestart"
+        }
+      ]
+    },
+    {
+      "id": "CC-018",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt"
+        }
+      ]
+    },
+    {
+      "id": "CC-019",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableWorkflowRetentionPrunesExpiredResults"
+        }
+      ]
+    },
+    {
+      "id": "CC-020",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableTaskWaitsForItsExplicitDependency"
+        }
+      ]
+    },
+    {
+      "id": "CC-021",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCrossWorkflowDependencyIsRejectedAtomically"
+        }
+      ]
+    },
+    {
+      "id": "CC-022",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorFencesConfigurationEpoch"
+        }
+      ]
+    },
+    {
+      "id": "CC-023",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWorkflowControlScopesListDetailAndRetry"
+        }
+      ]
+    },
+    {
+      "id": "CC-024",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableWorkflowCancellationRejectsLateFencedCompletion"
+        }
+      ]
+    },
+    {
+      "id": "CC-025",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableWorkflowJoinWaitsForEveryDependency"
+        }
+      ]
+    },
+    {
+      "id": "CC-026",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWorkflowClientPropagatesStoreOutagesForGetCancelAndStart"
+        }
+      ]
+    },
+    {
+      "id": "CC-027",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestServiceStartFailureIsRetryableAndDoesNotLeakLease"
+        }
+      ]
+    },
+    {
+      "id": "CC-028",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestTaskExecutorFailsClosedWhenDurableStoreIsUnavailable"
+        }
+      ]
+    },
+    {
+      "id": "CC-029",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableIsolatedWorkerPoolsRunIndependently"
+        }
+      ]
+    },
+    {
+      "id": "CC-030",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableTaskClaimsAreScopedToAllowedComponents"
+        }
+      ]
+    },
+    {
+      "id": "CC-031",
+      "ledger": "tests/qa/core-coordinator-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableCoordinatorLifecycleSuite/CC-031"
+        }
+      ]
+    },
+    {
+      "id": "CORE-001",
+      "ledger": "tests/qa/core-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestDisposableOwnerScopedTaskResult/CORE-001"
+        }
+      ]
+    },
+    {
+      "id": "E2E-PUB-001",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "E2E-LOC-001",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "E2E-RET-001",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "E2E-ROUTER-PATH-003",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "E2E-ROUTER-PATH-004",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "E2E-ROUTER-PATH-005",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "E2E-ROUTER-PATH-006",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "E2E-MEDIA-001",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-LIVE-008",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-LIVE-007",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-LIVE-009",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-LIVE-010",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-forms-restart",
+          "path": "output/e2e/mvp-20261204-r229/forms-live-010.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "DESIGN-008",
+      "ledger": "tests/qa/e2e-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-001",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-001"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-002",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-002"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-003",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-003"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-004",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-004"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-005",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-006",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-006"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-007",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-007"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-008",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-008"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-009",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestRouterFormsUploadScenario/FORMS-009"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-010",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-010"
+        }
+      ]
+    },
+    {
+      "id": "FORMS-011",
+      "ledger": "tests/qa/forms-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestFormsScenario/FORMS-011"
+        }
+      ]
+    },
+    {
+      "id": "LOADER-001",
+      "ledger": "tests/qa/loader-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestLoaderScenario/LOADER-001"
+        }
+      ]
+    },
+    {
+      "id": "LOADER-002",
+      "ledger": "tests/qa/loader-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestLoaderScenario/LOADER-002"
+        }
+      ]
+    },
+    {
+      "id": "LOADER-003",
+      "ledger": "tests/qa/loader-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestLoaderScenario/LOADER-003"
+        }
+      ]
+    },
+    {
+      "id": "LOADER-004",
+      "ledger": "tests/qa/loader-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestLoaderScenario/LOADER-004"
+        }
+      ]
+    },
+    {
+      "id": "LOADER-005",
+      "ledger": "tests/qa/loader-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-loader-restart",
+          "path": "output/e2e/mvp-20261204-r229/loader-resume.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "OBS-001",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-001"
+        },
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-001"
+        }
+      ]
+    },
+    {
+      "id": "OBS-002",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-002"
+        },
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-002"
+        }
+      ]
+    },
+    {
+      "id": "OBS-003",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-003"
+        },
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-003"
+        }
+      ]
+    },
+    {
+      "id": "OBS-004",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-004"
+        },
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-004"
+        }
+      ]
+    },
+    {
+      "id": "OBS-005",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-005"
+        },
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-005"
+        }
+      ]
+    },
+    {
+      "id": "OBS-006",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-006"
+        }
+      ]
+    },
+    {
+      "id": "OBS-007",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-007"
+        },
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-007"
+        }
+      ]
+    },
+    {
+      "id": "OBS-008",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsDispatcherScenario/OBS-008"
+        }
+      ]
+    },
+    {
+      "id": "OBS-009",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-009"
+        },
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-009"
+        }
+      ]
+    },
+    {
+      "id": "OBS-010",
+      "ledger": "tests/qa/obs-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-010"
+        },
+        {
+          "run_id": "r227-obs",
+          "path": "output/test-report-mvp-20261204-r227-obs-integration.json",
+          "result": "pass",
+          "test_symbol": "TestObsScenario/OBS-010"
+        }
+      ]
+    },
+    {
+      "id": "ROUTER-CAS-001",
+      "ledger": "tests/qa/router-cas-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestRouterCASAcceptance/ROUTER-CAS-001"
+        }
+      ]
+    },
+    {
+      "id": "ROUTER-PATH-001",
+      "ledger": "tests/qa/router-path-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestPublicDeliveryUsesPathAcrossDifferentHosts/ROUTER-PATH-001"
+        }
+      ]
+    },
+    {
+      "id": "ROUTER-PATH-002",
+      "ledger": "tests/qa/router-path-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestConcurrentSamePathRouteCreates/ROUTER-PATH-002"
+        }
+      ]
+    },
+    {
+      "id": "WEB-001",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioSystemModelGrantCoverage/WEB-001"
+        }
+      ]
+    },
+    {
+      "id": "WEB-002",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioPageRootCreation/WEB-002"
+        }
+      ]
+    },
+    {
+      "id": "WEB-003",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioPageRootCreation/WEB-003"
+        }
+      ]
+    },
+    {
+      "id": "WEB-004",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioSnapshotCAS/WEB-004"
+        }
+      ]
+    },
+    {
+      "id": "WEB-005",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioModelCASHardeningCoverage/WEB-005"
+        }
+      ]
+    },
+    {
+      "id": "WEB-006",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioSiteEditorBindings/WEB-006"
+        }
+      ]
+    },
+    {
+      "id": "WEB-007",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioDataModelCardinalityCoverage/WEB-007"
+        }
+      ]
+    },
+    {
+      "id": "WEB-008",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioTemplateMaterialization/WEB-008"
+        }
+      ]
+    },
+    {
+      "id": "WEB-009",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioTemplateApplicationCoverage/WEB-009"
+        }
+      ]
+    },
+    {
+      "id": "WEB-010",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioStructuralBoundaryCoverage/WEB-010"
+        }
+      ]
+    },
+    {
+      "id": "WEB-011",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioFeatureImportPreflight/WEB-011"
+        }
+      ]
+    },
+    {
+      "id": "WEB-012",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteFeatureImportAcceptance/WEB-012"
+        }
+      ]
+    },
+    {
+      "id": "WEB-013",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioDependencyResolverCoverage/WEB-013"
+        }
+      ]
+    },
+    {
+      "id": "WEB-014",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioArtifactValidation/WEB-014"
+        }
+      ]
+    },
+    {
+      "id": "WEB-015",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioRenderAndSEO/WEB-015"
+        }
+      ]
+    },
+    {
+      "id": "WEB-016",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioFeatureRuntime/WEB-016"
+        }
+      ]
+    },
+    {
+      "id": "WEB-017",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteScenarioAdminContractCoverage/WEB-017"
+        }
+      ]
+    },
+    {
+      "id": "WEB-018",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteIntegrationPersistenceBoundary/WEB-018"
+        }
+      ]
+    },
+    {
+      "id": "WEB-019",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteMediaDerivativeAcceptance/WEB-019"
+        }
+      ]
+    },
+    {
+      "id": "WEB-020",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020"
+        }
+      ]
+    },
+    {
+      "id": "WEB-030",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "e2e",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-browser-e2e",
+          "path": "output/e2e/mvp-20261204-r229/playwright.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "WEB-031",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020/WEB-031"
+        }
+      ]
+    },
+    {
+      "id": "WEB-032",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020/WEB-032"
+        }
+      ]
+    },
+    {
+      "id": "WEB-033",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsitePublicationFanoutAcceptance/WEB-021/WEB-033"
+        }
+      ]
+    },
+    {
+      "id": "WEB-034",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteMediaRecoveryAcceptance/WEB-034"
+        }
+      ]
+    },
+    {
+      "id": "WEB-035",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteMediaJSONPointerScenario/WEB-035"
+        }
+      ]
+    },
+    {
+      "id": "WEB-036",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteBuildRecoveryAcceptance/WEB-036"
+        }
+      ]
+    },
+    {
+      "id": "WEB-037",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteBuildRecoveryAcceptance/WEB-037"
+        }
+      ]
+    },
+    {
+      "id": "WEB-038",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r229-website-recovery",
+          "path": "output/e2e/mvp-20261204-r229/website-build-recovery-runner.log",
+          "result": "pass"
+        }
+      ]
+    },
+    {
+      "id": "WEB-039",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteBuildRecoveryAcceptance/WEB-039"
+        }
+      ]
+    },
+    {
+      "id": "WEB-021",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsitePublicationFanoutAcceptance/WEB-021"
+        }
+      ]
+    },
+    {
+      "id": "WEB-022",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022"
+        }
+      ]
+    },
+    {
+      "id": "WEB-040",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022/WEB-040"
+        }
+      ]
+    },
+    {
+      "id": "WEB-041",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "integration",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-integration",
+          "path": "output/test-report-mvp-20261204-r226-integration.json",
+          "result": "pass",
+          "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022/WEB-041"
+        }
+      ]
+    },
+    {
+      "id": "WEB-023",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteRuntimeAcceptance/WEB-023"
+        }
+      ]
+    },
+    {
+      "id": "WEB-024",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteRuntimeAcceptance/WEB-024"
+        }
+      ]
+    },
+    {
+      "id": "WEB-025",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteRuntimeAcceptance/WEB-025"
+        }
+      ]
+    },
+    {
+      "id": "WEB-026",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteRuntimeAcceptance/WEB-026"
+        }
+      ]
+    },
+    {
+      "id": "WEB-027",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteRuntimeAcceptance/WEB-027"
+        }
+      ]
+    },
+    {
+      "id": "WEB-028",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteRuntimeAcceptance/WEB-028"
+        }
+      ]
+    },
+    {
+      "id": "WEB-029",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "contract",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteRuntimeAcceptance/WEB-029"
+        }
+      ]
+    },
+    {
+      "id": "WEB-042",
+      "ledger": "tests/qa/website-scenarios.json",
+      "level": "unit",
+      "result": "pass",
+      "evidence": [
+        {
+          "run_id": "r226-static",
+          "path": "output/test-report-mvp-20261204-r226.json",
+          "result": "pass",
+          "test_symbol": "TestWebsiteMediaRecoveryAcceptance/WEB-042"
+        }
+      ]
+    }
+  ]
+}

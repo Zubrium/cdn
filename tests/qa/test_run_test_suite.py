@@ -77,6 +77,60 @@ class GateSelectionTests(unittest.TestCase):
             gates[0]["requires_env"], ["TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL"]
         )
 
+    def test_coordinator_lifecycle_gate_requires_each_fresh_scenario_database(self) -> None:
+        config = json.loads(Path(__file__).with_name("gates.json").read_text(encoding="utf-8"))
+        args = argparse.Namespace(
+            with_build=False, integration=True, only=["coordinator-lifecycle-integration"], skip=[]
+        )
+        with patch.object(RUNNER, "workspace_modules", return_value=[]):
+            gates = RUNNER.build_gate_list(config, args)
+        self.assertEqual([gate["id"] for gate in gates], ["coordinator-lifecycle-integration"])
+        self.assertEqual(
+            gates[0]["requires_env"],
+            [
+                "TEST_COORDINATOR_WORKFLOW_DATABASE_URL",
+                "TEST_COORDINATOR_EXHAUSTED_DATABASE_URL",
+                "TEST_COORDINATOR_RESTART_DATABASE_URL",
+                "TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL",
+                "TEST_COORDINATOR_DELAYED_DATABASE_URL",
+                "TEST_COORDINATOR_RETENTION_DATABASE_URL",
+                "TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL",
+                "TEST_COORDINATOR_DEPENDENCY_DATABASE_URL",
+                "TEST_COORDINATOR_DATABASE_URL",
+                "TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL",
+                "TEST_COORDINATOR_CANCEL_DATABASE_URL",
+                "TEST_COORDINATOR_JOIN_DATABASE_URL",
+                "TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL",
+                "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL",
+            ],
+        )
+
+    def test_router_cas_integration_gate_is_opt_in_and_requires_disposable_resources(self) -> None:
+        config = json.loads(Path(__file__).with_name("gates.json").read_text(encoding="utf-8"))
+        args = argparse.Namespace(
+            with_build=False, integration=False, only=["router-cas-integration"], skip=[]
+        )
+        with patch.object(RUNNER, "workspace_modules", return_value=[]):
+            self.assertEqual(RUNNER.build_gate_list(config, args), [])
+        args.integration = True
+        with patch.object(RUNNER, "workspace_modules", return_value=[]):
+            gates = RUNNER.build_gate_list(config, args)
+        self.assertEqual([gate["id"] for gate in gates], ["router-cas-integration"])
+        self.assertEqual(
+            gates[0]["requires_env"],
+            [
+                "WEBSITE_TEST_DISPOSABLE",
+                "WEBSITE_TEST_RUN_ID",
+                "WEBSITE_TEST_POSTGRES_DSN",
+                "WEBSITE_TEST_POSTGRES_MIGRATION_DSN",
+                "WEBSITE_TEST_S3_BUCKET",
+                "WEBSITE_TEST_S3_ENDPOINT",
+                "WEBSITE_TEST_S3_ACCESS_KEY",
+                "WEBSITE_TEST_S3_SECRET_KEY",
+                "TMPDIR",
+            ],
+        )
+
     def test_obs_integration_gate_is_opt_in_and_requires_live_stack(self) -> None:
         config = json.loads(Path(__file__).with_name("gates.json").read_text(encoding="utf-8"))
         args = argparse.Namespace(

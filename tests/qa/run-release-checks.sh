@@ -131,10 +131,17 @@ run tests/qa/run-website-red.sh contract
 section 'unified QA gates'
 run python3 tests/qa/run-test-suite.py ci --with-build --report "${REPORT_PREFIX}.json"
 if [ -n "$INTEGRATION_ENV" ]; then
-	printf '\n==> python3 tests/qa/run-test-suite.py ci --integration --only website-integration --only core-integration --report %s\n' "${REPORT_PREFIX}-integration.json"
+	printf '\n==> python3 tests/qa/run-test-suite.py ci --integration --only website-integration --only core-integration --only core-cache-integration --only coordinator-lifecycle-integration --only router-cas-integration --only obs-integration --report %s\n' "${REPORT_PREFIX}-integration.json"
 	# Keep private disposable credentials out of the generic Go checks. Only the
-	# explicit integration gates receive this environment.
-	run_with_integration_env python3 tests/qa/run-test-suite.py ci --integration --only website-integration --only core-integration --report "${REPORT_PREFIX}-integration.json"
+	# explicit disposable integration gates receive this environment.
+	run_with_integration_env python3 tests/qa/run-test-suite.py ci --integration \
+		--only website-integration \
+		--only core-integration \
+		--only core-cache-integration \
+		--only coordinator-lifecycle-integration \
+		--only router-cas-integration \
+		--only obs-integration \
+		--report "${REPORT_PREFIX}-integration.json"
 fi
 
 if [ "$WITH_E2E" -eq 1 ]; then

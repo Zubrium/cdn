@@ -626,3 +626,94 @@ test("UI-POL-013 does not poll a provisioning snapshot when notifications are di
     await context.close();
   }
 });
+
+test("UI-POL-013 keeps the empty snapshot state until a delivered notification refreshes it", async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: adminURL, extraHTTPHeaders: { Origin: adminURL } });
+  const page = await context.newPage();
+  let delivered = false;
+  let snapshotReads = 0;
+  const deliveredSnapshot = {
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    page_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "Delivered event snapshot",
+    sequence: 2,
+    revision: 1,
+    feature_pins: {},
+    state: "provisioning",
+    created_at: "2026-12-04T00:00:00Z",
+  };
+
+  await page.addInitScript(() => {
+    type TestWindow = Window & {
+      __qaNotificationSource?: EventTarget & { readyState: number };
+    };
+    class ControlledEventSource extends EventTarget {
+      readonly url: string;
+      readonly withCredentials: boolean;
+      readyState = 0;
+      onopen: ((this: EventSource, event: Event) => unknown) | null = null;
+
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super();
+        this.url = String(url);
+        this.withCredentials = Boolean(init?.withCredentials);
+        (window as TestWindow).__qaNotificationSource = this;
+        queueMicrotask(() => {
+          if (this.readyState !== 0) return;
+          this.readyState = 1;
+          const event = new Event("open");
+          this.dispatchEvent(event);
+          this.onopen?.call(this as unknown as EventSource, event);
+        });
+      }
+
+      close() {
+        this.readyState = 2;
+      }
+    }
+
+    Object.defineProperty(window, "EventSource", { configurable: true, value: ControlledEventSource });
+  });
+  await context.route("**/api/admin/snapshots**", async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== "GET" || url.pathname !== "/api/admin/snapshots") {
+      await route.continue();
+      return;
+    }
+    snapshotReads += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items: delivered ? [deliveredSnapshot] : [], next_cursor: null }),
+    });
+  });
+
+  try {
+    await page.goto("/admin/login");
+    await page.locator("#credential").fill(credential);
+    await page.getByRole("button", { name: "Войти" }).click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 30_000 });
+    await expect.poll(() => page.evaluate(() =>
+      (window as Window & { __qaNotificationSource?: EventTarget & { readyState: number } })
+        .__qaNotificationSource?.readyState === 1,
+    )).toBe(true);
+
+    await page.goto("/admin/snapshots");
+    const emptyState = page.getByText("Снапшотов нет. Создайте страницу, чтобы получить корневой снапшот.", { exact: true });
+    await expect(emptyState).toBeVisible();
+    await expect.poll(() => snapshotReads).toBeGreaterThan(0);
+    const initialReadCount = snapshotReads;
+
+    delivered = true;
+    const eventDispatched = await page.evaluate(() =>
+      (window as Window & { __qaNotificationSource?: EventTarget })
+        .__qaNotificationSource?.dispatchEvent(new Event("snapshot.state_changed")) ?? false,
+    );
+    expect(eventDispatched).toBe(true);
+    await expect(page.getByText("Delivered event snapshot", { exact: false })).toBeVisible();
+    await expect(emptyState).toBeHidden();
+    await expect.poll(() => snapshotReads).toBeGreaterThan(initialReadCount);
+  } finally {
+    await context.close();
+  }
+});

@@ -60,6 +60,25 @@ if [ "$mode" = "unit" ]; then
 	exit 0
 fi
 
-: "${TEST_COORDINATOR_LIFECYCLE_DATABASE_URL:?provide a fresh disposable Coordinator PostgreSQL DSN}"
+for name in \
+	TEST_COORDINATOR_WORKFLOW_DATABASE_URL \
+	TEST_COORDINATOR_EXHAUSTED_DATABASE_URL \
+	TEST_COORDINATOR_RESTART_DATABASE_URL \
+	TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL \
+	TEST_COORDINATOR_DELAYED_DATABASE_URL \
+	TEST_COORDINATOR_RETENTION_DATABASE_URL \
+	TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL \
+	TEST_COORDINATOR_DEPENDENCY_DATABASE_URL \
+	TEST_COORDINATOR_DATABASE_URL \
+	TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL \
+	TEST_COORDINATOR_CANCEL_DATABASE_URL \
+	TEST_COORDINATOR_JOIN_DATABASE_URL \
+	TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL \
+	TEST_COORDINATOR_LIFECYCLE_DATABASE_URL; do
+	eval "value=\${$name-}"
+	[ -n "$value" ] || { printf '%s\n' "missing fresh disposable Coordinator input: $name" >&2; exit 1; }
+done
+
+coordinator_pattern='^(TestDisposableCoordinatorFencesConfigurationEpoch|TestDisposableWorkflowIdempotencyIsScopedAndPayloadBound|TestDisposableTaskClaimsAreScopedToAllowedComponents|TestDisposableWorkflowCancellationRejectsLateFencedCompletion|TestDisposableWorkflowJoinWaitsForEveryDependency|TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt|TestDisposableCompletedWorkflowResultSurvivesInstanceRestart|TestDisposableRunningTaskResumesAfterInstanceRestart|TestDisposableWorkflowRetentionPrunesExpiredResults|TestDisposableCrossWorkflowDependencyIsRejectedAtomically|TestDisposableTaskWaitsForItsExplicitDependency|TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow|TestDisposableIsolatedWorkerPoolsRunIndependently|TestDisposableCoordinatorLifecycleSuite)$'
 (cd "$root/core" && go test -count=1 -v -overlay="$overlay" \
-	-run '^TestDisposableCoordinatorLifecycleSuite$' ./infrastructure/postgres)
+	-run "$coordinator_pattern" ./infrastructure/postgres)

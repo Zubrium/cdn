@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Check, ExternalLink, ImagePlus, Search } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -60,7 +60,7 @@ export function MediaPickerDialog({
   const [selectedItems, setSelectedItems] = useState<Record<string, Media>>({});
   const debouncedSearch = useDebouncedValue(search.trim(), 250);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
       setSelectedIds(initialSelected);
       setSelectedItems({});

@@ -114,7 +114,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableWorkflowIdempotencyIsScopedAndPayloadBound",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -276,7 +276,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -294,7 +294,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableCompletedWorkflowResultSurvivesInstanceRestart",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -312,7 +312,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableRunningTaskResumesAfterInstanceRestart",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -330,7 +330,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -348,7 +348,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableWorkflowRetentionPrunesExpiredResults",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -366,7 +366,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableTaskWaitsForItsExplicitDependency",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -384,7 +384,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableCrossWorkflowDependencyIsRejectedAtomically",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -402,7 +402,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableCoordinatorFencesConfigurationEpoch",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -438,7 +438,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableWorkflowCancellationRejectsLateFencedCompletion",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -456,7 +456,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableWorkflowJoinWaitsForEveryDependency",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
@@ -546,7 +546,7 @@
       "test_file": "tests/go/core/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableTaskClaimsAreScopedToAllowedComponents",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {
