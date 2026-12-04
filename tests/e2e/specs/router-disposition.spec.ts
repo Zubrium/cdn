@@ -9,7 +9,7 @@ test("E2E-ROUTER-006 requires a file disposition and serves the explicit mode", 
     const file = await uploadPNGFixture(session);
     const firstHost = `router-${file.id}.example.test`;
     const secondHost = `other-${file.id}.example.test`;
-    const path = `/qa/${file.name}`;
+    const path = "/qa";
     await page.goto("/admin/router/routes");
     await page.getByRole("button", { name: "Новый маршрут" }).click();
     const editor = page.getByRole("dialog", { name: "Новый публичный маршрут" });

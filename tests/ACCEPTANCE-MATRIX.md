@@ -214,7 +214,7 @@ UI-POL-001..013 — отдельный browser acceptance denominator (13 сце
 | UI-POL-006 | Несохранённые изменения в Forms, Content и Site editor; выбрать «Остаться» и «Покинуть страницу». | Ни один путь не теряет данные молча. | **pass r176**: прошёл после `CONTENT-005` в полном suite; создаёт собственную draft-запись, оставляет locale revision на сервере неизменённой, локальный draft переживает Stay/Leave/return. [Playwright](../output/e2e/codex-r176-full-e2e/playwright.log), [preflight](../output/readiness-current-261203-mvp-r120/release-codex-r176-full-e2e/preflight-r176.md), [cleanup](../output/readiness-current-261203-mvp-r120/release-codex-r176-full-e2e/cleanup-verification-r176.md) |
 | UI-POL-007 | На 390×844 открыть Media, переключить grid/list, выполнить пустой поиск и очистить query, открыть details, дождаться фокуса в поле имени файла и закрыть Escape, открыть upload dialog и закрыть доступной кнопкой. | URL/state синхронизированы; dialogs доступны и закрываются. Mobile targets покрывает UI-POL-002; media picker permissions/cancel/value — E2E-MEDIA-001. | pass r165/r166, 2/2; r164 поймал гонку из-за Escape до завершения установки фокуса. [r165 log](../output/e2e/codex-r165-uipol007/playwright.log), [r166 log](../output/e2e/codex-r166-uipol007/playwright.log), [r164 trace](../output/e2e/codex-r164-full-release/test-results/UI-POL-007/admin-ui-policy-UI-POL-007-81d81-ls-upload-dialog-and-Escape/trace.zip) |
 | UI-POL-008 | Site editor: page/snapshot, вкладки «Фичи»/«SEO» и восстановление draft после reload. | Snapshot остаётся тем же; unsaved поля восстанавливаются. | pass r164 |
-| UI-POL-009 | Router UI: создать и подтвердить точный path `/qa` с Core file target. | Создание и публикация без host/domain поля; disposition обязателен. | pass r164 (`E2E-ROUTER-006`) |
+| UI-POL-009 | Router UI: создать и подтвердить точный path `/qa` с Core file target. | Создание и публикация без host/domain поля; disposition обязателен. | PASS r187: exact `/qa`, Core file, host-independent GET, inline→attachment update, HEAD без body. [Playwright](../output/e2e/codex-r187-routerexact/playwright.log), [preflight](../output/readiness-current-261203-mvp-r120/release-codex-r187-routerexact/preflight-r187.md), [cleanup](../output/readiness-current-261203-mvp-r120/release-codex-r187-routerexact/cleanup-verification-r187.md) |
 | UI-POL-010 | Submissions: изменить `form` и `key` filters. | URL обновляется через replace; список совпадает с фильтрами. | pass r164 |
 | UI-POL-011 | Content projection недоступен после загрузки locales. | Локализованный unavailable и работающий Retry; данные не изменяются до успешного ответа. | pass r164 |
 | UI-POL-012 | В Admin открыть access management: создать пользователя, проверить отдельное `can_manage_administrators`, выставить группе уровни 1/2/0 и отозвать credential. | Admin management остаётся разрешённым при Content level 0; Content-запросы запрещены, отозванный credential не создаёт сессию. | pass r164 |
@@ -278,54 +278,27 @@ UI-POL-001..013 — отдельный browser acceptance denominator (13 сце
 | CONC-011 | Shutdown во время параллельной нагрузки с отменёнными и успешными операциями. | Admission закрывается, активные операции завершаются или отменяются по deadline, повторный `End`/release не создаёт дубликаты метрик и не роняет процесс. | pass |
 | CONC-012 | Проверка topology: один публичный Router listener и глобальный scope, внешний proxy не создаёт дополнительных инстансов. | Ровно один listener и один глобальный scope; новых публичных HTTP-путей и версионных префиксов нет; публичный Core-контракт не изменён. | pass |
 
-`CONC-008` повторно прошёл в r139 на свежей disposable PostgreSQL. Остальные
-сценарии исполняются изолированными unit/race gates r146. Изоляция dispatch также
-покрывается `TestClassScopedDataBusTaskExecutor*`.
-
 ## Реестры и верификация
 
-Runner объединяет **147** независимых сценариев из 14 файлов `tests/qa/*-scenarios.json`. На checkout `b1a1535` r178 static runner прошёл **96/96 gates** и наблюдал 90/147 scenario PASS, 54 `not_run` и 3 `blocked`; integration gates с disposable endpoints не включались. Подробности и точные команды — [r178 report](../output/readiness-current-261203-mvp-r120/release-codex-r178-static/report-r178.json) и [логи](../output/readiness-current-261203-mvp-r120/release-codex-r178-static/). Отдельно r176 прошёл 30/30 exact browser/product IDs; r170 проверил `WEB-022/040/041`; `ROUTER-CAS-001` проходил на HEAD `69c2fb0` в r161. Старые cross-run результаты остаются историческими и не подменяют полный current-checkout sweep. [r176 browser log](../output/e2e/codex-r176-full-e2e/playwright.log), [r170 retirement log](../output/readiness-current-261203-mvp-r120/release-codex-r170-web041/website-retirement-integration-r170-attempt3.log), [r161 Router CAS report](../output/readiness-current-261203-mvp-r120/release-codex-r161-routercas/scenario-results-r161.json).
-Статический runner r146 прошёл 92/92 gates для прежних 144 IDs. r147 после регистрации Router CAS ledger прошёл 94/94 static gates, но его invocation наблюдал 90/145 scenarios, 51 остались вне прогона и 4 получили `blocked` (OBS-006, OBS-008, CACHE-009 без disposable endpoints; ROUTER-CAS-001 из-за ограниченного host disk). Первые три имеют отдельные live evidence r139/r144/r145; `ROUTER-CAS-001` позднее прошёл live acceptance в r161. Evidence для r147: [report](../output/readiness-current-261203-mvp-r120/release-codex-r147-router-cas/report-rerun.json), [Router CAS preflight](../output/readiness-current-261203-mvp-r120/release-codex-r147-router-cas/preflight.md), [cleanup](../output/readiness-current-261203-mvp-r120/release-codex-r147-router-cas/cleanup-verification.md). Старый r146 combined manifest содержит только прежние 144 IDs; новые статусы не приписываются по labels.
-В `e2e-scenarios.json` прошли 13/13; 8 ID начинаются с `E2E-`, остальные пять
-(четыре Forms и `DESIGN-008`) остаются в доменных группах общего denominator.
-Старые browser artifacts и unit coverage не засчитываются вместо текущих запусков.
-`website-scenarios.json` содержит `WEB-001..041`, включая
-`WEB-012`, `WEB-018..022` и `WEB-031..033` прошли в текущем checkout на
-disposable PostgreSQL/S3 в r143; точные test markers и результаты находятся в
-[manifest](../output/readiness-current-261203-mvp-r120/release-codex-r143/scenario-results.json)
-и [Website integration log](../output/readiness-current-261203-mvp-r120/release-codex-r143/website-integration.log).
-`WEB-040` и `WEB-041` прошли на HEAD `b1a1535` в r170 вместе с `WEB-022`; точные маркеры и scoped cleanup —
-[integration log](../output/readiness-current-261203-mvp-r120/release-codex-r170-web041/website-retirement-integration-r170-attempt3.log),
-[preflight](../output/readiness-current-261203-mvp-r120/release-codex-r170-web041/preflight-r170.md) и
-[cleanup verification](../output/readiness-current-261203-mvp-r120/release-codex-r170-web041/cleanup-verification-r170.md).
-Сценарии
-`WEB-036..039` добавляют recovery queued builds; в текущем checkout WEB-036,
-WEB-037 и WEB-039 прошли application acceptance, WEB-038 — production restart
-повторно r145. `WEB-021` проверяет
-независимые результаты по route и locale, CAS, сохранение прежнего artifact
-при ошибке и повтор только failed целей. `WEB-022` проверяет частичный
-withdrawal, retry и сохранение snapshots, Content, Forms и Core-файлов.
-`router-cas-scenarios.json` отдельно задаёт `ROUTER-CAS-001`, который входит в
-общий denominator, но не в Website API ledger. В r161 race-enabled unit и live
-disposable PostgreSQL/S3 acceptance прошли; preflight, exact result и cleanup
-evidence приложены к [scenario manifest](../output/readiness-current-261203-mvp-r120/release-codex-r161-routercas/scenario-results-r161.json).
-`core-coordinator-scenarios.json` теперь входит в runner и задаёт 31 отдельный
-input/result сценарий CC-001..031. Сценарии имеют точные `test_file`/
-`test_symbol` mappings; прямые Go-тесты помечены `acceptance-scenario` внутри
-тела теста, а PostgreSQL subtests — точными идентификаторами CC. Проверка
-schema/mappings подтверждает наличие содержательного теста, не его исполнение.
-Fresh r139 disposable PostgreSQL прогнал 21/21 integration-сценарий CC
-(`CC-006..013`, `CC-015..022`, `CC-024..025`, `CC-029..031`) и одновременно
-`CORE-001`, `CACHE-015`, `CONC-008`; точные строки `--- PASS` лежат в
-[PostgreSQL acceptance log](../output/readiness-current-261203-mvp-r120/integration-codex-r139-core/postgres-acceptance.log),
-[scenario manifest](../output/readiness-current-261203-mvp-r120/integration-codex-r139-core/scenario-results.json),
-[preflight/cleanup inventory](../output/readiness-current-261203-mvp-r120/integration-codex-r139-core/preflight.md).
-См. также [QA report](../docs/QA_REPORT.md).
+В workspace зарегистрировано 14 JSON-ledgers и 147 независимых input/result
+сценариев. Свежие partial runs не объединяются в утверждение о полном sweep:
 
-Каждый acceptance-сценарий проверяет предусловия, действие, ожидаемый ответ
-и состояние после выполнения. Один запуск засчитывается как pass только
-при наличии результата на проверяемом checkout. Историческое состояние
-сохраняется в ledger. Ресурсы для записывающих сценариев одноразовые.
-Свежие результаты, команды, основание расчёта и ограничения находятся в
-[QA report](../docs/QA_REPORT.md), незакрытые требования — в
-[TODO](../docs/TODO-admin-snapshots-content-files.md).
+- r178: 96/96 static gates; 90/147 сценариев PASS, 54 `not_run`, 3 `blocked`.
+  Запуск был на `b1a1535`; [report](../output/readiness-current-261203-mvp-r120/release-codex-r178-static/report-r178.json).
+- r185: 4/4 disposable integration gates PASS, 16 точных сценариев из выбранного
+  набора; 131 сценарий не запускался. [Report](../output/readiness-current-261203-mvp-r120/release-codex-r185-int/integration-report.json),
+  [preflight](../output/readiness-current-261203-mvp-r120/release-codex-r185-int/preflight-r185.md),
+  [cleanup](../output/readiness-current-261203-mvp-r120/release-codex-r185-int/cleanup-verification-r185.md).
+- r186: Observability gate 1/1 и OBS-001..010 10/10 PASS.
+  [Report](../output/readiness-current-261203-mvp-r120/release-codex-r186-obs/obs-integration-report.json),
+  [cleanup](../output/readiness-current-261203-mvp-r120/release-codex-r186-obs/cleanup-verification-r186.md).
+- r187: точный `/qa` browser scenario E2E-ROUTER-006 PASS; также LOADER-005 и
+  WEB-038 PASS. [Playwright](../output/e2e/codex-r187-routerexact/playwright.log),
+  [preflight](../output/readiness-current-261203-mvp-r120/release-codex-r187-routerexact/preflight-r187.md),
+  [cleanup](../output/readiness-current-261203-mvp-r120/release-codex-r187-routerexact/cleanup-verification-r187.md).
+
+Каждый PASS относится только к зафиксированному input/result сценарию и run.
+Исторический PASS не означает, что весь текущий denominator прошёл в одном
+запуске. Записывающие сценарии выполняются только на disposable ресурсах.
+Полный перечень актуальных ограничений — в [QA report](../docs/QA_REPORT.md),
+незакрытые требования — в [TODO](../docs/TODO-admin-snapshots-content-files.md).
