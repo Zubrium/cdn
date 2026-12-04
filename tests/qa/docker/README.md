@@ -48,19 +48,25 @@ MinIO не реализует `GetPublicAccessBlock`. Проверки реал�
 выполняются Website/Router E2E через `s3-boundary-proxy.py`, который подменяет
 только этот privacy check и пересылает остальные подписанные запросы в MinIO.
 
-Для проверки восстановления Content publication после потери ответа
-Coordinator используйте эксклюзивный свежий запуск стека и загруженный
-env-файл. Тест дважды открывает Core на этой БД и сохраняет фикстуру.
+Для acceptance-тестов Content publication используйте отдельный свежий
+запуск стека для каждого теста. Оба теста создают global workspace
+`en-US` в `zubrium_core_qa_platform`; последовательный запуск на одной БД
+заканчивается ожидаемым revision conflict при повторном создании фикстуры.
+Запускайте один тест, затем удаляйте только его стек и запускайте следующий
+с новым `WEBSITE_TEST_RUN_ID`.
 
 ```sh
 overlay="$(mktemp)"
 python3 tests/go-overlay.py > "$overlay"
 (cd main && go test -count=1 -tags='full publication_delivery_acceptance' \
   -overlay="$overlay" ./cmd/zubrium -run '^TestContentPublicationDeliveryRestart$')
-(cd main && go test -count=1 -tags='full publication_delivery_acceptance' \
-  -overlay="$overlay" ./internal/composition -run '^TestPublicationActivationDrainsPersistedIntentOnDisposableCore$')
 rm "$overlay"
 ```
+
+Для `TestPublicationActivationDrainsPersistedIntentOnDisposableCore`
+повторите полный цикл с новым run ID, новой БД и новым overlay, заменив
+package/selector на `./internal/composition -run
+'^TestPublicationActivationDrainsPersistedIntentOnDisposableCore$'`.
 
 Завершение:
 

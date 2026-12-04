@@ -47,7 +47,7 @@ func TestAdminDesignTokenRuntime(t *testing.T) {
 
 func TestAdminUIPolicy(t *testing.T) {
 	for _, id := range []string{
-		"UI-POL-001", "UI-POL-002", "UI-POL-003", "UI-POL-005", "UI-POL-006",
+		"UI-POL-001", "UI-POL-002", "UI-POL-003", "UI-POL-004", "UI-POL-005", "UI-POL-006",
 		"UI-POL-007", "UI-POL-008", "UI-POL-010", "UI-POL-011", "UI-POL-012", "UI-POL-013",
 	} {
 		t.Run(id, func(t *testing.T) {

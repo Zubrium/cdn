@@ -180,6 +180,16 @@ class ScenarioReportTests(unittest.TestCase):
         self.assertEqual(counts["pass"], 1)
         self.assertEqual(counts["fail"], 1)
 
+    def test_nested_acceptance_scenario_result_is_observed(self) -> None:
+        log = "        --- PASS: TestWebsitePrerenderAcceptance/WEB-020/WEB-031 (3.29s)\n"
+        gate = {"id": "website-integration", "status": "pass", "log": "test-logs/website-integration.log"}
+        record = scenario("WEB-031", "integration", "covered", "not_run")
+        record["test_symbol"] = "TestWebsitePrerenderAcceptance/WEB-020/WEB-031"
+        with patch("pathlib.Path.is_file", return_value=True), patch("pathlib.Path.read_text", return_value=log):
+            records, counts = RUNNER.scenario_report([record], [gate])
+        self.assertEqual(records[0]["status"], "pass")
+        self.assertEqual(counts["pass"], 1)
+
     def test_any_failure_takes_precedence_over_a_duplicate_pass(self) -> None:
         log = (
             "    --- FAIL: TestScenario/WEB-021 (0.00s)\n"

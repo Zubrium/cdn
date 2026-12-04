@@ -21,11 +21,14 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL("../../pkg/static/dist", import.meta.url)),
     emptyOutDir: true,
-    sourcemap: false,
+    sourcemap: true,
     chunkSizeWarningLimit: 900,
     rollupOptions: {
       input: {
         admin: fileURLToPath(new URL("./index.html", import.meta.url)),
+      },
+      output: {
+        sourcemapExcludeSources: true,
       },
     },
   },

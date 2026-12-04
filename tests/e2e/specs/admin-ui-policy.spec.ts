@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { expect, request, test } from "@playwright/test";
+import * as chromeLauncher from "chrome-launcher";
+import lighthouse from "lighthouse";
 import { adminGet, adminWrite } from "../helpers/api";
 import { uploadPNGFixture } from "../helpers/files";
 import { adminURL, credential, expectedBuildIdentity, idempotencyKey, loadRunState, loginAdmin, runId } from "../helpers/target";
@@ -14,6 +18,127 @@ interface ContentWorkspaceView {
     values: Record<string, unknown>;
   }>;
 }
+
+test("UI-POL-004 keeps the authenticated Forms page at perfect Lighthouse scores", async ({ browser }) => {
+  const { context, headers } = await loginAdmin(browser);
+  let chrome: Awaited<ReturnType<typeof chromeLauncher.launch>> | undefined;
+  let auditBrowser: import("@playwright/test").Browser | undefined;
+  try {
+    const cookies = await context.cookies();
+    expect(cookies.some(({ name }) => name === "zubrium_admin_session")).toBe(true);
+
+    chrome = await chromeLauncher.launch({
+      chromePath: browser.browserType().executablePath(),
+      chromeFlags: ["--headless"],
+    });
+    auditBrowser = await browser.browserType().connectOverCDP(`http://127.0.0.1:${chrome.port}`);
+    const auditContext = auditBrowser.contexts()[0];
+    if (!auditContext) throw new Error("Lighthouse Chrome did not expose its default browser context");
+    await auditContext.addCookies(cookies.map(({ name, value, domain, path, expires, httpOnly, secure, sameSite }) => ({
+      name,
+      value,
+      domain,
+      path,
+      ...(expires > 0 ? { expires } : {}),
+      httpOnly,
+      secure,
+      sameSite,
+    })));
+    await auditContext.setExtraHTTPHeaders(headers);
+    const auditPage = await auditContext.newPage();
+    await auditPage.goto(`${adminURL}/admin/forms`);
+    await expect(auditPage.getByRole("heading", { name: "Формы", exact: true })).toBeVisible();
+    await auditPage.close();
+
+    const result = await lighthouse(adminURL + "/admin/forms", {
+      logLevel: "error",
+      output: "json",
+      onlyCategories: ["accessibility", "best-practices", "seo"],
+      port: chrome.port,
+      extraHeaders: headers,
+      throttlingMethod: "provided",
+    });
+    if (!result) throw new Error("Lighthouse did not return a report");
+
+    const categories = result.lhr.categories;
+    const scores = {
+      accessibility: categories.accessibility?.score ?? null,
+      bestPractices: categories["best-practices"]?.score ?? null,
+      seo: categories.seo?.score ?? null,
+    };
+    const failedAudits = Object.fromEntries(
+      ["accessibility", "best-practices", "seo"].map((categoryId) => {
+        const category = categories[categoryId];
+        const failures = (category?.auditRefs ?? [])
+          .map(({ id, weight }) => ({ audit: result.lhr.audits[id], weight }))
+          .filter(({ audit }) => audit && audit.score !== null && audit.score !== 1)
+          .map(({ audit, weight }) => {
+            if (!audit) return null;
+            const details = (audit.details as unknown as { items?: Array<Record<string, unknown>> } | undefined)?.items ?? [];
+            const detailItems = details.slice(0, 20).map((item) => Object.fromEntries(
+              ["source", "description", "coverage", "fontSize", "selector", "sourceLocation", "scriptUrl", "sourceMapUrl"]
+                .filter((key) => key in item)
+                .map((key) => {
+                  const value = item[key];
+                  if (key === "sourceLocation" && value && typeof value === "object") {
+                    const location = value as { type?: unknown; url?: unknown; lineNumber?: unknown; columnNumber?: unknown };
+                    const safeLocation: Record<string, unknown> = {};
+                    if (typeof location.type === "string") safeLocation.type = location.type;
+                    if (typeof location.url === "string") {
+                      try { safeLocation.url = new URL(location.url).pathname; } catch { safeLocation.url = location.url.slice(0, 300); }
+                    }
+                    if (typeof location.lineNumber === "number") safeLocation.lineNumber = location.lineNumber;
+                    if (typeof location.columnNumber === "number") safeLocation.columnNumber = location.columnNumber;
+                    return [key, safeLocation];
+                  }
+                  if (typeof value === "string") {
+                    const safeValue = key === "scriptUrl" || key === "sourceMapUrl"
+                      ? (() => { try { return new URL(value).pathname; } catch { return value; } })()
+                      : value.replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 [redacted]").slice(0, 400);
+                    return [key, safeValue];
+                  }
+                  if (value && typeof value === "object" && "value" in value) {
+                    const cell = value as { type?: unknown; value?: unknown; selector?: unknown; snippet?: unknown };
+                    const safeCell: Record<string, unknown> = {};
+                    if (typeof cell.type === "string") safeCell.type = cell.type;
+                    if (typeof cell.value === "string") safeCell.value = cell.value.slice(0, 400);
+                    if (typeof cell.selector === "string") safeCell.selector = cell.selector.slice(0, 300);
+                    if (typeof cell.snippet === "string") safeCell.snippet = cell.snippet.slice(0, 300);
+                    return [key, safeCell];
+                  }
+                  return [key, value];
+                }),
+            ));
+            return { id: audit.id, title: audit.title, score: audit.score, weight, displayValue: audit.displayValue, detailItems };
+          })
+          .filter((audit): audit is NonNullable<typeof audit> => audit !== null);
+        return [categoryId, failures];
+      }),
+    );
+    const finalDisplayedPath = new URL(result.lhr.finalDisplayedUrl).pathname;
+    const reportPath = process.env.E2E_LIGHTHOUSE_OUTPUT_FILE;
+    if (!reportPath) throw new Error("E2E_LIGHTHOUSE_OUTPUT_FILE is required for sanitized evidence");
+    const output = resolve(reportPath);
+    await mkdir(dirname(output), { recursive: true });
+    await writeFile(output, JSON.stringify({
+      url: new URL(adminURL + "/admin/forms").origin + "/admin/forms",
+      finalDisplayedPath,
+      lighthouseVersion: result.lhr.lighthouseVersion,
+      networkUserAgent: result.lhr.environment.networkUserAgent,
+      scores,
+      failedAudits,
+    }, null, 2) + "\n", { mode: 0o600 });
+
+    expect(scores.accessibility, JSON.stringify(failedAudits.accessibility)).toBe(1);
+    expect(scores.bestPractices, JSON.stringify(failedAudits["best-practices"])).toBe(1);
+    expect(scores.seo, JSON.stringify(failedAudits.seo)).toBe(1);
+    expect(finalDisplayedPath).toBe("/admin/forms");
+  } finally {
+    await auditBrowser?.close();
+    chrome?.kill();
+    await context.close();
+  }
+});
 
 test("UI-POL-001 targets the current disposable build and readiness endpoint", async ({ browser }) => {
   const { context } = await loginAdmin(browser);

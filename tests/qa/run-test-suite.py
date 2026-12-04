@@ -39,7 +39,7 @@ LEDGER_PATHS = (
 DEFAULT_REPORT = ROOT / "output/test-report.json"
 LOG_DIR = ROOT / "output/test-logs"
 SCENARIO_RESULT = re.compile(
-    r"^\s*--- (PASS|FAIL|SKIP): (Test[A-Za-z0-9_]+/[A-Z][A-Z0-9-]*-[0-9]{3})\s+\(",
+    r"^\s*--- (PASS|FAIL|SKIP): (Test[A-Za-z0-9_]+(?:/[A-Z][A-Z0-9-]*-[0-9]{3})+)\s+\(",
     re.MULTILINE,
 )
 TOP_LEVEL_TEST_RESULT = re.compile(

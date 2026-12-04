@@ -90,7 +90,7 @@ const config: Config = {
         ],
       },
       fontSize: {
-        "2xs": ["0.6875rem", { lineHeight: "1rem" }],
+        "2xs": ["0.75rem", { lineHeight: "1rem" }],
       },
       height: {
         header: "var(--header-height)",

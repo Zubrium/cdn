@@ -13,6 +13,8 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "@types/node": "20.19.9"
+    "@types/node": "20.19.9",
+    "chrome-launcher": "1.2.3",
+    "lighthouse": "12.8.2"
   }
 }
