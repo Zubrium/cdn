@@ -1,14 +1,7 @@
-# Observability — оставшиеся задачи
+# Observability — статус приёмки
 
-Сценарии и знаменатели перечислены в [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md).
-В disposable r186 все 10 модульных OBS-сценариев прошли: [preflight](../output/readiness-current-261203-mvp-r120/release-codex-r186-obs/preflight-r186.md),
-[отчёт](../output/readiness-current-261203-mvp-r120/release-codex-r186-obs/obs-integration-report.json),
-[cleanup](../output/readiness-current-261203-mvp-r120/release-codex-r186-obs/cleanup-verification-r186.md).
-Product-приёмка полной композиции и UI описана в [r144/r145 evidence](../output/readiness-current-261203-mvp-r120/observability-codex-r144-obs-product/observability-product-evidence.md).
-Команды, знаменатели и ограничения собраны в [QA report](QA_REPORT.md).
+На checkout `readiness-20261123`, HEAD `d62f765`, disposable r191 attempt 2 подтвердил OBS-001..010: 10/10 scenarios и 1/1 gate PASS. Evidence: [preflight](../output/readiness-20261204-mvp-r188-static/observability-preflight-r191.md), [machine report](../output/readiness-20261204-mvp-r188-static/observability-r191/obs-integration-report-r191-attempt2.json), [log](../output/readiness-20261204-mvp-r188-static/observability-r191/logs-attempt2/obs-integration.log), [cleanup verification](../output/readiness-20261204-mvp-r188-static/observability-r191/cleanup-verification-r191.md).
 
-## Открытые задачи
+OpenObserve и Collector запускались на digest-pinned images в отдельном Docker context и tmpfs. Проверены поиск связанных log/trace/metric записей и outage/recovery. Первая попытка остановилась на валидации сложности тестового пароля OpenObserve; credentials были заменены только в disposable окружении, затем весь observability gate повторно прошёл.
 
-Пусто. Product-проверки не входят в знаменатель 10 module OBS ledger и описаны
-отдельно в ссылках выше. Последний модульный прогон r186 прошёл 10/10; новые
-изменения Observatory-контракта после него не выполнялись.
+Модульных Observability TODO нет. Политика Admin notifications и browser coverage остаются отдельным незавершённым UI-POL-013 в [общем TODO](TODO-admin-snapshots-content-files.md); product denominator не подменяется OBS-001..010.
