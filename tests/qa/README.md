@@ -26,7 +26,13 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
   `core-integration`; каждый гейт требует свои переменные из `requires_env`.
   `website-integration` принимает `WEBSITE_TEST_S3_MOCK=1` вместо endpoint/keys,
   но по-прежнему требует run-specific PostgreSQL DSN, bucket и
-  `WEBSITE_TEST_DISPOSABLE=1`. Для WEB-020 задайте `WEBSITE_QA_PRERENDER_IMAGE`
+  `WEBSITE_TEST_DISPOSABLE=1`. Он также требует run-scoped Docker wrapper
+  (`WEBSITE_TEST_DOCKER_BINARY`) из `tests/qa/docker/up.sh`: wrapper закрепляет
+  disposable context и sanitized config для media/prerender subprocesses.
+  При создании нового стека задайте `WEBSITE_TEST_MEDIA_IMAGE` с локальным
+  образом и точным sha256 digest; `up.sh` проверяет pin и записывает образ в
+  приватный run env.
+  Для WEB-020 задайте `WEBSITE_QA_PRERENDER_IMAGE`
   с локальным образом Prerender и его digest. `run-website-router-e2e.sh`
   также требует `WEBSITE_QA_MEDIA_IMAGE` с локальным digest-pinned media image;
   этот сценарий проверяет подготовку приватного Content media перед locale fan-out.

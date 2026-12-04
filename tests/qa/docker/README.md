@@ -94,6 +94,8 @@ DOCKER_CONTEXT=colima-website-qa-disposable tests/qa/docker/down.sh <run_id>  # 
 - `WEBSITE_TEST_POSTGRES_DSN` (runtime-пользователь `core_qa_runtime`, база `zubrium_core_qa_platform`);
 - `WEBSITE_TEST_POSTGRES_MIGRATION_DSN` (отдельный migration-пользователь `core_qa_migrator` для той же базы);
 - `TEST_ATLAS_BINARY` (run-safe wrapper, который запускает закреплённый `arigaio/atlas:1.3.0` image);
+- `WEBSITE_TEST_DOCKER_BINARY` (исполняемый wrapper внутри run-scoped `DOCKER_CONFIG`, закрепляющий disposable Docker context и sanitized config для media/prerender acceptance subprocesses);
+- `WEBSITE_TEST_MEDIA_IMAGE` (вход `up.sh`, обязательный digest-pinned media image для integration acceptance; записывается в приватный env-файл прогона);
 - `CORE_QA_OWNER_RESULT_DATABASE` (`zubrium_core_qa_owner_result_<run_id>`) и `TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL` с тем же пользователем `core_qa_migrator`;
 - отдельные `TEST_CORE_*_DATABASE_URL` и `TEST_COORDINATOR_*_DATABASE_URL` для независимых свежих PostgreSQL acceptance scenarios;
 - `WEBSITE_TEST_S3_ENDPOINT`, `WEBSITE_TEST_S3_BUCKET` (`zubrium-core-qa-<run_id>`), `WEBSITE_TEST_S3_ACCESS_KEY`, `WEBSITE_TEST_S3_SECRET_KEY`;

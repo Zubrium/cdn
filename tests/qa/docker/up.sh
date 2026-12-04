@@ -8,6 +8,7 @@ compose_file="$script_dir/compose.yaml"
 bucket_helper="$script_dir/ensure-bucket.py"
 tmp_root=${TMPDIR:-/tmp}
 wait_timeout=${WEBSITE_QA_WAIT_TIMEOUT:-120}
+media_image=${WEBSITE_TEST_MEDIA_IMAGE:-}
 docker_context=${DOCKER_CONTEXT:-}
 case "$docker_context" in
 	''|*[!a-zA-Z0-9._-]*) printf '%s\n' "up: set DOCKER_CONTEXT to the verified disposable Docker context" >&2; exit 1 ;;
@@ -33,6 +34,7 @@ command -v docker >/dev/null 2>&1 || fail "docker is not available"
 command -v python3 >/dev/null 2>&1 || fail "python3 is not available"
 [ -f "$compose_file" ] || fail "compose file not found: $compose_file"
 [ -f "$bucket_helper" ] || fail "bucket helper not found: $bucket_helper"
+[ -f "$script_dir/context_wrapper.py" ] || fail "Docker context wrapper helper is missing"
 [ -x "$script_dir/atlas-wrapper.py" ] || fail "pinned Atlas wrapper is missing or not executable"
 [ -d "$tmp_root" ] || fail "TMPDIR does not exist: $tmp_root"
 case "$wait_timeout" in
@@ -72,6 +74,8 @@ QA_S3_ACCESS_KEY QA_S3_SECRET_KEY WEBSITE_TEST_S3_ACCESS_KEY WEBSITE_TEST_S3_SEC
 WEBSITE_TEST_S3_ENDPOINT WEBSITE_TEST_S3_BUCKET WEBSITE_TEST_S3_REGION \
 WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN \
 TEST_ATLAS_BINARY \
+WEBSITE_TEST_DOCKER_BINARY \
+WEBSITE_TEST_MEDIA_IMAGE \
 DOCKER_CONTEXT DOCKER_CONFIG WEBSITE_QA_DOCKER_CONTEXT \
 CORE_QA_POSTGRES_DSN CORE_QA_RUNTIME_DATABASE_URL CORE_QA_MIGRATION_DATABASE_URL \
 TEST_CORE_PLATFORM_DATABASE_URL TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL TEST_CORE_PLATFORM_ADMIN_DATABASE_URL \
@@ -103,6 +107,7 @@ project_name="website-qa-$run_id"
 env_file="$tmp_root/website-qa-${run_id}.env"
 docker_config_dir="$tmp_root/website-qa-docker-config-$run_id"
 atlas_wrapper="$tmp_root/website-qa-atlas-wrapper-$run_id.py"
+docker_wrapper="$docker_config_dir/context-wrapper"
 [ ! -L "$env_file" ] || fail "refusing a symlinked private env file: $env_file"
 
 if [ -e "$env_file" ]; then
@@ -117,10 +122,25 @@ if [ -e "$env_file" ]; then
 		[ "$recorded_docker_config" = "\"$docker_config_dir\"" ] || fail "DOCKER_CONFIG does not match the run-scoped Docker config"
 		recorded_atlas_wrapper=$(read_env_value TEST_ATLAS_BINARY "$env_file")
 		[ "$recorded_atlas_wrapper" = "\"$atlas_wrapper\"" ] || fail "TEST_ATLAS_BINARY does not match the run-scoped Atlas wrapper"
+		recorded_docker_wrapper=$(read_env_value WEBSITE_TEST_DOCKER_BINARY "$env_file")
+		[ "$recorded_docker_wrapper" = "\"$docker_wrapper\"" ] || fail "WEBSITE_TEST_DOCKER_BINARY does not match the run-scoped Docker wrapper"
+		recorded_media_image=$(read_env_value WEBSITE_TEST_MEDIA_IMAGE "$env_file")
+		[ -n "$recorded_media_image" ] || fail "private env file is missing WEBSITE_TEST_MEDIA_IMAGE"
+		if [ -n "$media_image" ] && [ "$media_image" != "$recorded_media_image" ]; then
+			fail "WEBSITE_TEST_MEDIA_IMAGE does not match the existing disposable run"
+		fi
 	[ -d "$docker_config_dir" ] && [ ! -L "$docker_config_dir" ] || fail "run-scoped Docker config is missing or unsafe"
 	[ -x "$atlas_wrapper" ] && [ ! -L "$atlas_wrapper" ] || fail "run-scoped Atlas wrapper is missing or unsafe"
+	[ -f "$docker_wrapper" ] && [ -x "$docker_wrapper" ] && [ ! -L "$docker_wrapper" ] || fail "run-scoped Docker wrapper is missing or unsafe"
 	export DOCKER_CONFIG="$docker_config_dir"
 else
+	[ -n "$media_image" ] || fail "set WEBSITE_TEST_MEDIA_IMAGE to a pinned media worker image"
+	python3 - "$media_image" <<'PY' || fail "WEBSITE_TEST_MEDIA_IMAGE must be pinned by sha256 digest"
+import re
+import sys
+if not re.fullmatch(r"[^@\s]+@sha256:[a-f0-9]{64}", sys.argv[1]):
+    raise SystemExit(1)
+PY
 	pg_port=${QA_PG_PORT:-55433}
 	s3_api_port=${QA_S3_API_PORT:-59000}
 	s3_console_port=${QA_S3_CONSOLE_PORT:-59001}
@@ -150,7 +170,8 @@ else
 	repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd -P) || fail "cannot resolve repository root"
 	[ ! -e "$docker_config_dir" ] && [ ! -L "$docker_config_dir" ] || fail "run-scoped Docker config already exists"
 	[ ! -e "$atlas_wrapper" ] && [ ! -L "$atlas_wrapper" ] || fail "run-scoped Atlas wrapper already exists"
-	python3 - "$docker_config_dir" "$atlas_wrapper" "$repo_root/tests/qa/docker/atlas-wrapper.py" "$docker_context" <<'PY' || fail "cannot prepare a run-scoped Atlas Docker boundary"
+	docker_binary=$(command -v docker) || fail "docker is not available"
+	python3 - "$docker_config_dir" "$atlas_wrapper" "$repo_root/tests/qa/docker/atlas-wrapper.py" "$docker_context" "$docker_wrapper" "$script_dir/context_wrapper.py" "$docker_binary" <<'PY' || fail "cannot prepare run-scoped Docker boundaries"
 import json
 import os
 import pathlib
@@ -161,6 +182,9 @@ config_dir = pathlib.Path(sys.argv[1])
 wrapper = pathlib.Path(sys.argv[2])
 bridge = pathlib.Path(sys.argv[3])
 context = sys.argv[4]
+docker_wrapper = pathlib.Path(sys.argv[5])
+context_wrapper_helper = pathlib.Path(sys.argv[6])
+docker_binary = pathlib.Path(sys.argv[7])
 created_config = False
 created_wrapper = False
 try:
@@ -185,6 +209,23 @@ runpy.run_path({str(bridge)!r}, run_name="__main__")
     wrapper.write_text(shim, encoding="utf-8")
     wrapper.chmod(0o700)
     created_wrapper = True
+
+    wrapped = subprocess.run(
+        [
+            sys.executable,
+            str(context_wrapper_helper),
+            str(docker_wrapper),
+            str(docker_binary),
+            context,
+            str(config_dir),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if wrapped.returncode:
+        raise RuntimeError(wrapped.stderr.strip() or "cannot create run-scoped Docker wrapper")
 
     child_env = os.environ.copy()
     child_env["DOCKER_CONTEXT"] = context
@@ -243,6 +284,8 @@ DOCKER_CONTEXT=$docker_context
 DOCKER_CONFIG="$docker_config_dir"
 WEBSITE_QA_DOCKER_CONTEXT=$docker_context
 TEST_ATLAS_BINARY="$atlas_wrapper"
+WEBSITE_TEST_DOCKER_BINARY="$docker_wrapper"
+WEBSITE_TEST_MEDIA_IMAGE=$media_image
 CORE_QA_POSTGRES_DSN=postgres://core_qa_admin:$pg_password@127.0.0.1:$pg_port/postgres?sslmode=disable
 CORE_QA_RUNTIME_DATABASE_URL=postgres://core_qa_runtime:$runtime_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable
 CORE_QA_MIGRATION_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable

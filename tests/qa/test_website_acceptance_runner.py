@@ -62,13 +62,22 @@ class WebsiteAcceptanceRunnerTests(unittest.TestCase):
             temp_root = Path(tmp)
             bin_dir = temp_root / "bin"
             bin_dir.mkdir()
+            docker_config = temp_root / "docker config"
+            docker_config.mkdir()
+            (docker_config / "config.json").write_text('{"auths":{}}', encoding="utf-8")
+            docker_wrapper = docker_config / "context-wrapper"
+            docker_wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            docker_wrapper.chmod(0o700)
             calls_path = temp_root / "go-calls.jsonl"
             python_shim = bin_dir / "python3"
             python_shim.write_text(
                 f"#!{os.sys.executable}\n"
                 "import sys\n"
                 "args = sys.argv[1:]\n"
-                "if '--test-groups' in args:\n"
+                "if args and args[0] == '-':\n"
+                "    sys.argv = args\n"
+                "    exec(compile(sys.stdin.read(), '<stdin>', 'exec'))\n"
+                "elif '--test-groups' in args:\n"
                 "    print('\\n'.join([\n"
                 "        'tests/go/main/cmd/zubrium/website_media_derivative_acceptance_test.go|TestWebsiteMediaDerivativeAcceptance|TestWebsiteMediaDerivativeAcceptance/WEB-019',\n"
                 "        'tests/go/main/cmd/zubrium/website_page_retirement_acceptance_test.go|TestWebsitePageRetirementAcceptance|TestWebsitePageRetirementAcceptance/WEB-022',\n"
@@ -117,6 +126,9 @@ class WebsiteAcceptanceRunnerTests(unittest.TestCase):
                     "WEBSITE_TEST_S3_BUCKET": "qa-test-bucket",
                     "WEBSITE_TEST_S3_MOCK": "1",
                     "WEBSITE_QA_PRERENDER_IMAGE": "qa@sha256:" + "0" * 64,
+                    "WEBSITE_TEST_MEDIA_IMAGE": "media@sha256:" + "1" * 64,
+                    "DOCKER_CONFIG": str(docker_config),
+                    "WEBSITE_TEST_DOCKER_BINARY": str(docker_wrapper),
                 }
             )
             result = subprocess.run(
@@ -138,6 +150,29 @@ class WebsiteAcceptanceRunnerTests(unittest.TestCase):
             ]
             self.assertEqual(len(integration_calls), 4)
             self.assertEqual([args[-1] for args in integration_calls], ["./cmd/zubrium"] * 4)
+
+            missing_media = env.copy()
+            missing_media.pop("WEBSITE_TEST_MEDIA_IMAGE")
+            result = subprocess.run(
+                ["sh", str(SCRIPT), "integration"],
+                cwd=ROOT,
+                env=missing_media,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("WEBSITE_TEST_MEDIA_IMAGE", result.stderr)
+            after_missing_media = [
+                json.loads(line)
+                for line in calls_path.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(len(after_missing_media), len(calls) + 1)
+            self.assertEqual(
+                after_missing_media[-1]["args"][after_missing_media[-1]["args"].index("-run") + 1],
+                "^TestWebsiteScenarioLedger$",
+            )
 
 
 if __name__ == "__main__":

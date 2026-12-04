@@ -322,11 +322,11 @@ export function dispose() {}
 
 	processorImage := os.Getenv("WEBSITE_TEST_MEDIA_IMAGE")
 	if processorImage == "" {
-		processorImage = "jrottenberg/ffmpeg@sha256:8ec1ee1f6a0fcd37c97725827b6b7832795c9596e3439b8da56d7700d61ae778"
+		t.Fatal("set WEBSITE_TEST_MEDIA_IMAGE to a pinned media worker image")
 	}
 	dockerBinary := os.Getenv("WEBSITE_TEST_DOCKER_BINARY")
 	if dockerBinary == "" {
-		dockerBinary = "docker"
+		t.Fatal("set WEBSITE_TEST_DOCKER_BINARY to the run-scoped Docker wrapper")
 	}
 	mediaStaging := t.TempDir()
 	if err := os.Chmod(mediaStaging, 0o700); err != nil {

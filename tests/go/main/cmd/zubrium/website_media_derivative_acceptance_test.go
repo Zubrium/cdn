@@ -42,7 +42,6 @@ const (
 	web019PlacementID      = "hero-placement"
 	web019FieldPath        = "/hero/image"
 	web019ProcessorVersion = "ffmpeg-7.1-web019"
-	web019ImageDigest      = "jrottenberg/ffmpeg@sha256:8ec1ee1f6a0fcd37c97725827b6b7832795c9596e3439b8da56d7700d61ae778"
 	web019RenditionSmall   = "thumb"
 	web019RenditionLarge   = "large"
 )
@@ -51,6 +50,14 @@ const (
 // resource is run-scoped and disposable; a missing prerequisite fails the test.
 func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 	t.Run("WEB-019", func(t *testing.T) {
+		image := os.Getenv("WEBSITE_TEST_MEDIA_IMAGE")
+		if image == "" {
+			t.Fatal("set WEBSITE_TEST_MEDIA_IMAGE to a pinned media worker image")
+		}
+		dockerBinary := os.Getenv("WEBSITE_TEST_DOCKER_BINARY")
+		if dockerBinary == "" {
+			t.Fatal("set WEBSITE_TEST_DOCKER_BINARY to the run-scoped Docker wrapper")
+		}
 		env := websitePersistenceEnvironment(t)
 		scenarioID := env.runID + "-" + uuid.NewString()
 		websiteProxyPrivateS3Checks(t, &env)
@@ -132,14 +139,6 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		staging := t.TempDir()
 		if err := os.Chmod(staging, 0o700); err != nil {
 			t.Fatalf("secure run-owned media staging: %v", err)
-		}
-		image := os.Getenv("WEBSITE_TEST_MEDIA_IMAGE")
-		if image == "" {
-			image = web019ImageDigest
-		}
-		dockerBinary := os.Getenv("WEBSITE_TEST_DOCKER_BINARY")
-		if dockerBinary == "" {
-			dockerBinary = "docker"
 		}
 		const (
 			maxInputBytes  = int64(4 << 20)

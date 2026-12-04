@@ -111,7 +111,7 @@ run_ui_contract_selector() {
 
 require_integration_prerequisites() {
 	missing=""
-	for name in WEBSITE_TEST_DISPOSABLE WEBSITE_TEST_RUN_ID WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN WEBSITE_TEST_S3_BUCKET WEBSITE_QA_PRERENDER_IMAGE; do
+	for name in WEBSITE_TEST_DISPOSABLE WEBSITE_TEST_RUN_ID WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN WEBSITE_TEST_S3_BUCKET WEBSITE_QA_PRERENDER_IMAGE WEBSITE_TEST_MEDIA_IMAGE DOCKER_CONFIG WEBSITE_TEST_DOCKER_BINARY; do
 		eval "value=\${$name-}"
 		if [ -z "$value" ]; then
 			missing="$missing $name"
@@ -132,6 +132,28 @@ require_integration_prerequisites() {
 	fi
 	if [ "$WEBSITE_TEST_DISPOSABLE" != "1" ]; then
 		printf '%s\n' "WEBSITE_TEST_DISPOSABLE must equal 1 for integration acceptance" >&2
+		return 1
+	fi
+	if ! python3 - "$WEBSITE_TEST_MEDIA_IMAGE" <<'PY'
+import re
+import sys
+if not re.fullmatch(r"[^@\s]+@sha256:[a-f0-9]{64}", sys.argv[1]):
+    raise SystemExit("WEBSITE_TEST_MEDIA_IMAGE must be pinned by sha256 digest")
+PY
+	then
+		return 1
+	fi
+	case "$WEBSITE_TEST_DOCKER_BINARY" in
+		/*) ;;
+		*)
+			printf '%s\n' "WEBSITE_TEST_DOCKER_BINARY must be an absolute run-scoped executable" >&2
+			return 1
+			;;
+	esac
+	if [ "$WEBSITE_TEST_DOCKER_BINARY" != "$DOCKER_CONFIG/context-wrapper" ] ||
+		[ ! -f "$WEBSITE_TEST_DOCKER_BINARY" ] || [ ! -x "$WEBSITE_TEST_DOCKER_BINARY" ] ||
+		[ -L "$WEBSITE_TEST_DOCKER_BINARY" ]; then
+		printf '%s\n' "WEBSITE_TEST_DOCKER_BINARY must be the executable wrapper inside the run-scoped DOCKER_CONFIG" >&2
 		return 1
 	fi
 	case "$WEBSITE_TEST_RUN_ID" in

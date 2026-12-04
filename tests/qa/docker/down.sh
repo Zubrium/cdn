@@ -50,6 +50,7 @@ project_name="website-qa-$run_id"
 env_file="$tmp_root/website-qa-${run_id}.env"
 docker_config_dir="$tmp_root/website-qa-docker-config-$run_id"
 atlas_wrapper="$tmp_root/website-qa-atlas-wrapper-$run_id.py"
+docker_wrapper="$docker_config_dir/context-wrapper"
 
 if [ -L "$env_file" ]; then
 	fail "refusing a symlinked private env file: $env_file"
@@ -65,9 +66,12 @@ if [ -f "$env_file" ]; then
 	[ "$recorded_docker_config" = "\"$docker_config_dir\"" ] || fail "private env file has an unexpected Docker config path"
 	recorded_atlas_wrapper=$(read_env_value TEST_ATLAS_BINARY "$env_file")
 	[ "$recorded_atlas_wrapper" = "\"$atlas_wrapper\"" ] || fail "private env file has an unexpected Atlas wrapper path"
+	recorded_docker_wrapper=$(read_env_value WEBSITE_TEST_DOCKER_BINARY "$env_file")
+	[ "$recorded_docker_wrapper" = "\"$docker_wrapper\"" ] || fail "private env file has an unexpected Docker wrapper path"
 	[ -d "$docker_config_dir" ] && [ ! -L "$docker_config_dir" ] || fail "run-scoped Docker config is missing or unsafe"
 	[ -f "$docker_config_dir/config.json" ] && [ ! -L "$docker_config_dir/config.json" ] || fail "run-scoped Docker config file is missing or unsafe"
 	[ -x "$atlas_wrapper" ] && [ ! -L "$atlas_wrapper" ] || fail "run-scoped Atlas wrapper is missing or unsafe"
+	[ -f "$docker_wrapper" ] && [ -x "$docker_wrapper" ] && [ ! -L "$docker_wrapper" ] || fail "run-scoped Docker wrapper is missing or unsafe"
 	export DOCKER_CONFIG="$docker_config_dir"
 	set -- --env-file "$env_file"
 	using_private_env=1
@@ -113,7 +117,10 @@ if config_dir.is_symlink() or not config_dir.is_dir():
     raise SystemExit("Docker config is not a real run-scoped directory")
 if wrapper.is_symlink() or not wrapper.is_file():
     raise SystemExit("Atlas wrapper is not a regular run-scoped file")
-allowed = {"config.json"}
+docker_wrapper = config_dir / "context-wrapper"
+if docker_wrapper.is_symlink() or not docker_wrapper.is_file() or not docker_wrapper.stat().st_mode & 0o111:
+    raise SystemExit("Docker wrapper is not a regular executable run-scoped file")
+allowed = {"config.json", "context-wrapper"}
 for name in ("contexts", "cli-plugins"):
     child = config_dir / name
     if child.is_symlink():

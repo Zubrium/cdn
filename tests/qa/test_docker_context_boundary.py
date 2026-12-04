@@ -59,9 +59,12 @@ class DockerContextBoundaryTests(unittest.TestCase):
             context = "colima-qa-boundary"
             config_dir = root / f"website-qa-docker-config-{run_id}"
             wrapper = root / f"website-qa-atlas-wrapper-{run_id}.py"
+            docker_wrapper = config_dir / "context-wrapper"
             env_file = root / f"website-qa-{run_id}.env"
             config_dir.mkdir(mode=0o700)
             (config_dir / "config.json").write_text('{"auths":{}}', encoding="utf-8")
+            docker_wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            docker_wrapper.chmod(0o700)
             wrapper.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
             wrapper.chmod(0o700)
             env_file.write_text(
@@ -72,6 +75,7 @@ class DockerContextBoundaryTests(unittest.TestCase):
                         f'DOCKER_CONFIG="{config_dir}"',
                         f"WEBSITE_QA_DOCKER_CONTEXT={context}",
                         f'TEST_ATLAS_BINARY="{wrapper}"',
+                        f'WEBSITE_TEST_DOCKER_BINARY="{docker_wrapper}"',
                     )
                 )
                 + "\n",
@@ -116,6 +120,7 @@ class DockerContextBoundaryTests(unittest.TestCase):
             self.assertFalse(env_file.exists())
             self.assertFalse(config_dir.exists())
             self.assertFalse(wrapper.exists())
+            self.assertFalse(docker_wrapper.exists())
 
 
 if __name__ == "__main__":

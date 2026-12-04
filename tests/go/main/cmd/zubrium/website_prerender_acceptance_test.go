@@ -65,7 +65,11 @@ func TestWebsitePrerenderAcceptance(t *testing.T) {
 	t.Run("WEB-020", func(t *testing.T) {
 		image := os.Getenv("WEBSITE_QA_PRERENDER_IMAGE")
 		if image == "" {
-			t.Skip("set WEBSITE_QA_PRERENDER_IMAGE to a locally built digest-pinned image")
+			t.Fatal("set WEBSITE_QA_PRERENDER_IMAGE to a locally built digest-pinned image")
+		}
+		dockerBinary := os.Getenv("WEBSITE_TEST_DOCKER_BINARY")
+		if dockerBinary == "" {
+			t.Fatal("set WEBSITE_TEST_DOCKER_BINARY to the run-scoped Docker wrapper")
 		}
 		_, imageHash, pinned := strings.Cut(image, "@")
 		if !pinned {
@@ -333,14 +337,6 @@ export function dispose() {}
 			Locale: web020Locale, IdempotencyKey: scenarioID + "-closed",
 		}); !errors.Is(err, websiteapi.ErrUnavailable) {
 			t.Fatalf("build without trusted capabilities = %v, want ErrUnavailable", err)
-		}
-
-		dockerBinary := os.Getenv("WEBSITE_TEST_DOCKER_BINARY")
-		if dockerBinary == "" {
-			dockerBinary, err = exec.LookPath("docker")
-			if err != nil {
-				t.Fatal(err)
-			}
 		}
 
 		staging := t.TempDir()
