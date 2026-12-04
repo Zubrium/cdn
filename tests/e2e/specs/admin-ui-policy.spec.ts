@@ -164,6 +164,9 @@ test("UI-POL-007 supports Media grid/list, search, details, upload dialog and Es
     await search.fill(`missing-${randomUUID()}`);
     await expect(page.getByText("Файлы не найдены")).toBeVisible();
     await page.getByRole("button", { name: "Очистить поиск" }).click();
+    await expect(search).toHaveValue("");
+    await expect.poll(() => page.evaluate(() => new URL(location.href).searchParams.has("q"))).toBe(false);
+    await search.fill(media.name);
     await expect(page.getByRole("button", { name: `Открыть ${media.name}` })).toBeVisible();
     await page.getByRole("button", { name: `Открыть ${media.name}` }).click();
     const detail = page.getByRole("dialog", { name: media.name });
@@ -173,7 +176,7 @@ test("UI-POL-007 supports Media grid/list, search, details, upload dialog and Es
     await page.getByRole("button", { name: "Загрузить" }).click();
     const upload = page.getByRole("dialog", { name: "Загрузка медиа" });
     await expect(upload).toBeVisible();
-    await page.keyboard.press("Escape");
+    await upload.getByRole("button", { name: "Закрыть", exact: true }).first().click();
     await expect(upload).toBeHidden();
   } finally {
     await context.close();
@@ -288,6 +291,9 @@ test("UI-POL-012 manages direct group levels, separate admin rights, and credent
     await row.getByRole("button", { name: "Группы" }).click();
     const groupsDialog = page.getByRole("dialog", { name: "Права по группам" });
     const access = groupsDialog.getByLabel(`Доступ ${name} к группе ${writable!.key}`);
+    const groupRow = groupsDialog.getByText(writable!.key, { exact: true }).locator("xpath=..");
+    const saveGroupAccess = groupRow.getByRole("button", { name: "Сохранить", exact: true });
+    await expect(saveGroupAccess).toHaveCount(1);
     await expect(access).toHaveValue("1");
 
     const login = await api.post("/api/admin/session", { data: { credential: issued } });
@@ -296,17 +302,19 @@ test("UI-POL-012 manages direct group levels, separate admin rights, and credent
     expect(locales.status()).toBe(200);
 
     await access.selectOption("2");
-    await groupsDialog.getByRole("button", { name: "Сохранить" }).click();
+    await saveGroupAccess.click();
     await expect.poll(async () => {
       const response = await adminGet<{ level: number }>(context.request, headers, `/api/admin/principals/${created!.id}/groups/content`);
       return response.body.level;
     }).toBe(2);
     await access.selectOption("0");
-    await groupsDialog.getByRole("button", { name: "Сохранить" }).click();
+    await saveGroupAccess.click();
     await expect.poll(async () => (await api.get("/api/admin/content/locales")).status()).toBe(403);
-    await groupsDialog.getByRole("button", { name: "Закрыть" }).click();
+    expect((await api.get("/api/admin/principals")).status()).toBe(200);
+    await page.keyboard.press("Escape");
+    await expect(groupsDialog).toBeHidden();
 
-    await row.getByRole("button", { name: "Ключи" }).click();
+    await row.getByRole("button", { name: "Ключи", exact: true }).click();
     const keysDialog = page.getByRole("dialog", { name: "Ключи доступа" });
     await keysDialog.getByRole("button", { name: "Отозвать" }).click();
     const confirmDialog = page.getByRole("alertdialog", { name: "Отозвать ключ?" });

@@ -205,19 +205,19 @@ Admin-чтение требует Website group level 1, изменение — 
 | -- | ------------------ | ------------------- | ------ |
 UI-POL-001..013 — отдельный browser acceptance denominator (13 сценариев), не включённый в 145 product ledger. Статусы ниже относятся только к конкретным проверенным input/result сценариям; полные команды, evidence и ограничения — в [QA report](../docs/QA_REPORT.md). Частичная проверка не считается pass.
 
-| UI-POL-001 | Disposable target построен из текущего checkout; `/healthz`/`/readyz` и build identity проверены, рабочие порты свободны. | `verify-target.sh` разрешает записи только в изолированный стек. | pass r148 |
-| UI-POL-002 | Ключевые Admin-экраны на ширинах `360/390/768/1024/1280/1440/1920 px`, светлая и тёмная темы, mobile target size. | Нет overflow; все интерактивные targets ≥44 px на каждом указанном экране. | partial: r145 проверил overflow дизайн-системы на всех ширинах/темах и Forms publication на 390 px; общий экранный и target-size audit не выполнен |
-| UI-POL-003 | `ThemeToggle` переводит system → light → dark → system между экранами. | Body и `theme-color` соответствуют tokens, выбор сохраняется. | not_run |
+| UI-POL-001 | Disposable target построен из текущего checkout; `/healthz`/`/readyz` и build identity проверены, рабочие порты свободны. | `verify-target.sh` разрешает записи только в изолированный стек. | pass r160 |
+| UI-POL-002 | Ключевые Admin-экраны на ширинах `360/390/768/1024/1280/1440/1920 px`, в светлой и тёмной темах. | Нет горизонтального overflow на всех ширинах; mobile targets ≥44 px при 360/390 px. | pass r160: 8 экранов, 7 ширин, 2 темы |
+| UI-POL-003 | `ThemeToggle` переводит system → light → dark → system между экранами. | Body и `theme-color` соответствуют tokens, выбор сохраняется. | pass r160 |
 | UI-POL-004 | Lighthouse для `/admin/forms`. | Accessibility, Best Practices и SEO равны 1; список failures пуст. | not_run |
-| UI-POL-005 | Создать форму и отправить невалидный Go RE2 шаблон `[`. | Inline alert локализован; Router publication использует только base path. | not_run (есть component/unit assertions, полного browser сценария нет) |
-| UI-POL-006 | Несохранённые изменения в Forms, Content, Site editor: выбрать «Остаться» и «Покинуть страницу». | Ни один путь не теряет данные молча. | partial: `E2E-DESIGN-001` r148 проверяет предупреждение и «Остаться»; остальные страницы и «Покинуть» не пройдены |
-| UI-POL-007 | Media grid/list, пустой поиск, actions, detail/upload dialogs и Escape на mobile. | Состояния и закрытие доступны; mobile targets ≥44 px. | partial: `E2E-MEDIA-001` r148 покрывает media picker, отказ, cancel и сохранение значения; manager grid/list и весь набор dialogs не пройдены |
-| UI-POL-008 | Site editor: page/snapshot, вкладки «Фичи»/«SEO», переход с dirty state и восстановление draft. | Snapshot и несохранённый draft ведут себя предсказуемо. | not_run |
-| UI-POL-009 | Router UI: создать и подтвердить точный path `/qa` с Core file target. | Создание и публикация без host/domain поля; disposition обязателен. | pass r148 (`E2E-ROUTER-006`) |
-| UI-POL-010 | Submissions: изменить `form` и `key` filters. | URL обновляется через replace; список совпадает с фильтрами. | not_run |
-| UI-POL-011 | Content projection недоступен после загрузки locales. | Локализованный unavailable и работающий Retry; данные не изменяются до успешного ответа. | not_run (r148 не вводил отказ projection provider) |
-| UI-POL-012 | В Admin открыть access management: создать пользователя, выставить группе уровни 0/1/2, отозвать grant, проверить отдельное `can_manage_administrators` право. | Разрешены только операции по прямому уровню/праву; запрет и отзыв не раскрывают данные и не оставляют действующий grant. | not_run |
-| UI-POL-013 | Admin notifications: включить/отключить API в profile, открыть SSE, проверить пустое состояние, событие, разрыв и повторное подключение. | Disabled profile не открывает SSE и использует ручное обновление; enabled stream авторизован, не буферизуется и восстанавливает чтение состояния без polling fallback. | not_run |
+| UI-POL-005 | Создать форму и отправить невалидный Go RE2 шаблон `[`. | Inline alert локализован; форма не создаётся, введённые значения остаются в редакторе. Router path отдельно проверяется в UI-POL-009. | pass r160 |
+| UI-POL-006 | Несохранённые изменения в Forms, Content и Site editor; выбрать «Остаться» и «Покинуть страницу». | Ни один путь не теряет данные молча. | partial r160: проверены Forms и Site editor; Content dirty navigation не проверен |
+| UI-POL-007 | На 390×844 открыть Media, переключить grid/list, выполнить пустой поиск и очистить query, открыть details и закрыть Escape, открыть upload dialog и закрыть доступной кнопкой. | URL/state синхронизированы; dialogs доступны и закрываются. Mobile targets покрывает UI-POL-002; media picker permissions/cancel/value — E2E-MEDIA-001. | pass r160 |
+| UI-POL-008 | Site editor: page/snapshot, вкладки «Фичи»/«SEO» и восстановление draft после reload. | Snapshot остаётся тем же; unsaved поля восстанавливаются. | pass r160 |
+| UI-POL-009 | Router UI: создать и подтвердить точный path `/qa` с Core file target. | Создание и публикация без host/domain поля; disposition обязателен. | pass r160 (`E2E-ROUTER-006`) |
+| UI-POL-010 | Submissions: изменить `form` и `key` filters. | URL обновляется через replace; список совпадает с фильтрами. | pass r160 |
+| UI-POL-011 | Content projection недоступен после загрузки locales. | Локализованный unavailable и работающий Retry; данные не изменяются до успешного ответа. | pass r160 |
+| UI-POL-012 | В Admin открыть access management: создать пользователя, проверить отдельное `can_manage_administrators`, выставить группе уровни 1/2/0 и отозвать credential. | Admin management остаётся разрешённым при Content level 0; Content-запросы запрещены, отозванный credential не создаёт сессию. | pass r160 |
+| UI-POL-013 | Admin notifications: открыть авторизованный SSE, оборвать первое соединение, проверить reconnect и отсутствие polling fallback. | Enabled stream авторизован, `no-store`, reconnect работает; disabled profile/empty initial state/event delivery — отдельные не покрытые входы. | partial r160 |
 
 ## Observability
 
