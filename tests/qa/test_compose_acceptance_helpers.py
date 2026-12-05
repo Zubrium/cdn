@@ -22,6 +22,30 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
 
         self.assertEqual(identity, "r255-compose-12345-1-86e8fd892cfc")
 
+    def test_health_readiness_contract_requires_identity_only_on_healthz(self):
+        COMPOSE_ACCEPTANCE.validate_health_readiness(
+            204,
+            "r255-compose-12345-1-86e8fd892cfc",
+            204,
+            "r255-compose-12345-1-86e8fd892cfc",
+            "bootstrap",
+        )
+
+    def test_health_readiness_contract_rejects_status_and_health_identity_mismatches(self):
+        expected = "r255-compose-12345-1-86e8fd892cfc"
+        cases = (
+            (503, expected, 204, "Admin health check"),
+            (204, "different-build", 204, "build identity"),
+            (204, expected, 503, "readiness check"),
+        )
+
+        for health_status, identity, ready_status, message in cases:
+            with self.subTest(health_status=health_status, identity=identity, ready_status=ready_status):
+                with self.assertRaisesRegex(COMPOSE_ACCEPTANCE.AcceptanceError, message):
+                    COMPOSE_ACCEPTANCE.validate_health_readiness(
+                        health_status, identity, ready_status, expected, "bootstrap"
+                    )
+
     def test_bootstrap_phase_uses_initial_admin_credential_only_until_services_are_provisioned(self):
         values = {
             "OBS_BOOTSTRAP_SECRET": "b" * 32,

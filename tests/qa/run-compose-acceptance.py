@@ -107,6 +107,21 @@ def compose_build_identity(run_id: str, checkout_sha: str) -> str:
     return f"{run_id}-{checkout_sha[:12]}"
 
 
+def validate_health_readiness(
+    health_status: int,
+    health_identity: str,
+    ready_status: int,
+    expected_identity: str,
+    phase: str,
+) -> None:
+    if health_status != 204:
+        raise AcceptanceError(f"{phase} Admin health check did not return 204: {health_status}")
+    if health_identity != expected_identity:
+        raise AcceptanceError(f"{phase} /healthz build identity mismatch: {health_identity or 'missing'}")
+    if ready_status != 204:
+        raise AcceptanceError(f"{phase} readiness check did not return 204: {ready_status}")
+
+
 def bootstrap_service_credentials(values: dict[str, str]) -> dict[str, str]:
     """Use the one-time bootstrap identity only to provision dedicated services."""
     bootstrap = values.get("OBS_BOOTSTRAP_SECRET", "")
@@ -1045,13 +1060,18 @@ volumes:
         self.compose("up", "-d", "zubrium-obs", timeout=300, evidence_name="compose-bootstrap-start.txt")
         self.wait_service("zubrium-obs", "running", timeout=60)
         bootstrap_health, bootstrap_identity = self.wait_http("/healthz")
-        bootstrap_ready, bootstrap_ready_identity = self.wait_http("/readyz")
-        if bootstrap_health != 204 or bootstrap_ready != 204 or not bootstrap_identity or bootstrap_identity != bootstrap_ready_identity:
-            raise AcceptanceError("full profile did not become ready for isolated service-identity provisioning")
+        bootstrap_ready, _ = self.wait_http("/readyz")
+        validate_health_readiness(
+            bootstrap_health,
+            bootstrap_identity,
+            bootstrap_ready,
+            self.values["WEBSITE_QA_BUILD_IDENTITY"],
+            "bootstrap",
+        )
         self.record(
             "compose-bootstrap-readiness.txt",
             f"bootstrap phase GET /healthz status={bootstrap_health} build_identity={bootstrap_identity}\n"
-            f"bootstrap phase GET /readyz status={bootstrap_ready} build_identity={bootstrap_ready_identity}\n",
+            f"bootstrap phase GET /readyz status={bootstrap_ready} build_identity_header=not-emitted-by-transport-contract\n",
         )
         self.provision_service_credentials()
         self.compose(
@@ -1060,13 +1080,18 @@ volumes:
         )
         self.wait_service("zubrium-obs", "running", timeout=60)
         health_status, identity = self.wait_http("/healthz")
-        ready_status, ready_identity = self.wait_http("/readyz")
-        if health_status != 204 or ready_status != 204 or not identity or identity != ready_identity:
-            raise AcceptanceError("Admin health/readiness or build identity checks did not agree")
+        ready_status, _ = self.wait_http("/readyz")
+        validate_health_readiness(
+            health_status,
+            identity,
+            ready_status,
+            self.values["WEBSITE_QA_BUILD_IDENTITY"],
+            "final dedicated-credential",
+        )
         self.record(
             "health-readiness.txt",
             f"final dedicated-credential phase GET http://127.0.0.1:18080/healthz status={health_status} build_identity={identity}\n"
-            f"GET http://127.0.0.1:18080/readyz status={ready_status} build_identity={ready_identity}\n",
+            f"GET http://127.0.0.1:18080/readyz status={ready_status} build_identity_header=not-emitted-by-transport-contract\n",
         )
         if identity != bootstrap_identity:
             raise AcceptanceError("build identity changed between bootstrap and production credential phases")
