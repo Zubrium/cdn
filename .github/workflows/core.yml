@@ -1,9 +1,9 @@
 name: Core and modular build
 on:
   push:
-    branches: [dev_v2]
+    branches: [dev_v2, "readiness-*"]
   pull_request:
-    branches: [dev_v2]
+    branches: [dev_v2, "readiness-*"]
 
 permissions:
   contents: read
@@ -56,12 +56,13 @@ jobs:
       TEST_COORDINATOR_DEPENDENCY_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_dependency_ci?sslmode=disable
       TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_dependency_wait_ci?sslmode=disable
       TEST_COORDINATOR_EXHAUSTED_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_exhausted_ci?sslmode=disable
-      TEST_ATLAS_BINARY: ${{ runner.temp }}/atlas
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: core/go.mod
+      - name: Set pinned Atlas CLI path
+        run: printf 'TEST_ATLAS_BINARY=%s/atlas\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Install pinned Atlas CLI
         run: curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "${RUNNER_TEMP}/atlas" --no-install
       - name: Create isolated integration resources
