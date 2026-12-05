@@ -298,10 +298,15 @@ class ComposeAcceptance:
                 f"runner_temp={self.runner_temp}",
                 f"task_root={self.run_root}",
                 f"task_docker_config={self.docker_config}",
+                f"temporary_files={self.docker_config / 'config.json'},{self.env_file},{self.config_file},{self.override_file}",
+                f"temporary_directories={self.executor_certs},{self.client_tls},{self.e2e_dir},{self.run_root / 'npm-cache'},{self.run_root / 'playwright-browsers'},{self.e2e_dir / 'node_modules'}",
+                f"executor_tls_files={self.executor_certs / 'server/cert.pem'},{self.executor_certs / 'server/key.pem'},{self.executor_certs / 'client/ca.pem'},{self.executor_certs / 'client/cert.pem'},{self.executor_certs / 'client/key.pem'}",
+                f"client_tls_files={self.client_tls / 'ca.pem'},{self.client_tls / 'client.pem'},{self.client_tls / 'client-key.pem'}",
                 f"docker_context={self.context}",
                 f"compose_project={self.project}",
                 f"compose_file={self.workspace / 'compose.yaml'} plus {self.override_file}",
                 f"compose_containers={','.join(self.project + '-' + service + '-1' for service in ('obs-postgres','obs-minio','obs-minio-init','openobserve','otel-collector','zubrium-obs','sandbox-executor'))}",
+                f"compose_config_check_container={self.project}-config-check (one-off, --rm)",
                 f"compose_probe_helper_container={self.project}-sandbox-probe (one-off, --rm)",
                 f"compose_probe_cleanup_container={self.project}-sandbox-probe-cleanup (one-off, --rm)",
                 f"prerender_probe_container=zubrium-prerender-qa-probe-{os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '')} (--rm)",
@@ -313,14 +318,16 @@ class ComposeAcceptance:
                 f"container_staging={STAGING_ROOT} (app and executor bind source are identical)",
                 f"prerender_staging={STAGING_CHILD}",
                 f"prerender_probe_directory={SANDBOX_PROBE_DIRECTORY} (contains checkout runner.mjs and seccomp.json only)",
+                f"staging_run_sentinel={STAGING_ROOT / '.website-engine-qa-run'}",
                 f"executor_tls_material={self.executor_certs} and {self.client_tls} (private run-only paths)",
                 f"config_file={self.config_file}",
                 f"credentials_file={self.env_file} (random, mode 0600; never uploaded)",
                 f"preflight_evidence={self.evidence / 'preflight-manifest.txt'}",
                 f"evidence_directory={self.evidence} (retained; allowlisted files only)",
                 f"sandbox_executor_image={DIND_IMAGE}",
+                f"host_images={','.join(HOST_IMAGES)}",
                 f"product_image={self.product_image} (built from this checkout main/Dockerfile)",
-                "prerender_image=local immutable Docker image ID, built from this checkout workers/prerender/image/Dockerfile inside the isolated mTLS executor",
+                f"prerender_image_tag=website-engine-prerender:{self.run_id} (local immutable image ID, built inside the isolated mTLS executor)",
                 "public_router_listener=127.0.0.1:18081 -> zubrium-obs:8081 (exactly one)",
                 "admin_listener=127.0.0.1:18080 -> zubrium-obs:8080",
                 "loopback_ports=" + ",".join(f"{port}:{label}" for port, label in PORTS.items()),
@@ -727,6 +734,8 @@ volumes:
             "run",
             "--rm",
             "--no-deps",
+            "--name",
+            f"{self.project}-config-check",
             "zubrium-obs",
             "--check-config",
             "/etc/zubrium/config.yaml",
@@ -734,7 +743,7 @@ volumes:
             evidence_name="application-config-check.txt",
         )
 
-    def run_sandbox_probe(self) -> None:
+    def run_sandbox_probe(self, executor_id: str) -> None:
         probe_container = f"zubrium-prerender-qa-probe-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
         probe_dir = SANDBOX_PROBE_DIRECTORY
         self.command(
@@ -754,11 +763,31 @@ volumes:
             f"probe_directory={probe_dir}\nprobe_files=runner.mjs,seccomp.json from checkout {self.checkout_sha}\n"
             "input=probe mode only; no feature, user or database content is mounted\n",
         )
+        probe_paths = [str(probe_dir), str(probe_dir / "runner.mjs"), str(probe_dir / "seccomp.json")]
+        self.command(
+            ["sudo", "stat", "-c", "%u:%g %a %n", *probe_paths],
+            evidence_name="sandbox-probe-path-verification.txt",
+        )
+        self.command(
+            [
+                "docker",
+                "--context",
+                self.context,
+                "exec",
+                executor_id,
+                "stat",
+                "-c",
+                "%u:%g %a %n",
+                *probe_paths,
+            ],
+            evidence_name="sandbox-probe-path-verification.txt",
+        )
 
         args = sandbox_probe_args(self.image_id, probe_container)
         cleanup_args = args[:6] + ["rm", "--force", probe_container]
         trap = "trap " + shlex.quote(shlex.join(cleanup_args) + " >/dev/null 2>&1 || true") + " EXIT HUP INT TERM"
-        script = trap + "\n" + shlex.join(args)
+        helper_stat = shlex.join(["stat", "-c", "%u:%g %a %n", *probe_paths])
+        script = trap + "\nset -eu\n" + helper_stat + "\n" + shlex.join(args)
         helper_name = f"{self.project}-sandbox-probe"
         result = self.compose(
             "run",
@@ -1093,7 +1122,7 @@ volumes:
             if executor_id:
                 self.append("compose-dependencies-start.txt", f"sandbox_executor_container_id={executor_id}\n")
             self.build_and_check_product()
-            self.run_sandbox_probe()
+            self.run_sandbox_probe(executor_id)
             self.run_smoke(executor_id)
             self.failure = None
             return_code = 0
