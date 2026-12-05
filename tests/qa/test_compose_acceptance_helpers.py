@@ -14,6 +14,14 @@ SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_build_identity_is_tied_to_the_run_and_checkout(self):
+        identity = COMPOSE_ACCEPTANCE.compose_build_identity(
+            "r255-compose-12345-1",
+            "86e8fd892cfcc61a1803a02e657283e0bf04d711",
+        )
+
+        self.assertEqual(identity, "r255-compose-12345-1-86e8fd892cfc")
+
     def test_bootstrap_phase_uses_initial_admin_credential_only_until_services_are_provisioned(self):
         values = {
             "OBS_BOOTSTRAP_SECRET": "b" * 32,

@@ -101,6 +101,12 @@ def make_openobserve_password() -> str:
     return secrets.token_hex(16) + "Aa1!"
 
 
+def compose_build_identity(run_id: str, checkout_sha: str) -> str:
+    if not re.fullmatch(r"r255-compose-[0-9]+-[0-9]+", run_id) or not re.fullmatch(r"[0-9a-f]{40}", checkout_sha):
+        raise AcceptanceError("Compose build identity requires this run ID and its full Git commit")
+    return f"{run_id}-{checkout_sha[:12]}"
+
+
 def bootstrap_service_credentials(values: dict[str, str]) -> dict[str, str]:
     """Use the one-time bootstrap identity only to provision dedicated services."""
     bootstrap = values.get("OBS_BOOTSTRAP_SECRET", "")
@@ -387,6 +393,7 @@ class ComposeAcceptance:
                 f"github_run_url={os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}",
                 f"checkout={self.workspace}",
                 f"checkout_sha={self.checkout_sha or 'not-yet-verified'}",
+                f"build_identity={compose_build_identity(self.run_id, self.checkout_sha) if self.checkout_sha else 'not-yet-verified'}",
                 f"runner_name={os.environ.get('RUNNER_NAME', 'not-exposed')}",
                 f"runner_os={os.environ.get('RUNNER_OS', 'not-exposed')}",
                 f"runner_arch={os.environ.get('RUNNER_ARCH', 'not-exposed')}",
@@ -527,6 +534,7 @@ class ComposeAcceptance:
             "GITHUB_WORKSPACE_HOST_DIRECTORY": str(self.workspace),
             "RUNNER_TEMP_ROOT": str(self.run_root),
             "WEBSITE_QA_RUN_ID": self.run_id,
+            "WEBSITE_QA_BUILD_IDENTITY": compose_build_identity(self.run_id, self.checkout_sha),
             "COMPOSE_PROJECT_NAME": self.project,
             "SANDBOX_EXECUTOR_IMAGE": DIND_IMAGE,
             "ZUBRIUM_QA_IMAGE": self.product_image,
@@ -596,6 +604,8 @@ class ComposeAcceptance:
             """services:
   zubrium-obs:
     image: ${ZUBRIUM_QA_IMAGE:?set unique product image}
+    environment:
+      ZUBRIUM_BUILD_IDENTITY: ${WEBSITE_QA_BUILD_IDENTITY:?set run-scoped build identity}
     depends_on:
       sandbox-executor:
         condition: service_healthy
@@ -683,6 +693,9 @@ volumes:
         services = config.get("services", {})
         if "sandbox-executor" not in services or "zubrium-obs" not in services:
             raise AcceptanceError("resolved Compose config omitted the product or sandbox executor")
+        build_identity = services["zubrium-obs"].get("environment", {}).get("ZUBRIUM_BUILD_IDENTITY")
+        if build_identity != self.values["WEBSITE_QA_BUILD_IDENTITY"]:
+            raise AcceptanceError("resolved product Compose config omitted the run-scoped build identity")
         for service_name, target in (("zubrium-obs", "/var/lib/zubrium"), ("sandbox-executor", "/var/lib/zubrium")):
             mounts = services[service_name].get("volumes", [])
             matching = [mount for mount in mounts if mount.get("target") == target and mount.get("type") == "bind"]
