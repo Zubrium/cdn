@@ -1,0 +1,16 @@
+.git
+.claude
+.idea
+.env
+.env.*
+**/.env
+**/.env.*
+**/node_modules
+.pnpm-store
+output
+docs
+spec
+tests
+pkg/static/dist/assets
+pkg/static/dist/favicon.svg
+main/config.observability.yaml
