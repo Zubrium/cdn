@@ -160,8 +160,7 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 			t.Fatal("insecure staging root was accepted by the media sandbox")
 		}
 
-		runner := &web019Runner{inner: sandbox, blockUntilNano: atomic.Int64{}}
-		runner.blockUntilNano.Store(time.Now().Add(2 * time.Second).UnixNano())
+		runner := &web019Runner{inner: sandbox, processStarted: make(chan struct{})}
 		mediaHandler, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: serviceSession}, mediaData, runner, 2, maxInputBytes+maxOutputBytes)
 		if err != nil {
 			t.Fatalf("construct v2 media worker: %v", err)
@@ -367,6 +366,7 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		// Cancellation must not publish outputs or change the pinned field.
 		cancelRequest := baseRequest
 		cancelRequest.IdempotencyKey = scenarioID + "-cancel-key"
+		runner.blockUntilNano.Store(time.Now().Add(30 * time.Second).UnixNano())
 		workflow.dropStartReply.Store(true)
 		cancelJob, err := service.CreateMediaDerivative(writeCtx, cancelRequest)
 		if err != nil || cancelJob.ID == "" {
@@ -388,6 +388,13 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		cancelWorkflowID, err := web019JobWorkflowID(ctx, websiteData, cancelJob.ID)
 		if err != nil {
 			t.Fatalf("read cancel workflow identity: %v", err)
+		}
+		select {
+		case <-runner.processStarted:
+		case <-ctx.Done():
+			t.Fatalf("Media worker did not enter the cancellation gate: %v", ctx.Err())
+		case <-time.After(10 * time.Second):
+			t.Fatal("Media worker did not enter the cancellation gate")
 		}
 		if err := workflow.Cancel(ctx, cancelWorkflowID); err != nil {
 			t.Fatalf("cancel media workflow: %v", err)
@@ -669,6 +676,8 @@ func (c *web019WorkflowClient) ResolveTaskID(ctx context.Context, workflowID uui
 type web019Runner struct {
 	inner          *media.DockerSandbox
 	blockUntilNano atomic.Int64
+	processStarted chan struct{}
+	startedOnce    sync.Once
 	failOnce       sync.Map
 	failures       atomic.Int64
 }
@@ -678,6 +687,9 @@ func (r *web019Runner) Isolated() bool { return r != nil && r.inner.Isolated() }
 func (r *web019Runner) Process(ctx context.Context, request mediaprofile.WorkRequest, profile mediaprofile.Profile, source io.Reader) (media.ProcessedOutput, error) {
 	if r == nil || r.inner == nil {
 		return media.ProcessedOutput{}, media.ErrNotReady
+	}
+	if r.processStarted != nil {
+		r.startedOnce.Do(func() { close(r.processStarted) })
 	}
 	if until := r.blockUntilNano.Load(); until > time.Now().UnixNano() {
 		for time.Now().UnixNano() < until {

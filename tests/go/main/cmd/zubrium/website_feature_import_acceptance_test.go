@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -182,7 +183,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		}
 		dispatcher := websiteAcceptanceExecutor(t, bindings)
 		fingerprint := sha256.Sum256([]byte("web012-" + env.runID))
-		if err := runtime.StartCoordinator(ctx, core.CoordinatorRuntimeConfig{
+		coordinatorConfig := core.CoordinatorRuntimeConfig{
 			Fingerprint: hex.EncodeToString(fingerprint[:]), InstanceLease: 30 * time.Second,
 			HeartbeatInterval: 5 * time.Second,
 			RetryBase:         50 * time.Millisecond, RetryMaximum: 250 * time.Millisecond,
@@ -192,7 +193,8 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			Pools: websiteAcceptancePools(t, dispatcher, bindings,
 				composition.TaskPoolSpec{ClassID: archive.DataModuleID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond},
 				composition.TaskPoolSpec{ClassID: websiteworkflow.ComponentID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond}),
-		}); err != nil {
+		}
+		if err := runtime.StartCoordinator(ctx, coordinatorConfig); err != nil {
 			t.Fatalf("start disposable Coordinator: %v", err)
 		}
 		t.Cleanup(func() {
@@ -260,13 +262,16 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		}
 
 		setFiles, _, err := files.ListFileSet(ctx, serviceSession, fileSet.ID, "", 100)
-		if err != nil || len(setFiles) != 2 {
-			t.Fatalf("target FileSet has %d files after recovery, want 2: %v", len(setFiles), err)
+		if err != nil {
+			t.Fatalf("list target FileSet after recovery: %v", err)
 		}
 		for _, file := range setFiles {
 			if file.ID == validSource {
 				t.Fatal("source archive remained in target FileSet after recovery")
 			}
+		}
+		if outputs := web012ArchiveOutputCount(t, ctx, files, serviceSession, fileSet.ID, validSource); outputs != 2 {
+			t.Fatalf("valid import created %d outputs, want exactly 2", outputs)
 		}
 		if _, err := websiteData.Get(ctx, websiterepo.FeatureVersionKey("web012-valid", "1.2.3")); err != nil {
 			t.Fatalf("ready feature version is missing: %v", err)
@@ -274,8 +279,9 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 
 		invalidZIP := []byte("not a ZIP archive")
 		invalidSource := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-invalid", invalidZIP)
+		invalidKey := env.runID + "-invalid-key"
 		invalidJob, err := service.BeginFeatureImport(writeCtx, websiteapi.ImportFeatureRequest{
-			SourceFileID: invalidSource, IdempotencyKey: env.runID + "-invalid-key",
+			SourceFileID: invalidSource, IdempotencyKey: invalidKey,
 		})
 		if err != nil || invalidJob.ID == "" {
 			t.Fatalf("BeginFeatureImport(invalid) = %+v, %v", invalidJob, err)
@@ -290,23 +296,200 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		if creates := coreFiles.createCount(invalidSource); creates != 0 {
 			t.Fatalf("invalid archive created %d output files", creates)
 		}
-
-		keys, _, _, err := websiteData.List(ctx, websiterepo.ImportNamespace, "job", websiterepo.ImportScopeID, "", nil, 100)
-		if err != nil {
-			t.Errorf("list run-owned import records for cleanup: %v", err)
-		} else {
-			for _, key := range keys {
-				record, err := websiteData.Get(ctx, key)
+		t.Run("WORKER-ARCHIVE-001", func(t *testing.T) {
+			// Use one real feature ZIP exactly at its byte, entry-count, per-file
+			// and expanded-size limits, then lower each individual limit by one.
+			boundaryZIP := web012FeatureZIP(t, "web012-boundary", "1.0.0")
+			inspectionLimits := archive.Limits{
+				MaxArchiveBytes: 1 << 20, MaxEntries: 16, MaxEntryBytes: 1 << 16,
+				MaxExpandedBytes: 1 << 18, MaxCompressionRatio: 100,
+			}
+			entries, err := archive.Inspect(ctx, bytes.NewReader(boundaryZIP), int64(len(boundaryZIP)), inspectionLimits)
+			if err != nil || len(entries) != 2 {
+				t.Fatalf("inspect boundary fixture: entries=%+v err=%v", entries, err)
+			}
+			maxEntryBytes := int64(0)
+			var expandedBytes int64
+			for _, entry := range entries {
+				if entry.Size > maxEntryBytes {
+					maxEntryBytes = entry.Size
+				}
+				expandedBytes += entry.Size
+			}
+			exactLimits := archive.Limits{
+				MaxArchiveBytes: int64(len(boundaryZIP)), MaxEntries: len(entries),
+				MaxEntryBytes: maxEntryBytes, MaxExpandedBytes: expandedBytes,
+				MaxCompressionRatio: 100,
+			}
+			newBoundaryHandler := func(testingT *testing.T, limits archive.Limits) *archive.Handler {
+				testingT.Helper()
+				candidate, err := archive.NewHandler(coreFiles, archive.Config{
+					Limits: limits, StagingDir: staging, TargetFileSetID: fileSet.ID,
+					OutputGroups: []string{"features"}, Progress: archiveData, Index: coreFiles,
+				})
 				if err != nil {
+					testingT.Fatalf("construct Archive boundary handler: %v", err)
+				}
+				return candidate
+			}
+			boundarySource := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-at-limits", boundaryZIP)
+			if _, err := newBoundaryHandler(t, exactLimits).Import(ctx, archive.Request{
+				TaskID: uuid.NewString(), SourceFileID: boundarySource,
+			}); err != nil {
+				t.Fatalf("Archive rejected ZIP exactly at configured limits: %v", err)
+			}
+			if outputs := web012ArchiveOutputCount(t, ctx, files, serviceSession, fileSet.ID, boundarySource); outputs != 2 {
+				t.Fatalf("Archive at-limit run committed %d outputs, want 2", outputs)
+			}
+			cases := []struct {
+				name   string
+				change func(*archive.Limits)
+			}{
+				{name: "archive bytes plus one", change: func(limits *archive.Limits) { limits.MaxArchiveBytes-- }},
+				{name: "entry count plus one", change: func(limits *archive.Limits) { limits.MaxEntries-- }},
+				{name: "per-file bytes plus one", change: func(limits *archive.Limits) { limits.MaxEntryBytes-- }},
+				{name: "expanded bytes plus one", change: func(limits *archive.Limits) { limits.MaxExpandedBytes-- }},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					limits := exactLimits
+					tc.change(&limits)
+					sourceID := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-over-limit-"+strings.ReplaceAll(tc.name, " ", "-"), boundaryZIP)
+					if _, err := newBoundaryHandler(t, limits).Import(ctx, archive.Request{
+						TaskID: uuid.NewString(), SourceFileID: sourceID,
+					}); err == nil {
+						t.Fatal("Archive accepted an input one unit above its configured limit")
+					}
+					if outputs := web012ArchiveOutputCount(t, ctx, files, serviceSession, fileSet.ID, sourceID); outputs != 0 {
+						t.Fatalf("over-limit Archive run committed %d outputs", outputs)
+					}
+					if creates := coreFiles.createCount(sourceID); creates != 0 {
+						t.Fatalf("over-limit Archive run called Core file creation %d times", creates)
+					}
+				})
+			}
+			stagingEntries, err := os.ReadDir(staging)
+			if err != nil || len(stagingEntries) != 0 {
+				t.Fatalf("Archive limit checks left staging entries: %v err=%v", stagingEntries, err)
+			}
+		})
+
+		restartJobID := ""
+		restartKey := env.runID + "-cancel-restart-key"
+		t.Run("WORKER-ARCHIVE-002", func(t *testing.T) {
+			// Stop Core's durable worker while it is blocked reading an archive.
+			// The worker context must cancel the extraction; after its task lease
+			// expires, starting Coordinator again must replay the same durable task
+			// and commit each output exactly once.
+			restartZIP := web012FeatureZIP(t, "web012-restart", "1.0.0")
+			restartSource := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-restart", restartZIP)
+			readGate := &web012ReadGate{started: make(chan struct{}), cancelled: make(chan error, 1)}
+			coreFiles.setReadGate(restartSource, readGate)
+			restartJob, err := service.BeginFeatureImport(writeCtx, websiteapi.ImportFeatureRequest{
+				SourceFileID: restartSource, IdempotencyKey: restartKey, ExpectedSHA256: web012Digest(restartZIP),
+			})
+			if err != nil || restartJob.ID == "" {
+				t.Fatalf("BeginFeatureImport(restart) = %+v, %v", restartJob, err)
+			}
+			restartJobID = restartJob.ID
+			beforeRestart := web012ImportTaskIdentity(t, ctx, websiteData, restartJob.ID)
+			select {
+			case <-readGate.started:
+			case <-ctx.Done():
+				t.Fatalf("Archive worker did not begin reading before Coordinator stop: %v", ctx.Err())
+			case <-time.After(30 * time.Second):
+				t.Fatal("Archive worker did not enter the controlled source read")
+			}
+			stopCtx, stopCancel := context.WithTimeout(context.Background(), 20*time.Second)
+			if err := runtime.StopCoordinator(stopCtx); err != nil {
+				stopCancel()
+				t.Fatalf("stop Coordinator during Archive extraction: %v", err)
+			}
+			stopCancel()
+			select {
+			case cancelErr := <-readGate.cancelled:
+				if !errors.Is(cancelErr, context.Canceled) {
+					t.Fatalf("Archive worker read ended with %v, want context.Canceled", cancelErr)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Coordinator stop did not cancel the in-flight Archive read")
+			}
+			coreFiles.clearReadGate(restartSource)
+			if outputs := web012ArchiveOutputCount(t, ctx, files, serviceSession, fileSet.ID, restartSource); outputs != 0 {
+				t.Fatalf("cancelled Archive attempt left %d output files before recovery", outputs)
+			}
+			leaseTimer := time.NewTimer(11 * time.Second)
+			select {
+			case <-leaseTimer.C:
+			case <-ctx.Done():
+				leaseTimer.Stop()
+				t.Fatalf("wait for the durable Archive task lease to expire: %v", ctx.Err())
+			}
+			if err := runtime.StartCoordinator(ctx, coordinatorConfig); err != nil {
+				t.Fatalf("restart disposable Coordinator: %v", err)
+			}
+			if err := runtime.ActivateCoordinator(ctx); err != nil {
+				t.Fatalf("reactivate durable workers after Coordinator restart: %v", err)
+			}
+			restartedImport := web012AwaitImport(t, ctx, service, writeCtx, restartJob.ID)
+			if !restartedImport.SourceDeleted {
+				t.Fatalf("recovered Archive import did not delete its source: %+v", restartedImport)
+			}
+			afterRestart := web012ImportTaskIdentity(t, ctx, websiteData, restartJob.ID)
+			if beforeRestart != afterRestart {
+				t.Fatalf("Archive recovery changed durable task identity: before=%+v after=%+v", beforeRestart, afterRestart)
+			}
+			if outputs := web012ArchiveOutputCount(t, ctx, files, serviceSession, fileSet.ID, restartSource); outputs != 2 {
+				t.Fatalf("recovered Archive task published %d outputs, want exactly 2", outputs)
+			}
+			if creates := coreFiles.createCount(restartSource); creates != 2 {
+				t.Fatalf("Archive recovery attempted %d output writes, want exactly 2", creates)
+			}
+			stagingEntries, err := os.ReadDir(staging)
+			if err != nil || len(stagingEntries) != 0 {
+				t.Fatalf("cancelled/recovered Archive run left staging entries: %v err=%v", stagingEntries, err)
+			}
+		})
+
+		for _, key := range []contracts.RecordKey{
+			websiterepo.FeatureImportKey(job.ID),
+			websiterepo.FeatureImportKey(invalidJob.ID),
+			websiterepo.FeatureImportReceiptKey(validKey),
+			websiterepo.FeatureImportReceiptKey(invalidKey),
+		} {
+			record, err := websiteData.Get(ctx, key)
+			if errors.Is(err, contracts.ErrRecordNotFound) {
+				continue
+			}
+			if err != nil {
+				t.Errorf("read run-owned import record %+v for cleanup: %v", key, err)
+				continue
+			}
+			if err := websiteData.Delete(ctx, key, record.Revision); err != nil {
+				t.Errorf("delete run-owned import record %+v: %v", key, err)
+			}
+		}
+		if restartJobID != "" {
+			for _, key := range []contracts.RecordKey{
+				websiterepo.FeatureImportKey(restartJobID),
+				websiterepo.FeatureImportReceiptKey(restartKey),
+			} {
+				record, err := websiteData.Get(ctx, key)
+				if errors.Is(err, contracts.ErrRecordNotFound) {
+					continue
+				}
+				if err != nil {
+					t.Errorf("read recovered import record %+v for cleanup: %v", key, err)
 					continue
 				}
 				if err := websiteData.Delete(ctx, key, record.Revision); err != nil {
-					t.Errorf("delete run-owned import record %+v: %v", key, err)
+					t.Errorf("delete recovered import record %+v: %v", key, err)
 				}
 			}
 		}
 		for _, key := range []contracts.RecordKey{
 			websiterepo.FeatureVersionKey("web012-valid", "1.2.3"),
+			websiterepo.FeatureVersionKey("web012-restart", "1.0.0"),
 		} {
 			record, err := websiteData.Get(ctx, key)
 			if err != nil {
@@ -315,6 +498,10 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			if err := websiteData.Delete(ctx, key, record.Revision); err != nil {
 				t.Errorf("delete run-owned catalog record %+v: %v", key, err)
 			}
+		}
+		setFiles, _, err = files.ListFileSet(ctx, serviceSession, fileSet.ID, "", 100)
+		if err != nil {
+			t.Errorf("list final run-owned Archive outputs for cleanup: %v", err)
 		}
 		for _, file := range setFiles {
 			current, err := files.StatFile(ctx, serviceSession, file.ID)
@@ -357,8 +544,9 @@ type web012CoreFiles struct {
 	testCoreFilesAdapter
 	failures *web012FailureInjector
 
-	mu      sync.Mutex
-	creates map[string]int
+	mu        sync.Mutex
+	creates   map[string]int
+	readGates map[string]*web012ReadGate
 }
 
 func (f *web012CoreFiles) StatFile(ctx context.Context, id string) (contracts.File, error) {
@@ -366,7 +554,54 @@ func (f *web012CoreFiles) StatFile(ctx context.Context, id string) (contracts.Fi
 }
 
 func (f *web012CoreFiles) ReadFile(ctx context.Context, id string) (io.ReadCloser, contracts.File, error) {
-	return f.testCoreFilesAdapter.ReadFile(ctx, id)
+	body, file, err := f.testCoreFilesAdapter.ReadFile(ctx, id)
+	if err != nil {
+		return nil, contracts.File{}, err
+	}
+	f.mu.Lock()
+	gate := f.readGates[id]
+	f.mu.Unlock()
+	if gate == nil {
+		return body, file, nil
+	}
+	return &web012GatedReadCloser{ReadCloser: body, ctx: ctx, gate: gate}, file, nil
+}
+
+type web012ReadGate struct {
+	started   chan struct{}
+	cancelled chan error
+	once      sync.Once
+}
+
+func (f *web012CoreFiles) setReadGate(sourceID string, gate *web012ReadGate) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.readGates == nil {
+		f.readGates = make(map[string]*web012ReadGate)
+	}
+	f.readGates[sourceID] = gate
+}
+
+func (f *web012CoreFiles) clearReadGate(sourceID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.readGates, sourceID)
+}
+
+type web012GatedReadCloser struct {
+	io.ReadCloser
+	ctx  context.Context
+	gate *web012ReadGate
+}
+
+func (r *web012GatedReadCloser) Read([]byte) (int, error) {
+	r.gate.once.Do(func() { close(r.gate.started) })
+	<-r.ctx.Done()
+	select {
+	case r.gate.cancelled <- r.ctx.Err():
+	default:
+	}
+	return 0, r.ctx.Err()
 }
 
 func (f *web012CoreFiles) CreateFileVerified(ctx context.Context, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, checksum string, body io.Reader) (string, error) {
@@ -386,6 +621,40 @@ func (f *web012CoreFiles) createCount(sourceID string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.creates[sourceID]
+}
+
+func web012ImportTaskIdentity(t *testing.T, ctx context.Context, store contracts.RecordDataStore, jobID string) struct {
+	WorkflowID string `json:"workflow_id"`
+	RootTaskID string `json:"root_task_id"`
+} {
+	t.Helper()
+	value, err := store.Get(ctx, websiterepo.FeatureImportKey(jobID))
+	if err != nil {
+		t.Fatalf("read durable import identity %s: %v", jobID, err)
+	}
+	var identity struct {
+		WorkflowID string `json:"workflow_id"`
+		RootTaskID string `json:"root_task_id"`
+	}
+	if err := json.Unmarshal(value.Payload, &identity); err != nil || identity.WorkflowID == "" || identity.RootTaskID == "" {
+		t.Fatalf("decode durable import identity %s: %+v, %v", jobID, identity, err)
+	}
+	return identity
+}
+
+func web012ArchiveOutputCount(t *testing.T, ctx context.Context, files core.FilesCapability, session core.Session, setID, sourceID string) int {
+	t.Helper()
+	items, _, err := files.ListFileSet(ctx, session, setID, "", 100)
+	if err != nil {
+		t.Fatalf("list Archive outputs for %s: %v", sourceID, err)
+	}
+	count := 0
+	for _, item := range items {
+		if item.Metadata["archive_source_id"] == sourceID {
+			count++
+		}
+	}
+	return count
 }
 
 func (f *web012CoreFiles) DeleteFile(ctx context.Context, id string, expected int64) error {
