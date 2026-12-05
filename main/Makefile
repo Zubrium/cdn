@@ -1,10 +1,6 @@
-empty :=
-space := $(empty) $(empty)
-comma := ,
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
-MODULES := core engines/website engines/content engines/forms engines/loader engines/router workers/archive workers/media workers/prerender presentation/router presentation/admin/sites presentation/admin/files presentation/admin/ui presentation/admin/content presentation/admin/forms presentation/admin/router presentation/admin/base pkg main
+MODULES := core engines/website engines/content engines/forms engines/loader engines/router workers/archive workers/media workers/prerender presentation/router presentation/admin/sites presentation/admin/files presentation/admin/ui presentation/admin/content presentation/admin/forms presentation/admin/router presentation/admin/base presentation/admin/base/notification presentation/httpauth pkg main
 PACKAGES := $(addsuffix /...,$(addprefix ./,$(MODULES)))
-COVER_PACKAGES := $(subst $(space),$(comma),$(strip $(PACKAGES)))
 
 .PHONY: generate-profiles build build-full build-router build-dev-fixtures test test-full test-router test-dev-fixtures coverage vet lint lint-core-boundary
 generate-profiles:
@@ -43,7 +39,10 @@ coverage:
 	@test -n "$$TEST_COORDINATOR_DATABASE_URL" -a -n "$$TEST_COORDINATOR_WORKFLOW_DATABASE_URL" -a -n "$$TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL" -a -n "$$TEST_COORDINATOR_CHILDREN_DATABASE_URL" -a -n "$$TEST_COORDINATOR_CANCEL_DATABASE_URL" -a -n "$$TEST_COORDINATOR_STALE_CAPABILITY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RETRY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_JOIN_DATABASE_URL" -a -n "$$TEST_COORDINATOR_LIFECYCLE_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DELAYED_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RESTART_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL" -a -n "$$TEST_COORDINATOR_TAKEOVER_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RETENTION_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DEPENDENCY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL" -a -n "$$TEST_COORDINATOR_EXHAUSTED_DATABASE_URL" || (echo "Configure every fresh disposable Coordinator database before measuring coverage"; exit 1)
 	@set -eu; cd "$(ROOT)"; tmp=$$(mktemp -d); trap 'rm -r "$$tmp"' EXIT; \
 	python3 tests/go-overlay.py > "$$tmp/overlay.json"; \
-	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg=$(COVER_PACKAGES) -coverprofile="$$tmp/all.out" $(PACKAGES); \
+	cover_packages=$$(go list -overlay="$$tmp/overlay.json" -f '{{.ImportPath}}' $(PACKAGES) | grep -v '/testsupport/'); \
+	cover_packages=$$(printf '%s\n' "$$cover_packages" | paste -sd, -); \
+	test -n "$$cover_packages"; \
+	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg="$$cover_packages" -coverprofile="$$tmp/all.out" $(PACKAGES); \
 	go tool cover -func="$$tmp/all.out" | tee "$$tmp/summary"; \
 	awk '/^total:/ {gsub("%", "", $$3); found=1; if ($$3+0 < 70) exit 1} END {if (!found) exit 1}' "$$tmp/summary"
 
