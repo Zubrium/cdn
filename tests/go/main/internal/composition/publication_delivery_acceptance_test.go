@@ -454,11 +454,12 @@ func publicationActivationEnvironment(t *testing.T) (publicationActivationEnv, c
 		atlas = "atlas"
 	}
 	config := core.RuntimeConfig{
-		Database: core.DatabaseConfig{URL: values["runtime"], MinConnections: 1, MaxConnections: 5,
+		Database: core.DatabaseConfig{Type: core.DatabaseTypePostgres, URL: values["runtime"], MinConnections: 1, MaxConnections: 5,
 			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
 		MigrationDatabaseURL: values["migration"],
-		S3: core.S3Config{Endpoint: values["endpoint"], Region: "us-east-1", Bucket: bucket,
+		ObjectStore: core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{Endpoint: values["endpoint"], Region: "us-east-1", Bucket: bucket,
 			AccessKey: values["access"], SecretKey: values["secret"], PathStyle: true, AllowInsecureHTTP: true},
+		},
 		BootstrapSecret: secret, AtlasBinary: atlas, MigrationLockTimeout: 30 * time.Second,
 		AccessGroups:  map[string]core.AccessLevel{"content": core.AccessLevelWrite, "features": core.AccessLevelWrite},
 		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute, MaxMetadataBytes: 64 << 10,

@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"sort"
 
 	appaccess "github.com/Zubrium/cdn/core/application/access"
 	"github.com/Zubrium/cdn/core/domain/access"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func validateConfiguredGroups(groups map[string]access.Level) error {
@@ -25,7 +24,7 @@ func validateConfiguredGroups(groups map[string]access.Level) error {
 // ReconcileAccessGroups activates configured groups, disables removed groups,
 // and preserves their saved assignments and file membership. Only a group
 // never seen before receives its configured initial bootstrap level.
-func ReconcileAccessGroups(ctx context.Context, pool *pgxpool.Pool, groups map[string]access.Level) error {
+func ReconcileAccessGroups(ctx context.Context, pool sqlstore.Pool, groups map[string]access.Level) error {
 	if pool == nil {
 		return errors.New("nil database pool")
 	}
@@ -50,7 +49,7 @@ func ReconcileAccessGroups(ctx context.Context, pool *pgxpool.Pool, groups map[s
 	return tx.Commit(ctx)
 }
 
-func reconcileAccessGroupsTx(ctx context.Context, tx pgx.Tx, groups map[string]access.Level, bootstrapID uuid.UUID) error {
+func reconcileAccessGroupsTx(ctx context.Context, tx sqlstore.Tx, groups map[string]access.Level, bootstrapID uuid.UUID) error {
 	keys := make([]string, 0, len(groups))
 	for group := range groups {
 		keys = append(keys, group)
@@ -89,7 +88,7 @@ func reconcileAccessGroupsTx(ctx context.Context, tx pgx.Tx, groups map[string]a
 	return nil
 }
 
-func SetGroupAccess(ctx context.Context, pool *pgxpool.Pool, actorID, targetID uuid.UUID, group string, level access.Level) error {
+func SetGroupAccess(ctx context.Context, pool sqlstore.Pool, actorID, targetID uuid.UUID, group string, level access.Level) error {
 	if pool == nil || actorID == uuid.Nil || targetID == uuid.Nil || !appaccess.ValidGroupKey(group) || level > access.LevelWrite {
 		return errors.New("invalid group access assignment")
 	}
@@ -102,7 +101,7 @@ func SetGroupAccess(ctx context.Context, pool *pgxpool.Pool, actorID, targetID u
 		return err
 	}
 	var targetActive bool
-	if err := tx.QueryRow(ctx, `SELECT active FROM access.users WHERE id=$1 FOR SHARE`, targetID).Scan(&targetActive); errors.Is(err, pgx.ErrNoRows) || (err == nil && !targetActive) {
+	if err := tx.QueryRow(ctx, `SELECT active FROM access.users WHERE id=$1 FOR SHARE`, targetID).Scan(&targetActive); errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !targetActive) {
 		return ErrForbidden
 	} else if err != nil {
 		return err
@@ -120,7 +119,7 @@ func SetGroupAccess(ctx context.Context, pool *pgxpool.Pool, actorID, targetID u
 	return tx.Commit(ctx)
 }
 
-func GroupAccess(ctx context.Context, pool *pgxpool.Pool, actorID, targetID uuid.UUID, group string) (access.Level, error) {
+func GroupAccess(ctx context.Context, pool sqlstore.Pool, actorID, targetID uuid.UUID, group string) (access.Level, error) {
 	if pool == nil || actorID == uuid.Nil || targetID == uuid.Nil || !appaccess.ValidGroupKey(group) {
 		return access.LevelNone, errors.New("invalid group access query")
 	}
@@ -135,7 +134,7 @@ func GroupAccess(ctx context.Context, pool *pgxpool.Pool, actorID, targetID uuid
 	var level int16
 	err = tx.QueryRow(ctx, `SELECT ga.access_level FROM access.grants ga JOIN access.users p ON p.id=ga.user_id
 		WHERE ga.user_id=$1 AND ga.group_key=$2 AND p.active`, targetID, group).Scan(&level)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return access.LevelNone, nil
 	}
 	if err != nil {
@@ -144,19 +143,19 @@ func GroupAccess(ctx context.Context, pool *pgxpool.Pool, actorID, targetID uuid
 	return access.Level(level), nil
 }
 
-func requireGroupAdministrator(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, group string) error {
+func requireGroupAdministrator(ctx context.Context, tx sqlstore.Tx, actorID uuid.UUID, group string) error {
 	var allowed bool
 	err := tx.QueryRow(ctx, `SELECT p.active AND p.can_manage_administrators AND g.active AND ga.access_level=2
 		FROM access.users p JOIN access.groups g ON g.group_key=$2
 		JOIN access.grants ga ON ga.user_id=p.id AND ga.group_key=g.group_key
 		WHERE p.id=$1 FOR SHARE OF p,g,ga`, actorID, group).Scan(&allowed)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !allowed) {
+	if errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !allowed) {
 		return ErrForbidden
 	}
 	return err
 }
 
-func Assignments(ctx context.Context, pool *pgxpool.Pool, principalID string) ([]access.GroupAssignment, error) {
+func Assignments(ctx context.Context, pool sqlstore.Pool, principalID string) ([]access.GroupAssignment, error) {
 	if pool == nil {
 		return nil, errors.New("nil database pool")
 	}
@@ -194,7 +193,7 @@ type AccessGroup struct {
 	Level  access.Level
 }
 
-func ListAccessGroups(ctx context.Context, pool *pgxpool.Pool, principalID string) ([]AccessGroup, error) {
+func ListAccessGroups(ctx context.Context, pool sqlstore.Pool, principalID string) ([]AccessGroup, error) {
 	if pool == nil {
 		return nil, errors.New("nil database pool")
 	}

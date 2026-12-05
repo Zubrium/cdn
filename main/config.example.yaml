@@ -3,6 +3,8 @@
 # ключи core.cache_max_bytes, core.cache_ttl, core.max_cached_object_bytes,
 # loader.max_concurrent_commits и coordinator.worker_concurrency удалены.
 core:
+  database_type: postgres
+  object_store_type: s3
   database_url_env: ZUBRIUM_DATABASE_URL
   migration_database_url_env: ZUBRIUM_MIGRATION_DATABASE_URL
   s3_endpoint: http://127.0.0.1:9000

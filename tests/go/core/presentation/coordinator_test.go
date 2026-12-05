@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Zubrium/cdn/core/domain/access"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,7 +24,7 @@ func TestRegistryStoresOpaqueOwnerIdentities(t *testing.T) {
 }
 
 func TestCoordinatorAuthorizationCapabilityIsOptInAndValidatesPolicyInputs(t *testing.T) {
-	runtime := &Runtime{database: &pgxpool.Pool{}, Registry: NewRegistry()}
+	runtime := &Runtime{database: sqlstore.WrapPostgreSQL(&pgxpool.Pool{}), Registry: NewRegistry()}
 	capability := runtime.CoordinatorAuthorization()
 	if _, err := capability.Authenticate(context.Background(), "invalid"); !errors.Is(err, ErrCoordinatorInvalid) {
 		t.Fatalf("Coordinator identity capability was available without module registration: %v", err)

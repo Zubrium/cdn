@@ -44,6 +44,8 @@ func TestObservabilityExampleResolves(t *testing.T) {
 
 func TestInsecureS3HostRequiresExactAllowlist(t *testing.T) {
 	base := `core:
+  database_type: postgres
+  object_store_type: s3
   database_url_env: ZUBRIUM_DATABASE_URL
   migration_database_url_env: ZUBRIUM_MIGRATION_DATABASE_URL
   s3_endpoint: http://obs-minio:9000

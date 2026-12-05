@@ -3,11 +3,10 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 
 	storage "github.com/Zubrium/cdn/core/domain/files"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type UploadRequestStatus struct {
@@ -17,7 +16,7 @@ type UploadRequestStatus struct {
 
 // FindUploadRequest resolves an idempotent file-creation request. The caller
 // provides its principal and random request key; object keys and SQL stay in Core.
-func FindUploadRequest(ctx context.Context, pool *pgxpool.Pool, principalID, requestKey string) (UploadRequestStatus, error) {
+func FindUploadRequest(ctx context.Context, pool sqlstore.Pool, principalID, requestKey string) (UploadRequestStatus, error) {
 	principal, principalErr := uuid.Parse(principalID)
 	request, requestErr := uuid.Parse(requestKey)
 	if pool == nil || principalErr != nil || principal == uuid.Nil || requestErr != nil || request == uuid.Nil {
@@ -27,7 +26,7 @@ func FindUploadRequest(ctx context.Context, pool *pgxpool.Pool, principalID, req
 	var objectID string
 	err := pool.QueryRow(ctx, `SELECT state,COALESCE(object_id::text,'') FROM uploads.requests WHERE user_id=$1 AND request_key=$2`, principal, request).
 		Scan(&status.State, &objectID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return UploadRequestStatus{}, storage.ErrNotFound
 	}
 	if err != nil {

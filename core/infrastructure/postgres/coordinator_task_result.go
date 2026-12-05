@@ -4,24 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 
 	"github.com/Zubrium/cdn/core/domain/coordination"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // GetCoordinatorTaskResult is the owner-scoped read of one durable task result.
 // The workflow table has no per-instance owner column: instance ownership is
 // represented by an active lease at the client's config epoch, which is
 // checked both by the instance guard and by the read itself.
-func GetCoordinatorTaskResult(ctx context.Context, pool *pgxpool.Pool, ownerClassID string, owner uuid.UUID, epoch int64, workflowID, taskID uuid.UUID) (coordination.TaskResult, error) {
+func GetCoordinatorTaskResult(ctx context.Context, pool sqlstore.Pool, ownerClassID string, owner uuid.UUID, epoch int64, workflowID, taskID uuid.UUID) (coordination.TaskResult, error) {
 	if ctx == nil || pool == nil || !coordinatorTaskClassID.MatchString(ownerClassID) || owner == uuid.Nil || epoch <= 0 ||
 		workflowID == uuid.Nil || taskID == uuid.Nil {
 		return coordination.TaskResult{}, ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return coordination.TaskResult{}, err
 	}
@@ -41,7 +40,7 @@ func GetCoordinatorTaskResult(ctx context.Context, pool *pgxpool.Pool, ownerClas
 			WHERE i.instance_id=$3 AND i.config_epoch=$2 AND i.lease_until>clock_timestamp())
 		AND t.workflow_id=$4 AND t.task_id=$5`, ownerClassID, epoch, owner, workflowID, taskID).
 		Scan(&result.TaskID, &result.WorkflowID, &taskClass, &operationID, &contractVersion, &result.State, &payload, &errorCode)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return coordination.TaskResult{}, ErrTaskMissing
 	}
 	if err != nil {

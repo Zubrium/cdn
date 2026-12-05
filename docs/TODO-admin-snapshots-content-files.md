@@ -1,12 +1,19 @@
 # Active release blockers
 
-Состояние на 5 декабря 2026 года, branch `readiness-20261123`, проверенный checkout `451df724ec16df569d906150cd93fceb97e2b94d`.
+## Core local storage
 
-**Активных обязательных release blockers нет.** Объявленный functional acceptance scope прошёл 186/186 независимых сценариев; full-profile Compose deployment gate `DEPLOY-COMPOSE-001` прошёл 1/1. Итого 187/187 обязательных acceptance пунктов PASS. Подробные результаты и ограничения приведены в [QA report](QA_REPORT.md) и [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md).
+- [x] Явный выбор PostgreSQL/SQLite и S3/FS; все четыре конфигурации разрешаются независимо.
+- [x] SQLite schema, Core repositories, Coordinator, cache invalidation, recovery и process locks подключены через Core persistence boundary.
+- [x] FS storage подключён к Runtime; create/read/range, staging, restart и локальная process exclusion приняты.
+- [x] Операторские SQLite backup/restore команды проверены; процедуру парного snapshot SQLite+FS фиксирует [спецификация](../spec/core/SPEC-local-storage-target.md).
+- [x] Завершить `test`, `vet`, `build` отдельно для всех 21 Go-модуля и `main -tags=full`; сохранить текущие результаты в [QA report](QA_REPORT.md) и [evidence](../tests/qa/evidence/20261205-core-local-storage.md).
 
-## Последняя проверка deployment gate
+Свежая целевая приёмка всех четырёх сочетаний пройдена на текущем незакоммиченном checkout; детали, знаменатель и disposable resource cleanup — в [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и [evidence](../tests/qa/evidence/20261205-core-local-storage.md). Предыдущие результаты PostgreSQL/S3 и DEPLOY-COMPOSE-001 относятся к SHA `451df724ec16df569d906150cd93fceb97e2b94d` и учитываются только для неизменённого кода.
+
+## Последняя проверка deployment gate на прежнем baseline
 
 - Run: [Compose acceptance 47542283641](https://github.com/Zubrium/cdn/actions/runs/47542283641), GitHub-hosted Ubuntu 22.04; verified checkout `451df72`.
+- Результат выше подтверждает deployment gate только для baseline `451df72`; Compose на текущем checkout после Core storage изменений не запускался.
 - Результат: конфигурация, full-profile startup, `/healthz=204`, readiness `204`, mTLS sandbox preflight, один публичный Router listener и `E2E-ROUTER-006` browser smoke — PASS.
 - Staging: host `/var/lib/zubrium` → container `/var/lib/zubrium`; `prerender.staging_directory=/var/lib/zubrium/prerender`; UID:GID `1000:1000`, mode `0700`.
 - Run-specific ресурсы удалены; cleanup проверил containers, network, volumes, images, Docker context, staging root, временный task root и занятые порты: остатка нет. [Preflight manifest](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/preflight-manifest.txt), [status](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/status.txt), [cleanup](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/cleanup-verification.txt).

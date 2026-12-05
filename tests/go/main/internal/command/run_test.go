@@ -37,8 +37,10 @@ func TestCheckConfig(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	data := `core:
+  database_type: postgres
   database_url_env: TEST_DB
   migration_database_url_env: TEST_MIGRATION_DB
+  object_store_type: s3
   s3_endpoint: http://localhost:9000
   s3_region: local
   s3_bucket: test

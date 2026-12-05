@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Zubrium/cdn/core/domain/engine_data"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -12,7 +13,7 @@ type testEngineDataRepository struct{ engine_data.Repository }
 func TestRegisterModuleDataRequiresRegisteredEngineAndIssuesOnce(t *testing.T) {
 	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
 	runtime := &Runtime{
-		database:             &pgxpool.Pool{},
+		database:             sqlstore.WrapPostgreSQL(&pgxpool.Pool{}),
 		Registry:             NewRegistry(),
 		moduleDataLimits:     limits,
 		engineDataRepository: testEngineDataRepository{},

@@ -8,6 +8,8 @@ import (
 
 func TestLoadAcceptsExplicitMediaPixelStreamAndFrameLimits(t *testing.T) {
 	input := `core:
+  database_type: postgres
+  object_store_type: s3
   database_url_env: ZUBRIUM_DATABASE_URL
   migration_database_url_env: ZUBRIUM_MIGRATION_DATABASE_URL
   s3_endpoint: https://objects.example.invalid

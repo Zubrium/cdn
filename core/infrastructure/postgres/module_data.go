@@ -11,8 +11,7 @@ import (
 
 	appengine "github.com/Zubrium/cdn/core/application/engine_data"
 	"github.com/Zubrium/cdn/core/domain/engine_data"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 )
 
 var (
@@ -79,7 +78,7 @@ func ValidateModuleDataJSONBObject(encoded []byte, maxBytes int) (int, error) {
 	return appengine.ValidateJSONBObject(encoded, maxBytes)
 }
 
-func GetModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, key ModuleDataKey) (ModuleDataRecord, error) {
+func GetModuleData(ctx context.Context, pool sqlstore.Pool, moduleID string, key ModuleDataKey) (ModuleDataRecord, error) {
 	if pool == nil || !validModuleDataKey(moduleID, key) {
 		return ModuleDataRecord{}, errors.New("invalid module data key")
 	}
@@ -88,7 +87,7 @@ func GetModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, key
 		FROM engine_data.records WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key=$5
 		AND (expires_at IS NULL OR expires_at>now())`, moduleID, key.Namespace, key.ScopeType, key.ScopeID, key.RecordKey).
 		Scan(&record.Payload, &record.PayloadVersion, &record.IndexData, &record.Revision, &record.ExpiresAt, &record.CreatedAt, &record.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ModuleDataRecord{}, ErrModuleDataNotFound
 	}
 	return record, err
@@ -96,7 +95,7 @@ func GetModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, key
 
 // GetExpiredModuleData is reserved for engine cleanup and recovery workflows.
 // Normal reads must use GetModuleData so expired records remain invisible.
-func GetExpiredModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, key ModuleDataKey) (ModuleDataRecord, error) {
+func GetExpiredModuleData(ctx context.Context, pool sqlstore.Pool, moduleID string, key ModuleDataKey) (ModuleDataRecord, error) {
 	if pool == nil || !validModuleDataKey(moduleID, key) {
 		return ModuleDataRecord{}, errors.New("invalid module data key")
 	}
@@ -105,13 +104,13 @@ func GetExpiredModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID stri
 		FROM engine_data.records WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key=$5
 		AND expires_at IS NOT NULL AND expires_at<=now()`, moduleID, key.Namespace, key.ScopeType, key.ScopeID, key.RecordKey).
 		Scan(&record.Payload, &record.PayloadVersion, &record.IndexData, &record.Revision, &record.ExpiresAt, &record.CreatedAt, &record.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ModuleDataRecord{}, ErrModuleDataNotFound
 	}
 	return record, err
 }
 
-func PutModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, key ModuleDataKey, value ModuleDataValue, expectedRevision int64, maxPayloadBytes, maxIndexBytes int) (ModuleDataRecord, error) {
+func PutModuleData(ctx context.Context, pool sqlstore.Pool, moduleID string, key ModuleDataKey, value ModuleDataValue, expectedRevision int64, maxPayloadBytes, maxIndexBytes int) (ModuleDataRecord, error) {
 	if pool == nil || !validModuleDataKey(moduleID, key) || expectedRevision < 0 {
 		return ModuleDataRecord{}, errors.New("invalid module data write")
 	}
@@ -121,44 +120,55 @@ func PutModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, key
 	if len(value.IndexData) == 0 {
 		value.IndexData = json.RawMessage(`{}`)
 	}
-	return putModuleData(ctx, pool, moduleID, key, value, expectedRevision)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return ModuleDataRecord{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	record, err := putModuleData(ctx, tx, moduleID, key, value, expectedRevision)
+	if err != nil {
+		return ModuleDataRecord{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ModuleDataRecord{}, err
+	}
+	return record, nil
 }
 
-type moduleDataDB interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
-func putModuleData(ctx context.Context, db moduleDataDB, moduleID string, key ModuleDataKey, value ModuleDataValue, expectedRevision int64) (ModuleDataRecord, error) {
+func putModuleData(ctx context.Context, db sqlstore.Tx, moduleID string, key ModuleDataKey, value ModuleDataValue, expectedRevision int64) (ModuleDataRecord, error) {
 	var written ModuleDataRecord
-	var err error
+	revision, err := db.NextEngineDataRevision(ctx)
+	if err != nil {
+		return ModuleDataRecord{}, err
+	}
 	if expectedRevision == 0 {
 		err = db.QueryRow(ctx, `INSERT INTO engine_data.records(engine_id,namespace,scope_type,scope_id,record_key,payload,payload_version,index_data,revision,expires_at)
-			VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8::jsonb,nextval('engine_data.revision_seq'),
+			VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8::jsonb,$10,
 				CASE WHEN $9::bigint=0 THEN NULL ELSE now()+make_interval(secs => $9::double precision/1000000000.0) END)
 			ON CONFLICT(engine_id,namespace,scope_type,scope_id,record_key) DO UPDATE SET
 			payload=EXCLUDED.payload,payload_version=EXCLUDED.payload_version,index_data=EXCLUDED.index_data,
-			revision=nextval('engine_data.revision_seq'),expires_at=EXCLUDED.expires_at,updated_at=now(),created_at=now()
+			revision=EXCLUDED.revision,expires_at=EXCLUDED.expires_at,updated_at=now(),created_at=now()
 			WHERE engine_data.records.expires_at IS NOT NULL AND engine_data.records.expires_at<=now()
 			RETURNING payload,payload_version,index_data,revision,expires_at,created_at,updated_at`, moduleID, key.Namespace, key.ScopeType,
-			key.ScopeID, key.RecordKey, []byte(value.Payload), value.PayloadVersion, []byte(value.IndexData), int64(value.TTL)).
+			key.ScopeID, key.RecordKey, []byte(value.Payload), value.PayloadVersion, []byte(value.IndexData), int64(value.TTL), revision).
 			Scan(&written.Payload, &written.PayloadVersion, &written.IndexData, &written.Revision, &written.ExpiresAt, &written.CreatedAt, &written.UpdatedAt)
 	} else {
 		err = db.QueryRow(ctx, `UPDATE engine_data.records SET payload=$6::jsonb,payload_version=$7,index_data=$8::jsonb,
-			revision=nextval('engine_data.revision_seq'),expires_at=CASE WHEN $9::bigint=0 THEN NULL
+			revision=$11,expires_at=CASE WHEN $9::bigint=0 THEN NULL
 				ELSE now()+make_interval(secs => $9::double precision/1000000000.0) END,updated_at=now()
 			WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key=$5 AND revision=$10
 				AND (expires_at IS NULL OR expires_at>now())
 			RETURNING payload,payload_version,index_data,revision,expires_at,created_at,updated_at`, moduleID, key.Namespace, key.ScopeType,
-			key.ScopeID, key.RecordKey, []byte(value.Payload), value.PayloadVersion, []byte(value.IndexData), int64(value.TTL), expectedRevision).
+			key.ScopeID, key.RecordKey, []byte(value.Payload), value.PayloadVersion, []byte(value.IndexData), int64(value.TTL), expectedRevision, revision).
 			Scan(&written.Payload, &written.PayloadVersion, &written.IndexData, &written.Revision, &written.ExpiresAt, &written.CreatedAt, &written.UpdatedAt)
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ModuleDataRecord{}, ErrModuleDataConflict
 	}
 	return written, err
 }
 
-func DeleteModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, key ModuleDataKey, expectedRevision int64) error {
+func DeleteModuleData(ctx context.Context, pool sqlstore.Pool, moduleID string, key ModuleDataKey, expectedRevision int64) error {
 	if pool == nil || !validModuleDataKey(moduleID, key) || expectedRevision <= 0 {
 		return errors.New("invalid module data delete")
 	}
@@ -181,7 +191,7 @@ func DeleteModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, 
 	return ErrModuleDataConflict
 }
 
-func BatchModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID string, mutations []ModuleDataMutation, maxBatch, maxBatchBytes, maxPayloadBytes, maxIndexBytes int) error {
+func BatchModuleData(ctx context.Context, pool sqlstore.Pool, moduleID string, mutations []ModuleDataMutation, maxBatch, maxBatchBytes, maxPayloadBytes, maxIndexBytes int) error {
 	if pool == nil || !moduleIDPattern.MatchString(moduleID) || len(mutations) == 0 || maxBatch <= 0 || maxBatchBytes <= 0 || maxPayloadBytes <= 0 || maxIndexBytes <= 0 {
 		return errors.New("invalid module data batch")
 	}
@@ -268,15 +278,15 @@ func validateModuleDataBatchSize(mutations []ModuleDataMutation, maxBatch, maxBa
 	return nil
 }
 
-func ListModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID, namespace, scopeType, scopeID, after string, selectors []ModuleDataSelector, limit int) ([]ModuleDataKey, []ModuleDataRecord, string, error) {
+func ListModuleData(ctx context.Context, pool sqlstore.Pool, moduleID, namespace, scopeType, scopeID, after string, selectors []ModuleDataSelector, limit int) ([]ModuleDataKey, []ModuleDataRecord, string, error) {
 	return listModuleData(ctx, pool, moduleID, namespace, scopeType, scopeID, after, selectors, limit, false)
 }
 
-func ListExpiredModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID, namespace, scopeType, scopeID, after string, limit int) ([]ModuleDataKey, []ModuleDataRecord, string, error) {
+func ListExpiredModuleData(ctx context.Context, pool sqlstore.Pool, moduleID, namespace, scopeType, scopeID, after string, limit int) ([]ModuleDataKey, []ModuleDataRecord, string, error) {
 	return listModuleData(ctx, pool, moduleID, namespace, scopeType, scopeID, after, nil, limit, true)
 }
 
-func listModuleData(ctx context.Context, pool *pgxpool.Pool, moduleID, namespace, scopeType, scopeID, after string, selectors []ModuleDataSelector, limit int, expiredOnly bool) ([]ModuleDataKey, []ModuleDataRecord, string, error) {
+func listModuleData(ctx context.Context, pool sqlstore.Pool, moduleID, namespace, scopeType, scopeID, after string, selectors []ModuleDataSelector, limit int, expiredOnly bool) ([]ModuleDataKey, []ModuleDataRecord, string, error) {
 	key := ModuleDataKey{Namespace: namespace, ScopeType: scopeType, ScopeID: scopeID, RecordKey: "_"}
 	if pool == nil || !validModuleDataKey(moduleID, key) || (after != "" && !validDataText(after, 256)) || limit < 1 || limit > 1000 {
 		return nil, nil, "", errors.New("invalid module data list")

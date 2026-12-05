@@ -15,14 +15,13 @@ import (
 	appstorage "github.com/Zubrium/cdn/core/application/storage"
 	"github.com/Zubrium/cdn/core/domain/access"
 	storage "github.com/Zubrium/cdn/core/domain/files"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // UploadNew reserves a new immutable object row, streams its bytes to private
 // object storage, then publishes the object and idempotency result atomically.
-func UploadNew(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader) (uuid.UUID, error) {
+func UploadNew(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader) (uuid.UUID, error) {
 	if pool == nil || store == nil || !actor.Active || body == nil || size < 0 || !appstorage.ValidUUID(requestKey) || !appstorage.ValidGroups(groups) || !appstorage.ValidContentType(contentType) {
 		return uuid.Nil, errors.New("invalid upload")
 	}
@@ -88,7 +87,7 @@ func UploadNew(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, acto
 	err = conn.QueryRow(ctx, `SELECT request_hash,COALESCE(object_id::text,''),state FROM uploads.requests WHERE user_id=$1 AND request_key=$2`, principalID, requestID).
 		Scan(&existingHash, &existingID, &existingState)
 	requestExists := err == nil
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil && !errors.Is(err, sqlstore.ErrNoRows) {
 		return uuid.Nil, err
 	}
 	if requestExists {
@@ -229,7 +228,7 @@ func UploadNew(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, acto
 	return objectID, nil
 }
 
-func requireUploadAccess(ctx context.Context, tx pgx.Tx, principalID uuid.UUID, groups []string) error {
+func requireUploadAccess(ctx context.Context, tx sqlstore.Tx, principalID uuid.UUID, groups []string) error {
 	if err := requireActivePrincipal(ctx, tx, principalID); err != nil {
 		return err
 	}
@@ -278,18 +277,18 @@ func combineUploadHash(descriptor [32]byte, body hash.Hash) []byte {
 	return combined.Sum(nil)
 }
 
-func lockAdvisory(ctx context.Context, conn *pgxpool.Conn, key string) error {
+func lockAdvisory(ctx context.Context, conn sqlstore.Conn, key string) error {
 	_, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1,0))`, key)
 	return err
 }
 
-func releaseAdvisoryLocks(conn *pgxpool.Conn, keys []string) {
+func releaseAdvisoryLocks(conn sqlstore.Conn, keys []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for i := len(keys) - 1; i >= 0; i-- {
 		var unlocked bool
 		if err := conn.QueryRow(ctx, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, keys[i]).Scan(&unlocked); err != nil || !unlocked {
-			_ = conn.Hijack().Close(ctx)
+			conn.Discard()
 			return
 		}
 	}

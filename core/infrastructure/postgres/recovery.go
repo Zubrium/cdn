@@ -4,17 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // RecoverPending removes stale incomplete file and staging objects and
 // completes permanent file deletions. Advisory locks keep cleanup from racing
 // active uploads and staging streams.
-func RecoverPending(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, before time.Time, limit int) error {
+func RecoverPending(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, before time.Time, limit int) error {
 	if pool == nil || store == nil || before.IsZero() || limit <= 0 || limit > 10000 {
 		return errors.New("invalid recovery configuration")
 	}
@@ -50,7 +49,7 @@ func RecoverPending(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter,
 	return recoverStaged(ctx, pool, store, before, limit-len(items))
 }
 
-func recoverOne(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, id uuid.UUID, key string, before time.Time) error {
+func recoverOne(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, id uuid.UUID, key string, before time.Time) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -67,7 +66,7 @@ func recoverOne(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, id 
 	defer releaseAdvisoryLocks(conn, []string{key})
 	var state string
 	err = conn.QueryRow(ctx, `SELECT state FROM files.objects WHERE id=$1 AND updated_at<$2 FOR UPDATE`, id, before).Scan(&state)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return nil
 	}
 	if err != nil {

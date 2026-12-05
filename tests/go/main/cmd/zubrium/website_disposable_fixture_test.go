@@ -149,16 +149,16 @@ func websiteRuntimeConfig(env websitePersistenceEnv, bootstrapSecret string) cor
 	}
 	return core.RuntimeConfig{
 		Database: core.DatabaseConfig{
-			URL: env.runtimeDSN, MinConnections: 1, MaxConnections: 5,
+			Type: core.DatabaseTypePostgres, URL: env.runtimeDSN, MinConnections: 1, MaxConnections: 5,
 			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour,
 			MaxIdleTime: time.Minute, HealthInterval: time.Second,
 		},
 		MigrationDatabaseURL: env.migrationDSN,
-		S3: core.S3Config{
+		ObjectStore: core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{
 			Endpoint: env.s3Endpoint, Region: "us-east-1", Bucket: env.s3Bucket,
 			AccessKey: env.s3AccessKey, SecretKey: env.s3SecretKey,
 			PathStyle: true, AllowInsecureHTTP: env.insecureS3HTTP,
-		},
+		}},
 		BootstrapSecret:      bootstrapSecret,
 		AtlasBinary:          atlas,
 		MigrationLockTimeout: 30 * time.Second,

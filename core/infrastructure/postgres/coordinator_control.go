@@ -2,21 +2,21 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 
 	"github.com/Zubrium/cdn/core/domain/coordination"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func ListCoordinatorWorkflows(ctx context.Context, pool *pgxpool.Pool, request coordination.WorkflowListRequest) (coordination.WorkflowPage, error) {
+func ListCoordinatorWorkflows(ctx context.Context, pool sqlstore.Pool, request coordination.WorkflowListRequest) (coordination.WorkflowPage, error) {
 	if ctx == nil || pool == nil || request.Owner == uuid.Nil || request.ConfigEpoch <= 0 || request.Limit < 1 || request.Limit > 200 ||
 		(request.State != "" && !validWorkflowState(request.State)) {
 		return coordination.WorkflowPage{}, ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return coordination.WorkflowPage{}, err
 	}
@@ -65,13 +65,13 @@ func ListCoordinatorWorkflows(ctx context.Context, pool *pgxpool.Pool, request c
 	return page, nil
 }
 
-func GetCoordinatorWorkflowDetail(ctx context.Context, pool *pgxpool.Pool, owner uuid.UUID, epoch int64, workflowID uuid.UUID,
+func GetCoordinatorWorkflowDetail(ctx context.Context, pool sqlstore.Pool, owner uuid.UUID, epoch int64, workflowID uuid.UUID,
 	limit int, before *coordination.TaskCursor) (coordination.WorkflowDetail, error) {
 	if ctx == nil || pool == nil || owner == uuid.Nil || epoch <= 0 || workflowID == uuid.Nil || limit < 1 || limit > 1000 ||
 		(before != nil && (before.ID == uuid.Nil || before.CreatedAt.IsZero())) {
 		return coordination.WorkflowDetail{}, ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return coordination.WorkflowDetail{}, err
 	}
@@ -84,7 +84,7 @@ func GetCoordinatorWorkflowDetail(ctx context.Context, pool *pgxpool.Pool, owner
 	err = tx.QueryRow(ctx, `SELECT workflow_id,owner_class_id,state,root_task_id,result,created_at,updated_at
 		FROM coordination.workflows WHERE workflow_id=$1`, workflowID).Scan(&workflow.ID, &workflow.OwnerClassID, &workflow.State,
 		&workflow.RootTaskID, &result, &workflow.CreatedAt, &workflow.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return coordination.WorkflowDetail{}, ErrTaskMissing
 	}
 	if err != nil {
@@ -97,8 +97,8 @@ func GetCoordinatorWorkflowDetail(ctx context.Context, pool *pgxpool.Pool, owner
 	}
 	rows, err := tx.Query(ctx, `SELECT task.task_id,task.workflow_id,task.task_kind,task.task_class_id,task.operation_id,task.contract_version,
 		task.parent_task_id,COALESCE(task.emission_key,''),
-		ARRAY(SELECT dependency.depends_on FROM coordination.dependencies dependency
-			WHERE dependency.workflow_id=task.workflow_id AND dependency.task_id=task.task_id ORDER BY dependency.depends_on),
+		COALESCE((SELECT array_agg(dependency.depends_on ORDER BY dependency.depends_on) FROM coordination.dependencies dependency
+			WHERE dependency.workflow_id=task.workflow_id AND dependency.task_id=task.task_id),ARRAY[]::text[]),
 		task.state,task.attempts,task.max_attempts,task.available_at,task.lease_until,task.error_code,task.created_at,task.updated_at
 		FROM coordination.tasks task WHERE task.workflow_id=$1
 		AND ($2::timestamptz IS NULL OR (task.created_at,task.task_id)<($2,$3::uuid))
@@ -113,7 +113,7 @@ func GetCoordinatorWorkflowDetail(ctx context.Context, pool *pgxpool.Pool, owner
 		var taskClass, operationID, errorCode pgtype.Text
 		var contractVersion pgtype.Int4
 		var parentTaskID pgtype.UUID
-		var leaseUntil pgtype.Timestamptz
+		var leaseUntil sql.NullTime
 		if err := rows.Scan(&item.ID, &item.WorkflowID, &kind, &taskClass, &operationID, &contractVersion,
 			&parentTaskID, &item.EmissionKey, &item.DependsOn, &item.State, &item.Attempts, &item.MaxAttempts,
 			&item.AvailableAt, &leaseUntil, &errorCode, &item.CreatedAt, &item.UpdatedAt); err != nil {

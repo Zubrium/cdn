@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"io"
 	"sort"
 	"sync"
@@ -16,14 +17,12 @@ import (
 	"github.com/Zubrium/cdn/core/domain/access"
 	storage "github.com/Zubrium/cdn/core/domain/files"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // PutStagedObject stores one opaque temporary object. Core keeps only the byte
 // handle and its authorization scope; sessions and chunk ordering belong to
 // the calling component. A caller-generated UUID makes retries safe after a lost reply.
-func PutStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, actor access.Principal, idValue string, groups []string, maxBytes, size int64, checksum string, body io.Reader) error {
+func PutStagedObject(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, actor access.Principal, idValue string, groups []string, maxBytes, size int64, checksum string, body io.Reader) error {
 	if pool == nil || store == nil || !actor.Active || body == nil || size < 0 || maxBytes <= 0 || size > maxBytes ||
 		!appstorage.ValidUUID(idValue) || !appstorage.ValidGroups(groups) {
 		return errors.New("invalid staged object")
@@ -61,7 +60,7 @@ func PutStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter
 		FROM uploads.staged WHERE id=$1`, id).
 		Scan(&ownerID, &objectKey, &storedGroups, &storedSize, &storedHash, &state)
 	exists := err == nil
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil && !errors.Is(err, sqlstore.ErrNoRows) {
 		return err
 	}
 	if exists {
@@ -147,7 +146,7 @@ func PutStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter
 
 // ReadStagedObject holds an advisory lock until the caller closes the returned
 // stream, so expiry cleanup cannot delete bytes during an active transfer.
-func ReadStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, actor access.Principal, idValue string) (io.ReadCloser, int64, string, error) {
+func ReadStagedObject(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, actor access.Principal, idValue string) (io.ReadCloser, int64, string, error) {
 	if pool == nil || store == nil || !actor.Active {
 		return nil, 0, "", ErrUnauthorized
 	}
@@ -177,7 +176,7 @@ func ReadStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWrite
 				SELECT 1 FROM access.groups g JOIN access.grants ga ON ga.group_key=g.group_key
 				WHERE g.group_key=target.group_key AND g.active AND ga.user_id=p.id AND ga.access_level=2))
 		FOR UPDATE OF s`, id, actorID).Scan(&objectKey, &size, &checksum)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		releaseAdvisoryLocks(conn, []string{lockKey})
 		return nil, 0, "", storage.ErrNotFound
 	}
@@ -195,7 +194,7 @@ func ReadStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWrite
 
 // DeleteStagedObject is owner-scoped and idempotent. It only removes temporary
 // bytes; current group access is not required for cleanup after revocation.
-func DeleteStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, actor access.Principal, idValue string) error {
+func DeleteStagedObject(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, actor access.Principal, idValue string) error {
 	if pool == nil || store == nil || !actor.Active || !appstorage.ValidUUID(idValue) {
 		return ErrUnauthorized
 	}
@@ -215,14 +214,14 @@ func DeleteStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWri
 	}
 	defer releaseAdvisoryLocks(conn, []string{lockKey})
 	var active bool
-	if err := conn.QueryRow(ctx, `SELECT active FROM access.users WHERE id=$1`, actorID).Scan(&active); errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
+	if err := conn.QueryRow(ctx, `SELECT active FROM access.users WHERE id=$1`, actorID).Scan(&active); errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !active) {
 		return ErrUnauthorized
 	} else if err != nil {
 		return err
 	}
 	var ownerID, objectKey uuid.UUID
 	err = conn.QueryRow(ctx, `SELECT user_id,object_key FROM uploads.staged WHERE id=$1`, id).Scan(&ownerID, &objectKey)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
@@ -236,7 +235,7 @@ func DeleteStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWri
 
 // PurgeStagedObject is exposed only through a trusted Core capability. The UUID
 // is the complete authority: Core never accepts an object key or arbitrary S3 path.
-func PurgeStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, idValue string) error {
+func PurgeStagedObject(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, idValue string) error {
 	if pool == nil || store == nil || !appstorage.ValidUUID(idValue) {
 		return errors.New("invalid staged object cleanup request")
 	}
@@ -253,7 +252,7 @@ func PurgeStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWrit
 	defer releaseAdvisoryLocks(conn, []string{lockKey})
 	var objectKey uuid.UUID
 	err = conn.QueryRow(ctx, `SELECT object_key FROM uploads.staged WHERE id=$1`, id).Scan(&objectKey)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
@@ -262,7 +261,7 @@ func PurgeStagedObject(ctx context.Context, pool *pgxpool.Pool, store ObjectWrit
 	return purgeStagedLocked(ctx, conn, store, id, objectKey)
 }
 
-func purgeStagedLocked(ctx context.Context, conn *pgxpool.Conn, store ObjectWriter, id, objectKey uuid.UUID) error {
+func purgeStagedLocked(ctx context.Context, conn sqlstore.Conn, store ObjectWriter, id, objectKey uuid.UUID) error {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
@@ -281,7 +280,7 @@ func purgeStagedLocked(ctx context.Context, conn *pgxpool.Conn, store ObjectWrit
 	return err
 }
 
-func recoverStaged(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, before time.Time, limit int) error {
+func recoverStaged(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, before time.Time, limit int) error {
 	if limit <= 0 {
 		return nil
 	}
@@ -317,7 +316,7 @@ func recoverStaged(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, 
 	return nil
 }
 
-func recoverOneStaged(ctx context.Context, pool *pgxpool.Pool, store ObjectWriter, id uuid.UUID, objectKey string, before time.Time) error {
+func recoverOneStaged(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, id uuid.UUID, objectKey string, before time.Time) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -335,7 +334,7 @@ func recoverOneStaged(ctx context.Context, pool *pgxpool.Pool, store ObjectWrite
 	defer releaseAdvisoryLocks(conn, []string{lockKey})
 	var state string
 	err = conn.QueryRow(ctx, `SELECT state FROM uploads.staged WHERE id=$1 AND updated_at<$2 FOR UPDATE`, id, before).Scan(&state)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
@@ -351,7 +350,7 @@ func recoverOneStaged(ctx context.Context, pool *pgxpool.Pool, store ObjectWrite
 	return err
 }
 
-func markStagedFailure(conn *pgxpool.Conn, store ObjectWriter, id, objectKey uuid.UUID) {
+func markStagedFailure(conn sqlstore.Conn, store ObjectWriter, id, objectKey uuid.UUID) {
 	cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = store.Delete(cleanupCtx, objectKey.String())
@@ -382,7 +381,7 @@ func sameStrings(left, right []string) bool {
 
 type lockedStagedReader struct {
 	io.ReadCloser
-	conn     *pgxpool.Conn
+	conn     sqlstore.Conn
 	lockKey  string
 	once     sync.Once
 	closeErr error

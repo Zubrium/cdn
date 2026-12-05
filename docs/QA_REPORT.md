@@ -1,15 +1,46 @@
-# QA report — Website Engine MVP
+# QA report — Website Engine
 
-Состояние на 5 декабря 2026 года, branch `readiness-20261123`, проверенная code/test база `451df724ec16df569d906150cd93fceb97e2b94d`. После этого SHA менялись только QA status documents. С момента исходного product baseline `c10491c89d0a89d5da99c6d87807bae28e0f3508` обновлялись QA runner, build/CI и acceptance smoke; свежие проверки этих изменений приведены ниже. Пользовательские `.claude/` и `.idea/LanguageServersSettings.xml` в проверках и staged changes не участвуют.
+## Текущее изменение: Core local storage
 
-## Итог
+Проверка 5 декабря 2026 года относится к текущему незакоммиченному checkout
+`readiness-20261123`, `HEAD b5da10697a4c475e8fe5c50bd87a2f4537055b89`.
+Предыдущие рабочие изменения сохранены. Пользовательские `.claude/` и
+`.idea/LanguageServersSettings.xml` в эту проверку и staged changes не входят.
+
+- Целевой Core scope: **11/11 независимых сценарных групп PASS**, включая 4/4
+  сочетания PostgreSQL/SQLite × S3/FS и 4/4 конфигурационных подкомбинации.
+- Go: **66/66** обязательных команд PASS — `test`, `vet`, `build` отдельно в
+  каждом из 21 модулей, плюс все три команды `main` с `-tags=full`. Тесты
+  включали внешний `tests/go` overlay.
+- Disposable PostgreSQL acceptance: 2/2 fresh-database сценария PASS;
+  SQLite/S3 и PostgreSQL/S3 используют in-process S3 protocol mock, внешние
+  buckets не создавались.
+- Созданные этим прогоном container, network, два PostgreSQL database и
+  временный каталог удалены; cleanup проверен после удаления.
+
+Детали входов, ожидаемых/фактических результатов, команд, resource inventory и
+cleanup приведены в [Core local-storage evidence](../tests/qa/evidence/20261205-core-local-storage.md)
+и [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md). Это даёт 100% только
+для объявленного Core local-storage scope. Product-wide браузерная и Compose
+приёмка ниже подтверждена на прежнем checkout и здесь заново не выполнялась;
+готовность всей Website Engine на 100% по этим результатам не утверждается.
+
+## Результаты прежнего product-wide baseline (исторические)
+
+Следующие результаты относятся к проверенной code/test базе
+`451df724ec16df569d906150cd93fceb97e2b94d`, а не ко всем изменениям текущего
+checkout. Их можно использовать только для кода, не затронутого этим Core
+storage изменением. На исходном baseline `c10491c89d0a89d5da99c6d87807bae28e0f3508`
+обновлялись QA runner, build/CI и acceptance smoke; детали сохранены ниже.
+
+## Исторический итог baseline
 
 - Объявленный функциональный input/result scope: **186/186 PASS**.
 - Отдельный обязательный full-profile Compose deployment gate: **1/1 PASS** в свежей изолированной среде r259. С учётом gate — **187/187 объявленных обязательных пунктов PASS**.
 - DEPLOY-COMPOSE-001 прошёл `--check-config`, полный startup, sandbox preflight, `/healthz`, readiness, проверку единственного публичного Router listener и path-only Admin/browser smoke. Очистка проверена независимо; созданные этим запуском ресурсы удалены.
 - Статус MVP: **приёмка по объявленному scope закрыта**. 100% относится только к зафиксированным независимым сценариям и deployment gate, а не к statement coverage или неописанным вариантам поведения.
 
-## Проверки текущего checkout
+## Проверки прежнего checkout `451df72`
 
 | Область | Команда / результат | Evidence и ограничения |
 | --- | --- | --- |
@@ -21,7 +52,7 @@
 | Full-profile Compose acceptance r259 | GitHub-hosted Ubuntu 22.04, run `47542283641`, checkout `451df72`; preflight свободного места 85.71 GiB (минимум 14 GiB). Disposable Compose full profile прошёл проверку конфигурации, product-image build, выделение и аутентификацию отдельных Router/Forms/Content credentials, sandbox image/mTLS preflight, startup, `/healthz=204`, readiness `204`, ровно один public listener и browser `E2E-ROUTER-006` — 1/1 PASS. Host/app/executor staging совпали: `/var/lib/zubrium` → `/var/lib/zubrium`, `prerender.staging_directory=/var/lib/zubrium/prerender`, UID:GID 1000:1000, mode 0700. | [Preflight manifest](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/preflight-manifest.txt), [config check](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/application-config-check.txt), [sandbox](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/sandbox-docker-probe.txt), [health/readiness](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/health-readiness.txt), [Router smoke](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/path-only-router-browser-smoke.txt), [status](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/status.txt). |
 | Cleanup r259 | Точный Compose project, контейнеры, network, volumes, уникальные images, Docker context, staging root, private run root и порты проверены; остаточных run resources нет. | [Cleanup verification](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/cleanup-verification.txt). Ресурсы посторонних окружений не входили в cleanup scope. |
 
-## Оценка модулей
+## Историческая оценка модулей baseline
 
 Процент — оценка готовности модуля по свежей реализации, независимому input/result scope и проверкам из таблицы. Для модулей без собственного acceptance знаменателя оценка консервативна и опирается на связанные browser/integration flows; она не означает полного покрытия всех возможных сценариев.
 
@@ -49,10 +80,17 @@
 | `pkg` | 100% | 3/3; новые executor/image contracts покрыты unit и cross-module tests. |
 | `main` | 100% | 7/7 текущих CI checks, full-profile image и свежий Compose gate 1/1: конфигурация, startup, readiness, mTLS executor, Router listener и browser smoke. |
 
-**MVP acceptance scope: 187/187 PASS (100%), включая все 186 функциональных сценариев и обязательный Compose deployment gate.** Проценты по модулям означают завершение объявленных сценариев, а не statement coverage или доказательство поведения вне зафиксированных входов.
+**Исторический результат baseline: 187/187 PASS (100%) на SHA `451df72`.** Он
+не является подтверждением всех функций изменённого текущего checkout.
 
-## Остаточные ограничения
+## Ограничения текущей оценки
 
-Обязательных непрошедших сценариев и release blockers в текущей acceptance matrix не осталось. Приёмка измеряет объявленный MVP scope; новые продуктовые требования потребуют отдельного сценария и знаменателя. Failed r253/r254/r258 evidence оставлена как диагностика, но не засчитывается как PASS и не заменяет свежий r259 результат.
+Core local-storage scope прошёл 11/11 сценарных групп. После изменений Core
+PostgreSQL repositories и composition полная product-wide browser/E2E и Compose
+приёмка на текущем checkout не повторялась, поэтому общий процент готовности
+Website Engine и отсутствие release blockers для всей системы не подтверждены.
+Новые product-wide требования требуют актуального input/result scope и свежего
+evidence. Failed r253/r254/r258 evidence остаётся диагностикой и не заменяет
+исторический r259 результат.
 
 Секреты и QA credentials не сохраняются в репозитории; raw logs лежат в ignored `output/`. Пользовательские `.claude/` и `.idea/LanguageServersSettings.xml` оставлены без изменений.

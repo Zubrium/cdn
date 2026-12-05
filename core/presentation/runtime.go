@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -15,8 +16,11 @@ import (
 	"github.com/Zubrium/cdn/core/domain/access"
 	"github.com/Zubrium/cdn/core/domain/engine_data"
 	"github.com/Zubrium/cdn/core/infrastructure/identity"
+	"github.com/Zubrium/cdn/core/infrastructure/localstorage"
 	"github.com/Zubrium/cdn/core/infrastructure/objectstore"
 	"github.com/Zubrium/cdn/core/infrastructure/postgres"
+	coreSQLite "github.com/Zubrium/cdn/core/infrastructure/sqlite"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -32,7 +36,7 @@ type StorageConcurrencyRuntime struct {
 type RuntimeConfig struct {
 	Database                DatabaseConfig
 	MigrationDatabaseURL    string
-	S3                      S3Config
+	ObjectStore             ObjectStoreConfig
 	BootstrapSecret         string
 	AtlasBinary             string
 	MigrationLockTimeout    time.Duration
@@ -64,6 +68,11 @@ type RuntimeConfig struct {
 }
 
 const MaxS3PutObjectBytes = objectstore.MaxPutObjectBytes
+
+const (
+	DatabaseTypePostgres = "postgres"
+	DatabaseTypeSQLite   = "sqlite"
+)
 
 // MinRuntimeDatabaseConnections leaves one connection for LISTEN and two for
 // one concurrent streaming upload's staged read and final object write.
@@ -166,23 +175,33 @@ func (r *Runtime) actor(ctx context.Context, session Session) (access.Principal,
 }
 
 type DatabaseConfig struct {
+	Type                                                     string
 	URL                                                      string
+	SQLitePath                                               string
+	SQLiteBusyTimeout                                        time.Duration
 	MinConnections, MaxConnections                           int32
 	ConnectTimeout, MaxLifetime, MaxIdleTime, HealthInterval time.Duration
+}
+
+type ObjectStoreConfig struct {
+	Type      string
+	Directory string
+	S3        S3Config
 }
 
 type S3Config struct {
 	Endpoint, Region, Bucket, AccessKey, SecretKey string
 	PathStyle                                      bool
 	AllowInsecureHTTP                              bool
-	// Keep field order and types identical to objectstore.S3Config: Runtime
-	// converts this value directly when constructing the storage boundary.
-	InsecureAllowedHosts []string
+	InsecureAllowedHosts                           []string
 }
 
 type Runtime struct {
-	database                   *pgxpool.Pool
-	objects                    *objectstore.S3
+	database                   sqlstore.Pool
+	pgDatabase                 *pgxpool.Pool
+	sqliteDatabase             *coreSQLite.Database
+	objects                    objectstore.Store
+	localLocks                 []*localstorage.Lock
 	files                      storage.Service
 	fileIndex                  storage.IndexService
 	staging                    storage.StagingService
@@ -216,56 +235,64 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	if err := validateRuntimeConfig(cfg); err != nil {
 		return nil, "", err
 	}
-	objects, err := objectstore.NewS3(ctx, objectstore.S3Config(cfg.S3))
+	var localLocks []*localstorage.Lock
+	if cfg.ObjectStore.Type == string(objectstore.TypeFS) {
+		lock, err := localstorage.Acquire(filepath.Join(cfg.ObjectStore.Directory, ".website-engine.lock"))
+		if err != nil {
+			return nil, "", err
+		}
+		localLocks = append(localLocks, lock)
+	}
+	started := false
+	defer func() {
+		if !started {
+			for i := len(localLocks) - 1; i >= 0; i-- {
+				_ = localLocks[i].Close()
+			}
+		}
+	}()
+	objects, err := objectstore.Open(ctx, objectstore.Config{
+		Type: objectstore.Type(cfg.ObjectStore.Type), Directory: cfg.ObjectStore.Directory,
+		S3: objectstore.S3Config(cfg.ObjectStore.S3),
+	})
 	if err != nil {
 		return nil, "", err
 	}
-	if err := objects.RequirePrivate(ctx); err != nil {
-		return nil, "", err
+	objectStoreStarted := false
+	defer func() {
+		if !objectStoreStarted {
+			_ = objects.Close()
+		}
+	}()
+	if recovery, ok := objects.(interface{ Recover(context.Context) error }); ok {
+		if err := recovery.Recover(ctx); err != nil {
+			return nil, "", fmt.Errorf("recover local object store: %w", err)
+		}
 	}
-	migrationDatabase := cfg.Database
-	migrationDatabase.URL = cfg.MigrationDatabaseURL
-	migrationDatabase.MinConnections = 0
-	migrationDatabase.MaxConnections = 2
-	migrationPool, err := postgres.Open(ctx, postgres.PoolConfig(migrationDatabase))
+	database, pool, sqliteDatabase, err := openRuntimeDatabase(ctx, cfg)
 	if err != nil {
-		return nil, "", fmt.Errorf("open Core migration database: %w", err)
-	}
-	if err := postgres.Migrate(ctx, migrationPool, cfg.AtlasBinary, cfg.MigrationLockTimeout); err != nil {
-		migrationPool.Close()
-		return nil, "", fmt.Errorf("migrate Core schema with Atlas: %w", err)
-	}
-	migrationPool.Close()
-	pool, err := postgres.Open(ctx, postgres.PoolConfig(cfg.Database))
-	if err != nil {
-		return nil, "", err
-	}
-	if err := postgres.ValidateRuntimeAccess(ctx, pool); err != nil {
-		pool.Close()
 		return nil, "", err
 	}
 	failed := true
 	defer func() {
 		if failed {
-			pool.Close()
+			_ = database.Close()
 		}
 	}()
-	identities, err := appidentity.NewService(postgres.IdentityRepository{Pool: pool})
+	identities, err := appidentity.NewService(postgres.IdentityRepository{Pool: database})
 	if err != nil {
-		pool.Close()
 		return nil, "", fmt.Errorf("initialize Core identity service: %w", err)
 	}
-	sessions, err := appidentity.NewSessionService(postgres.IdentityRepository{Pool: pool}, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL)
+	sessions, err := appidentity.NewSessionService(postgres.IdentityRepository{Pool: database}, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL)
 	if err != nil {
-		pool.Close()
 		return nil, "", fmt.Errorf("initialize Core sessions service: %w", err)
 	}
 	secret, _, err := identities.Bootstrap(ctx, cfg.BootstrapSecret, cfg.AccessGroups)
 	if err != nil {
 		return nil, "", fmt.Errorf("bootstrap Core: %w", err)
 	}
-	metadata := postgres.Objects{Pool: pool}
-	writer := postgres.Creator{Pool: pool, Store: objects, MaxMetadataBytes: cfg.MaxMetadataBytes}
+	metadata := postgres.Objects{Pool: database}
+	writer := postgres.Creator{Pool: database, Store: objects, MaxMetadataBytes: cfg.MaxMetadataBytes}
 
 	byteCache := legacyByteCache(cfg)
 	files := storage.NewService(metadata, objects, writer, writer, writer, byteCache,
@@ -274,11 +301,10 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	var cacheStore *appcache.Store
 	var warmup *appcache.Runner
 	if cfg.CacheEnabled {
-		epoch := postgres.CacheEpochSource{Pool: pool}
+		epoch := postgres.CacheEpochSource{Pool: database}
 		storeConfig := newCacheStoreConfig(cfg, epoch)
 		cacheStore, err = appcache.NewStore(storeConfig)
 		if err != nil {
-			pool.Close()
 			return nil, "", fmt.Errorf("initialize Core cache: %w", err)
 		}
 		authorizer := coreAuthorizer{metadata: metadata, epoch: epoch}
@@ -288,12 +314,10 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 			Metadata: coreMetadataSource{metadata: metadata}, Bytes: coreBytesSource{bytes: objects}, Epoch: epoch,
 		})
 		if err != nil {
-			pool.Close()
 			return nil, "", fmt.Errorf("initialize Core cache warm-up: %w", err)
 		}
 		result, runErr := warmup.Run(ctx)
 		if runErr != nil || !result.Ready {
-			pool.Close()
 			if runErr == nil {
 				runErr = errors.New("required cache warm-up keys were not ready")
 			}
@@ -307,21 +331,21 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 			cfg.StorageConcurrency.OperationTimeout, cfg.CacheObserver)
 	}
 
-	fileIndex := storage.NewIndexService(postgres.FileIndexRepository{Pool: pool})
-	staging := storage.NewStagingService(postgres.StagingRepository{Pool: pool, Store: objects, MaxBytes: cfg.MaxObjectBytes}, cfg.MaxObjectBytes)
-	engineDataRepository := postgres.EngineDataRepository{Pool: pool}
+	fileIndex := storage.NewIndexService(postgres.FileIndexRepository{Pool: database})
+	staging := storage.NewStagingService(postgres.StagingRepository{Pool: database, Store: objects, MaxBytes: cfg.MaxObjectBytes}, cfg.MaxObjectBytes)
+	engineDataRepository := postgres.EngineDataRepository{Pool: database}
 	maintenanceService, err := appmaintenance.NewService(
-		postgres.MaintenanceRepository{Pool: pool, Store: objects}, cfg.PendingTTL, cfg.MaintenanceBatchSize)
+		postgres.MaintenanceRepository{Pool: database, Store: objects}, cfg.PendingTTL, cfg.MaintenanceBatchSize)
 	if err != nil {
-		pool.Close()
 		return nil, "", fmt.Errorf("initialize Core maintenance service: %w", err)
 	}
 	workerCtx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{
-		database: pool, objects: objects, files: files, fileIndex: fileIndex, staging: staging,
+		database: database, pgDatabase: pool, sqliteDatabase: sqliteDatabase, objects: objects, files: files, fileIndex: fileIndex, staging: staging,
 		engineDataRepository: engineDataRepository,
 		identities:           identities, sessions: sessions, maintenance: maintenanceService,
 		byteCache: byteCache, cacheStore: cacheStore, warmup: warmup,
+		localLocks:       localLocks,
 		moduleDataLimits: cfg.ModuleData,
 		Registry:         NewRegistry(), cancel: cancel, done: make(chan struct{}), notifyDone: make(chan struct{}), errors: make(chan error, 8),
 	}
@@ -337,18 +361,81 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	go r.maintain(workerCtx, cfg)
 	go r.listenInvalidations(workerCtx, cfg.InvalidationBatchSize, cfg.InvalidationBatchWindow)
 	failed = false
+	objectStoreStarted = true
+	started = true
 	return r, secret, nil
 }
 
+func openRuntimeDatabase(ctx context.Context, cfg RuntimeConfig) (sqlstore.Pool, *pgxpool.Pool, *coreSQLite.Database, error) {
+	switch cfg.Database.Type {
+	case DatabaseTypePostgres:
+		migrationDatabase := cfg.Database
+		migrationDatabase.URL = cfg.MigrationDatabaseURL
+		migrationDatabase.MinConnections = 0
+		migrationDatabase.MaxConnections = 2
+		migrationPool, err := postgres.Open(ctx, postgresPoolConfig(migrationDatabase))
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("open Core migration database: %w", err)
+		}
+		if err := postgres.Migrate(ctx, migrationPool, cfg.AtlasBinary, cfg.MigrationLockTimeout); err != nil {
+			migrationPool.Close()
+			return nil, nil, nil, fmt.Errorf("migrate Core schema with Atlas: %w", err)
+		}
+		migrationPool.Close()
+		pool, err := postgres.Open(ctx, postgresPoolConfig(cfg.Database))
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if err := postgres.ValidateRuntimeAccess(ctx, pool); err != nil {
+			pool.Close()
+			return nil, nil, nil, err
+		}
+		return sqlstore.WrapPostgreSQL(pool), pool, nil, nil
+	case DatabaseTypeSQLite:
+		database, err := coreSQLite.Open(ctx, coreSQLite.Config{
+			Path: cfg.Database.SQLitePath, MaxConnections: int(cfg.Database.MaxConnections), BusyTimeout: cfg.Database.SQLiteBusyTimeout,
+		})
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("open Core SQLite database: %w", err)
+		}
+		return database.RelationalPool(), nil, database, nil
+	default:
+		return nil, nil, nil, errors.New("core database type must be postgres or sqlite")
+	}
+}
+
+func postgresPoolConfig(cfg DatabaseConfig) postgres.PoolConfig {
+	return postgres.PoolConfig{
+		URL: cfg.URL, MinConnections: cfg.MinConnections, MaxConnections: cfg.MaxConnections,
+		ConnectTimeout: cfg.ConnectTimeout, MaxLifetime: cfg.MaxLifetime,
+		MaxIdleTime: cfg.MaxIdleTime, HealthInterval: cfg.HealthInterval,
+	}
+}
+
 func validateRuntimeConfig(cfg RuntimeConfig) error {
-	if cfg.MigrationDatabaseURL == "" || cfg.AtlasBinary == "" || cfg.MigrationLockTimeout <= 0 || cfg.CacheMaxBytes <= 0 || int64(int(cfg.CacheMaxBytes)) != cfg.CacheMaxBytes || cfg.CacheTTL <= 0 ||
+	if cfg.CacheMaxBytes <= 0 || int64(int(cfg.CacheMaxBytes)) != cfg.CacheMaxBytes || cfg.CacheTTL <= 0 ||
 		cfg.MaxMetadataBytes <= 0 || cfg.MaxMetadataBytes > 16<<20 || cfg.MaxObjectBytes <= 0 || cfg.MaxCachedObjectBytes < 0 || cfg.MaxCachedObjectBytes > cfg.MaxObjectBytes || cfg.MaxCachedObjectBytes > cfg.CacheMaxBytes ||
-		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.Database.MaxConnections < MinRuntimeDatabaseConnections || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
+		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
 		cfg.SessionIdleTTL <= 0 || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !ValidModuleDataLimits(cfg.ModuleData) {
 		return errors.New("invalid core storage, Atlas, or maintenance configuration")
 	}
-	if err := ValidateDatabaseURLs(cfg.Database.URL, cfg.MigrationDatabaseURL); err != nil {
-		return err
+	switch cfg.Database.Type {
+	case DatabaseTypePostgres:
+		if cfg.MigrationDatabaseURL == "" || cfg.AtlasBinary == "" || cfg.MigrationLockTimeout <= 0 || cfg.Database.MaxConnections < MinRuntimeDatabaseConnections {
+			return errors.New("PostgreSQL requires separate runtime/migration credentials, Atlas, and explicit pool limits")
+		}
+		if err := ValidateDatabaseURLs(cfg.Database.URL, cfg.MigrationDatabaseURL); err != nil {
+			return err
+		}
+	case DatabaseTypeSQLite:
+		if cfg.Database.URL != "" || cfg.MigrationDatabaseURL != "" || cfg.AtlasBinary != "" || cfg.MigrationLockTimeout != 0 ||
+			cfg.Database.SQLitePath == "" || !filepath.IsAbs(cfg.Database.SQLitePath) || filepath.Clean(cfg.Database.SQLitePath) != cfg.Database.SQLitePath || cfg.Database.SQLitePath == string(filepath.Separator) ||
+			cfg.Database.MinConnections != 0 || cfg.Database.MaxConnections < 1 || cfg.Database.SQLiteBusyTimeout < time.Millisecond ||
+			cfg.Database.ConnectTimeout != 0 || cfg.Database.MaxLifetime != 0 || cfg.Database.MaxIdleTime != 0 || cfg.Database.HealthInterval != 0 {
+			return errors.New("SQLite requires a private absolute path and explicit connection/busy-timeout limits without PostgreSQL settings")
+		}
+	default:
+		return errors.New("core database type must be postgres or sqlite")
 	}
 	if cfg.AccessGroups == nil {
 		return errors.New("core access_groups must be configured explicitly")
@@ -413,7 +500,7 @@ func (r *Runtime) Close() error {
 }
 
 // CloseContext stops the Coordinator and all Core background processes before
-// closing PostgreSQL. A timed out shutdown leaves the pool open so cooperative
+// closing the selected Core database. A timed out shutdown leaves the pool open so cooperative
 // task handlers can finish safely and a later call can await cleanup.
 func (r *Runtime) CloseContext(ctx context.Context) error {
 	if r == nil || r.database == nil || ctx == nil {
@@ -440,7 +527,24 @@ func (r *Runtime) CloseContext(ctx context.Context) error {
 			}
 		}
 	}
-	r.database.Close()
+	if r.objects != nil {
+		if err := r.objects.Close(); err != nil {
+			return fmt.Errorf("close Core object store: %w", err)
+		}
+		r.objects = nil
+	}
+	if err := r.database.Close(); err != nil {
+		return fmt.Errorf("close Core database: %w", err)
+	}
+	r.database = nil
+	r.pgDatabase = nil
+	r.sqliteDatabase = nil
+	for i := len(r.localLocks) - 1; i >= 0; i-- {
+		if err := r.localLocks[i].Close(); err != nil {
+			return fmt.Errorf("release Core local storage lock: %w", err)
+		}
+	}
+	r.localLocks = nil
 	r.closed = true
 	return nil
 }
@@ -464,12 +568,28 @@ func (r *Runtime) valid() error {
 // RecoverBootstrap is an operator-only recovery utility. It assumes the fresh
 // database schema is already installed and never runs DDL itself.
 func RecoverBootstrap(ctx context.Context, cfg DatabaseConfig) (string, error) {
-	pool, err := postgres.Open(ctx, postgres.PoolConfig(cfg))
-	if err != nil {
-		return "", err
+	var database sqlstore.Pool
+	var closeDatabase func() error
+	switch cfg.Type {
+	case DatabaseTypePostgres:
+		pool, err := postgres.Open(ctx, postgresPoolConfig(cfg))
+		if err != nil {
+			return "", err
+		}
+		database, closeDatabase = sqlstore.WrapPostgreSQL(pool), func() error { pool.Close(); return nil }
+	case DatabaseTypeSQLite:
+		db, err := coreSQLite.OpenExisting(ctx, coreSQLite.Config{
+			Path: cfg.SQLitePath, MaxConnections: int(cfg.MaxConnections), BusyTimeout: cfg.SQLiteBusyTimeout,
+		})
+		if err != nil {
+			return "", err
+		}
+		database, closeDatabase = db.RelationalPool(), db.Close
+	default:
+		return "", errors.New("core database type must be postgres or sqlite")
 	}
-	defer pool.Close()
-	identities, err := appidentity.NewService(postgres.IdentityRepository{Pool: pool})
+	defer closeDatabase()
+	identities, err := appidentity.NewService(postgres.IdentityRepository{Pool: database})
 	if err != nil {
 		return "", err
 	}

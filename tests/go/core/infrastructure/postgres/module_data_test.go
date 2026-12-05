@@ -10,6 +10,7 @@ import (
 	"time"
 
 	appengine "github.com/Zubrium/cdn/core/application/engine_data"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -102,7 +103,8 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := migrateForTest(t, ctx, pool); err != nil {
+	relational := sqlstore.WrapPostgreSQL(pool)
+	if err := migrateForTest(t, ctx, relational); err != nil {
 		t.Fatal(err)
 	}
 	var tableExists bool
@@ -121,7 +123,7 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 	})
 	limits := appengine.ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192,
 		MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
-	store, err := appengine.NewStore(EngineDataRepository{Pool: pool}, appengine.ModuleDataDescriptor{
+	store, err := appengine.NewStore(EngineDataRepository{Pool: relational}, appengine.ModuleDataDescriptor{
 		ModuleID: moduleID,
 		Namespaces: []appengine.ModuleDataNamespace{{
 			Name: namespace, ScopeTypes: []string{scopeType},

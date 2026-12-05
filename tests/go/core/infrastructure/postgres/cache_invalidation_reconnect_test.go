@@ -18,7 +18,7 @@ func TestDisposableCacheInvalidationReconnect(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			WatchCacheInvalidations(ctx, pool,
+			WatchCacheInvalidations(ctx, rawDisposablePool(pool),
 				func() { reconnected <- struct{}{} },
 				func(payload string) { received <- payload },
 				nil,

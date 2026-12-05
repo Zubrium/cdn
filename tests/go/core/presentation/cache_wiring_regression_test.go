@@ -73,6 +73,7 @@ func TestCacheStoreWiringInjectsDeployedObserver(t *testing.T) {
 func validCacheEnabledRuntimeConfig(observer appcache.Observer) RuntimeConfig {
 	return RuntimeConfig{
 		Database: DatabaseConfig{
+			Type:           DatabaseTypePostgres,
 			URL:            "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 			MaxConnections: 32,
 		},

@@ -4,13 +4,13 @@ import (
 	"context"
 
 	"github.com/Zubrium/cdn/core/domain/engine_data"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 )
 
 // EngineDataRepository implements the shared scoped JSON record port over
 // engine_data.records. The caller must obtain a per-owner application
 // capability before any operation reaches this adapter.
-type EngineDataRepository struct{ Pool *pgxpool.Pool }
+type EngineDataRepository struct{ Pool sqlstore.Pool }
 
 func (r EngineDataRepository) Get(ctx context.Context, engineID string, key engine_data.Key) (engine_data.Record, error) {
 	return GetModuleData(ctx, r.Pool, engineID, key)

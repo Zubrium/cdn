@@ -6,14 +6,14 @@ import (
 
 	"github.com/Zubrium/cdn/core/domain/access"
 	"github.com/Zubrium/cdn/core/domain/files"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // FileIndexRepository adapts searchable file sets and listings to Core's
 // application port. Membership and access policy remain enforced by the
 // underlying transactional SQL operations.
-type FileIndexRepository struct{ Pool *pgxpool.Pool }
+type FileIndexRepository struct{ Pool sqlstore.Pool }
 
 func (r FileIndexRepository) ListVisible(ctx context.Context, actor access.Principal, group, cursor string, limit int) ([]files.Object, string, error) {
 	return (Objects{Pool: r.Pool}).ListVisible(ctx, actor, group, cursor, limit)

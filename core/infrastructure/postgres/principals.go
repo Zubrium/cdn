@@ -3,14 +3,13 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/Zubrium/cdn/core/domain/access"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type PrincipalRecord struct {
@@ -22,7 +21,7 @@ type PrincipalRecord struct {
 
 var ErrManagerInvariant = access.ErrManagerInvariant
 
-func ListPrincipals(ctx context.Context, pool *pgxpool.Pool, actor access.Principal) ([]PrincipalRecord, error) {
+func ListPrincipals(ctx context.Context, pool sqlstore.Pool, actor access.Principal) ([]PrincipalRecord, error) {
 	if pool == nil {
 		return nil, errors.New("nil database pool")
 	}
@@ -54,7 +53,7 @@ func ListPrincipals(ctx context.Context, pool *pgxpool.Pool, actor access.Princi
 	return principals, rows.Err()
 }
 
-func SetPrincipalManagement(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, targetID uuid.UUID, enabled bool) error {
+func SetPrincipalManagement(ctx context.Context, pool sqlstore.Pool, actor access.Principal, targetID uuid.UUID, enabled bool) error {
 	if pool == nil || targetID == uuid.Nil {
 		return errors.New("invalid principal management update")
 	}
@@ -74,7 +73,7 @@ func SetPrincipalManagement(ctx context.Context, pool *pgxpool.Pool, actor acces
 		return err
 	}
 	var targetActive, currentlyManaging bool
-	if err := tx.QueryRow(ctx, `SELECT active,can_manage_administrators FROM access.users WHERE id=$1 FOR UPDATE`, targetID).Scan(&targetActive, &currentlyManaging); errors.Is(err, pgx.ErrNoRows) || (err == nil && !targetActive) {
+	if err := tx.QueryRow(ctx, `SELECT active,can_manage_administrators FROM access.users WHERE id=$1 FOR UPDATE`, targetID).Scan(&targetActive, &currentlyManaging); errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !targetActive) {
 		return ErrForbidden
 	} else if err != nil {
 		return err
@@ -106,7 +105,7 @@ func SetPrincipalManagement(ctx context.Context, pool *pgxpool.Pool, actor acces
 	return tx.Commit(ctx)
 }
 
-func DeactivatePrincipal(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, principalID uuid.UUID) error {
+func DeactivatePrincipal(ctx context.Context, pool sqlstore.Pool, actor access.Principal, principalID uuid.UUID) error {
 	if pool == nil || principalID == uuid.Nil {
 		return errors.New("invalid principal")
 	}
@@ -126,7 +125,7 @@ func DeactivatePrincipal(ctx context.Context, pool *pgxpool.Pool, actor access.P
 		return err
 	}
 	var targetActive, targetManaging bool
-	if err := tx.QueryRow(ctx, `SELECT active,can_manage_administrators FROM access.users WHERE id=$1 FOR UPDATE`, principalID).Scan(&targetActive, &targetManaging); errors.Is(err, pgx.ErrNoRows) {
+	if err := tx.QueryRow(ctx, `SELECT active,can_manage_administrators FROM access.users WHERE id=$1 FOR UPDATE`, principalID).Scan(&targetActive, &targetManaging); errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrForbidden
 	} else if err != nil {
 		return err
@@ -165,12 +164,12 @@ func DeactivatePrincipal(ctx context.Context, pool *pgxpool.Pool, actor access.P
 	return tx.Commit(ctx)
 }
 
-func requireAdministratorManager(ctx context.Context, tx pgx.Tx, actorID uuid.UUID) error {
+func requireAdministratorManager(ctx context.Context, tx sqlstore.Tx, actorID uuid.UUID) error {
 	var allowed bool
 	err := tx.QueryRow(ctx, `SELECT p.active AND p.can_manage_administrators AND EXISTS (
 		SELECT 1 FROM access.credentials c WHERE c.user_id=p.id AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>now())
 	) FROM access.users p WHERE p.id=$1 FOR SHARE`, actorID).Scan(&allowed)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !allowed) {
+	if errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !allowed) {
 		return ErrForbidden
 	}
 	return err

@@ -2,17 +2,17 @@ package postgres
 
 import (
 	"context"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"time"
 
 	"github.com/Zubrium/cdn/core/domain/coordination"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // CoordinatorStore adapts PostgreSQL persistence to the application ports.
 // It stays inside infrastructure so the Core presentation facade does not
 // implement persistence adapters or expose SQL concerns to callers.
-type CoordinatorStore struct{ Pool *pgxpool.Pool }
+type CoordinatorStore struct{ Pool sqlstore.Pool }
 
 func (s CoordinatorStore) valid() bool { return s.Pool != nil }
 

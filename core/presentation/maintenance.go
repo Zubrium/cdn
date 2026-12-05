@@ -43,15 +43,39 @@ func (r *Runtime) listenInvalidations(ctx context.Context, batchSize int, batchW
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
-		postgres.WatchCacheInvalidations(ctx, r.database, func() {
-			r.files.InvalidateAll()
-		}, func(payload string) {
+		deliver := func(payload string) {
 			select {
 			case payloads <- payload:
 			default:
 				r.files.InvalidateAll()
 			}
-		}, r.report)
+		}
+		if r.pgDatabase != nil {
+			postgres.WatchCacheInvalidations(ctx, r.pgDatabase, r.files.InvalidateAll, deliver, r.report)
+			return
+		}
+		if r.sqliteDatabase == nil {
+			r.report(errors.New("Core cache invalidation source is unavailable"))
+			return
+		}
+		r.files.InvalidateAll()
+		invalidations, cancel, err := r.sqliteDatabase.SubscribeInvalidations(ctx, batchSize*2)
+		if err != nil {
+			r.report(fmt.Errorf("subscribe to SQLite cache invalidations: %w", err))
+			return
+		}
+		defer cancel()
+		for {
+			select {
+			case payload, ok := <-invalidations:
+				if !ok {
+					return
+				}
+				deliver(payload)
+			case <-ctx.Done():
+				return
+			}
+		}
 	}()
 
 	timer := time.NewTimer(batchWindow)

@@ -33,6 +33,8 @@ type S3 struct {
 	bucket string
 }
 
+func (*S3) Close() error { return nil }
+
 // MaxPutObjectBytes follows the S3 single-PUT ceiling in decimal bytes.
 const MaxPutObjectBytes int64 = 5_000_000_000
 

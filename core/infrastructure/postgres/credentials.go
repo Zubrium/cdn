@@ -10,9 +10,8 @@ import (
 	appaccess "github.com/Zubrium/cdn/core/application/access"
 	"github.com/Zubrium/cdn/core/domain/access"
 	"github.com/Zubrium/cdn/core/infrastructure/identity"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Credential struct {
@@ -21,7 +20,7 @@ type Credential struct {
 	ExpiresAt, RevokedAt *time.Time
 }
 
-func ListCredentials(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, principalID uuid.UUID) ([]Credential, error) {
+func ListCredentials(ctx context.Context, pool sqlstore.Pool, actor access.Principal, principalID uuid.UUID) ([]Credential, error) {
 	if pool == nil || principalID == uuid.Nil {
 		return nil, errors.New("invalid credential list")
 	}
@@ -56,7 +55,7 @@ func ListCredentials(ctx context.Context, pool *pgxpool.Pool, actor access.Princ
 	return items, rows.Err()
 }
 
-func CreatePrincipal(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, name string, expiresAt *time.Time) (uuid.UUID, string, error) {
+func CreatePrincipal(ctx context.Context, pool sqlstore.Pool, actor access.Principal, name string, expiresAt *time.Time) (uuid.UUID, string, error) {
 	if !actor.Active || actor.ID == "" {
 		return uuid.Nil, "", ErrUnauthorized
 	}
@@ -108,7 +107,7 @@ func CreatePrincipal(ctx context.Context, pool *pgxpool.Pool, actor access.Princ
 // CreatePrincipalWithAccess creates one principal, its first credential, and
 // its explicitly selected group levels in one transaction. A failed grant
 // cannot leave behind an account with a partial permission set.
-func CreatePrincipalWithAccess(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, name string, expiresAt *time.Time, canManageAdministrators bool, groups map[string]access.Level) (uuid.UUID, string, error) {
+func CreatePrincipalWithAccess(ctx context.Context, pool sqlstore.Pool, actor access.Principal, name string, expiresAt *time.Time, canManageAdministrators bool, groups map[string]access.Level) (uuid.UUID, string, error) {
 	if !actor.Active || actor.ID == "" {
 		return uuid.Nil, "", ErrUnauthorized
 	}
@@ -193,7 +192,7 @@ func sortedGroupKeys(groups map[string]access.Level) []string {
 	return keys
 }
 
-func IssueCredential(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, principalID uuid.UUID, expiresAt *time.Time) (uuid.UUID, string, error) {
+func IssueCredential(ctx context.Context, pool sqlstore.Pool, actor access.Principal, principalID uuid.UUID, expiresAt *time.Time) (uuid.UUID, string, error) {
 	if !actor.Active || actor.ID == "" {
 		return uuid.Nil, "", ErrUnauthorized
 	}
@@ -224,7 +223,7 @@ func IssueCredential(ctx context.Context, pool *pgxpool.Pool, actor access.Princ
 		return uuid.Nil, "", err
 	}
 	var active bool
-	if err := tx.QueryRow(ctx, `SELECT active FROM access.users WHERE id=$1 FOR SHARE`, principalID).Scan(&active); errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
+	if err := tx.QueryRow(ctx, `SELECT active FROM access.users WHERE id=$1 FOR SHARE`, principalID).Scan(&active); errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !active) {
 		return uuid.Nil, "", ErrForbidden
 	} else if err != nil {
 		return uuid.Nil, "", err
@@ -244,7 +243,7 @@ func IssueCredential(ctx context.Context, pool *pgxpool.Pool, actor access.Princ
 	return credentialID, secret, nil
 }
 
-func RevokeCredential(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, credentialID uuid.UUID) error {
+func RevokeCredential(ctx context.Context, pool sqlstore.Pool, actor access.Principal, credentialID uuid.UUID) error {
 	if !actor.Active || actor.ID == "" {
 		return ErrUnauthorized
 	}
@@ -270,7 +269,7 @@ func RevokeCredential(ctx context.Context, pool *pgxpool.Pool, actor access.Prin
 	var valid bool
 	err = tx.QueryRow(ctx, `SELECT c.user_id,c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>now())
 		FROM access.credentials c WHERE c.id=$1 FOR UPDATE`, credentialID).Scan(&principalID, &valid)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrForbidden
 	}
 	if err != nil {
@@ -304,7 +303,7 @@ func RevokeCredential(ctx context.Context, pool *pgxpool.Pool, actor access.Prin
 	return tx.Commit(ctx)
 }
 
-func RecoverBootstrapCredential(ctx context.Context, pool *pgxpool.Pool) (uuid.UUID, string, error) {
+func RecoverBootstrapCredential(ctx context.Context, pool sqlstore.Pool) (uuid.UUID, string, error) {
 	if pool == nil {
 		return uuid.Nil, "", errors.New("nil database pool")
 	}
@@ -353,12 +352,12 @@ func validExpiry(expiresAt *time.Time) bool {
 	return expiresAt == nil || expiresAt.After(time.Now())
 }
 
-func lockManagerChanges(ctx context.Context, tx pgx.Tx) error {
+func lockManagerChanges(ctx context.Context, tx sqlstore.Tx) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('zubrium_core_v2_manager_integrity'))`)
 	return err
 }
 
-func countOtherManagers(ctx context.Context, tx pgx.Tx, principalID, credentialID uuid.UUID) (int64, error) {
+func countOtherManagers(ctx context.Context, tx sqlstore.Tx, principalID, credentialID uuid.UUID) (int64, error) {
 	var count int64
 	err := tx.QueryRow(ctx, `SELECT count(*) FROM access.users p
 		WHERE p.id<>$1 AND p.active AND p.can_manage_administrators AND EXISTS (
@@ -368,7 +367,7 @@ func countOtherManagers(ctx context.Context, tx pgx.Tx, principalID, credentialI
 	return count, err
 }
 
-func countRemainingManagers(ctx context.Context, tx pgx.Tx, credentialID uuid.UUID) (int64, error) {
+func countRemainingManagers(ctx context.Context, tx sqlstore.Tx, credentialID uuid.UUID) (int64, error) {
 	var count int64
 	err := tx.QueryRow(ctx, `SELECT count(*) FROM access.users p
 		WHERE p.active AND p.can_manage_administrators AND EXISTS (

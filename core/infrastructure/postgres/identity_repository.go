@@ -2,17 +2,17 @@ package postgres
 
 import (
 	"context"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"time"
 
 	"github.com/Zubrium/cdn/core/domain/access"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // IdentityRepository is the PostgreSQL adapter for the domain identity port.
 // Transactional authorization checks remain in the SQL operations so a
 // permission change cannot race an account or credential mutation.
-type IdentityRepository struct{ Pool *pgxpool.Pool }
+type IdentityRepository struct{ Pool sqlstore.Pool }
 
 func (r IdentityRepository) Bootstrap(ctx context.Context, configuredSecret string, groups map[string]access.Level) (string, bool, error) {
 	return BootstrapWithGroups(ctx, r.Pool, configuredSecret, groups)

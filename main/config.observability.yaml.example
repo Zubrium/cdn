@@ -5,6 +5,8 @@
 # Адреса сервисов — внутри docker network compose.
 
 core:
+  database_type: postgres
+  object_store_type: s3
   database_url_env: ZUBRIUM_DATABASE_URL
   migration_database_url_env: ZUBRIUM_MIGRATION_DATABASE_URL
   bootstrap_secret_env: ZUBRIUM_BOOTSTRAP_SECRET

@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"ariga.io/atlas/sql/migrate"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -61,10 +62,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, atlasBinary string, lockTi
 	if err := validateMigrations(); err != nil {
 		return err
 	}
-	conn, err := pool.Acquire(ctx)
+	pgConn, err := pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire Core migration lock connection: %w", err)
 	}
+	conn := sqlstore.WrapPostgreSQLConn(pgConn)
 	const migrationLock = "zubrium-core-atlas-baseline-v3"
 	lockCtx, cancelLock := context.WithTimeout(ctx, lockTimeout)
 	defer cancelLock()

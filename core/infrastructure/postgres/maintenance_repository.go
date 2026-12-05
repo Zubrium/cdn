@@ -2,14 +2,14 @@ package postgres
 
 import (
 	"context"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"time"
 
 	"github.com/Zubrium/cdn/core/domain/maintenance"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type MaintenanceRepository struct {
-	Pool  *pgxpool.Pool
+	Pool  sqlstore.Pool
 	Store ObjectWriter
 }
 

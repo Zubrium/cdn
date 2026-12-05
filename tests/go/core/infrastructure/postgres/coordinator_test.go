@@ -13,6 +13,7 @@ import (
 
 	appcoord "github.com/Zubrium/cdn/core/application/coordination"
 	corecoord "github.com/Zubrium/cdn/core/domain/coordination"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -834,7 +835,7 @@ func TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow(t *testing.T) {
 	}
 }
 
-func waitForCoordinatorTimestamp(ctx context.Context, pool *pgxpool.Pool, query string, args ...any) error {
+func waitForCoordinatorTimestamp(ctx context.Context, pool sqlstore.Pool, query string, args ...any) error {
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -853,7 +854,7 @@ func waitForCoordinatorTimestamp(ctx context.Context, pool *pgxpool.Pool, query 
 	}
 }
 
-func registerWorkflowTestInstance(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (uuid.UUID, int64) {
+func registerWorkflowTestInstance(t *testing.T, ctx context.Context, pool sqlstore.Pool) (uuid.UUID, int64) {
 	t.Helper()
 	owner := uuid.New()
 	epoch, err := RegisterCoordinatorInstance(ctx, pool, owner, strings.Repeat("a", 64), time.Minute, time.Hour)
@@ -878,7 +879,7 @@ func workflowInputHash(payload, operation string, version int) []byte {
 	return hash[:]
 }
 
-func claimWorkflowRoot(ctx context.Context, pool *pgxpool.Pool, owner uuid.UUID, epoch int64) (Task, error) {
+func claimWorkflowRoot(ctx context.Context, pool sqlstore.Pool, owner uuid.UUID, epoch int64) (Task, error) {
 	tasks, err := ClaimTasks(ctx, pool, owner, epoch, []string{"engine.example", "engine.other", "engine.website", "worker.one", "worker.two", "worker.example", "worker.archive", "worker.media"}, 1, time.Minute, time.Hour)
 	if err != nil {
 		return Task{}, err
@@ -902,14 +903,15 @@ func disposableIsolatedWorkerPoolsRunIndependently(t *testing.T) {
 		t.Fatal(err)
 	}
 	const connectionBudget = 12
-	poolConfig := migrationPool.Config()
+	poolConfig := rawDisposablePool(migrationPool).Config()
 	poolConfig.MaxConns = connectionBudget
 	migrationPool.Close()
-	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	rawPool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
+	pool := sqlstore.WrapPostgreSQL(rawPool)
+	t.Cleanup(func() { _ = pool.Close() })
 	const (
 		mediaClass = "worker.media"
 		prerClass  = "worker.prerender"

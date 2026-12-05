@@ -2,17 +2,17 @@ package postgres
 
 import (
 	"context"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"io"
 
 	"github.com/Zubrium/cdn/core/domain/access"
 	"github.com/Zubrium/cdn/core/domain/files"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // StagingRepository adapts the Core upload staging tables and S3 byte store
 // to the application port. It exposes only opaque handles and bounded streams.
 type StagingRepository struct {
-	Pool     *pgxpool.Pool
+	Pool     sqlstore.Pool
 	Store    ObjectWriter
 	MaxBytes int64
 }

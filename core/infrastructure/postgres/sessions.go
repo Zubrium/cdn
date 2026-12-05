@@ -3,15 +3,14 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"time"
 
 	"github.com/Zubrium/cdn/core/domain/access"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func CreateSession(ctx context.Context, pool *pgxpool.Pool, credentialHash, sessionHash []byte, now, idleExpiresAt, absoluteUntil time.Time) (access.CredentialSession, error) {
+func CreateSession(ctx context.Context, pool sqlstore.Pool, credentialHash, sessionHash []byte, now, idleExpiresAt, absoluteUntil time.Time) (access.CredentialSession, error) {
 	if pool == nil || len(credentialHash) != 32 || len(sessionHash) != 32 ||
 		!idleExpiresAt.After(now) || !absoluteUntil.After(idleExpiresAt) {
 		return access.CredentialSession{}, access.ErrUnauthorized
@@ -29,7 +28,7 @@ func CreateSession(ctx context.Context, pool *pgxpool.Pool, credentialHash, sess
 		WHERE c.secret_hash=$1 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$2) AND p.active
 		FOR SHARE OF c,p`, credentialHash, now).
 		Scan(&credentialID, &principalID, &principal.Name, &principal.Active, &principal.CanManageAdministrators)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return access.CredentialSession{}, access.ErrUnauthorized
 	}
 	if err != nil {
@@ -53,35 +52,50 @@ func CreateSession(ctx context.Context, pool *pgxpool.Pool, credentialHash, sess
 		CreatedAt: now, LastSeenAt: now, IdleExpiresAt: idleExpiresAt, AbsoluteExpires: absoluteUntil}, nil
 }
 
-func AuthenticateSession(ctx context.Context, pool *pgxpool.Pool, sessionHash []byte, now time.Time, idleTTL time.Duration) (access.CredentialSession, error) {
+func AuthenticateSession(ctx context.Context, pool sqlstore.Pool, sessionHash []byte, now time.Time, idleTTL time.Duration) (access.CredentialSession, error) {
 	if pool == nil || len(sessionHash) != 32 || idleTTL <= 0 {
 		return access.CredentialSession{}, access.ErrUnauthorized
 	}
 	nextIdleExpiry := now.Add(idleTTL)
-	var session access.CredentialSession
-	err := pool.QueryRow(ctx, `UPDATE access.sessions s
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return access.CredentialSession{}, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	command, err := tx.Exec(ctx, `UPDATE access.sessions s
 		SET last_seen_at=$2,idle_expires_at=LEAST($3,s.absolute_expires_at)
 		FROM access.users p,access.credentials c
 		WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.idle_expires_at>$2 AND s.absolute_expires_at>$2
 			AND p.id=c.user_id AND p.active
 			AND c.id=s.credential_id AND c.revoked_at IS NULL
-			AND (c.expires_at IS NULL OR c.expires_at>$2)
-		RETURNING s.id::text,c.id::text,p.id::text,p.name,p.active,p.can_manage_administrators,
-			s.created_at,s.last_seen_at,s.idle_expires_at,s.absolute_expires_at`,
-		sessionHash, now, nextIdleExpiry).
+			AND (c.expires_at IS NULL OR c.expires_at>$2)`, sessionHash, now, nextIdleExpiry)
+	if err != nil {
+		return access.CredentialSession{}, err
+	}
+	if command.RowsAffected() != 1 {
+		return access.CredentialSession{}, access.ErrUnauthorized
+	}
+	var session access.CredentialSession
+	err = tx.QueryRow(ctx, `SELECT s.id::text,c.id::text,p.id::text,p.name,p.active,p.can_manage_administrators,
+		s.created_at,s.last_seen_at,s.idle_expires_at,s.absolute_expires_at
+		FROM access.sessions s JOIN access.credentials c ON c.id=s.credential_id
+		JOIN access.users p ON p.id=c.user_id WHERE s.token_hash=$1`, sessionHash).
 		Scan(&session.ID, &session.CredentialID, &session.Principal.ID, &session.Principal.Name,
 			&session.Principal.Active, &session.Principal.CanManageAdministrators, &session.CreatedAt,
 			&session.LastSeenAt, &session.IdleExpiresAt, &session.AbsoluteExpires)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return access.CredentialSession{}, access.ErrUnauthorized
 	}
 	if err != nil {
 		return access.CredentialSession{}, err
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return access.CredentialSession{}, err
+	}
 	return session, nil
 }
 
-func RevokeSession(ctx context.Context, pool *pgxpool.Pool, sessionHash []byte, now time.Time) error {
+func RevokeSession(ctx context.Context, pool sqlstore.Pool, sessionHash []byte, now time.Time) error {
 	if pool == nil || len(sessionHash) != 32 {
 		return access.ErrUnauthorized
 	}
@@ -89,7 +103,7 @@ func RevokeSession(ctx context.Context, pool *pgxpool.Pool, sessionHash []byte, 
 	return err
 }
 
-func PruneSessions(ctx context.Context, pool *pgxpool.Pool, before time.Time, limit int) (int64, error) {
+func PruneSessions(ctx context.Context, pool sqlstore.Pool, before time.Time, limit int) (int64, error) {
 	if pool == nil || before.IsZero() || limit <= 0 {
 		return 0, access.ErrInvalid
 	}

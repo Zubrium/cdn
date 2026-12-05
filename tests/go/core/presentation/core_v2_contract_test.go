@@ -1625,9 +1625,9 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, accessKey, secretKey string) RuntimeConfig {
 	t.Helper()
 	cfg := RuntimeConfig{
-		Database:             DatabaseConfig{URL: dsn, MinConnections: 1, MaxConnections: 5, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
+		Database:             DatabaseConfig{Type: DatabaseTypePostgres, URL: dsn, MinConnections: 1, MaxConnections: 5, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
 		MigrationDatabaseURL: migrationDSN,
-		S3:                   S3Config{Endpoint: endpoint, Region: "us-east-1", Bucket: bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: true, AllowInsecureHTTP: true},
+		ObjectStore:          ObjectStoreConfig{Type: "s3", S3: S3Config{Endpoint: endpoint, Region: "us-east-1", Bucket: bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: true, AllowInsecureHTTP: true}},
 		AtlasBinary:          os.Getenv("TEST_ATLAS_BINARY"), MigrationLockTimeout: 30 * time.Second,
 	}
 	if cfg.AtlasBinary == "" {

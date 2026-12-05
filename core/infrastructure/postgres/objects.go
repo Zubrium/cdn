@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"io"
 
 	appaccess "github.com/Zubrium/cdn/core/application/access"
@@ -13,12 +14,9 @@ import (
 	"github.com/Zubrium/cdn/core/domain/access"
 	storage "github.com/Zubrium/cdn/core/domain/files"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Objects struct{ Pool *pgxpool.Pool }
+type Objects struct{ Pool sqlstore.Pool }
 
 func (r Objects) CurrentPrincipal(ctx context.Context, value string) (access.Principal, error) {
 	if r.Pool == nil {
@@ -31,7 +29,7 @@ func (r Objects) CurrentPrincipal(ctx context.Context, value string) (access.Pri
 	var principal access.Principal
 	err = r.Pool.QueryRow(ctx, `SELECT id::text,name,active,can_manage_administrators FROM access.users WHERE id=$1`, id).
 		Scan(&principal.ID, &principal.Name, &principal.Active, &principal.CanManageAdministrators)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !principal.Active) {
+	if errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !principal.Active) {
 		return access.Principal{}, ErrUnauthorized
 	}
 	return principal, err
@@ -63,15 +61,15 @@ func (r Objects) Authorize(ctx context.Context, principalValue, objectValue stri
 	err := r.Pool.QueryRow(ctx, `SELECT o.revision,p.active,EXISTS(
 		SELECT 1 FROM files.memberships fg JOIN access.groups g ON g.group_key=fg.group_key AND g.active
 		JOIN access.grants ga ON ga.group_key=fg.group_key AND ga.user_id=p.id AND ga.access_level >= $3
-		WHERE fg.object_id=o.id),ARRAY(
+		WHERE fg.object_id=o.id),COALESCE((SELECT array_agg(visible.group_key ORDER BY visible.group_key) FROM (
 		SELECT DISTINCT vfg.group_key FROM files.memberships vfg
 		JOIN access.groups vg ON vg.group_key=vfg.group_key AND vg.active
 		JOIN access.grants vga ON vga.group_key=vfg.group_key AND vga.user_id=p.id AND vga.access_level >= $4
-		WHERE vfg.object_id=o.id ORDER BY vfg.group_key)
+		WHERE vfg.object_id=o.id) AS visible),ARRAY[]::text[])
 		FROM files.objects o CROSS JOIN access.users p
 		WHERE o.id=$1 AND o.state='ready' AND p.id=$2`, objectID, principalID, minimum, int16(access.LevelRead)).
 		Scan(&revision, &active, &allowed, &visibleGroups)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return 0, nil, storage.ErrNotFound
 	}
 	if err != nil {
@@ -101,7 +99,7 @@ func (r Objects) Find(ctx context.Context, value string) (storage.Object, error)
 		FROM files.objects o LEFT JOIN files.memberships fg ON fg.object_id=o.id
 		WHERE o.id=$1 AND o.state='ready' GROUP BY o.id`, id).
 		Scan(&object.ID, &object.Key, &rawMetadata, &object.ContentType, &object.Size, &checksum, &object.Revision, &object.State, &object.Groups)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return storage.Object{}, storage.ErrNotFound
 	}
 	if err != nil {
@@ -126,7 +124,7 @@ type ObjectWriter interface {
 }
 
 type Creator struct {
-	Pool             *pgxpool.Pool
+	Pool             sqlstore.Pool
 	Store            ObjectWriter
 	MaxMetadataBytes int64
 }
@@ -171,7 +169,7 @@ func (c Creator) UpdateWithContentType(ctx context.Context, actor access.Princip
 	if err := requireObjectWrite(ctx, tx, actorID, id); err != nil {
 		return err
 	}
-	var tag pgconn.CommandTag
+	var tag sqlstore.CommandTag
 	if contentType == "" {
 		tag, err = tx.Exec(ctx, `UPDATE files.objects SET metadata=$3::jsonb,revision=revision+1,updated_at=now()
 			WHERE id=$1 AND revision=$2 AND state='ready'`, id, expected, string(encoded))
@@ -260,7 +258,7 @@ func (c Creator) Delete(ctx context.Context, actor access.Principal, objectValue
 	var key string
 	err = tx.QueryRow(ctx, `UPDATE files.objects SET state='deleting',updated_at=now()
 		WHERE id=$1 AND revision=$2 AND state IN ('ready','deleting') RETURNING object_key::text`, id, expected).Scan(&key)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return revisionOrMissing(ctx, tx, id)
 	}
 	if err != nil {
@@ -305,10 +303,10 @@ func (c Creator) validActorAndObject(actor access.Principal, objectValue string,
 	return objectID, actorID, nil
 }
 
-func requireObjectWrite(ctx context.Context, tx pgx.Tx, actorID, objectID uuid.UUID) error {
+func requireObjectWrite(ctx context.Context, tx sqlstore.Tx, actorID, objectID uuid.UUID) error {
 	var state string
 	err := tx.QueryRow(ctx, `SELECT state FROM files.objects WHERE id=$1 FOR UPDATE`, objectID).Scan(&state)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && state != "ready") {
+	if errors.Is(err, sqlstore.ErrNoRows) || (err == nil && state != "ready") {
 		return storage.ErrNotFound
 	}
 	if err != nil {
@@ -322,23 +320,23 @@ func requireObjectWrite(ctx context.Context, tx pgx.Tx, actorID, objectID uuid.U
 		JOIN access.groups g ON g.group_key=fg.group_key AND g.active
 		JOIN access.grants ga ON ga.group_key=fg.group_key AND ga.user_id=$1 AND ga.access_level=2
 		WHERE fg.object_id=$2 ORDER BY fg.group_key LIMIT 1 FOR SHARE OF g,ga`, actorID, objectID).Scan(&group)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrForbidden
 	}
 	return err
 }
 
-func requireGroupWrite(ctx context.Context, tx pgx.Tx, principalID uuid.UUID, group string) error {
+func requireGroupWrite(ctx context.Context, tx sqlstore.Tx, principalID uuid.UUID, group string) error {
 	if err := requireActivePrincipal(ctx, tx, principalID); err != nil {
 		return err
 	}
 	return requireGroupWriteForActive(ctx, tx, principalID, group)
 }
 
-func requireGroupWriteForActive(ctx context.Context, tx pgx.Tx, principalID uuid.UUID, group string) error {
+func requireGroupWriteForActive(ctx context.Context, tx sqlstore.Tx, principalID uuid.UUID, group string) error {
 	var active bool
 	err := tx.QueryRow(ctx, `SELECT active FROM access.groups WHERE group_key=$1 FOR SHARE`, group).Scan(&active)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
+	if errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !active) {
 		return ErrForbidden
 	}
 	if err != nil {
@@ -346,22 +344,22 @@ func requireGroupWriteForActive(ctx context.Context, tx pgx.Tx, principalID uuid
 	}
 	var level int16
 	err = tx.QueryRow(ctx, `SELECT access_level FROM access.grants WHERE user_id=$1 AND group_key=$2 FOR SHARE`, principalID, group).Scan(&level)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && level != int16(access.LevelWrite)) {
+	if errors.Is(err, sqlstore.ErrNoRows) || (err == nil && level != int16(access.LevelWrite)) {
 		return ErrForbidden
 	}
 	return err
 }
 
-func requireActivePrincipal(ctx context.Context, tx pgx.Tx, principalID uuid.UUID) error {
+func requireActivePrincipal(ctx context.Context, tx sqlstore.Tx, principalID uuid.UUID) error {
 	var active bool
 	err := tx.QueryRow(ctx, `SELECT active FROM access.users WHERE id=$1 FOR SHARE`, principalID).Scan(&active)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
+	if errors.Is(err, sqlstore.ErrNoRows) || (err == nil && !active) {
 		return ErrUnauthorized
 	}
 	return err
 }
 
-func revisionOrMissing(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+func revisionOrMissing(ctx context.Context, tx sqlstore.Tx, id uuid.UUID) error {
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM files.objects WHERE id=$1 AND state='ready')`, id).Scan(&exists); err != nil {
 		return err

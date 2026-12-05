@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ariga.io/atlas/sql/migrate"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -249,9 +250,10 @@ func TestFreshBaselineOmitsUnusedOperationalTimestamps(t *testing.T) {
 	}
 }
 
-func TestCoreGoCodeDoesNotExecuteSchemaDDL(t *testing.T) {
+func TestCoreGoCodeExecutesSchemaDDLOnlyInSQLiteSchemaOwner(t *testing.T) {
 	root := repositoryRoot(t)
 	ddl := regexp.MustCompile(`(?is)\b(create|alter|drop|truncate)\s+(?:or\s+replace\s+)?(?:(?:temporary|temp|unlogged)\s+)?(table|index|schema|database|role|type|domain|extension|sequence|view|materialized\s+view|trigger|function|policy|tablespace|publication|subscription)\b`)
+	allowed := filepath.Join(root, "core", "infrastructure", "sqlite", "schema.go")
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -267,7 +269,9 @@ func TestCoreGoCodeDoesNotExecuteSchemaDDL(t *testing.T) {
 			return err
 		}
 		if ddl.Match(source) {
-			t.Errorf("Go source %s contains schema DDL; keep it in Atlas migrations", path)
+			if filepath.Clean(path) != filepath.Clean(allowed) {
+				t.Errorf("Go source %s contains schema DDL; SQLite DDL belongs only to its Core schema owner", path)
+			}
 		}
 		return nil
 	})
@@ -363,7 +367,7 @@ func TestDisposableMigrationRefusesDirtyDatabaseWithoutDDL(t *testing.T) {
 	if _, err := pool.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS qa_unmanaged`); err != nil {
 		t.Fatalf("prepare unmanaged schema: %v", err)
 	}
-	if err := Migrate(ctx, pool, testAtlasBinary(), 30*time.Second); !errors.Is(err, ErrDirtyDatabase) {
+	if err := Migrate(ctx, rawDisposablePool(pool), testAtlasBinary(), 30*time.Second); !errors.Is(err, ErrDirtyDatabase) {
 		t.Fatalf("dirty database migration error = %v, want ErrDirtyDatabase", err)
 	}
 	var coreTable, atlasHistory, unmanagedSchema bool
@@ -418,16 +422,23 @@ func TestRuntimeRejectsUnexpectedDatabaseRoleMembership(t *testing.T) {
 	if err := Migrate(ctx, migrationPool, testAtlasBinary(), 30*time.Second); err != nil {
 		t.Fatalf("apply clean Core Atlas baseline for role-membership test: %v", err)
 	}
-	if err := ValidateRuntimeAccess(ctx, runtimePool); err == nil {
+	if err := ValidateRuntimeAccess(ctx, rawDisposablePool(runtimePool)); err == nil {
 		t.Fatal("runtime login with an additional settable database role passed privilege validation")
 	}
 }
 
-func migrateForTest(t *testing.T, ctx context.Context, pool *pgxpool.Pool) error {
+func migrateForTest(t *testing.T, ctx context.Context, pool sqlstore.Pool) error {
 	t.Helper()
 	// A configured disposable database makes Atlas a required test dependency;
 	// do not silently pass migration acceptance when its executable is absent.
-	return Migrate(ctx, pool, testAtlasBinary(), 30*time.Second)
+	return Migrate(ctx, rawDisposablePool(pool), testAtlasBinary(), 30*time.Second)
+}
+
+func rawDisposablePool(pool sqlstore.Pool) *pgxpool.Pool {
+	if wrapped, ok := pool.(sqlstore.PostgreSQL); ok {
+		return wrapped.Pool
+	}
+	return nil
 }
 
 func testAtlasBinary() string {
@@ -488,7 +499,7 @@ func hasColumn(definition, column string) bool {
 	return regexp.MustCompile(pattern).MatchString(definition)
 }
 
-func openDisposablePool(t *testing.T, envName string) *pgxpool.Pool {
+func openDisposablePool(t *testing.T, envName string) sqlstore.Pool {
 	t.Helper()
 	dsn := os.Getenv(envName)
 	if dsn == "" {
@@ -523,5 +534,5 @@ func openDisposablePool(t *testing.T, envName string) *pgxpool.Pool {
 		t.Fatalf("refusing database from %s because it already contains a Core schema; use a fresh disposable database", envName)
 	}
 	t.Cleanup(pool.Close)
-	return pool
+	return sqlstore.WrapPostgreSQL(pool)
 }

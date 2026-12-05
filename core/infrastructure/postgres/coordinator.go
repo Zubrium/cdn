@@ -3,10 +3,12 @@ package postgres
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"regexp"
 	"strings"
 	"time"
@@ -15,9 +17,7 @@ import (
 
 	"github.com/Zubrium/cdn/core/domain/coordination"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var (
@@ -55,11 +55,11 @@ func validCoordinatorIdentity(instanceID uuid.UUID, fingerprint string, lease ti
 
 // RegisterCoordinatorInstance locks the database-wide runtime row. A new
 // fingerprint is accepted only after every old replica lease has expired.
-func RegisterCoordinatorInstance(ctx context.Context, pool *pgxpool.Pool, instanceID uuid.UUID, fingerprint string, lease, retention time.Duration) (int64, error) {
+func RegisterCoordinatorInstance(ctx context.Context, pool sqlstore.Pool, instanceID uuid.UUID, fingerprint string, lease, retention time.Duration) (int64, error) {
 	if ctx == nil || pool == nil || !validCoordinatorIdentity(instanceID, fingerprint, lease) || retention <= 0 || retention > maxCoordinatorWorkflowRetention {
 		return 0, ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -115,7 +115,7 @@ func RegisterCoordinatorInstance(ctx context.Context, pool *pgxpool.Pool, instan
 	return epoch, nil
 }
 
-func RenewCoordinatorInstance(ctx context.Context, pool *pgxpool.Pool, instanceID uuid.UUID, epoch int64, lease time.Duration) error {
+func RenewCoordinatorInstance(ctx context.Context, pool sqlstore.Pool, instanceID uuid.UUID, epoch int64, lease time.Duration) error {
 	if ctx == nil || pool == nil || instanceID == uuid.Nil || epoch <= 0 || lease < time.Second || lease > time.Hour {
 		return ErrCoordinatorInvalid
 	}
@@ -131,7 +131,7 @@ func RenewCoordinatorInstance(ctx context.Context, pool *pgxpool.Pool, instanceI
 	return nil
 }
 
-func ReleaseCoordinatorInstance(ctx context.Context, pool *pgxpool.Pool, instanceID uuid.UUID, epoch int64) error {
+func ReleaseCoordinatorInstance(ctx context.Context, pool sqlstore.Pool, instanceID uuid.UUID, epoch int64) error {
 	if ctx == nil || pool == nil || instanceID == uuid.Nil || epoch <= 0 {
 		return ErrCoordinatorInvalid
 	}
@@ -139,7 +139,7 @@ func ReleaseCoordinatorInstance(ctx context.Context, pool *pgxpool.Pool, instanc
 	return err
 }
 
-func StartCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, request coordination.WorkflowRequest) (coordination.Workflow, bool, error) {
+func StartCoordinatorWorkflow(ctx context.Context, pool sqlstore.Pool, request coordination.WorkflowRequest) (coordination.Workflow, bool, error) {
 	root := request.Root
 	var inputMaterial string
 	if root.Operation != nil {
@@ -159,7 +159,7 @@ func StartCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, request c
 	}
 	keyHash := sha256.Sum256([]byte(request.OwnerClassID + "\x00" + request.IdempotencyKey))
 	idempotencyKey := hex.EncodeToString(keyHash[:])
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return coordination.Workflow{}, false, err
 	}
@@ -177,7 +177,7 @@ func StartCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, request c
 		}
 		return workflow.Workflow, false, nil
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	if !errors.Is(err, sqlstore.ErrNoRows) {
 		return coordination.Workflow{}, false, err
 	}
 	var insertedID uuid.UUID
@@ -185,7 +185,7 @@ func StartCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, request c
 		input_hash,config_epoch,state) VALUES($1,$2,$3,$4,$5,$6,'queued')
 		ON CONFLICT(owner_class_id,idempotency_key) DO NOTHING RETURNING workflow_id`, request.ID, root.ID,
 		request.OwnerClassID, idempotencyKey, request.InputHash, request.ConfigEpoch).Scan(&insertedID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		workflow, err = getWorkflowByIdempotencyKey(ctx, tx, request.OwnerClassID, idempotencyKey)
 		if err != nil {
 			return coordination.Workflow{}, false, err
@@ -225,17 +225,17 @@ type workflowRow struct {
 }
 
 func getWorkflowByIdempotencyKey(ctx context.Context, db interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
+	QueryRow(context.Context, string, ...any) sqlstore.Row
 }, ownerClassID, key string) (workflowRow, error) {
 	return scanWorkflow(db.QueryRow(ctx, `SELECT workflow_id,owner_class_id,state,root_task_id,result,input_hash,created_at,updated_at
 		FROM coordination.workflows WHERE owner_class_id=$1 AND idempotency_key=$2`, ownerClassID, key))
 }
 
-func GetCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, ownerClassID string, instanceID uuid.UUID, epoch int64, workflowID uuid.UUID) (coordination.Workflow, error) {
+func GetCoordinatorWorkflow(ctx context.Context, pool sqlstore.Pool, ownerClassID string, instanceID uuid.UUID, epoch int64, workflowID uuid.UUID) (coordination.Workflow, error) {
 	if ctx == nil || pool == nil || !coordinatorTaskClassID.MatchString(ownerClassID) || instanceID == uuid.Nil || epoch <= 0 || workflowID == uuid.Nil {
 		return coordination.Workflow{}, ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return coordination.Workflow{}, err
 	}
@@ -245,7 +245,7 @@ func GetCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, ownerClassI
 	}
 	workflow, err := scanWorkflow(tx.QueryRow(ctx, `SELECT workflow_id,owner_class_id,state,root_task_id,result,input_hash,created_at,updated_at
 		FROM coordination.workflows WHERE owner_class_id=$1 AND workflow_id=$2`, ownerClassID, workflowID))
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return coordination.Workflow{}, ErrTaskMissing
 	}
 	if err != nil {
@@ -257,12 +257,12 @@ func GetCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, ownerClassI
 	return workflow.Workflow, nil
 }
 
-func CancelCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, ownerClassID string, instanceID uuid.UUID, epoch int64, workflowID uuid.UUID, retention time.Duration) error {
+func CancelCoordinatorWorkflow(ctx context.Context, pool sqlstore.Pool, ownerClassID string, instanceID uuid.UUID, epoch int64, workflowID uuid.UUID, retention time.Duration) error {
 	if ctx == nil || pool == nil || !coordinatorTaskClassID.MatchString(ownerClassID) || instanceID == uuid.Nil || epoch <= 0 || workflowID == uuid.Nil ||
 		retention <= 0 || retention > maxCoordinatorWorkflowRetention {
 		return ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -272,7 +272,7 @@ func CancelCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, ownerCla
 	}
 	var state string
 	err = tx.QueryRow(ctx, `SELECT state FROM coordination.workflows WHERE owner_class_id=$1 AND workflow_id=$2 FOR UPDATE`, ownerClassID, workflowID).Scan(&state)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrTaskMissing
 	}
 	if err != nil {
@@ -295,19 +295,48 @@ func CancelCoordinatorWorkflow(ctx context.Context, pool *pgxpool.Pool, ownerCla
 	return tx.Commit(ctx)
 }
 
-func PruneCoordinatorWorkflows(ctx context.Context, pool *pgxpool.Pool, limit int) (int64, error) {
+func PruneCoordinatorWorkflows(ctx context.Context, pool sqlstore.Pool, limit int) (int64, error) {
 	if ctx == nil || pool == nil || limit < 1 || limit > 10000 {
 		return 0, ErrCoordinatorInvalid
 	}
-	command, err := pool.Exec(ctx, `WITH expired AS (
-		SELECT workflow_id FROM coordination.workflows WHERE state IN ('succeeded','failed','cancelled')
-		AND expires_at IS NOT NULL AND expires_at<=clock_timestamp()
-		ORDER BY expires_at,workflow_id LIMIT $1 FOR UPDATE SKIP LOCKED
-	) DELETE FROM coordination.workflows w USING expired e WHERE w.workflow_id=e.workflow_id`, limit)
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return command.RowsAffected(), nil
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	rows, err := tx.Query(ctx, `SELECT workflow_id FROM coordination.workflows WHERE state IN ('succeeded','failed','cancelled')
+		AND expires_at IS NOT NULL AND expires_at<=clock_timestamp()
+		ORDER BY expires_at,workflow_id LIMIT $1 FOR UPDATE SKIP LOCKED`, limit)
+	if err != nil {
+		return 0, err
+	}
+	ids := make([]uuid.UUID, 0, limit)
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+	var deleted int64
+	for _, id := range ids {
+		command, err := tx.Exec(ctx, `DELETE FROM coordination.workflows WHERE workflow_id=$1
+			AND state IN ('succeeded','failed','cancelled') AND expires_at IS NOT NULL AND expires_at<=clock_timestamp()`, id)
+		if err != nil {
+			return 0, err
+		}
+		deleted += command.RowsAffected()
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return deleted, nil
 }
 
 func scanWorkflow(row rowScanner) (workflowRow, error) {
@@ -322,7 +351,7 @@ func scanWorkflow(row rowScanner) (workflowRow, error) {
 	return result, nil
 }
 
-func ClaimTasks(ctx context.Context, pool *pgxpool.Pool, owner uuid.UUID, epoch int64, taskClasses []string, limit int, lease, workflowRetention time.Duration) ([]Task, error) {
+func ClaimTasks(ctx context.Context, pool sqlstore.Pool, owner uuid.UUID, epoch int64, taskClasses []string, limit int, lease, workflowRetention time.Duration) ([]Task, error) {
 	if ctx == nil || pool == nil || owner == uuid.Nil || epoch <= 0 || len(taskClasses) == 0 || len(taskClasses) > 256 || limit < 1 || limit > 256 || lease < time.Second || lease > time.Hour ||
 		workflowRetention <= 0 || workflowRetention > maxCoordinatorWorkflowRetention {
 		return nil, ErrCoordinatorInvalid
@@ -337,7 +366,7 @@ func ClaimTasks(ctx context.Context, pool *pgxpool.Pool, owner uuid.UUID, epoch 
 		}
 		seenComponents[taskClass] = struct{}{}
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -377,29 +406,54 @@ func ClaimTasks(ctx context.Context, pool *pgxpool.Pool, owner uuid.UUID, epoch 
 			WHERE d.workflow_id=t.workflow_id AND d.task_id=t.task_id AND prerequisite.state<>'succeeded'))`); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `WITH candidates AS (
-		SELECT t.task_id FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id)
-		WHERE t.task_kind='operation' AND t.task_class_id=ANY($4::text[]) AND t.state='queued' AND t.available_at<=clock_timestamp() AND t.attempts<t.max_attempts
-			AND w.state='running' AND w.config_epoch=$3
+	rows, err := tx.Query(ctx, `SELECT t.task_id FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id)
+		WHERE t.task_kind='operation' AND t.task_class_id=ANY($1::text[]) AND t.state='queued' AND t.available_at<=clock_timestamp() AND t.attempts<t.max_attempts
+			AND w.state='running' AND w.config_epoch=$2
 		AND NOT EXISTS(SELECT 1 FROM coordination.dependencies d JOIN coordination.tasks prerequisite
 			ON prerequisite.workflow_id=d.workflow_id AND prerequisite.task_id=d.depends_on
 			WHERE d.workflow_id=t.workflow_id AND d.task_id=t.task_id AND prerequisite.state<>'succeeded')
-		ORDER BY t.available_at,t.created_at,t.task_id LIMIT $5 FOR UPDATE OF t SKIP LOCKED
-	), claimed AS (
-		UPDATE coordination.tasks t SET state='running',attempts=t.attempts+1,lease_owner=$1,
-		lease_until=clock_timestamp()+($2::bigint*interval '1 microsecond'),fencing_token=t.fencing_token+1,
-		config_epoch=$3,updated_at=clock_timestamp() FROM candidates c WHERE t.task_id=c.task_id
-		RETURNING t.*
-	) SELECT c.task_id,c.workflow_id,c.task_kind,c.task_class_id,c.operation_id,c.contract_version,COALESCE(c.emission_key,''),
-		w.idempotency_key,c.payload,c.state,c.attempts,c.max_attempts,c.available_at,c.lease_owner,c.lease_until,c.fencing_token,c.config_epoch,
-		c.result,COALESCE(c.error_code,''),c.created_at,c.updated_at FROM claimed c JOIN coordination.workflows w USING(workflow_id)`, owner, lease.Microseconds(), epoch, taskClasses, limit)
+		ORDER BY t.available_at,t.created_at,t.task_id LIMIT $3 FOR UPDATE OF t SKIP LOCKED`, taskClasses, epoch, limit)
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := scanTasks(rows)
+	ids := make([]uuid.UUID, 0, limit)
+	for rows.Next() {
+		var taskID uuid.UUID
+		if err := rows.Scan(&taskID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, taskID)
+	}
+	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return nil, err
+	}
+	tasks := make([]Task, 0, len(ids))
+	for _, taskID := range ids {
+		command, err := tx.Exec(ctx, `UPDATE coordination.tasks SET state='running',attempts=attempts+1,lease_owner=$2,
+			lease_until=clock_timestamp()+($3::bigint*interval '1 microsecond'),fencing_token=fencing_token+1,
+			config_epoch=$4,updated_at=clock_timestamp() WHERE task_id=$1 AND task_kind='operation' AND state='queued'
+			AND available_at<=clock_timestamp() AND attempts<max_attempts AND EXISTS(
+				SELECT 1 FROM coordination.workflows w WHERE w.workflow_id=coordination.tasks.workflow_id AND w.state='running' AND w.config_epoch=$4)
+			AND NOT EXISTS(SELECT 1 FROM coordination.dependencies d JOIN coordination.tasks prerequisite
+				ON prerequisite.workflow_id=d.workflow_id AND prerequisite.task_id=d.depends_on
+				WHERE d.workflow_id=coordination.tasks.workflow_id AND d.task_id=coordination.tasks.task_id AND prerequisite.state<>'succeeded')`,
+			taskID, owner, lease.Microseconds(), epoch)
+		if err != nil {
+			return nil, err
+		}
+		if command.RowsAffected() != 1 {
+			continue
+		}
+		task, err := scanTask(tx.QueryRow(ctx, `SELECT t.task_id,t.workflow_id,t.task_kind,t.task_class_id,t.operation_id,t.contract_version,COALESCE(t.emission_key,''),
+			w.idempotency_key,t.payload,t.state,t.attempts,t.max_attempts,t.available_at,t.lease_owner,t.lease_until,t.fencing_token,t.config_epoch,
+			t.result,COALESCE(t.error_code,''),t.created_at,t.updated_at FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id) WHERE t.task_id=$1`, taskID))
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, task)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
@@ -407,7 +461,7 @@ func ClaimTasks(ctx context.Context, pool *pgxpool.Pool, owner uuid.UUID, epoch 
 	return tasks, nil
 }
 
-func ExtendTaskLease(ctx context.Context, pool *pgxpool.Pool, taskID, owner uuid.UUID, epoch, token int64, lease time.Duration) error {
+func ExtendTaskLease(ctx context.Context, pool sqlstore.Pool, taskID, owner uuid.UUID, epoch, token int64, lease time.Duration) error {
 	if ctx == nil || pool == nil || taskID == uuid.Nil || owner == uuid.Nil || epoch <= 0 || token <= 0 || lease < time.Second || lease > time.Hour {
 		return ErrCoordinatorInvalid
 	}
@@ -428,14 +482,14 @@ func ExtendTaskLease(ctx context.Context, pool *pgxpool.Pool, taskID, owner uuid
 
 // CompleteCoordinatorTask commits the parent result and its dynamically
 // emitted children in one transaction. A stale lease cannot commit either.
-func CompleteCoordinatorTask(ctx context.Context, pool *pgxpool.Pool, taskID, owner uuid.UUID, epoch, token int64,
+func CompleteCoordinatorTask(ctx context.Context, pool sqlstore.Pool, taskID, owner uuid.UUID, epoch, token int64,
 	maxWorkflowTasks, maxChildren int, workflowRetention time.Duration, outcome TaskOutcome) error {
 	if ctx == nil || pool == nil || taskID == uuid.Nil || owner == uuid.Nil || epoch <= 0 || token <= 0 ||
 		maxWorkflowTasks < 1 || maxWorkflowTasks > 100000 || maxChildren < 0 || maxChildren > maxCoordinatorChildrenPerTask ||
 		workflowRetention <= 0 || workflowRetention > maxCoordinatorWorkflowRetention || !validCoordinatorJSON(outcome.Result) || len(outcome.Children) > maxChildren {
 		return ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -446,7 +500,7 @@ func CompleteCoordinatorTask(ctx context.Context, pool *pgxpool.Pool, taskID, ow
 	var workflowID uuid.UUID
 	err = tx.QueryRow(ctx, `SELECT t.workflow_id FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id)
 		WHERE t.task_id=$1 AND w.state IN ('queued','running') FOR UPDATE OF w`, taskID).Scan(&workflowID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrTaskNotOwned
 	}
 	if err != nil {
@@ -457,9 +511,9 @@ func CompleteCoordinatorTask(ctx context.Context, pool *pgxpool.Pool, taskID, ow
 		AND t.config_epoch=$3 AND t.fencing_token=$4 AND t.state='running' AND t.lease_until>clock_timestamp()
 		AND EXISTS(SELECT 1 FROM coordination.instances i JOIN coordination.runtime r ON r.singleton=true AND r.epoch=i.config_epoch
 		JOIN coordination.workflows w ON w.workflow_id=t.workflow_id AND w.state IN ('queued','running')
-		WHERE i.instance_id=$2 AND i.config_epoch=$3 AND i.lease_until>clock_timestamp()) RETURNING t.workflow_id`,
+		WHERE i.instance_id=$2 AND i.config_epoch=$3 AND i.lease_until>clock_timestamp()) RETURNING workflow_id`,
 		taskID, owner, epoch, token, []byte(outcome.Result)).Scan(&workflowID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrTaskNotOwned
 	}
 	if err != nil {
@@ -481,7 +535,7 @@ func CompleteCoordinatorTask(ctx context.Context, pool *pgxpool.Pool, taskID, ow
 	return tx.Commit(ctx)
 }
 
-func insertCoordinatorChildren(ctx context.Context, tx pgx.Tx, workflowID, parentID uuid.UUID, epoch int64, children []TaskChild) error {
+func insertCoordinatorChildren(ctx context.Context, tx sqlstore.Tx, workflowID, parentID uuid.UUID, epoch int64, children []TaskChild) error {
 	if len(children) == 0 {
 		return nil
 	}
@@ -626,7 +680,7 @@ func hasTaskDependencyCycle(ids []uuid.UUID, dependencies [][]uuid.UUID) bool {
 	return false
 }
 
-func settleReadyJoinTasks(ctx context.Context, tx pgx.Tx, workflowRetention time.Duration) error {
+func settleReadyJoinTasks(ctx context.Context, tx sqlstore.Tx, workflowRetention time.Duration) error {
 	for {
 		command, err := tx.Exec(ctx, `UPDATE coordination.tasks task SET state='succeeded',result='{}'::jsonb,
 			lease_owner=NULL,lease_until=NULL,error_code=NULL,updated_at=clock_timestamp()
@@ -653,13 +707,13 @@ func settleReadyJoinTasks(ctx context.Context, tx pgx.Tx, workflowRetention time
 	return err
 }
 
-func FailTask(ctx context.Context, pool *pgxpool.Pool, taskID, owner uuid.UUID, epoch, token int64,
+func FailTask(ctx context.Context, pool sqlstore.Pool, taskID, owner uuid.UUID, epoch, token int64,
 	errorCode string, retryable bool, retryAfter, workflowRetention time.Duration) error {
 	if ctx == nil || pool == nil || taskID == uuid.Nil || owner == uuid.Nil || epoch <= 0 || token <= 0 ||
 		!coordinatorErrorCode.MatchString(errorCode) || retryAfter < 0 || workflowRetention <= 0 || workflowRetention > maxCoordinatorWorkflowRetention {
 		return ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -671,7 +725,7 @@ func FailTask(ctx context.Context, pool *pgxpool.Pool, taskID, owner uuid.UUID, 
 	err = tx.QueryRow(ctx, `SELECT w.workflow_id FROM coordination.workflows w
 		JOIN coordination.tasks t USING(workflow_id)
 		WHERE t.task_id=$1 AND w.state='running' FOR UPDATE OF w`, taskID).Scan(&workflowID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrTaskNotOwned
 	}
 	if err != nil {
@@ -685,8 +739,8 @@ func FailTask(ctx context.Context, pool *pgxpool.Pool, taskID, owner uuid.UUID, 
 		AND task.lease_until>clock_timestamp() AND EXISTS(SELECT 1 FROM coordination.instances i JOIN coordination.runtime r
 		ON r.singleton=true AND r.epoch=i.config_epoch JOIN coordination.workflows w ON w.workflow_id=task.workflow_id
 		AND w.state='running' WHERE i.instance_id=$2 AND i.config_epoch=$3 AND i.lease_until>clock_timestamp())
-		AND task.workflow_id=$8 RETURNING task.workflow_id,task.state='queued'`, taskID, owner, epoch, token, errorCode, retryable, retryAfter.Microseconds(), workflowID).Scan(&workflowID, &retry)
-	if errors.Is(err, pgx.ErrNoRows) {
+		AND task.workflow_id=$8 RETURNING workflow_id,state='queued'`, taskID, owner, epoch, token, errorCode, retryable, retryAfter.Microseconds(), workflowID).Scan(&workflowID, &retry)
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrTaskNotOwned
 	}
 	if err != nil {
@@ -706,11 +760,11 @@ func FailTask(ctx context.Context, pool *pgxpool.Pool, taskID, owner uuid.UUID, 
 	return tx.Commit(ctx)
 }
 
-func RetryTask(ctx context.Context, pool *pgxpool.Pool, owner, targetWorkflowID, taskID uuid.UUID, epoch int64) error {
+func RetryTask(ctx context.Context, pool sqlstore.Pool, owner, targetWorkflowID, taskID uuid.UUID, epoch int64) error {
 	if ctx == nil || pool == nil || owner == uuid.Nil || targetWorkflowID == uuid.Nil || taskID == uuid.Nil || epoch <= 0 {
 		return ErrCoordinatorInvalid
 	}
-	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -723,7 +777,7 @@ func RetryTask(ctx context.Context, pool *pgxpool.Pool, owner, targetWorkflowID,
 		JOIN coordination.tasks AS task ON task.workflow_id=workflow.workflow_id
 		WHERE workflow.workflow_id=$1 AND task.task_id=$2 AND task.task_kind='operation' AND task.state='failed'
 		AND workflow.state='failed' FOR UPDATE OF workflow`, targetWorkflowID, taskID).Scan(&workflowID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrTaskMissing
 	}
 	if err != nil {
@@ -731,8 +785,8 @@ func RetryTask(ctx context.Context, pool *pgxpool.Pool, owner, targetWorkflowID,
 	}
 	err = tx.QueryRow(ctx, `UPDATE coordination.tasks AS task SET state='queued',attempts=0,available_at=clock_timestamp(),
 		lease_owner=NULL,lease_until=NULL,error_code=NULL,result=NULL,config_epoch=$3,updated_at=clock_timestamp()
-		WHERE task.task_id=$1 AND task.workflow_id=$2 AND task.task_kind='operation' AND task.state='failed' RETURNING task.workflow_id`, taskID, workflowID, epoch).Scan(&workflowID)
-	if errors.Is(err, pgx.ErrNoRows) {
+		WHERE task.task_id=$1 AND task.workflow_id=$2 AND task.task_kind='operation' AND task.state='failed' RETURNING workflow_id`, taskID, workflowID, epoch).Scan(&workflowID)
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ErrTaskMissing
 	}
 	if err != nil {
@@ -758,13 +812,13 @@ func scanTask(row rowScanner) (Task, error) {
 	var taskClass, operationID pgtype.Text
 	var contractVersion pgtype.Int4
 	var leaseOwner pgtype.UUID
-	var leaseUntil pgtype.Timestamptz
+	var leaseUntil sql.NullTime
 	var errorCode pgtype.Text
 	var payload, result []byte
 	err := row.Scan(&task.ID, &task.WorkflowID, &kind, &taskClass, &operationID, &contractVersion,
 		&task.EmissionKey, &task.IdempotencyKey, &payload, &task.State, &task.Attempts, &task.MaxAttempts, &task.AvailableAt, &leaseOwner,
 		&leaseUntil, &task.FencingToken, &task.ConfigEpoch, &result, &errorCode, &task.CreatedAt, &task.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return Task{}, ErrTaskMissing
 	}
 	if err != nil {
@@ -793,7 +847,7 @@ func scanTask(row rowScanner) (Task, error) {
 	return task, nil
 }
 
-func scanTasks(rows pgx.Rows) ([]Task, error) {
+func scanTasks(rows sqlstore.Rows) ([]Task, error) {
 	tasks := make([]Task, 0)
 	for rows.Next() {
 		task, err := scanTask(rows)
@@ -805,7 +859,7 @@ func scanTasks(rows pgx.Rows) ([]Task, error) {
 	return tasks, rows.Err()
 }
 
-func verifyCoordinatorInstance(ctx context.Context, tx pgx.Tx, instanceID uuid.UUID, epoch int64) error {
+func verifyCoordinatorInstance(ctx context.Context, tx sqlstore.Tx, instanceID uuid.UUID, epoch int64) error {
 	if instanceID == uuid.Nil || epoch <= 0 {
 		return ErrCoordinatorInvalid
 	}

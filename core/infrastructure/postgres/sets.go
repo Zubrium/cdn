@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"regexp"
 	"strings"
 	"time"
@@ -13,9 +14,6 @@ import (
 	"github.com/Zubrium/cdn/core/domain/access"
 	storage "github.com/Zubrium/cdn/core/domain/files"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var namespacePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
@@ -30,7 +28,7 @@ type FileSet struct {
 	UpdatedAt       time.Time
 }
 
-func CreateManagedFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, namespace, name, managementGroup string) (FileSet, error) {
+func CreateManagedFileSet(ctx context.Context, pool sqlstore.Pool, actor access.Principal, namespace, name, managementGroup string) (FileSet, error) {
 	if pool == nil || !actor.Active || !namespacePattern.MatchString(namespace) || !appstorage.ValidName(name) || !appaccess.ValidGroupKey(managementGroup) {
 		return FileSet{}, errors.New("invalid file set")
 	}
@@ -64,14 +62,13 @@ func CreateManagedFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.
 }
 
 func mapFileSetUniqueConflict(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "sets_namespace_name_key" {
+	if sqlstore.IsUniqueViolation(err) {
 		return storage.ErrFileSetConflict
 	}
 	return err
 }
 
-func GetFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, setID uuid.UUID) (FileSet, error) {
+func GetFileSet(ctx context.Context, pool sqlstore.Pool, actor access.Principal, setID uuid.UUID) (FileSet, error) {
 	if pool == nil || !actor.Active || setID == uuid.Nil {
 		return FileSet{}, errors.New("invalid file set")
 	}
@@ -85,13 +82,13 @@ func GetFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.Principal,
 		AND EXISTS(SELECT 1 FROM access.groups g JOIN access.grants ga ON ga.group_key=g.group_key
 			WHERE g.group_key=s.management_group AND g.active AND ga.user_id=$2 AND ga.access_level>=1)`, setID, actorID).
 		Scan(&set.ID, &set.Namespace, &set.Name, &set.ManagementGroup, &set.Revision, &set.CreatedAt, &set.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return FileSet{}, storage.ErrNotFound
 	}
 	return set, err
 }
 
-func UpdateFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, setID uuid.UUID, expected int64, name string) (FileSet, error) {
+func UpdateFileSet(ctx context.Context, pool sqlstore.Pool, actor access.Principal, setID uuid.UUID, expected int64, name string) (FileSet, error) {
 	if pool == nil || !actor.Active || setID == uuid.Nil || expected <= 0 || !appstorage.ValidName(name) {
 		return FileSet{}, errors.New("invalid file set update")
 	}
@@ -117,7 +114,7 @@ func UpdateFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.Princip
 	var revision int64
 	var updatedAt time.Time
 	err = tx.QueryRow(ctx, `UPDATE file_index.sets SET name=$3,revision=revision+1,updated_at=now() WHERE id=$1 AND revision=$2 RETURNING revision,updated_at`, setID, expected, name).Scan(&revision, &updatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return FileSet{}, storage.ErrRevisionConflict
 	}
 	if err != nil {
@@ -130,7 +127,7 @@ func UpdateFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.Princip
 	return set, nil
 }
 
-func DeleteManagedFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, setID uuid.UUID, expected int64) error {
+func DeleteManagedFileSet(ctx context.Context, pool sqlstore.Pool, actor access.Principal, setID uuid.UUID, expected int64) error {
 	if pool == nil || !actor.Active || setID == uuid.Nil || expected <= 0 {
 		return errors.New("invalid file set delete")
 	}
@@ -163,15 +160,15 @@ func DeleteManagedFileSet(ctx context.Context, pool *pgxpool.Pool, actor access.
 	return tx.Commit(ctx)
 }
 
-func AddFileToManagedSet(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, setID, objectID uuid.UUID, expected int64) (FileSet, error) {
+func AddFileToManagedSet(ctx context.Context, pool sqlstore.Pool, actor access.Principal, setID, objectID uuid.UUID, expected int64) (FileSet, error) {
 	return changeManagedSetMember(ctx, pool, actor, setID, objectID, expected, true)
 }
 
-func RemoveFileFromManagedSet(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, setID, objectID uuid.UUID, expected int64) (FileSet, error) {
+func RemoveFileFromManagedSet(ctx context.Context, pool sqlstore.Pool, actor access.Principal, setID, objectID uuid.UUID, expected int64) (FileSet, error) {
 	return changeManagedSetMember(ctx, pool, actor, setID, objectID, expected, false)
 }
 
-func changeManagedSetMember(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, setID, objectID uuid.UUID, expected int64, add bool) (FileSet, error) {
+func changeManagedSetMember(ctx context.Context, pool sqlstore.Pool, actor access.Principal, setID, objectID uuid.UUID, expected int64, add bool) (FileSet, error) {
 	if pool == nil || !actor.Active || setID == uuid.Nil || objectID == uuid.Nil || expected <= 0 {
 		return FileSet{}, errors.New("invalid file set membership")
 	}
@@ -220,7 +217,7 @@ func changeManagedSetMember(ctx context.Context, pool *pgxpool.Pool, actor acces
 	var revision int64
 	var updatedAt time.Time
 	err = tx.QueryRow(ctx, `UPDATE file_index.sets SET revision=revision+1,updated_at=now() WHERE id=$1 AND revision=$2 RETURNING revision,updated_at`, setID, expected).Scan(&revision, &updatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return FileSet{}, storage.ErrRevisionConflict
 	}
 	if err != nil {
@@ -233,7 +230,7 @@ func changeManagedSetMember(ctx context.Context, pool *pgxpool.Pool, actor acces
 	return set, nil
 }
 
-func ListManagedFileSets(ctx context.Context, pool *pgxpool.Pool, actor access.Principal, namespace, query, cursor string, limit int) ([]FileSet, string, error) {
+func ListManagedFileSets(ctx context.Context, pool sqlstore.Pool, actor access.Principal, namespace, query, cursor string, limit int) ([]FileSet, string, error) {
 	if pool == nil {
 		return nil, "", errors.New("postgres: nil pool")
 	}
@@ -280,7 +277,7 @@ func ListManagedFileSets(ctx context.Context, pool *pgxpool.Pool, actor access.P
 	return sets, "", nil
 }
 
-func lockManagedSet(ctx context.Context, tx pgx.Tx, actorID, setID uuid.UUID) (FileSet, error) {
+func lockManagedSet(ctx context.Context, tx sqlstore.Tx, actorID, setID uuid.UUID) (FileSet, error) {
 	var set FileSet
 	err := tx.QueryRow(ctx, `SELECT s.id::text,s.namespace,s.name,s.management_group,s.revision,s.created_at,s.updated_at
 		FROM file_index.sets s WHERE s.id=$1
@@ -289,7 +286,7 @@ func lockManagedSet(ctx context.Context, tx pgx.Tx, actorID, setID uuid.UUID) (F
 			WHERE g.group_key=s.management_group AND g.active AND ga.user_id=$2 AND ga.access_level>=1)
 		FOR UPDATE OF s`, setID, actorID).
 		Scan(&set.ID, &set.Namespace, &set.Name, &set.ManagementGroup, &set.Revision, &set.CreatedAt, &set.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sqlstore.ErrNoRows) {
 		return FileSet{}, storage.ErrNotFound
 	}
 	return set, err
