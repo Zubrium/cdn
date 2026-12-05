@@ -72,6 +72,12 @@ SECRET_KEYS = (
     "OBS_OPENOBSERVE_PASSWORD",
     "OBS_OPENOBSERVE_AUTH",
 )
+SERVICE_CREDENTIAL_KEYS = (
+    "OBS_ROUTER_CREDENTIAL",
+    "OBS_FORMS_CREDENTIAL",
+    "OBS_CONTENT_CREDENTIAL",
+)
+SERVICE_NAMES = ("router", "forms", "content")
 
 
 class AcceptanceError(RuntimeError):
@@ -93,6 +99,52 @@ def parse_os_release_version(contents: str) -> str:
 
 def make_openobserve_password() -> str:
     return secrets.token_hex(16) + "Aa1!"
+
+
+def bootstrap_service_credentials(values: dict[str, str]) -> dict[str, str]:
+    """Use the one-time bootstrap identity only to provision dedicated services."""
+    bootstrap = values.get("OBS_BOOTSTRAP_SECRET", "")
+    if len(bootstrap) < 32 or len(bootstrap) > 512 or bootstrap.strip() != bootstrap or "\x00" in bootstrap:
+        raise AcceptanceError("Compose bootstrap identity is not a valid Core credential")
+    result = dict(values)
+    for key in SERVICE_CREDENTIAL_KEYS:
+        if key not in result:
+            raise AcceptanceError("Compose service credential configuration is incomplete")
+        result[key] = bootstrap
+    return result
+
+
+def with_provisioned_service_credentials(
+    values: dict[str, str], services: dict[str, dict[str, str]],
+) -> dict[str, str]:
+    """Bind only verified, unique API-issued principals to the final Compose run."""
+    if set(services) != set(SERVICE_NAMES):
+        raise AcceptanceError("Core did not provision exactly the configured Router, Forms and Content identities")
+    bootstrap = values.get("OBS_BOOTSTRAP_SECRET", "")
+    credentials: list[str] = []
+    principal_ids: list[str] = []
+    result = dict(values)
+    key_by_name = dict(zip(SERVICE_NAMES, SERVICE_CREDENTIAL_KEYS, strict=True))
+    for name in SERVICE_NAMES:
+        service = services[name]
+        credential = service.get("credential") if isinstance(service, dict) else None
+        principal_id = service.get("id") if isinstance(service, dict) else None
+        if not isinstance(principal_id, str) or not re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", principal_id
+        ):
+            raise AcceptanceError(f"Core returned an invalid {name} service principal identity")
+        principal_ids.append(principal_id)
+        if not isinstance(credential, str) or not 32 <= len(credential) <= 512 or credential.strip() != credential or any(
+            char in credential for char in "\x00\r\n"
+        ):
+            raise AcceptanceError(f"Core returned an invalid {name} service credential")
+        credentials.append(credential)
+        result[key_by_name[name]] = credential
+    if len(set(principal_ids)) != len(SERVICE_NAMES):
+        raise AcceptanceError("Core service principals must be distinct")
+    if bootstrap in credentials or len(set(credentials)) != len(SERVICE_NAMES):
+        raise AcceptanceError("Core service credentials must be distinct from bootstrap and each other")
+    return result
 
 
 def staging_cleanup_script(expected_root: Path = STAGING_ROOT) -> str:
@@ -343,6 +395,7 @@ class ComposeAcceptance:
                 f"task_root={self.run_root}",
                 f"task_docker_config={self.docker_config}",
                 f"temporary_files={self.docker_config / 'config.json'},{self.env_file},{self.config_file},{self.override_file}",
+                f"private_service_identity_state={self.run_root / 'service-identities.json'} (mode 0600; generated credentials; removed with this run root)",
                 f"temporary_directories={self.executor_certs},{self.client_tls},{self.e2e_dir},{self.run_root / 'npm-cache'},{self.run_root / 'playwright-browsers'},{self.e2e_dir / 'node_modules'}",
                 f"executor_tls_files={self.executor_certs / 'server/cert.pem'},{self.executor_certs / 'server/key.pem'},{self.executor_certs / 'client/ca.pem'},{self.executor_certs / 'client/cert.pem'},{self.executor_certs / 'client/key.pem'}",
                 f"client_tls_files={self.client_tls / 'ca.pem'},{self.client_tls / 'client.pem'},{self.client_tls / 'client-key.pem'}",
@@ -478,6 +531,7 @@ class ComposeAcceptance:
             "SANDBOX_EXECUTOR_IMAGE": DIND_IMAGE,
             "ZUBRIUM_QA_IMAGE": self.product_image,
         }
+        self.values = bootstrap_service_credentials(self.values)
         self.values["OBS_OPENOBSERVE_AUTH"] = base64.b64encode(
             f"{self.values['OBS_OPENOBSERVE_EMAIL']}:{self.values['OBS_OPENOBSERVE_PASSWORD']}".encode()
         ).decode("ascii")
@@ -927,8 +981,70 @@ volumes:
             time.sleep(2)
         raise AcceptanceError(f"{path} did not return 204 within {timeout}s: {last_error}")
 
+    def provision_service_credentials(self) -> None:
+        state_file = self.run_root / "service-identities.json"
+        if state_file.exists() or state_file.is_symlink():
+            raise AcceptanceError("run-scoped Core service-identity state path already exists")
+        env = self.env.copy()
+        env.update(
+            {
+                "E2E_ADMIN_URL": "http://127.0.0.1:18080",
+                "E2E_PUBLIC_URL": "http://127.0.0.1:18081",
+                "E2E_BOOTSTRAP_CREDENTIAL": self.values["OBS_BOOTSTRAP_SECRET"],
+                "E2E_RUN_ID": self.run_id,
+                "E2E_STATE_FILE": str(state_file),
+            }
+        )
+        self.command(
+            ["node", str(self.e2e_dir / "setup.mjs"), "provision-services"],
+            env=env,
+            cwd=self.e2e_dir,
+            timeout=180,
+            evidence_name="service-identity-provisioning.txt",
+        )
+        if not state_file.is_file() or state_file.is_symlink():
+            raise AcceptanceError("Core service-identity provisioning did not create its private result")
+        state_file.chmod(0o600)
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        if state.get("runId") != self.run_id:
+            raise AcceptanceError("Core service-identity result belongs to a different QA run")
+        self.values = with_provisioned_service_credentials(self.values, state.get("serviceCredentials", {}))
+        self.secrets = [self.values[key] for key in SECRET_KEYS]
+        temporary = self.run_root / "compose.env.provisioned"
+        temporary.write_text("".join(f"{key}={value}\n" for key, value in self.values.items()), encoding="utf-8")
+        temporary.chmod(0o600)
+        os.replace(temporary, self.env_file)
+        if self.env_file.stat().st_mode & 0o777 != 0o600:
+            raise AcceptanceError("provisioned Compose credentials file is not mode 0600")
+        self.append(
+            "service-identity-provisioning.txt",
+            "input=full profile ready on an empty disposable Core database; service env initially references only the one-time bootstrap credential\n"
+            "action=POST /api/admin/principals for Router, Forms and Content; authenticate each issued credential through /api/admin/session; atomically replace Compose env credentials\n"
+            "expected=three active principals with module/file group grants; unique credentials differ from bootstrap and each other; no secret is persisted in evidence\n"
+            + "\n".join(
+                f"{name}_principal_id={state['serviceCredentials'][name]['id']}"
+                for name in SERVICE_NAMES
+            )
+            + "\ncredential_values=redacted\nresult=PASS\ndenominator=1/1 Compose service-identity bootstrap scenario\n",
+        )
+
     def run_smoke(self, executor_id: str) -> None:
-        self.compose("up", "-d", "zubrium-obs", timeout=300, evidence_name="compose-product-start.txt")
+        self.compose("up", "-d", "zubrium-obs", timeout=300, evidence_name="compose-bootstrap-start.txt")
+        self.wait_service("zubrium-obs", "running", timeout=60)
+        bootstrap_health, bootstrap_identity = self.wait_http("/healthz")
+        bootstrap_ready, bootstrap_ready_identity = self.wait_http("/readyz")
+        if bootstrap_health != 204 or bootstrap_ready != 204 or not bootstrap_identity or bootstrap_identity != bootstrap_ready_identity:
+            raise AcceptanceError("full profile did not become ready for isolated service-identity provisioning")
+        self.record(
+            "compose-bootstrap-readiness.txt",
+            f"bootstrap phase GET /healthz status={bootstrap_health} build_identity={bootstrap_identity}\n"
+            f"bootstrap phase GET /readyz status={bootstrap_ready} build_identity={bootstrap_ready_identity}\n",
+        )
+        self.provision_service_credentials()
+        self.compose(
+            "up", "-d", "--force-recreate", "zubrium-obs", timeout=300,
+            evidence_name="compose-product-start.txt",
+        )
         self.wait_service("zubrium-obs", "running", timeout=60)
         health_status, identity = self.wait_http("/healthz")
         ready_status, ready_identity = self.wait_http("/readyz")
@@ -936,9 +1052,11 @@ volumes:
             raise AcceptanceError("Admin health/readiness or build identity checks did not agree")
         self.record(
             "health-readiness.txt",
-            f"GET http://127.0.0.1:18080/healthz status={health_status} build_identity={identity}\n"
+            f"final dedicated-credential phase GET http://127.0.0.1:18080/healthz status={health_status} build_identity={identity}\n"
             f"GET http://127.0.0.1:18080/readyz status={ready_status} build_identity={ready_identity}\n",
         )
+        if identity != bootstrap_identity:
+            raise AcceptanceError("build identity changed between bootstrap and production credential phases")
 
         mapping = self.compose("port", "zubrium-obs", "8081", evidence_name="router-listener.txt").stdout.strip()
         if mapping != "127.0.0.1:18081":

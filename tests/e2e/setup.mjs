@@ -10,8 +10,8 @@ const modelEntityID = "d6f6bc4f-7d24-4e6e-8d9c-c80c72cfb6a1";
 const modelTitleFieldID = "eb61e434-98a1-4f2c-a6d0-43a6e25de1cb";
 const modelMediaFieldID = "a070e7f2-b014-4f8c-8d77-079c8f3e16ae";
 const mode = process.argv[2];
-if (!["prepare", "fixtures", "baseline", "loader-resume", "build-recovery-start", "build-recovery-assert", "forms-pending-prepare", "forms-submit-interrupted", "forms-resume"].includes(mode)) {
-  throw new Error("usage: setup.mjs prepare|fixtures|baseline|loader-resume|build-recovery-start|build-recovery-assert|forms-pending-prepare|forms-submit-interrupted|forms-resume");
+if (!["provision-services", "prepare", "fixtures", "baseline", "loader-resume", "build-recovery-start", "build-recovery-assert", "forms-pending-prepare", "forms-submit-interrupted", "forms-resume"].includes(mode)) {
+  throw new Error("usage: setup.mjs provision-services|prepare|fixtures|baseline|loader-resume|build-recovery-start|build-recovery-assert|forms-pending-prepare|forms-submit-interrupted|forms-resume");
 }
 
 function required(name) {
@@ -89,6 +89,7 @@ class AdminClient {
       headers: { "Content-Type": "application/json" },
     });
     if (!response.body?.principal) throw new Error("admin login returned no principal");
+    this.principal = response.body.principal;
     this.csrf = this.cookies.get("zubrium_admin_csrf") ?? "";
     if (!this.csrf) throw new Error("admin login returned no CSRF cookie");
     return this;
@@ -349,7 +350,28 @@ async function putPart(client, uploadID, number, bytes) {
   });
 }
 
-if (mode === "build-recovery-start") {
+if (mode === "provision-services") {
+  const specifications = [
+    { key: "router", name: `Router file service ${runId}`, group_access: { router_routes: 2, features: 2 } },
+    { key: "forms", name: `Forms file service ${runId}`, group_access: { features: 2 } },
+    { key: "content", name: `Content service ${runId}`, group_access: { content: 2, features: 1 } },
+  ];
+  const serviceCredentials = {};
+  for (const specification of specifications) {
+    const created = await client.json("POST", "/api/admin/principals", {
+      name: specification.name,
+      can_manage_administrators: false,
+      group_access: specification.group_access,
+    });
+    const authenticated = await new AdminClient(created.credential).login();
+    if (authenticated.principal?.id !== created.id) {
+      throw new Error(`${specification.key} credential did not authenticate the principal created for this run`);
+    }
+    serviceCredentials[specification.key] = { id: created.id, credential: created.credential };
+  }
+  await writeState({ runId, serviceCredentials });
+  process.stdout.write(`Compose service identities provisioned and authenticated: ${Object.keys(serviceCredentials).join(", ")}\n`);
+} else if (mode === "build-recovery-start") {
   const state = await readState();
   const snapshot = await client.json(
     "GET",

@@ -14,6 +14,59 @@ SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_bootstrap_phase_uses_initial_admin_credential_only_until_services_are_provisioned(self):
+        values = {
+            "OBS_BOOTSTRAP_SECRET": "b" * 32,
+            "OBS_ROUTER_CREDENTIAL": "r" * 32,
+            "OBS_FORMS_CREDENTIAL": "f" * 32,
+            "OBS_CONTENT_CREDENTIAL": "c" * 32,
+        }
+
+        bootstrap_values = COMPOSE_ACCEPTANCE.bootstrap_service_credentials(values)
+
+        self.assertEqual(bootstrap_values["OBS_ROUTER_CREDENTIAL"], values["OBS_BOOTSTRAP_SECRET"])
+        self.assertEqual(bootstrap_values["OBS_FORMS_CREDENTIAL"], values["OBS_BOOTSTRAP_SECRET"])
+        self.assertEqual(bootstrap_values["OBS_CONTENT_CREDENTIAL"], values["OBS_BOOTSTRAP_SECRET"])
+        self.assertEqual(values["OBS_ROUTER_CREDENTIAL"], "r" * 32, "input values must not be mutated")
+
+    def test_provisioned_service_credentials_are_distinct_from_bootstrap_and_each_other(self):
+        values = {"OBS_BOOTSTRAP_SECRET": "b" * 32}
+        services = {
+            "router": {"id": "11111111-1111-4111-8111-111111111111", "credential": "router-credential-" + "r" * 32},
+            "forms": {"id": "22222222-2222-4222-8222-222222222222", "credential": "forms-credential-" + "f" * 32},
+            "content": {"id": "33333333-3333-4333-8333-333333333333", "credential": "content-credential-" + "c" * 32},
+        }
+
+        provisioned = COMPOSE_ACCEPTANCE.with_provisioned_service_credentials(values, services)
+
+        self.assertEqual(provisioned["OBS_ROUTER_CREDENTIAL"], services["router"]["credential"])
+        self.assertEqual(provisioned["OBS_FORMS_CREDENTIAL"], services["forms"]["credential"])
+        self.assertEqual(provisioned["OBS_CONTENT_CREDENTIAL"], services["content"]["credential"])
+        self.assertEqual(len(set(provisioned[key] for key in COMPOSE_ACCEPTANCE.SERVICE_CREDENTIAL_KEYS)), 3)
+        self.assertNotIn(values["OBS_BOOTSTRAP_SECRET"], [provisioned[key] for key in COMPOSE_ACCEPTANCE.SERVICE_CREDENTIAL_KEYS])
+
+    def test_provisioned_service_credentials_reject_missing_duplicate_or_invalid_credentials(self):
+        values = {"OBS_BOOTSTRAP_SECRET": "b" * 32}
+        valid = {
+            "router": {"id": "11111111-1111-4111-8111-111111111111", "credential": "router-credential-" + "r" * 32},
+            "forms": {"id": "22222222-2222-4222-8222-222222222222", "credential": "forms-credential-" + "f" * 32},
+            "content": {"id": "33333333-3333-4333-8333-333333333333", "credential": "content-credential-" + "c" * 32},
+        }
+        cases = (
+            {},
+            {**valid, "media": {"credential": "media-credential-" + "m" * 32}},
+            {**valid, "forms": {"credential": valid["router"]["credential"]}},
+            {**valid, "content": {**valid["content"], "id": valid["router"]["id"]}},
+            {**valid, "content": {"credential": "short"}},
+            {**valid, "router": {"credential": values["OBS_BOOTSTRAP_SECRET"]}},
+            {**valid, "content": {"credential": " c" * 20}},
+        )
+
+        for services in cases:
+            with self.subTest(services=services):
+                with self.assertRaises(COMPOSE_ACCEPTANCE.AcceptanceError):
+                    COMPOSE_ACCEPTANCE.with_provisioned_service_credentials(values, services)
+
     def test_linux_release_version_is_read_from_os_release(self):
         version = COMPOSE_ACCEPTANCE.parse_os_release_version(
             'NAME="Ubuntu"\nVERSION="22.04.5 LTS"\nVERSION_ID="22.04"\n'
