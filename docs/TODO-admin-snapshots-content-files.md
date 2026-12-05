@@ -1,11 +1,14 @@
-# Активные release blockers
+# Active release blockers
 
-Состояние на 5 декабря 2026 года, branch `readiness-20261123`, checkout `c10491c89d0a89d5da99c6d87807bae28e0f3508`. Для текущего checkout пройдены все 66 Go-команд (21 модуль × `test/vet/build`, плюс 3 команды main с `-tags=full`), Admin — 4/4 команд; Website integration r252 — 6/6 fixtures; browser/E2E r251 — 32/32 уникальных IDs. Объявленный функциональный acceptance scope — 186/186 PASS. Система не release-ready, пока не закрыт отдельный обязательный Compose deployment gate (0/1). Подробности и точные знаменатели: [QA report](QA_REPORT.md), [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md).
+Состояние на 5 декабря 2026 года, branch `readiness-20261123`, проверенный checkout `451df724ec16df569d906150cd93fceb97e2b94d`.
 
-## Остаточные задачи
+**Активных обязательных release blockers нет.** Объявленный functional acceptance scope прошёл 186/186 независимых сценариев; full-profile Compose deployment gate `DEPLOY-COMPOSE-001` прошёл 1/1. Итого 187/187 обязательных acceptance пунктов PASS. Подробные результаты и ограничения приведены в [QA report](QA_REPORT.md) и [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md).
 
-- [ ] **Завершить full-profile Compose acceptance.** r253 не засчитывается: staging path не совпал с mount. r254 подтвердил точный mount, Compose interpolation, immutable Prerender image и mTLS из UID 1000 container, но Compose app не запускался из-за дискового порога. Gate остаётся 0/1. [r253 diagnostic](../tests/qa/evidence/20261205-r253-compose-not-passed.md), [r254 evidence and cleanup](../output/e2e/r254-compose-20261205/status-not-passed.md).
-- [ ] Перед свежим прогоном получить ≥14 GiB свободного места. r254 disposable profile и временные файлы удалены; его build расход оказался около 3.4 GiB, Compose pulls/build ранее измерены отдельно ещё около 4 GiB. На новой VM проверить отсутствие `/var/lib/zubrium`; монтировать host path `/var/lib/zubrium` в тот же container path и настроить `prerender.staging_directory: /var/lib/zubrium/prerender`. Staging ownership UID/GID 1000, mode 0700.
-- [ ] На этой конфигурации выполнить `--check-config`, полный Compose startup, sandbox preflight, health/readiness, единственный public Router listener и Router smoke. Удалять только ресурсы нового run; сохранить preflight и cleanup manifests.
+## Последняя проверка deployment gate
 
-Пользовательские `.claude/` и `.idea/LanguageServersSettings.xml` не входят в работу и не должны попадать в commit. Старые acceptance результаты не закрывают новый deployment gate.
+- Run: [Compose acceptance 47542283641](https://github.com/Zubrium/cdn/actions/runs/47542283641), GitHub-hosted Ubuntu 22.04; verified checkout `451df72`.
+- Результат: конфигурация, full-profile startup, `/healthz=204`, readiness `204`, mTLS sandbox preflight, один публичный Router listener и `E2E-ROUTER-006` browser smoke — PASS.
+- Staging: host `/var/lib/zubrium` → container `/var/lib/zubrium`; `prerender.staging_directory=/var/lib/zubrium/prerender`; UID:GID `1000:1000`, mode `0700`.
+- Run-specific ресурсы удалены; cleanup проверил containers, network, volumes, images, Docker context, staging root, временный task root и занятые порты: остатка нет. [Preflight manifest](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/preflight-manifest.txt), [status](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/status.txt), [cleanup](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/cleanup-verification.txt).
+
+Пользовательские `.claude/` и `.idea/LanguageServersSettings.xml` не входят в работу и остаются нетронутыми. Предыдущие неуспешные r253/r254/r258 evidence сохранены как диагностика; они не считаются PASS и не заменяют r259.

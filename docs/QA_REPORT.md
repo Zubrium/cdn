@@ -1,28 +1,25 @@
 # QA report — Website Engine MVP
 
-Состояние на 5 декабря 2026 года, branch `readiness-20261123`, checkout `c10491c89d0a89d5da99c6d87807bae28e0f3508`. Все результаты ниже относятся к этому checkout. Пользовательские `.claude/` и `.idea/LanguageServersSettings.xml` в проверках и staged changes не участвуют.
+Состояние на 5 декабря 2026 года, branch `readiness-20261123`, проверенная code/test база `451df724ec16df569d906150cd93fceb97e2b94d`. После этого SHA менялись только QA status documents. С момента исходного product baseline `c10491c89d0a89d5da99c6d87807bae28e0f3508` обновлялись QA runner, build/CI и acceptance smoke; свежие проверки этих изменений приведены ниже. Пользовательские `.claude/` и `.idea/LanguageServersSettings.xml` в проверках и staged changes не участвуют.
 
 ## Итог
 
-- Объявленный функциональный input/result scope: **186/186 PASS**. Это счётчик сценариев, не покрытие кода и не гарантия релизной готовности.
-- Отдельный обязательный deployment gate full-profile Compose: **0/1 PASS, blocked**. r253 нашёл ошибку в одноразовой QA-конфигурации staging path; приложение не дошло до readiness. Новый корректный smoke ещё не выполнен.
-- С учётом deployment gate проверено 186 из 187 объявленных пунктов (**99,5% простого счётчика**). Поскольку непроверенный пункт блокирует запуск production profile, система **не считается release-ready**.
-- После точечной очистки r254 disposable ресурсов свободно 11 GiB. Повторный fresh-profile запуск требует **не менее 14 GiB** до создания среды, чтобы покрыть сборку sandbox image и Compose image/build нагрузку, сохранив установленный минимум 4 GiB.
+- Объявленный функциональный input/result scope: **186/186 PASS**.
+- Отдельный обязательный full-profile Compose deployment gate: **1/1 PASS** в свежей изолированной среде r259. С учётом gate — **187/187 объявленных обязательных пунктов PASS**.
+- DEPLOY-COMPOSE-001 прошёл `--check-config`, полный startup, sandbox preflight, `/healthz`, readiness, проверку единственного публичного Router listener и path-only Admin/browser smoke. Очистка проверена независимо; созданные этим запуском ресурсы удалены.
+- Статус MVP: **приёмка по объявленному scope закрыта**. 100% относится только к зафиксированным независимым сценариям и deployment gate, а не к statement coverage или неописанным вариантам поведения.
 
 ## Проверки текущего checkout
 
 | Область | Команда / результат | Evidence и ограничения |
 | --- | --- | --- |
-| Go modules | В каталоге каждого из 21 модулей: `go test ./...`, `go vet ./...`, `go build ./...` — 63/63 PASS. В `main/` те же команды с `-tags=full` — ещё 3/3 PASS. Всего 66/66. Использован Go 1.26.4. | [Сводка и логи](../output/e2e/r249-live-20261205/go-modules-r249-go126-auto/summary.tsv). |
-| Admin | Из `frontend/`: `pnpm --filter @website-engine/admin typecheck`, `test`, `build`, `pnpm lint` — 4/4 PASS; Vitest 303/303. | [Сводка](../output/e2e/r249-live-20261205/admin-checks-r249/summary.txt), логи рядом. |
+| Go modules | После обновления документации выполнены отдельно из каждого каталога 21 модуля: `go test ./...`, `go vet ./...`, `go build ./...` — 63/63 PASS; в `main/` команды `test/vet/build` с `-tags=full` — ещё 3/3 PASS. Всего 66/66 на Go 1.26.4. Переменные `TEST_*` и database URLs в процессы не передавались, поэтому неизвестные БД не использовались; disposable PostgreSQL/S3 acceptance указаны отдельными строками matrix. На SHA `451df72` Core CI дополнительно прошёл `make vet`, `make coverage`, `make build`, `make build-full`, `make build-dev-fixtures`, `make test-dev-fixtures` и production-image build. | [Свежая сводка и логи r260](../output/e2e/r260-final-20261205-164106/summary.tsv), [Core CI run 47542186805](https://github.com/Zubrium/cdn/actions/runs/47542186805). |
+| Admin | После обновления документации, из `frontend/`: `pnpm --filter @website-engine/admin typecheck`, `test`, `build`, `pnpm lint` — 4/4 PASS; Vitest 303/303 в 64 files. | [Свежая сводка r260](../output/e2e/r260-final-20261205-164106/admin-summary.tsv), [логи](../output/e2e/r260-final-20261205-164106). |
 | Website integration r252 | `tests/qa/run-website-red.sh integration` — exit 0, 6/6 зарегистрированных fixtures PASS. Включает Archive 3/3, Media 3/3, Prerender 3/3, Content, retirement и publication fan-out. | [Run log](../output/e2e/r249-live-20261205/r252-website-red-integration.log), [preflight](../output/e2e/r249-live-20261205/r252-integration-preflight-manifest.txt), [cleanup](../output/e2e/r249-live-20261205/r252-integration-cleanup-verification.txt). |
 | Browser/E2E r251 | `tests/qa/run-website-router-e2e.sh` — 32/32 уникальных Playwright IDs PASS. Дополнительно: WEB-038 после двух process restarts, LOADER-005, CACHE-009 через disposable nginx и FORMS-LIVE-010 после restart. | [Playwright](../output/e2e/r251-e2e-20261205/playwright.log), [WEB-038](../output/e2e/r251-e2e-20261205/website-build-recovery-runner.log), [Loader](../output/e2e/r251-e2e-20261205/loader-resume.log), [cache proxy](../output/e2e/r251-e2e-20261205/cache-proxy-acceptance.log), [Forms](../output/e2e/r251-e2e-20261205/forms-live-010.log), [cleanup](../output/e2e/r251-e2e-20261205/cleanup-verification.txt). |
 | Observability scenarios | r227 disposable Collector/OpenObserve stack: 1/1 integration gate и OBS 10/10 PASS. Это подтверждает observability contract, но само по себе не подтверждает Compose startup приложения. | [Report](../output/e2e/mvp-20261204-r227-obs/obs-integration-report.json), [cleanup](../output/e2e/mvp-20261204-r227-obs/cleanup-verification.txt). |
-| Acceptance union | 149/149 tracked machine IDs, UI-POL 13/13, Content workspace 13/13, dispatch recovery 1/1, workers 9/9, Router cleanup 1/1; всего 186/186 в объявленном функциональном scope. | [Scenario reconciliation](../tests/qa/evidence/20261204-r231-scenario-reconciliation.json), [Content](../tests/qa/evidence/20261205-content-workspace-current.md), [workers](../tests/qa/evidence/20261205-r248-prerender-operational.md), [Router](../tests/qa/evidence/20261205-r232-router-disp-005.md). Идентификаторы пересекающихся наборов не суммируются повторно. |
-| Full-profile Compose r253 | Compose config прошёл `config --quiet`, product image собрался, PostgreSQL/Moto стали healthy, Moto init завершился с exit 0. Приложение завершилось с кодом 1 до readiness; deployment gate не пройден. | [Диагностика и точные пути](../tests/qa/evidence/20261205-r253-compose-not-passed.md), [startup](../output/e2e/r249-live-20261205/r253-compose-startup.log), [preflight manifest](../output/e2e/r249-live-20261205/r253-compose-preflight-manifest.txt). Не засчитывать как PASS. |
-| Cleanup r253 | Точный Compose project, named volume, network, VM paths, task-created profile/context, SSH relay и run roots удалены и проверены. | [Cleanup verification](../output/e2e/r249-live-20261205/r253-compose-cleanup-verification.txt). Существующие Colima profiles и cache сохранены. |
-| Full-profile Compose preparation r254 | `docker compose config --quiet` и независимая проверка JSON прошли: уникальные loopback ports и точный `/var/lib/zubrium` mount. Собран реальный Prerender image (`sha256:a8781ca8…`); mTLS Docker API `/version` проверен из VM и контейнера UID 1000. Compose `up`, product image, readiness и Router smoke не запускались: после подготовки осталось 6.6 GiB, недостаточно для безопасной сборки/подъёма при минимуме 4 GiB. **Не PASS.** | [Non-pass evidence](../output/e2e/r254-compose-20261205/status-not-passed.md), [config check](../output/e2e/r254-compose-20261205/compose-config-check.txt), [image build](../output/e2e/r254-compose-20261205/prerender-image-build.log), [mTLS](../output/e2e/r254-compose-20261205/tls-docker-api-check.txt). |
-| Cleanup r254 | Точный профиль/context и private run root удалены. Compose resources не создавались; evidence сохранено. | [Cleanup verification](../output/e2e/r254-compose-20261205/cleanup-verification.txt). Shared Colima cache и существующие profiles не затрагивались. |
+| Full-profile Compose acceptance r259 | GitHub-hosted Ubuntu 22.04, run `47542283641`, checkout `451df72`; preflight свободного места 85.71 GiB (минимум 14 GiB). Disposable Compose full profile прошёл проверку конфигурации, product-image build, выделение и аутентификацию отдельных Router/Forms/Content credentials, sandbox image/mTLS preflight, startup, `/healthz=204`, readiness `204`, ровно один public listener и browser `E2E-ROUTER-006` — 1/1 PASS. Host/app/executor staging совпали: `/var/lib/zubrium` → `/var/lib/zubrium`, `prerender.staging_directory=/var/lib/zubrium/prerender`, UID:GID 1000:1000, mode 0700. | [Preflight manifest](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/preflight-manifest.txt), [config check](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/application-config-check.txt), [sandbox](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/sandbox-docker-probe.txt), [health/readiness](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/health-readiness.txt), [Router smoke](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/path-only-router-browser-smoke.txt), [status](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/status.txt). |
+| Cleanup r259 | Точный Compose project, контейнеры, network, volumes, уникальные images, Docker context, staging root, private run root и порты проверены; остаточных run resources нет. | [Cleanup verification](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/cleanup-verification.txt). Ресурсы посторонних окружений не входили в cleanup scope. |
 
 ## Оценка модулей
 
@@ -38,26 +35,24 @@
 | `engines/router` | 100% | 3/3; Router acceptance 8/8 и точечный legacy cleanup 1/1. |
 | `workers/archive` | 100% | 3/3; Archive operational 3/3 и лимиты/отмена/cleanup. |
 | `workers/media` | 100% | 3/3; Media operational 3/3 и recovery/cleanup; browser picker flow прошёл. |
-| `workers/prerender` | 95% | 3/3; operational 3/3, bounded render/retry/CAS прошли. Снижение — полный production composition smoke не подтверждён корректным запуском. |
+| `workers/prerender` | 100% | 3/3; operational 3/3, bounded render/retry/CAS прошли; production sandbox preflight и full-profile startup подтверждены r259. |
 | `presentation/router` | 100% | 3/3; path/cache/CAS scope 14/14; public listener и file delivery проверены в disposable E2E. |
-| `presentation/admin/sites` | 95% | 3/3; 2/2 выделенных flows прошли; оценка ограничена размером отдельного UI знаменателя. |
-| `presentation/admin/files` | 90% | 3/3; file flows проверены совместно с Loader, Forms и Media, собственного полного browser знаменателя нет. |
-| `presentation/admin/ui` | 95% | 3/3; UI-POL 13/13 и 32/32 browser IDs; оставлен резерв на неполноту отдельного production accessibility denominator. |
+| `presentation/admin/sites` | 100% | 3/3; выделенные Website browser flows прошли, включая snapshots, design tokens, unsaved changes и responsive sizes. |
+| `presentation/admin/files` | 100% | 3/3; file/media flows прошли в Loader, Forms и Media browser/integration scenarios. |
+| `presentation/admin/ui` | 100% | 3/3; UI-POL 13/13 и browser/E2E 32/32, включая клавиатуру, responsive states и unsaved changes из объявленного scope. |
 | `presentation/admin/content` | 100% | 3/3; Content scope 20/20, live cookie/CSRF and idempotent publication replay. |
 | `presentation/admin/forms` | 100% | 3/3; Forms scope 15/15 и live restart recovery. |
-| `presentation/admin/router` | 95% | 3/3; шесть выделенных route browser flows и disposable cleanup прошли; оценка отражает ограниченный UI denominator. |
-| `presentation/admin/base` | 90% | 3/3; access management и grants покрыты UI-POL-012/связанными flows, отдельного полного знаменателя нет. |
+| `presentation/admin/router` | 100% | 3/3; route browser flows прошли; свежий Compose smoke подтвердил create/edit disposition и path-only delivery. |
+| `presentation/admin/base` | 100% | 3/3; access management, grants, revocation и административные разрешения прошли UI-POL и связанные flows. |
 | `presentation/admin/base/notification` | 100% | 3/3; UI-POL-013 subchecks 5/5, SSE authorization/reconnect/empty state/event refresh. |
-| `presentation/httpauth` | 95% | 3/3; cookie, CSRF, Origin и revocation проверены browser flows; самостоятельный denominator не выделен. |
+| `presentation/httpauth` | 100% | 3/3; cookie, CSRF, точный Origin и revocation прошли browser flows. |
 | `pkg` | 100% | 3/3; новые executor/image contracts покрыты unit и cross-module tests. |
-| `main` | 80% | 6/6 Go checks; r254 подтвердил полный Prerender image build, Compose interpolation и mTLS Docker API из контейнера UID 1000. Production readiness остаётся непроверенной: r253 остановился до healthz из-за ошибочного disposable staging path, а r254 не запускал Compose app из-за дискового порога; gate 0/1. |
+| `main` | 100% | 7/7 текущих CI checks, full-profile image и свежий Compose gate 1/1: конфигурация, startup, readiness, mTLS executor, Router listener и browser smoke. |
 
-**Оценка системы по объявленному функциональному scope с deployment gate: 99,5% (186/187). Release-ready: нет.** Это простой счётчик, а не среднее модульных процентов. Один обязательный full-profile deployment gate остаётся 0/1 и блокирует выпуск, несмотря на 186/186 функциональных сценариев и 66/66 Go checks.
+**MVP acceptance scope: 187/187 PASS (100%), включая все 186 функциональных сценариев и обязательный Compose deployment gate.** Проценты по модулям означают завершение объявленных сценариев, а не statement coverage или доказательство поведения вне зафиксированных входов.
 
-## Оставшиеся обязательные действия
+## Остаточные ограничения
 
-1. Повторить full-profile Compose smoke в новой disposable среде после увеличения свободного места до не менее 14 GiB. Перед созданием staging проверить отсутствие `/var/lib/zubrium` на свежем VM. r254 уже подтвердил совместимые staging/mount пути и mTLS, но не закрывает startup gate.
-2. Создать `/var/lib/zubrium` и `/var/lib/zubrium/prerender` с UID/GID 1000 и mode 0700; host source, Compose container destination и `prerender.staging_directory` должны соответствовать друг другу (`/var/lib/zubrium` и `/var/lib/zubrium/prerender`).
-3. Проверить `--check-config`, старт приложения, `/healthz`, readiness, один публичный Router listener и sandbox preflight. Снять независимое cleanup evidence. Только после этого закрывать deployment gate.
+Обязательных непрошедших сценариев и release blockers в текущей acceptance matrix не осталось. Приёмка измеряет объявленный MVP scope; новые продуктовые требования потребуют отдельного сценария и знаменателя. Failed r253/r254/r258 evidence оставлена как диагностика, но не засчитывается как PASS и не заменяет свежий r259 результат.
 
-Исторические r198–r248 результаты остаются источниками для сценариев, повторённых в текущем scope, но не заменяют текущие checkout команды. Секреты и QA credentials не сохраняются в репозитории; raw logs лежат в ignored `output/`.
+Секреты и QA credentials не сохраняются в репозитории; raw logs лежат в ignored `output/`. Пользовательские `.claude/` и `.idea/LanguageServersSettings.xml` оставлены без изменений.
