@@ -89,6 +89,33 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
         self.assertIn("--host=tcp://sandbox-executor:2376", args)
         self.assertEqual(args[-3], "sha256:" + "a" * 64)
 
+    def test_sandbox_mount_probe_uses_the_same_limits_before_running_node(self):
+        image_id = "sha256:" + "b" * 64
+        args = COMPOSE_ACCEPTANCE.sandbox_mount_probe_args(image_id, "mount-probe-run-123")
+
+        self.assertEqual(args[-3], image_id)
+        self.assertEqual(args[args.index("--entrypoint") + 1], "/bin/sh")
+        self.assertIn("id", args[-1])
+        self.assertIn("/usr/bin/stat", args[-1])
+        self.assertIn("/input/runner.mjs", args[-1])
+        for expected in (
+            "--tlsverify",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "no-new-privileges:true",
+            f"seccomp={COMPOSE_ACCEPTANCE.SANDBOX_PROBE_DIRECTORY}/seccomp.json",
+            "--cpus",
+            "1",
+            "--memory",
+            "536870912",
+            "--pids-limit",
+            "128",
+        ):
+            self.assertIn(expected, args)
+
 
 if __name__ == "__main__":
     unittest.main()

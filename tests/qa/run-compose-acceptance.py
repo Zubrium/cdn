@@ -150,6 +150,16 @@ def sandbox_probe_args(image_id: str, container_name: str) -> list[str]:
     ]
 
 
+def sandbox_mount_probe_args(image_id: str, container_name: str) -> list[str]:
+    args = sandbox_probe_args(image_id, container_name)
+    args[args.index("--entrypoint") + 1] = "/bin/sh"
+    args[-2:] = [
+        "-c",
+        "set -eu; id; /usr/bin/stat -c '%u:%g %a %n' /input /input/runner.mjs /input/seccomp.json",
+    ]
+    return args
+
+
 class ComposeAcceptance:
     def __init__(self) -> None:
         run = os.environ.get("GITHUB_RUN_ID", "")
@@ -309,6 +319,7 @@ class ComposeAcceptance:
                 f"compose_config_check_container={self.project}-config-check (one-off, --rm)",
                 f"compose_probe_helper_container={self.project}-sandbox-probe (one-off, --rm)",
                 f"compose_probe_cleanup_container={self.project}-sandbox-probe-cleanup (one-off, --rm)",
+                f"prerender_mount_probe_container=zubrium-prerender-qa-mount-probe-{os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '')} (--rm)",
                 f"prerender_probe_container=zubrium-prerender-qa-probe-{os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '')} (--rm)",
                 f"compose_network={self.project}_default",
                 f"compose_named_volumes={self.project}_openobserve-data,{self.project}_sandbox-executor-data",
@@ -744,6 +755,7 @@ volumes:
         )
 
     def run_sandbox_probe(self, executor_id: str) -> None:
+        mount_probe_container = f"zubrium-prerender-qa-mount-probe-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
         probe_container = f"zubrium-prerender-qa-probe-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
         probe_dir = SANDBOX_PROBE_DIRECTORY
         self.command(
@@ -783,11 +795,17 @@ volumes:
             evidence_name="sandbox-probe-path-verification.txt",
         )
 
+        mount_args = sandbox_mount_probe_args(self.image_id, mount_probe_container)
         args = sandbox_probe_args(self.image_id, probe_container)
+        mount_cleanup_args = mount_args[:6] + ["rm", "--force", mount_probe_container]
         cleanup_args = args[:6] + ["rm", "--force", probe_container]
-        trap = "trap " + shlex.quote(shlex.join(cleanup_args) + " >/dev/null 2>&1 || true") + " EXIT HUP INT TERM"
+        cleanup_trap = (
+            shlex.join(mount_cleanup_args) + " >/dev/null 2>&1 || true; "
+            + shlex.join(cleanup_args) + " >/dev/null 2>&1 || true"
+        )
+        trap = "trap " + shlex.quote(cleanup_trap) + " EXIT HUP INT TERM"
         helper_stat = shlex.join(["stat", "-c", "%u:%g %a %n", *probe_paths])
-        script = trap + "\nset -eu\n" + helper_stat + "\n" + shlex.join(args)
+        script = trap + "\nset -eu\n" + helper_stat + "\n" + shlex.join(mount_args) + "\n" + shlex.join(args)
         helper_name = f"{self.project}-sandbox-probe"
         result = self.compose(
             "run",
@@ -806,17 +824,20 @@ volumes:
             check=False,
             evidence_name="sandbox-docker-probe.txt",
         )
-        cleanup_script = (
-            "id=$(/usr/bin/docker --host=tcp://sandbox-executor:2376 --tlsverify "
-            "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem "
-            "--tlscert=/run/secrets/zubrium-sandbox/client.pem "
-            "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem "
-            f"ps -aq --filter name=^/{probe_container}$); "
-            "if [ -n \"$id\" ]; then /usr/bin/docker --host=tcp://sandbox-executor:2376 --tlsverify "
-            "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem "
-            "--tlscert=/run/secrets/zubrium-sandbox/client.pem "
-            "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem rm --force $id; "
-            "else printf 'no residual probe container\\n'; fi"
+        cleanup_script = " ".join(
+            (
+                "id=$(/usr/bin/docker --host=tcp://sandbox-executor:2376 --tlsverify "
+                "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem "
+                "--tlscert=/run/secrets/zubrium-sandbox/client.pem "
+                "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem "
+                f"ps -aq --filter name=^/{name}$); "
+                "if [ -n \"$id\" ]; then /usr/bin/docker --host=tcp://sandbox-executor:2376 --tlsverify "
+                "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem "
+                "--tlscert=/run/secrets/zubrium-sandbox/client.pem "
+                "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem rm --force \"$id\"; "
+                f"else printf 'no residual {name}\\n'; fi"
+            )
+            for name in (mount_probe_container, probe_container)
         )
         cleanup = self.compose(
             "run",
@@ -845,6 +866,7 @@ volumes:
         self.append(
             "sandbox-docker-probe.txt",
             f"result=PASS\nimage_id={self.image_id}\ncontainer={probe_container}\n"
+            f"mount_probe_container={mount_probe_container}\n"
             "security_limits=production config values; mTLS executor; no network; seccomp; no-new-privileges; "
             "read-only root; 64MiB tmpfs; CPU/memory/PID caps; pwuser; probe mode only\n",
         )
