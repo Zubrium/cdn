@@ -228,6 +228,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		}
 
 		validZIP := web012FeatureZIP(t, "web012-valid", "1.2.3")
+		archiveTaskIDs := make([]string, 0, 12)
 		validSource := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-valid", validZIP)
 		failures.sourceDeleteFailures[validSource] = 1
 		validKey := env.runID + "-valid-key"
@@ -247,6 +248,8 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		if creates := coreFiles.createCount(validSource); creates != 2 {
 			t.Fatalf("recovery created %d output files, want exactly 2", creates)
 		}
+		validIdentity := web012ImportTaskIdentity(t, ctx, websiteData, job.ID)
+		archiveTaskIDs = append(archiveTaskIDs, validIdentity.RootTaskID)
 
 		replay, err := service.BeginFeatureImport(writeCtx, websiteapi.ImportFeatureRequest{
 			SourceFileID: validSource, IdempotencyKey: validKey, ExpectedSHA256: web012Digest(validZIP),
@@ -296,6 +299,8 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		if creates := coreFiles.createCount(invalidSource); creates != 0 {
 			t.Fatalf("invalid archive created %d output files", creates)
 		}
+		invalidIdentity := web012ImportTaskIdentity(t, ctx, websiteData, invalidJob.ID)
+		archiveTaskIDs = append(archiveTaskIDs, invalidIdentity.RootTaskID)
 		t.Run("WORKER-ARCHIVE-001", func(t *testing.T) {
 			// Use one real feature ZIP exactly at its byte, entry-count, per-file
 			// and expanded-size limits, then lower each individual limit by one.
@@ -333,8 +338,10 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 				return candidate
 			}
 			boundarySource := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-at-limits", boundaryZIP)
+			boundaryTaskID := uuid.NewString()
+			archiveTaskIDs = append(archiveTaskIDs, boundaryTaskID)
 			if _, err := newBoundaryHandler(t, exactLimits).Import(ctx, archive.Request{
-				TaskID: uuid.NewString(), SourceFileID: boundarySource,
+				TaskID: boundaryTaskID, SourceFileID: boundarySource,
 			}); err != nil {
 				t.Fatalf("Archive rejected ZIP exactly at configured limits: %v", err)
 			}
@@ -355,8 +362,10 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 					limits := exactLimits
 					tc.change(&limits)
 					sourceID := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-over-limit-"+strings.ReplaceAll(tc.name, " ", "-"), boundaryZIP)
+					taskID := uuid.NewString()
+					archiveTaskIDs = append(archiveTaskIDs, taskID)
 					if _, err := newBoundaryHandler(t, limits).Import(ctx, archive.Request{
-						TaskID: uuid.NewString(), SourceFileID: sourceID,
+						TaskID: taskID, SourceFileID: sourceID,
 					}); err == nil {
 						t.Fatal("Archive accepted an input one unit above its configured limit")
 					}
@@ -393,6 +402,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			}
 			restartJobID = restartJob.ID
 			beforeRestart := web012ImportTaskIdentity(t, ctx, websiteData, restartJob.ID)
+			archiveTaskIDs = append(archiveTaskIDs, beforeRestart.RootTaskID)
 			select {
 			case <-readGate.started:
 			case <-ctx.Done():
@@ -451,6 +461,82 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			}
 		})
 
+		t.Run("WORKER-ARCHIVE-003", func(t *testing.T) {
+			// A successful immutable result survives a later malformed import and
+			// cancellation; neither failed attempt may leave files or staging data.
+			retainedZIP := web012FeatureZIP(t, "web012-retained", "1.0.0")
+			retainedSource := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-retained", retainedZIP)
+			retainedTaskID := uuid.NewString()
+			archiveTaskIDs = append(archiveTaskIDs, retainedTaskID)
+			retainedResult, err := handler.Import(ctx, archive.Request{TaskID: retainedTaskID, SourceFileID: retainedSource})
+			if err != nil || !retainedResult.Ready || len(retainedResult.FileIDs) != 2 {
+				t.Fatalf("successful Archive run = %+v, %v; want two ready immutable outputs", retainedResult, err)
+			}
+			retainedOutputs := web012ArchiveOutputs(t, ctx, files, serviceSession, fileSet.ID, retainedSource)
+			if len(retainedOutputs) != 2 {
+				t.Fatalf("successful Archive run committed %d FileSet outputs, want 2", len(retainedOutputs))
+			}
+			web012AssertArchiveOutputsStable(t, ctx, files, serviceSession, fileSet.ID, retainedSource, retainedOutputs)
+			if _, err := files.StatFile(ctx, serviceSession, retainedSource); !errors.Is(err, core.ErrFileNotFound) {
+				t.Fatalf("successful Archive source remains after durable verification: %v", err)
+			}
+
+			invalidSource := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-cleanup-invalid", []byte("not a ZIP archive"))
+			invalidTaskID := uuid.NewString()
+			archiveTaskIDs = append(archiveTaskIDs, invalidTaskID)
+			if _, err := handler.Import(ctx, archive.Request{TaskID: invalidTaskID, SourceFileID: invalidSource}); err == nil {
+				t.Fatal("Archive accepted malformed ZIP input")
+			}
+			if creates := coreFiles.createCount(invalidSource); creates != 0 || web012ArchiveOutputCount(t, ctx, files, serviceSession, fileSet.ID, invalidSource) != 0 {
+				t.Fatalf("malformed Archive run created %d outputs", creates)
+			}
+			web012AssertStagingEmpty(t, staging)
+			web012AssertArchiveOutputsStable(t, ctx, files, serviceSession, fileSet.ID, retainedSource, retainedOutputs)
+
+			cancelSource := web012CreateSource(t, ctx, files, serviceSession, env.runID+"-cleanup-cancel", retainedZIP)
+			cancelTaskID := uuid.NewString()
+			archiveTaskIDs = append(archiveTaskIDs, cancelTaskID)
+			readGate := &web012ReadGate{started: make(chan struct{}), cancelled: make(chan error, 1)}
+			coreFiles.setReadGate(cancelSource, readGate)
+			defer coreFiles.clearReadGate(cancelSource)
+			cancelCtx, cancelImport := context.WithCancel(ctx)
+			defer cancelImport()
+			cancelled := make(chan error, 1)
+			go func() {
+				_, importErr := handler.Import(cancelCtx, archive.Request{TaskID: cancelTaskID, SourceFileID: cancelSource})
+				cancelled <- importErr
+			}()
+			select {
+			case <-readGate.started:
+			case <-ctx.Done():
+				t.Fatalf("Archive cancellation fixture did not enter scoped source read: %v", ctx.Err())
+			case <-time.After(5 * time.Second):
+				t.Fatal("Archive cancellation fixture did not enter scoped source read")
+			}
+			cancelImport()
+			select {
+			case err := <-cancelled:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancelled Archive import returned %v, want context.Canceled", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("cancelled Archive import did not stop")
+			}
+			select {
+			case err := <-readGate.cancelled:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("Archive source read ended with %v, want context.Canceled", err)
+				}
+			default:
+				t.Fatal("Archive cancellation did not reach the scoped source stream")
+			}
+			if creates := coreFiles.createCount(cancelSource); creates != 0 || web012ArchiveOutputCount(t, ctx, files, serviceSession, fileSet.ID, cancelSource) != 0 {
+				t.Fatalf("cancelled Archive run created %d outputs", creates)
+			}
+			web012AssertStagingEmpty(t, staging)
+			web012AssertArchiveOutputsStable(t, ctx, files, serviceSession, fileSet.ID, retainedSource, retainedOutputs)
+		})
+
 		for _, key := range []contracts.RecordKey{
 			websiterepo.FeatureImportKey(job.ID),
 			websiterepo.FeatureImportKey(invalidJob.ID),
@@ -485,6 +571,21 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 				if err := websiteData.Delete(ctx, key, record.Revision); err != nil {
 					t.Errorf("delete recovered import record %+v: %v", key, err)
 				}
+			}
+		}
+		for _, taskID := range archiveTaskIDs {
+			key := contracts.RecordKey{Namespace: archive.DataNamespace, ScopeType: archive.DataScopeType,
+				ScopeID: taskID, RecordKey: "archive"}
+			record, err := archiveData.Get(ctx, key)
+			if errors.Is(err, contracts.ErrRecordNotFound) {
+				continue
+			}
+			if err != nil {
+				t.Errorf("read run-owned Archive progress record for task %s: %v", taskID, err)
+				continue
+			}
+			if err := archiveData.Delete(ctx, key, record.Revision); err != nil {
+				t.Errorf("delete run-owned Archive progress record for task %s: %v", taskID, err)
 			}
 		}
 		for _, key := range []contracts.RecordKey{
@@ -644,17 +745,64 @@ func web012ImportTaskIdentity(t *testing.T, ctx context.Context, store contracts
 
 func web012ArchiveOutputCount(t *testing.T, ctx context.Context, files core.FilesCapability, session core.Session, setID, sourceID string) int {
 	t.Helper()
+	return len(web012ArchiveOutputs(t, ctx, files, session, setID, sourceID))
+}
+
+func web012ArchiveOutputs(t *testing.T, ctx context.Context, files core.FilesCapability, session core.Session, setID, sourceID string) []core.File {
+	t.Helper()
 	items, _, err := files.ListFileSet(ctx, session, setID, "", 100)
 	if err != nil {
 		t.Fatalf("list Archive outputs for %s: %v", sourceID, err)
 	}
-	count := 0
+	outputs := make([]core.File, 0, 2)
 	for _, item := range items {
 		if item.Metadata["archive_source_id"] == sourceID {
-			count++
+			outputs = append(outputs, item)
 		}
 	}
-	return count
+	return outputs
+}
+
+func web012AssertArchiveOutputsStable(t *testing.T, ctx context.Context, files core.FilesCapability, session core.Session,
+	setID, sourceID string, expected []core.File) {
+	t.Helper()
+	actual := web012ArchiveOutputs(t, ctx, files, session, setID, sourceID)
+	if len(actual) != len(expected) {
+		t.Fatalf("Archive output set for source %s changed size: got %d want %d", sourceID, len(actual), len(expected))
+	}
+	byID := make(map[string]core.File, len(actual))
+	for _, file := range actual {
+		byID[file.ID] = file
+	}
+	for _, want := range expected {
+		listed, ok := byID[want.ID]
+		if !ok || listed.SHA256 != want.SHA256 || listed.Size != want.Size || listed.ContentType != want.ContentType {
+			t.Fatalf("immutable Archive output changed in FileSet: want=%+v got=%+v", want, listed)
+		}
+		stored, err := files.StatFile(ctx, session, want.ID)
+		if err != nil || stored.ID != want.ID || stored.SHA256 != want.SHA256 || stored.Size != want.Size || stored.ContentType != want.ContentType {
+			t.Fatalf("immutable Archive Core file changed: want=%+v got=%+v err=%v", want, stored, err)
+		}
+		body, metadata, err := files.ReadFile(ctx, session, want.ID)
+		if err != nil {
+			t.Fatalf("read immutable Archive output %s: %v", want.ID, err)
+		}
+		hash := sha256.New()
+		size, readErr := io.Copy(hash, body)
+		closeErr := body.Close()
+		if readErr != nil || closeErr != nil || size != want.Size ||
+			hex.EncodeToString(hash.Sum(nil)) != strings.ToLower(want.SHA256) || metadata.ID != want.ID {
+			t.Fatalf("immutable Archive bytes changed: id=%s size=%d read_err=%v close_err=%v metadata=%+v", want.ID, size, readErr, closeErr, metadata)
+		}
+	}
+}
+
+func web012AssertStagingEmpty(t *testing.T, staging string) {
+	t.Helper()
+	entries, err := os.ReadDir(staging)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("Archive staging contains entries: %v err=%v", entries, err)
+	}
 }
 
 func (f *web012CoreFiles) DeleteFile(ctx context.Context, id string, expected int64) error {

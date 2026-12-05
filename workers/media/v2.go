@@ -315,15 +315,13 @@ func expectedOutputContentType(profile mediaprofile.Profile, outputName, sourceC
 	if profile.Accept == "raster-image" {
 		for _, rendition := range profile.Renditions {
 			if rendition.Name == outputName {
-				_, contentType, err := ffmpegArgs(profile, outputName)
-				return contentType, err
+				return ffmpegOutputContentType(profile, outputName)
 			}
 		}
 		return "", ErrInvalidRequest
 	}
 	if profile.Accept == "video" {
-		_, contentType, err := ffmpegArgs(profile, outputName)
-		return contentType, err
+		return ffmpegOutputContentType(profile, outputName)
 	}
 	return "", ErrInvalidRequest
 }

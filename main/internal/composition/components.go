@@ -317,7 +317,9 @@ func (c *coreComponent) configureMedia(ctx context.Context, runtime *platform.Ru
 	sandbox, err := media.NewDockerSandbox(ctx, media.DockerSandboxConfig{
 		Image: settings.SandboxImage, DockerBinary: settings.DockerBinary, StagingRoot: settings.StagingDirectory,
 		CPUs: settings.CPUs, MemoryLimitBytes: settings.MemoryLimitBytes, PIDsLimit: settings.PIDsLimit,
-		MaxInputBytes: settings.MaxInputBytes, MaxOutputBytes: settings.MaxOutputBytes, Timeout: settings.Timeout,
+		MaxInputBytes: settings.MaxInputBytes, MaxOutputBytes: settings.MaxOutputBytes,
+		MaxPixels: settings.MaxPixels, MaxStreams: settings.MaxStreams, MaxFrames: settings.MaxFrames,
+		Timeout: settings.Timeout,
 	})
 	if err != nil {
 		return err

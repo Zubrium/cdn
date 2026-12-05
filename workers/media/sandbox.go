@@ -61,6 +61,9 @@ type DockerSandboxConfig struct {
 	PIDsLimit        int64
 	MaxInputBytes    int64
 	MaxOutputBytes   int64
+	MaxPixels        int64
+	MaxStreams       int64
+	MaxFrames        int64
 	Timeout          time.Duration
 }
 
@@ -210,7 +213,9 @@ func (s *DockerSandbox) Process(ctx context.Context, request mediaprofile.WorkRe
 		return ProcessedOutput{Body: &stagedOutput{File: body, dir: work}, Size: size,
 			SHA256: strings.ToLower(hex.EncodeToString(hash.Sum(nil))), ContentType: contentType}, nil
 	}
-	args, outputType, err := ffmpegArgs(profile, request.OutputName)
+	args, outputType, err := ffmpegArgs(profile, request.OutputName, ffmpegLimits{
+		maxPixels: s.config.MaxPixels, maxStreams: s.config.MaxStreams, maxFrames: s.config.MaxFrames,
+	})
 	if err != nil {
 		os.RemoveAll(work)
 		return ProcessedOutput{}, err
@@ -230,6 +235,17 @@ func (s *DockerSandbox) Process(ctx context.Context, request mediaprofile.WorkRe
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > s.config.MaxOutputBytes {
 		os.RemoveAll(work)
 		return ProcessedOutput{}, ErrOutputInvalid
+	}
+	if profile.Accept == "video" && request.OutputName == "video" {
+		frames, probeErr := s.videoFrameCount(processCtx, work)
+		if probeErr != nil {
+			os.RemoveAll(work)
+			return ProcessedOutput{}, probeErr
+		}
+		if frames > s.config.MaxFrames {
+			os.RemoveAll(work)
+			return ProcessedOutput{}, ErrFrameLimitExceeded
+		}
 	}
 	body, err := os.Open(outputPath)
 	if err != nil {
@@ -263,15 +279,32 @@ func (s *DockerSandbox) Process(ctx context.Context, request mediaprofile.WorkRe
 }
 
 const sandboxFFmpegBinary = "/bin/ffmpeg"
+const sandboxFFprobeBinary = "/bin/ffprobe"
+const maxConfiguredFrames = int64(1<<63 - 1)
 
 // sandboxFFmpegThreads keeps FFmpeg's automatic host-CPU detection from
 // creating more threads than the explicitly bounded worker container allows.
 // The sandbox may have a fractional or single-CPU quota and a small PID limit.
 const sandboxFFmpegThreads = "1"
 
-func ffmpegArgs(profile mediaprofile.Profile, outputName string) ([]string, string, error) {
+type ffmpegLimits struct {
+	maxPixels  int64
+	maxStreams int64
+	maxFrames  int64
+}
+
+func ffmpegArgs(profile mediaprofile.Profile, outputName string, limits ffmpegLimits) ([]string, string, error) {
+	if limits.maxPixels <= 0 || limits.maxStreams <= 0 || limits.maxFrames <= 0 || limits.maxFrames >= maxConfiguredFrames {
+		return nil, "", ErrInvalidPreset
+	}
+	outputType, err := ffmpegOutputContentType(profile, outputName)
+	if err != nil {
+		return nil, "", err
+	}
 	args := []string{
 		"-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "file,pipe",
+		"-max_pixels", strconv.FormatInt(limits.maxPixels, 10),
+		"-max_streams", strconv.FormatInt(limits.maxStreams, 10),
 		"-filter_threads", sandboxFFmpegThreads, "-threads", sandboxFFmpegThreads, "-i", "/work/source.input",
 	}
 	switch profile.Accept {
@@ -284,7 +317,7 @@ func ffmpegArgs(profile mediaprofile.Profile, outputName string) ([]string, stri
 			if rendition.Fit == "cover" {
 				filter += fmt.Sprintf(",crop=%d:%d", rendition.Width, rendition.Height)
 			}
-			return append(args, "-vf", filter, "-frames:v", "1", "-an", "-threads", sandboxFFmpegThreads, "-c:v", "libwebp", "-f", "image2"), "image/webp", nil
+			return append(args, "-vf", filter, "-frames:v", "1", "-an", "-threads", sandboxFFmpegThreads, "-c:v", "libwebp", "-f", "image2"), outputType, nil
 		}
 	case "video":
 		if profile.Video == nil {
@@ -293,12 +326,62 @@ func ffmpegArgs(profile mediaprofile.Profile, outputName string) ([]string, stri
 		scale := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", profile.Video.MaxWidth, profile.Video.MaxHeight)
 		switch outputName {
 		case "video":
-			return append(args, "-vf", scale, "-threads", sandboxFFmpegThreads, "-c:v", "libx264", "-c:a", "aac", "-f", "mp4"), "video/mp4", nil
+			return append(args, "-vf", scale, "-fps_mode", "passthrough", "-frames:v",
+				strconv.FormatInt(limits.maxFrames+1, 10), "-threads", sandboxFFmpegThreads, "-c:v", "libx264", "-c:a", "aac", "-f", "mp4"), outputType, nil
 		case "poster":
-			return append(args, "-vf", "scale=640:-2", "-frames:v", "1", "-an", "-threads", sandboxFFmpegThreads, "-c:v", "libwebp", "-f", "image2"), "image/webp", nil
+			return append(args, "-vf", "scale=640:-2", "-frames:v", "1", "-an", "-threads", sandboxFFmpegThreads, "-c:v", "libwebp", "-f", "image2"), outputType, nil
 		}
 	}
 	return nil, "", ErrInvalidPreset
+}
+
+func (s *DockerSandbox) videoFrameCount(ctx context.Context, work string) (int64, error) {
+	args := append(s.containerArgs(sandboxFFprobeBinary, work), "-v", "error", "-protocol_whitelist", "file,pipe",
+		"-select_streams", "v:0", "-count_frames", "-show_entries", "stream=nb_read_frames",
+		"-of", "csv=p=0", "/work/output.result")
+	stdout, stderr, err := s.runContainer(ctx, work, args)
+	if err != nil {
+		return 0, fmt.Errorf("%w: ffprobe failed: %s", ErrOutputInvalid, strings.TrimSpace(stderr))
+	}
+	frames, err := parseVideoFrameCount(stdout)
+	if err != nil {
+		return 0, ErrOutputInvalid
+	}
+	return frames, nil
+}
+
+func parseVideoFrameCount(output string) (int64, error) {
+	value := strings.TrimSpace(output)
+	if value == "" || strings.ContainsAny(value, "\r\n") {
+		return 0, ErrOutputInvalid
+	}
+	frames, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || frames < 0 {
+		return 0, ErrOutputInvalid
+	}
+	return frames, nil
+}
+
+func ffmpegOutputContentType(profile mediaprofile.Profile, outputName string) (string, error) {
+	switch profile.Accept {
+	case "raster-image":
+		for _, rendition := range profile.Renditions {
+			if rendition.Name == outputName {
+				return "image/webp", nil
+			}
+		}
+	case "video":
+		if profile.Video == nil {
+			return "", ErrInvalidPreset
+		}
+		switch outputName {
+		case "video":
+			return "video/mp4", nil
+		case "poster":
+			return "image/webp", nil
+		}
+	}
+	return "", ErrInvalidPreset
 }
 
 func inputContentType(profile mediaprofile.Profile, path string) (string, bool) {
@@ -390,7 +473,8 @@ func validateSandboxConfig(config DockerSandboxConfig) error {
 		strings.TrimSpace(config.DockerBinary) == "" ||
 		!filepath.IsAbs(config.StagingRoot) || filepath.Clean(config.StagingRoot) != config.StagingRoot ||
 		config.CPUs == "" || config.MemoryLimitBytes <= 0 || config.PIDsLimit <= 0 ||
-		config.MaxInputBytes <= 0 || config.MaxOutputBytes <= 0 || config.Timeout <= 0 {
+		config.MaxInputBytes <= 0 || config.MaxOutputBytes <= 0 || config.MaxPixels <= 0 ||
+		config.MaxStreams <= 0 || config.MaxFrames <= 0 || config.MaxFrames >= maxConfiguredFrames || config.Timeout <= 0 {
 		return ErrSandboxUnavailable
 	}
 	info, err := os.Lstat(config.StagingRoot)

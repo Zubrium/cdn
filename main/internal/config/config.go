@@ -203,6 +203,9 @@ type Media struct {
 	PIDsLimit            int64  `yaml:"pids_limit"`
 	MaxInputBytes        int64  `yaml:"max_input_bytes"`
 	MaxOutputBytes       int64  `yaml:"max_output_bytes"`
+	MaxPixels            int64  `yaml:"max_pixels"`
+	MaxStreams           int64  `yaml:"max_streams"`
+	MaxFrames            int64  `yaml:"max_frames"`
 	MaxConcurrency       int    `yaml:"max_concurrency"`
 	Timeout              string `yaml:"timeout"`
 }
@@ -348,6 +351,9 @@ type MediaSettings struct {
 	PIDsLimit         int64
 	MaxInputBytes     int64
 	MaxOutputBytes    int64
+	MaxPixels         int64
+	MaxStreams        int64
+	MaxFrames         int64
 	MaxConcurrency    int
 	Timeout           time.Duration
 }
@@ -816,14 +822,16 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	}
 	mediaConfigured := c.Media.ServiceCredentialEnv != "" || c.Media.SandboxImage != "" || c.Media.DockerBinary != "" ||
 		c.Media.StagingDirectory != "" || c.Media.ProcessorVersion != "" || c.Media.CPUs != "" || c.Media.MemoryLimitBytes != 0 ||
-		c.Media.PIDsLimit != 0 || c.Media.MaxInputBytes != 0 || c.Media.MaxOutputBytes != 0 || c.Media.MaxConcurrency != 0 || c.Media.Timeout != ""
+		c.Media.PIDsLimit != 0 || c.Media.MaxInputBytes != 0 || c.Media.MaxOutputBytes != 0 || c.Media.MaxPixels != 0 ||
+		c.Media.MaxStreams != 0 || c.Media.MaxFrames != 0 || c.Media.MaxConcurrency != 0 || c.Media.Timeout != ""
 	if mediaConfigured {
 		settings := c.Media
 		if !envName.MatchString(settings.ServiceCredentialEnv) || !strings.Contains(settings.SandboxImage, "@sha256:") ||
 			strings.TrimSpace(settings.DockerBinary) == "" || !filepath.IsAbs(settings.StagingDirectory) ||
 			filepath.Clean(settings.StagingDirectory) != settings.StagingDirectory || settings.StagingDirectory == string(filepath.Separator) ||
 			settings.ProcessorVersion == "" || settings.CPUs == "" || settings.MemoryLimitBytes <= 0 || settings.PIDsLimit <= 0 ||
-			settings.MaxInputBytes <= 0 || settings.MaxOutputBytes <= 0 || settings.MaxConcurrency <= 0 {
+			settings.MaxInputBytes <= 0 || settings.MaxOutputBytes <= 0 || settings.MaxPixels <= 0 ||
+			settings.MaxStreams <= 0 || settings.MaxFrames <= 0 || settings.MaxFrames >= int64(1<<63-1) || settings.MaxConcurrency <= 0 {
 			return Resolved{}, errors.New("media requires a sandbox image digest, service credential, staging directory, processor version and explicit limits")
 		}
 	}
@@ -1103,6 +1111,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			SandboxImage: c.Media.SandboxImage, DockerBinary: c.Media.DockerBinary, StagingDirectory: c.Media.StagingDirectory,
 			ProcessorVersion: c.Media.ProcessorVersion, CPUs: c.Media.CPUs, MemoryLimitBytes: c.Media.MemoryLimitBytes,
 			PIDsLimit: c.Media.PIDsLimit, MaxInputBytes: c.Media.MaxInputBytes, MaxOutputBytes: c.Media.MaxOutputBytes,
+			MaxPixels: c.Media.MaxPixels, MaxStreams: c.Media.MaxStreams, MaxFrames: c.Media.MaxFrames,
 			MaxConcurrency: c.Media.MaxConcurrency, Timeout: mediaTimeout},
 		Coordinator: CoordinatorSettings{
 			WorkflowAccessGroup:  c.Coordinator.WorkflowAccessGroup,

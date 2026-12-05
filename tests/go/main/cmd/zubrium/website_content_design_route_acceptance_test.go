@@ -335,7 +335,8 @@ export function dispose() {}
 	mediaSandbox, err := workerMedia.NewDockerSandbox(ctx, workerMedia.DockerSandboxConfig{
 		Image: processorImage, DockerBinary: dockerBinary, StagingRoot: mediaStaging,
 		CPUs: "1", MemoryLimitBytes: 256 << 20, PIDsLimit: 16,
-		MaxInputBytes: 4 << 20, MaxOutputBytes: 4 << 20, Timeout: 60 * time.Second,
+		MaxInputBytes: 4 << 20, MaxOutputBytes: 4 << 20,
+		MaxPixels: 4096, MaxStreams: 4, MaxFrames: 300, Timeout: 60 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("construct pinned WEB-031 media processor: %v", err)

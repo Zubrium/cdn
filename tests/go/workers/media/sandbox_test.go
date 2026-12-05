@@ -1,8 +1,11 @@
 package media
 
 import (
+	"os"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 )
@@ -24,7 +27,7 @@ func TestFFmpegArgsBoundDecoderFilterAndEncoderThreads(t *testing.T) {
 			name:       "video rendition",
 			profile:    mediaprofile.Profile{Accept: "video", Video: &mediaprofile.Video{MaxWidth: 1280, MaxHeight: 720, Poster: "poster"}},
 			outputName: "video",
-			wantTail:   []string{"-vf", "scale=1280:720:force_original_aspect_ratio=decrease", "-threads", "1", "-c:v", "libx264", "-c:a", "aac", "-f", "mp4"},
+			wantTail:   []string{"-vf", "scale=1280:720:force_original_aspect_ratio=decrease", "-fps_mode", "passthrough", "-frames:v", "38", "-threads", "1", "-c:v", "libx264", "-c:a", "aac", "-f", "mp4"},
 		},
 		{
 			name:       "video poster",
@@ -34,10 +37,12 @@ func TestFFmpegArgsBoundDecoderFilterAndEncoderThreads(t *testing.T) {
 		},
 	}
 
-	wantPrefix := []string{"-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "file,pipe", "-filter_threads", "1", "-threads", "1", "-i", "/work/source.input"}
+	limits := ffmpegLimits{maxPixels: 8192, maxStreams: 4, maxFrames: 37}
+	wantPrefix := []string{"-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "file,pipe",
+		"-max_pixels", "8192", "-max_streams", "4", "-filter_threads", "1", "-threads", "1", "-i", "/work/source.input"}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, _, err := ffmpegArgs(tt.profile, tt.outputName)
+			got, _, err := ffmpegArgs(tt.profile, tt.outputName, limits)
 			if err != nil {
 				t.Fatalf("ffmpegArgs() error = %v", err)
 			}
@@ -46,5 +51,51 @@ func TestFFmpegArgsBoundDecoderFilterAndEncoderThreads(t *testing.T) {
 				t.Fatalf("ffmpegArgs() = %#v, want %#v", got, want)
 			}
 		})
+	}
+}
+
+func TestParseVideoFrameCount(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		input   string
+		want    int64
+		wantErr bool
+	}{
+		{name: "count", input: "12\n", want: 12},
+		{name: "zero", input: "0", want: 0},
+		{name: "missing", input: "", wantErr: true},
+		{name: "unknown", input: "N/A", wantErr: true},
+		{name: "multiple lines", input: "2\n3", wantErr: true},
+		{name: "negative", input: "-1", wantErr: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := parseVideoFrameCount(test.input)
+			if (err != nil) != test.wantErr || got != test.want {
+				t.Fatalf("parseVideoFrameCount(%q) = %d, %v; want %d, error=%t", test.input, got, err, test.want, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateSandboxConfigRequiresExplicitMediaResourceBounds(t *testing.T) {
+	staging := t.TempDir()
+	if err := os.Chmod(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := DockerSandboxConfig{
+		Image: "ffmpeg@sha256:" + strings.Repeat("a", 64), DockerBinary: "docker", StagingRoot: staging,
+		CPUs: "1", MemoryLimitBytes: 256 << 20, PIDsLimit: 16,
+		MaxInputBytes: 4 << 20, MaxOutputBytes: 4 << 20, Timeout: time.Minute,
+	}
+	if err := validateSandboxConfig(config); err == nil {
+		t.Fatal("sandbox config without explicit pixel, stream, and frame limits was accepted")
+	}
+	config.MaxPixels, config.MaxStreams, config.MaxFrames = 4096, 4, 300
+	if err := validateSandboxConfig(config); err != nil {
+		t.Fatalf("sandbox config with explicit resource bounds was rejected: %v", err)
+	}
+	config.MaxFrames = maxConfiguredFrames
+	if err := validateSandboxConfig(config); err == nil {
+		t.Fatal("sandbox config with overflowing max_frames was accepted")
 	}
 }

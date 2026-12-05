@@ -49,10 +49,11 @@ func DataDescriptor() recorddata.RecordDescriptor {
 }
 
 var (
-	ErrNotReady        = errors.New("media_worker_not_ready")
-	ErrTaskConflict    = errors.New("media_job_conflict")
-	ErrOutputUncertain = errors.New("media_output_reconciliation_required")
-	ErrOutputInvalid   = errors.New("media_output_invalid")
+	ErrNotReady           = errors.New("media_worker_not_ready")
+	ErrTaskConflict       = errors.New("media_job_conflict")
+	ErrOutputUncertain    = errors.New("media_output_reconciliation_required")
+	ErrOutputInvalid      = errors.New("media_output_invalid")
+	ErrFrameLimitExceeded = errors.New("media_frame_limit_exceeded")
 )
 
 type DataCapability interface {

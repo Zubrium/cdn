@@ -11,10 +11,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -147,7 +151,8 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		sandboxConfig := media.DockerSandboxConfig{
 			Image: image, DockerBinary: dockerBinary, StagingRoot: staging,
 			CPUs: "1", MemoryLimitBytes: 268435456, PIDsLimit: 16,
-			MaxInputBytes: maxInputBytes, MaxOutputBytes: maxOutputBytes, Timeout: 60 * time.Second,
+			MaxInputBytes: maxInputBytes, MaxOutputBytes: maxOutputBytes,
+			MaxPixels: 4096, MaxStreams: 4, MaxFrames: 300, Timeout: 60 * time.Second,
 		}
 		sandbox, err := media.NewDockerSandbox(ctx, sandboxConfig)
 		if err != nil {
@@ -350,6 +355,10 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read source before media jobs: %v", err)
 		}
+		t.Run("WORKER-MEDIA-001", func(t *testing.T) {
+			web019AssertResourceBounds(t, ctx, sandboxConfig, files, serviceSession, mediaData,
+				snapshotID, profile, web019ProcessorVersion, scenarioID)
+		})
 
 		baseRequest := websiteapi.CreateDerivativeRequest{
 			SnapshotID: snapshotID, PlacementID: web019PlacementID, SchemaKind: "dataInputs",
@@ -678,6 +687,10 @@ type web019Runner struct {
 	blockUntilNano atomic.Int64
 	processStarted chan struct{}
 	startedOnce    sync.Once
+	processEntered chan struct{}
+	processRelease <-chan struct{}
+	active         atomic.Int64
+	maxActive      atomic.Int64
 	failOnce       sync.Map
 	failures       atomic.Int64
 }
@@ -690,6 +703,26 @@ func (r *web019Runner) Process(ctx context.Context, request mediaprofile.WorkReq
 	}
 	if r.processStarted != nil {
 		r.startedOnce.Do(func() { close(r.processStarted) })
+	}
+	if r.processEntered != nil {
+		active := r.active.Add(1)
+		for {
+			previous := r.maxActive.Load()
+			if active <= previous || r.maxActive.CompareAndSwap(previous, active) {
+				break
+			}
+		}
+		defer r.active.Add(-1)
+		select {
+		case r.processEntered <- struct{}{}:
+		case <-ctx.Done():
+			return media.ProcessedOutput{}, ctx.Err()
+		}
+		select {
+		case <-r.processRelease:
+		case <-ctx.Done():
+			return media.ProcessedOutput{}, ctx.Err()
+		}
 	}
 	if until := r.blockUntilNano.Load(); until > time.Now().UnixNano() {
 		for time.Now().UnixNano() < until {
@@ -950,6 +983,446 @@ func web019AssertWorkerRejectsBadMetadata(t *testing.T, ctx context.Context, han
 	}
 }
 
+func web019AssertResourceBounds(t *testing.T, ctx context.Context, sandboxConfig media.DockerSandboxConfig,
+	files core.FilesCapability, session core.Session, data media.DataCapability, snapshotID string,
+	profile mediaprofile.Profile, processorVersion, scenarioID string) {
+	t.Helper()
+	profileDigest, err := mediaprofile.Digest(profile, processorVersion)
+	if err != nil {
+		t.Fatalf("compute resource-bound profile digest: %v", err)
+	}
+	resourceSource := web019CreateFile(t, ctx, files, session, scenarioID+"-resource-valid", web019PNG(45), "image/png")
+	setName := "web019-limits-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
+	fileSet, err := files.CreateManagedFileSet(ctx, session, setName, "media", "features")
+	if err != nil {
+		t.Fatalf("create resource-bound FileSet: %v", err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cleanupCancel()
+		current, err := files.GetManagedFileSet(cleanupCtx, session, fileSet.ID)
+		if err == nil {
+			_ = files.DeleteManagedFileSet(cleanupCtx, session, fileSet.ID, current.Revision)
+		}
+	})
+	if _, err := files.AddFileToManagedSet(ctx, session, fileSet.ID, resourceSource, fileSet.Revision); err != nil {
+		t.Fatalf("add valid source to resource-bound FileSet: %v", err)
+	}
+
+	oversize := web019CreateFile(t, ctx, files, session, scenarioID+"-pixel-limit", web019PNGSize(80, 80, 55), "image/png")
+	currentSet, err := files.GetManagedFileSet(ctx, session, fileSet.ID)
+	if err != nil {
+		t.Fatalf("read resource-bound FileSet: %v", err)
+	}
+	if _, err := files.AddFileToManagedSet(ctx, session, fileSet.ID, oversize, currentSet.Revision); err != nil {
+		t.Fatalf("add over-pixel source to resource-bound FileSet: %v", err)
+	}
+	oversizeBefore, err := files.StatFile(ctx, session, oversize)
+	if err != nil {
+		t.Fatalf("stat over-pixel source: %v", err)
+	}
+	resourceRunner := &web019Runner{inner: mustWeb019Sandbox(t, ctx, sandboxConfig)}
+	resourceHandler, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: session}, data,
+		resourceRunner, 2, sandboxConfig.MaxInputBytes+sandboxConfig.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct pixel-bound worker: %v", err)
+	}
+	overPixelRequest := web019WorkRequest(uuid.NewString(), snapshotID, oversize, oversizeBefore.SHA256,
+		web019SHA(scenarioID+"-pixel-limit"), processorVersion, web019RenditionSmall, profile)
+	overPixelRequest.ProfileDigest = profileDigest
+	if _, err := resourceHandler.Handle(ctx, uuid.NewString(), overPixelRequest); !errors.Is(err, media.ErrRunnerFailed) {
+		t.Fatalf("source above max_pixels = %v, want FFmpeg worker failure", err)
+	}
+	web019AssertFileSetMembers(t, ctx, files, session, fileSet.ID, resourceSource, oversize)
+	web019AssertMediaStagingEmpty(t, sandboxConfig.StagingRoot)
+	oversizeAfter, err := files.StatFile(ctx, session, oversize)
+	if err != nil || oversizeAfter.SHA256 != oversizeBefore.SHA256 || oversizeAfter.Revision != oversizeBefore.Revision {
+		t.Fatalf("over-pixel source changed: before=%+v after=%+v err=%v", oversizeBefore, oversizeAfter, err)
+	}
+
+	outputBoundConfig := sandboxConfig
+	outputBoundConfig.MaxOutputBytes = 1
+	outputBoundSandbox := mustWeb019Sandbox(t, ctx, outputBoundConfig)
+	outputBoundHandler, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: session}, data,
+		outputBoundSandbox, 1, sandboxConfig.MaxInputBytes+sandboxConfig.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct output-bound worker: %v", err)
+	}
+	validSource, err := files.StatFile(ctx, session, resourceSource)
+	if err != nil {
+		t.Fatalf("stat valid source for output bound: %v", err)
+	}
+	outputBoundRequest := web019WorkRequest(uuid.NewString(), snapshotID, resourceSource, validSource.SHA256,
+		web019SHA(scenarioID+"-output-limit"), processorVersion, web019RenditionSmall, profile)
+	outputBoundRequest.ProfileDigest = profileDigest
+	if _, err := outputBoundHandler.Handle(ctx, uuid.NewString(), outputBoundRequest); !errors.Is(err, media.ErrOutputInvalid) {
+		t.Fatalf("derivative above max_output_bytes = %v, want ErrOutputInvalid", err)
+	}
+	web019AssertFileSetMembers(t, ctx, files, session, fileSet.ID, resourceSource, oversize)
+	web019AssertMediaStagingEmpty(t, sandboxConfig.StagingRoot)
+
+	videoProfile, err := mediaprofile.ValidateProfile(json.RawMessage(`{"accept":"video","video":{"maxWidth":32,"maxHeight":32,"poster":"poster"}}`))
+	if err != nil {
+		t.Fatalf("construct bounded video profile: %v", err)
+	}
+	videoDigest, err := mediaprofile.Digest(videoProfile, processorVersion)
+	if err != nil {
+		t.Fatalf("compute video profile digest: %v", err)
+	}
+	videoBody := web019BuildVideoFixture(t, ctx, sandboxConfig, 1, 10)
+	videoAtLimitBody := web019BuildVideoFixture(t, ctx, sandboxConfig, 1, 2)
+	frameBoundConfig := sandboxConfig
+	frameBoundConfig.MaxFrames = 2
+	frameSandbox := mustWeb019Sandbox(t, ctx, frameBoundConfig)
+	frameSource := web019CreateFile(t, ctx, files, session, scenarioID+"-frame-limit", videoBody, "video/mp4")
+	frameSourceBefore, err := files.StatFile(ctx, session, frameSource)
+	if err != nil {
+		t.Fatalf("stat frame-bound video source: %v", err)
+	}
+	frameAtLimitSource := web019CreateFile(t, ctx, files, session, scenarioID+"-frame-at-limit", videoAtLimitBody, "video/mp4")
+	frameAtLimitBefore, err := files.StatFile(ctx, session, frameAtLimitSource)
+	if err != nil {
+		t.Fatalf("stat at-limit video source: %v", err)
+	}
+	frameSetName := "web019-frame-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
+	frameSet, err := files.CreateManagedFileSet(ctx, session, frameSetName, "media", "features")
+	if err != nil {
+		t.Fatalf("create frame-bound FileSet: %v", err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cleanupCancel()
+		current, err := files.GetManagedFileSet(cleanupCtx, session, frameSet.ID)
+		if err == nil {
+			_ = files.DeleteManagedFileSet(cleanupCtx, session, frameSet.ID, current.Revision)
+		}
+	})
+	if _, err := files.AddFileToManagedSet(ctx, session, frameSet.ID, frameSource, frameSet.Revision); err != nil {
+		t.Fatalf("add frame-bound source to FileSet: %v", err)
+	}
+	currentFrameSet, err := files.GetManagedFileSet(ctx, session, frameSet.ID)
+	if err != nil {
+		t.Fatalf("read frame-bound FileSet before adding boundary source: %v", err)
+	}
+	if _, err := files.AddFileToManagedSet(ctx, session, frameSet.ID, frameAtLimitSource, currentFrameSet.Revision); err != nil {
+		t.Fatalf("add at-limit source to FileSet: %v", err)
+	}
+	frameHandler, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: session}, data,
+		frameSandbox, 1, sandboxConfig.MaxInputBytes+sandboxConfig.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct frame-bound worker: %v", err)
+	}
+	frameRequest := web019WorkRequest(uuid.NewString(), uuid.NewString(), frameSource, frameSourceBefore.SHA256,
+		web019SHA(scenarioID+"-frame-limit"), processorVersion, "video", videoProfile)
+	frameRequest.ProfileDigest = videoDigest
+	if _, err := frameHandler.Handle(ctx, uuid.NewString(), frameRequest); !errors.Is(err, media.ErrFrameLimitExceeded) {
+		t.Fatalf("ten-frame input under max_frames=2 = %v, want media.ErrFrameLimitExceeded", err)
+	}
+	web019AssertExactFileSetMembers(t, ctx, files, session, frameSet.ID, frameSource, frameAtLimitSource)
+	frameSourceAfter, err := files.StatFile(ctx, session, frameSource)
+	if err != nil || frameSourceAfter.SHA256 != frameSourceBefore.SHA256 || frameSourceAfter.Revision != frameSourceBefore.Revision {
+		t.Fatalf("over-limit video source changed: before=%+v after=%+v err=%v", frameSourceBefore, frameSourceAfter, err)
+	}
+	web019AssertMediaStagingEmpty(t, sandboxConfig.StagingRoot)
+
+	frameAtLimitRequest := web019WorkRequest(uuid.NewString(), uuid.NewString(), frameAtLimitSource, frameAtLimitBefore.SHA256,
+		web019SHA(scenarioID+"-frame-at-limit"), processorVersion, "video", videoProfile)
+	frameAtLimitRequest.ProfileDigest = videoDigest
+	frameResult, err := frameHandler.Handle(ctx, uuid.NewString(), frameAtLimitRequest)
+	if err != nil || !frameResult.Ready || frameResult.ContentType != "video/mp4" {
+		t.Fatalf("at-limit video result = %+v, %v", frameResult, err)
+	}
+	web019TrackFile(t, files, session, frameResult.FileID)
+	videoOutput, _, err := files.ReadFile(ctx, session, frameResult.FileID)
+	if err != nil {
+		t.Fatalf("read frame-bounded video output: %v", err)
+	}
+	videoBytes, err := io.ReadAll(videoOutput)
+	_ = videoOutput.Close()
+	if err != nil {
+		t.Fatalf("read frame-bounded output bytes: %v", err)
+	}
+	if frames := web019CountVideoFrames(t, ctx, sandboxConfig, videoBytes); frames != 2 {
+		t.Fatalf("video rendition frame count = %d, want configured max_frames 2", frames)
+	}
+	web019AssertExactFileSetMembers(t, ctx, files, session, frameSet.ID, frameSource, frameAtLimitSource, frameResult.FileID)
+	frameAtLimitAfter, err := files.StatFile(ctx, session, frameAtLimitSource)
+	if err != nil || frameAtLimitAfter.SHA256 != frameAtLimitBefore.SHA256 || frameAtLimitAfter.Revision != frameAtLimitBefore.Revision {
+		t.Fatalf("at-limit source changed: before=%+v after=%+v err=%v", frameAtLimitBefore, frameAtLimitAfter, err)
+	}
+	web019AssertMediaStagingEmpty(t, sandboxConfig.StagingRoot)
+
+	twoStreamBody := web019BuildVideoFixture(t, ctx, sandboxConfig, 2, 2)
+	streamBoundConfig := sandboxConfig
+	streamBoundConfig.MaxStreams = 1
+	streamSandbox := mustWeb019Sandbox(t, ctx, streamBoundConfig)
+	streamSource := web019CreateFile(t, ctx, files, session, scenarioID+"-stream-limit", twoStreamBody, "video/mp4")
+	streamSourceBefore, err := files.StatFile(ctx, session, streamSource)
+	if err != nil {
+		t.Fatalf("stat stream-bound source: %v", err)
+	}
+	streamSetName := "web019-stream-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
+	streamSet, err := files.CreateManagedFileSet(ctx, session, streamSetName, "media", "features")
+	if err != nil {
+		t.Fatalf("create stream-bound FileSet: %v", err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cleanupCancel()
+		current, err := files.GetManagedFileSet(cleanupCtx, session, streamSet.ID)
+		if err == nil {
+			_ = files.DeleteManagedFileSet(cleanupCtx, session, streamSet.ID, current.Revision)
+		}
+	})
+	if _, err := files.AddFileToManagedSet(ctx, session, streamSet.ID, streamSource, streamSet.Revision); err != nil {
+		t.Fatalf("add stream-bound source to FileSet: %v", err)
+	}
+	streamHandler, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: session}, data,
+		streamSandbox, 1, sandboxConfig.MaxInputBytes+sandboxConfig.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct stream-bound worker: %v", err)
+	}
+	streamRequest := web019WorkRequest(uuid.NewString(), uuid.NewString(), streamSource, streamSourceBefore.SHA256,
+		web019SHA(scenarioID+"-stream-limit"), processorVersion, "video", videoProfile)
+	streamRequest.ProfileDigest = videoDigest
+	if _, err := streamHandler.Handle(ctx, uuid.NewString(), streamRequest); !errors.Is(err, media.ErrRunnerFailed) {
+		t.Fatalf("source above max_streams = %v, want FFmpeg worker failure", err)
+	}
+	web019AssertFileSetContainsOnly(t, ctx, files, session, streamSet.ID, streamSource)
+	streamSourceAfter, err := files.StatFile(ctx, session, streamSource)
+	if err != nil || streamSourceAfter.SHA256 != streamSourceBefore.SHA256 || streamSourceAfter.Revision != streamSourceBefore.Revision {
+		t.Fatalf("stream-bound source changed: before=%+v after=%+v err=%v", streamSourceBefore, streamSourceAfter, err)
+	}
+	web019AssertMediaStagingEmpty(t, sandboxConfig.StagingRoot)
+
+	entered := make(chan struct{}, 3)
+	release := make(chan struct{})
+	concurrencyRunner := &web019Runner{inner: mustWeb019Sandbox(t, ctx, sandboxConfig),
+		processEntered: entered, processRelease: release}
+	concurrentHandler, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: session}, data,
+		concurrencyRunner, 2, sandboxConfig.MaxInputBytes+sandboxConfig.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct concurrency-bound worker: %v", err)
+	}
+	type workResult struct {
+		index  int
+		result mediaprofile.WorkResult
+		err    error
+	}
+	results := make(chan workResult, 3)
+	concurrentSources := make([]string, 3)
+	concurrentSets := make([]core.FileSet, 3)
+	for index := 0; index < 3; index++ {
+		concurrentSources[index] = web019CreateFile(t, ctx, files, session,
+			fmt.Sprintf("%s-concurrent-source-%d", scenarioID, index), web019PNG(byte(70+index)), "image/png")
+		name := "web019-concurrent-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:24]
+		concurrentSets[index], err = files.CreateManagedFileSet(ctx, session, name, "media", "features")
+		if err != nil {
+			t.Fatalf("create concurrency FileSet %d: %v", index, err)
+		}
+		set := concurrentSets[index]
+		t.Cleanup(func() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cleanupCancel()
+			current, err := files.GetManagedFileSet(cleanupCtx, session, set.ID)
+			if err == nil {
+				_ = files.DeleteManagedFileSet(cleanupCtx, session, set.ID, current.Revision)
+			}
+		})
+		if _, err := files.AddFileToManagedSet(ctx, session, set.ID, concurrentSources[index], set.Revision); err != nil {
+			t.Fatalf("add concurrency source %d to FileSet: %v", index, err)
+		}
+	}
+	for index := 0; index < 3; index++ {
+		index := index
+		go func() {
+			source, err := files.StatFile(ctx, session, concurrentSources[index])
+			if err != nil {
+				results <- workResult{index: index, err: err}
+				return
+			}
+			request := web019WorkRequest(uuid.NewString(), snapshotID, concurrentSources[index], source.SHA256,
+				web019SHA(fmt.Sprintf("%s-concurrent-%d", scenarioID, index)), processorVersion, web019RenditionSmall, profile)
+			request.ProfileDigest = profileDigest
+			result, err := concurrentHandler.Handle(ctx, uuid.NewString(), request)
+			results <- workResult{index: index, result: result, err: err}
+		}()
+	}
+	for count := 0; count < 2; count++ {
+		select {
+		case <-entered:
+		case <-ctx.Done():
+			t.Fatalf("only %d media tasks entered configured concurrency: %v", count, ctx.Err())
+		case <-time.After(20 * time.Second):
+			t.Fatalf("only %d media tasks entered configured concurrency", count)
+		}
+	}
+	select {
+	case <-entered:
+		t.Fatal("third media task entered while both configured worker slots were occupied")
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(release)
+	for count := 0; count < 3; count++ {
+		select {
+		case completed := <-results:
+			if completed.err != nil || !completed.result.Ready {
+				t.Fatalf("concurrent derivative result = %+v, %v", completed.result, completed.err)
+			}
+			web019TrackFile(t, files, session, completed.result.FileID)
+			web019AssertFileSetMembers(t, ctx, files, session, concurrentSets[completed.index].ID,
+				concurrentSources[completed.index], completed.result.FileID)
+		case <-ctx.Done():
+			t.Fatalf("concurrent media tasks did not finish: %v", ctx.Err())
+		}
+	}
+	if concurrencyRunner.maxActive.Load() != 2 {
+		t.Fatalf("observed media processing concurrency %d, want 2", concurrencyRunner.maxActive.Load())
+	}
+	web019AssertMediaStagingEmpty(t, sandboxConfig.StagingRoot)
+}
+
+func mustWeb019Sandbox(t *testing.T, ctx context.Context, config media.DockerSandboxConfig) *media.DockerSandbox {
+	t.Helper()
+	sandbox, err := media.NewDockerSandbox(ctx, config)
+	if err != nil {
+		t.Fatalf("construct verified Media sandbox: %v", err)
+	}
+	return sandbox
+}
+
+func web019AssertFileSetMembers(t *testing.T, ctx context.Context, files core.FilesCapability,
+	session core.Session, fileSetID, expectedSource, expectedOversize string) {
+	t.Helper()
+	items, _, err := files.ListFileSet(ctx, session, fileSetID, "", 100)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("FileSet members = %d, err=%v; want the two original source files only", len(items), err)
+	}
+	seen := map[string]bool{}
+	for _, item := range items {
+		seen[item.ID] = true
+	}
+	if !seen[expectedSource] || !seen[expectedOversize] {
+		t.Fatalf("FileSet members = %v, want source files %s and %s", seen, expectedSource, expectedOversize)
+	}
+}
+
+func web019AssertFileSetContainsOnly(t *testing.T, ctx context.Context, files core.FilesCapability,
+	session core.Session, fileSetID, expectedSource string) {
+	t.Helper()
+	items, _, err := files.ListFileSet(ctx, session, fileSetID, "", 100)
+	if err != nil || len(items) != 1 || items[0].ID != expectedSource {
+		t.Fatalf("FileSet after rejected source = %+v, err=%v; want source %s only", items, err, expectedSource)
+	}
+}
+
+func web019AssertExactFileSetMembers(t *testing.T, ctx context.Context, files core.FilesCapability,
+	session core.Session, fileSetID string, expected ...string) {
+	t.Helper()
+	items, _, err := files.ListFileSet(ctx, session, fileSetID, "", 100)
+	if err != nil || len(items) != len(expected) {
+		t.Fatalf("FileSet has %d members, err=%v; want exactly %d", len(items), err, len(expected))
+	}
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		seen[item.ID] = true
+	}
+	for _, id := range expected {
+		if !seen[id] {
+			t.Fatalf("FileSet lacks expected member %s: %v", id, seen)
+		}
+	}
+}
+
+func web019BuildVideoFixture(t *testing.T, ctx context.Context, config media.DockerSandboxConfig, streams, frames int) []byte {
+	t.Helper()
+	if streams < 1 || frames < 1 {
+		t.Fatal("video fixture requires positive stream and frame counts")
+	}
+	work := t.TempDir()
+	if err := os.Chmod(work, 0o700); err != nil {
+		t.Fatalf("secure video fixture staging: %v", err)
+	}
+	containerName := "zubrium-media-fixture-" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	args := []string{
+		"run", "--rm", "--name", containerName, "--platform", "linux/amd64",
+		"--network", "none", "--read-only", "--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges:true", "--security-opt", "apparmor=docker-default",
+		"--cpus", config.CPUs, "--memory", strconv.FormatInt(config.MemoryLimitBytes, 10),
+		"--pids-limit", strconv.FormatInt(config.PIDsLimit, 10), "--volume", work + ":/work:rw",
+		"--entrypoint", "/bin/ffmpeg", config.Image,
+		"-nostdin", "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=32x32:r=2:d=10",
+	}
+	for index := 0; index < streams; index++ {
+		args = append(args, "-map", "0:v:0")
+	}
+	args = append(args, "-frames:v", strconv.Itoa(frames), "-threads", "1", "-c:v", "libx264",
+		"-pix_fmt", "yuv420p", "-f", "mp4", "/work/source.mp4")
+	fixtureCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(fixtureCtx, config.DockerBinary, args...)
+	command.Dir = work
+	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
+	output, err := command.CombinedOutput()
+	if err != nil {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanupCancel()
+		cleanup := exec.CommandContext(cleanupCtx, config.DockerBinary, "rm", "-f", containerName)
+		cleanup.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
+		_ = cleanup.Run()
+		t.Fatalf("generate %d-stream, %d-frame test video: %v: %s", streams, frames, err, strings.TrimSpace(string(output)))
+	}
+	video, err := os.ReadFile(filepath.Join(work, "source.mp4"))
+	if err != nil || len(video) == 0 {
+		t.Fatalf("read generated %d-stream test video: bytes=%d err=%v", streams, len(video), err)
+	}
+	return video
+}
+
+func web019CountVideoFrames(t *testing.T, ctx context.Context, config media.DockerSandboxConfig, video []byte) int {
+	t.Helper()
+	work := t.TempDir()
+	if err := os.Chmod(work, 0o700); err != nil {
+		t.Fatalf("secure frame-count staging: %v", err)
+	}
+	path := filepath.Join(work, "output.mp4")
+	if err := os.WriteFile(path, video, 0o600); err != nil {
+		t.Fatalf("stage frame-count input: %v", err)
+	}
+	containerName := "zubrium-media-framecount-" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	args := []string{
+		"run", "--rm", "--name", containerName, "--platform", "linux/amd64",
+		"--network", "none", "--read-only", "--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges:true", "--security-opt", "apparmor=docker-default",
+		"--cpus", config.CPUs, "--memory", strconv.FormatInt(config.MemoryLimitBytes, 10),
+		"--pids-limit", strconv.FormatInt(config.PIDsLimit, 10), "--volume", work + ":/work:ro",
+		"--entrypoint", "/bin/ffprobe", config.Image, "-v", "error", "-select_streams", "v:0",
+		"-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", "/work/output.mp4",
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(probeCtx, config.DockerBinary, args...)
+	command.Dir = work
+	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("count output video frames: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+	frames, err := strconv.Atoi(strings.TrimSpace(string(output)))
+	if err != nil {
+		t.Fatalf("parse frame count %q: %v", strings.TrimSpace(string(output)), err)
+	}
+	return frames
+}
+
+func web019AssertMediaStagingEmpty(t *testing.T, staging string) {
+	t.Helper()
+	entries, err := os.ReadDir(staging)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("Media staging after worker operation has %d entries, err=%v", len(entries), err)
+	}
+}
+
 // web019IsolatedProbeRunner satisfies construction only; the negative cases
 // reject source metadata before execution, so Process is never called.
 type web019IsolatedProbeRunner struct{}
@@ -1064,8 +1537,10 @@ func web019TrackFile(t *testing.T, files core.FilesCapability, session core.Sess
 }
 
 func web019PNG(color byte) []byte {
-	const width = 32
-	const height = 32
+	return web019PNGSize(32, 32, color)
+}
+
+func web019PNGSize(width, height int, color byte) []byte {
 	raw := make([]byte, 0, height*(1+width*3))
 	for y := 0; y < height; y++ {
 		raw = append(raw, 0)
@@ -1083,8 +1558,8 @@ func web019PNG(color byte) []byte {
 		return out
 	}
 	ihdr := make([]byte, 13)
-	binary.BigEndian.PutUint32(ihdr[:4], width)
-	binary.BigEndian.PutUint32(ihdr[4:8], height)
+	binary.BigEndian.PutUint32(ihdr[:4], uint32(width))
+	binary.BigEndian.PutUint32(ihdr[4:8], uint32(height))
 	ihdr[8], ihdr[9], ihdr[10], ihdr[11], ihdr[12] = 8, 2, 0, 0, 0
 	var compressed bytes.Buffer
 	writer := zlib.NewWriter(&compressed)
