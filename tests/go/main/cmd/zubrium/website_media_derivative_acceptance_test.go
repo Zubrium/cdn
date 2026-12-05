@@ -359,6 +359,14 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 			web019AssertResourceBounds(t, ctx, sandboxConfig, files, serviceSession, mediaData,
 				snapshotID, profile, web019ProcessorVersion, scenarioID)
 		})
+		t.Run("WORKER-MEDIA-002", func(t *testing.T) {
+			web019AssertMediaCancellationRecovery(t, ctx, sandbox, sandboxConfig, files, serviceSession,
+				mediaData, snapshotID, profile, web019ProcessorVersion, scenarioID+"-recovery")
+		})
+		t.Run("WORKER-MEDIA-003", func(t *testing.T) {
+			web019AssertMediaCleanup(t, ctx, sandbox, sandboxConfig, files, serviceSession,
+				mediaData, snapshotID, profile, web019ProcessorVersion, scenarioID+"-cleanup")
+		})
 
 		baseRequest := websiteapi.CreateDerivativeRequest{
 			SnapshotID: snapshotID, PlacementID: web019PlacementID, SchemaKind: "dataInputs",
@@ -1331,6 +1339,235 @@ func web019AssertExactFileSetMembers(t *testing.T, ctx context.Context, files co
 		if !seen[id] {
 			t.Fatalf("FileSet lacks expected member %s: %v", id, seen)
 		}
+	}
+}
+
+func web019CreateWorkerFileSet(t *testing.T, ctx context.Context, files core.FilesCapability,
+	session core.Session, namespace, label string, sources ...string) string {
+	t.Helper()
+	setName := "web019-" + label + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
+	set, err := files.CreateManagedFileSet(ctx, session, setName, namespace, "features")
+	if err != nil {
+		t.Fatalf("create %s FileSet: %v", label, err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cleanupCancel()
+		current, err := files.GetManagedFileSet(cleanupCtx, session, set.ID)
+		if err == nil {
+			_ = files.DeleteManagedFileSet(cleanupCtx, session, set.ID, current.Revision)
+		}
+	})
+	for _, source := range sources {
+		set, err = files.AddFileToManagedSet(ctx, session, set.ID, source, set.Revision)
+		if err != nil {
+			t.Fatalf("add %s source %s to FileSet: %v", label, source, err)
+		}
+	}
+	return set.ID
+}
+
+func web019AssertMediaCancellationRecovery(t *testing.T, ctx context.Context, sandbox *media.DockerSandbox,
+	config media.DockerSandboxConfig, files core.FilesCapability, session core.Session, data media.DataCapability,
+	snapshotID string, profile mediaprofile.Profile, processorVersion, name string) {
+	t.Helper()
+	source := web019CreateFile(t, ctx, files, session, name+"-source", web019PNG(83), "image/png")
+	sourceBefore, err := files.StatFile(ctx, session, source)
+	if err != nil {
+		t.Fatalf("stat cancellation source: %v", err)
+	}
+	setID := web019CreateWorkerFileSet(t, ctx, files, session, "media", "recovery", source)
+	taskID := uuid.NewString()
+	request := web019WorkRequest(taskID, snapshotID, source, sourceBefore.SHA256,
+		web019SHA(name+"-input"), processorVersion, web019RenditionSmall, profile)
+	task := contracts.OperationTask{TaskID: taskID, EmissionKey: request.IdempotencyKey, Payload: web019JSON(request)}
+	entered := make(chan struct{}, 1)
+	gateRunner := &web019Runner{inner: sandbox, processEntered: entered, processRelease: make(chan struct{})}
+	first, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: session}, data, gateRunner,
+		1, config.MaxInputBytes+config.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct cancellation worker: %v", err)
+	}
+	cancelCtx, cancel := context.WithCancel(ctx)
+	resultCh := make(chan error, 1)
+	go func() {
+		_, err := first.WorkerHandler(cancelCtx, task)
+		resultCh <- err
+	}()
+	select {
+	case <-entered:
+		cancel()
+	case <-ctx.Done():
+		cancel()
+		t.Fatalf("worker context expired before cancellation gate: %v", ctx.Err())
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("worker did not enter the cancellation gate")
+	}
+	select {
+	case err := <-resultCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled worker result = %v, want context.Canceled", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("cancelled worker did not return")
+	}
+
+	key := contracts.RecordKey{Namespace: media.DataNamespace, ScopeType: media.DataScopeType, ScopeID: taskID, RecordKey: "v2"}
+	saved, err := data.Get(ctx, key)
+	if err != nil || saved.PayloadVersion != media.V2RunPayloadVersion {
+		t.Fatalf("read durable state after cancellation: version=%d err=%v", saved.PayloadVersion, err)
+	}
+	var durable struct {
+		TaskID    string `json:"task_id"`
+		State     string `json:"state"`
+		ErrorCode string `json:"error_code"`
+	}
+	if err := json.Unmarshal(saved.Payload, &durable); err != nil || durable.TaskID != taskID ||
+		(durable.State != "processing" && durable.State != "retryable_failed") {
+		t.Fatalf("durable cancelled task = %+v, unmarshal err=%v", durable, err)
+	}
+	web019AssertFileSetContainsOnly(t, ctx, files, session, setID, source)
+	web019AssertMediaStagingEmpty(t, config.StagingRoot)
+
+	// Reconstruct the worker over the same Core durable store, then retry with
+	// the identical task, profile, source and emission key.
+	restarted, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: session}, data,
+		&web019Runner{inner: sandbox}, 1, config.MaxInputBytes+config.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("reconstruct Media worker after cancellation: %v", err)
+	}
+	retryOutcome, err := restarted.WorkerHandler(ctx, task)
+	if err != nil {
+		t.Fatalf("retry cancelled durable task: %v", err)
+	}
+	var firstResult mediaprofile.WorkResult
+	if err := json.Unmarshal(retryOutcome.Result, &firstResult); err != nil || !firstResult.Ready || firstResult.FileID == "" {
+		t.Fatalf("retry result = %+v, unmarshal err=%v", firstResult, err)
+	}
+	restartedAgain, err := media.NewV2Handler(testCoreFilesAdapter{files: files, session: session}, data,
+		&web019Runner{inner: sandbox}, 1, config.MaxInputBytes+config.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("reconstruct Media worker for idempotent replay: %v", err)
+	}
+	replayOutcome, err := restartedAgain.WorkerHandler(ctx, task)
+	if err != nil {
+		t.Fatalf("replay completed durable task: %v", err)
+	}
+	var replay mediaprofile.WorkResult
+	if err := json.Unmarshal(replayOutcome.Result, &replay); err != nil || replay.FileID != firstResult.FileID ||
+		replay.Checksum != firstResult.Checksum || replay.Size != firstResult.Size {
+		t.Fatalf("retry replay changed immutable output: first=%+v replay=%+v err=%v", firstResult, replay, err)
+	}
+	web019TrackFile(t, files, session, firstResult.FileID)
+	web019AssertExactFileSetMembers(t, ctx, files, session, setID, source, firstResult.FileID)
+	web019AssertOriginalFileUnchanged(t, ctx, files, session, source, sourceBefore)
+	web019AssertMediaStagingEmpty(t, config.StagingRoot)
+}
+
+func web019AssertMediaCleanup(t *testing.T, ctx context.Context, sandbox *media.DockerSandbox,
+	config media.DockerSandboxConfig, files core.FilesCapability, session core.Session, data media.DataCapability,
+	snapshotID string, profile mediaprofile.Profile, processorVersion, name string) {
+	t.Helper()
+	successSource := web019CreateFile(t, ctx, files, session, name+"-success", web019PNG(103), "image/png")
+	failureSource := web019CreateFile(t, ctx, files, session, name+"-over-pixel", web019PNGSize(80, 80, 11), "image/png")
+	cancelSource := web019CreateFile(t, ctx, files, session, name+"-cancel", web019PNG(44), "image/png")
+	setID := web019CreateWorkerFileSet(t, ctx, files, session, "media", "cleanup", successSource, failureSource, cancelSource)
+	adapter := testCoreFilesAdapter{files: files, session: session}
+	newTask := func(source, input string) contracts.OperationTask {
+		file, err := files.StatFile(ctx, session, source)
+		if err != nil {
+			t.Fatalf("stat %s cleanup source: %v", input, err)
+		}
+		taskID := uuid.NewString()
+		request := web019WorkRequest(taskID, snapshotID, source, file.SHA256, web019SHA(input),
+			processorVersion, web019RenditionSmall, profile)
+		return contracts.OperationTask{TaskID: taskID, EmissionKey: request.IdempotencyKey, Payload: web019JSON(request)}
+	}
+
+	successTask := newTask(successSource, name+"-success")
+	successHandler, err := media.NewV2Handler(adapter, data, &web019Runner{inner: sandbox}, 1,
+		config.MaxInputBytes+config.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct cleanup success worker: %v", err)
+	}
+	successOutcome, err := successHandler.WorkerHandler(ctx, successTask)
+	if err != nil {
+		t.Fatalf("process successful cleanup case: %v", err)
+	}
+	var success mediaprofile.WorkResult
+	if err := json.Unmarshal(successOutcome.Result, &success); err != nil || !success.Ready || success.FileID == "" {
+		t.Fatalf("successful cleanup result = %+v, unmarshal err=%v", success, err)
+	}
+	web019TrackFile(t, files, session, success.FileID)
+	successBefore, err := files.StatFile(ctx, session, success.FileID)
+	if err != nil || successBefore.SHA256 != success.Checksum || successBefore.Size != success.Size {
+		t.Fatalf("stat committed immutable output: result=%+v file=%+v err=%v", success, successBefore, err)
+	}
+	web019AssertMediaStagingEmpty(t, config.StagingRoot)
+
+	// A real FFmpeg rejection occurs after the source has been staged; the
+	// worker must remove that temporary directory and leave the set untouched.
+	failureTask := newTask(failureSource, name+"-failure")
+	failureHandler, err := media.NewV2Handler(adapter, data, &web019Runner{inner: sandbox}, 1,
+		config.MaxInputBytes+config.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct cleanup failure worker: %v", err)
+	}
+	if _, err := failureHandler.WorkerHandler(ctx, failureTask); !errors.Is(err, media.ErrRunnerFailed) {
+		t.Fatalf("over-pixel cleanup failure = %v, want isolated FFmpeg rejection", err)
+	}
+	web019AssertExactFileSetMembers(t, ctx, files, session, setID, successSource, failureSource, cancelSource, success.FileID)
+	web019AssertMediaStagingEmpty(t, config.StagingRoot)
+
+	// Cancellation while the registered worker operation is processing leaves
+	// no new Core output and cannot remove the prior committed immutable file.
+	cancelTask := newTask(cancelSource, name+"-cancel")
+	entered := make(chan struct{}, 1)
+	cancelHandler, err := media.NewV2Handler(adapter, data,
+		&web019Runner{inner: sandbox, processEntered: entered, processRelease: make(chan struct{})}, 1,
+		config.MaxInputBytes+config.MaxOutputBytes)
+	if err != nil {
+		t.Fatalf("construct cleanup cancellation worker: %v", err)
+	}
+	cancelCtx, cancel := context.WithCancel(ctx)
+	resultCh := make(chan error, 1)
+	go func() {
+		_, err := cancelHandler.WorkerHandler(cancelCtx, cancelTask)
+		resultCh <- err
+	}()
+	select {
+	case <-entered:
+		cancel()
+	case <-ctx.Done():
+		cancel()
+		t.Fatalf("cleanup context expired before cancellation gate: %v", ctx.Err())
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("cleanup worker did not enter cancellation gate")
+	}
+	select {
+	case err := <-resultCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cleanup cancellation result = %v, want context.Canceled", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("cleanup cancellation did not return")
+	}
+	web019AssertExactFileSetMembers(t, ctx, files, session, setID, successSource, failureSource, cancelSource, success.FileID)
+	web019AssertMediaStagingEmpty(t, config.StagingRoot)
+	after, err := files.StatFile(ctx, session, success.FileID)
+	if err != nil || after.ID != successBefore.ID || after.SHA256 != successBefore.SHA256 || after.Size != successBefore.Size {
+		t.Fatalf("committed output changed during failed/cancelled jobs: before=%+v after=%+v err=%v", successBefore, after, err)
+	}
+}
+
+func web019AssertOriginalFileUnchanged(t *testing.T, ctx context.Context, files core.FilesCapability,
+	session core.Session, source string, before core.File) {
+	t.Helper()
+	after, err := files.StatFile(ctx, session, source)
+	if err != nil || after.ID != before.ID || after.SHA256 != before.SHA256 || after.Size != before.Size || after.Revision != before.Revision {
+		t.Fatalf("original source changed: before=%+v after=%+v err=%v", before, after, err)
 	}
 }
 

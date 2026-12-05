@@ -102,7 +102,7 @@ class WebsiteAcceptanceRunnerTests(unittest.TestCase):
                 "    print('--- PASS: TestWebsiteScenarioLedger (0.00s)')\n"
                 "else:\n"
                 "    matches = {\n"
-                "        'TestWebsiteMediaDerivativeAcceptance': ['TestWebsiteMediaDerivativeAcceptance/WEB-019'],\n"
+                "        'TestWebsiteMediaDerivativeAcceptance': ['TestWebsiteMediaDerivativeAcceptance/WEB-019', 'TestWebsiteMediaDerivativeAcceptance/WEB-019/WORKER-MEDIA-001', 'TestWebsiteMediaDerivativeAcceptance/WEB-019/WORKER-MEDIA-002', 'TestWebsiteMediaDerivativeAcceptance/WEB-019/WORKER-MEDIA-003'],\n"
                 "        'TestWebsitePageRetirementAcceptance': ['TestWebsitePageRetirementAcceptance/WEB-022'],\n"
                 "        'TestWebsitePrerenderAcceptance': ['TestWebsitePrerenderAcceptance/WEB-020', 'TestWebsitePrerenderAcceptance/WEB-020/WEB-032'],\n"
                 "        'TestWebsitePublicationFanoutAcceptance': ['TestWebsitePublicationFanoutAcceptance/WEB-021'],\n"
