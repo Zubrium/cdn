@@ -281,6 +281,15 @@ run_integration() {
 		printf '%s\n' "WEB-032 integration did not produce the required PASS subtest line; refusing a zero-test success" >&2
 		return 1
 	fi
+	for worker_id in \
+		'TestWebsitePrerenderAcceptance/WEB-020/WORKER-PRERENDER-001' \
+		'TestWebsitePrerenderAcceptance/WEB-020/WEB-032/WORKER-PRERENDER-002' \
+		'TestWebsitePrerenderAcceptance/WEB-020/WEB-032/WORKER-PRERENDER-002/WORKER-PRERENDER-003'; do
+		if ! grep -qF -- "--- PASS: $worker_id" "$work_dir"/*.log; then
+			printf '%s\n' "$worker_id integration did not produce the required PASS subtest line; refusing a zero-test success" >&2
+			return 1
+		fi
+	done
 	if ! grep -qF -- "--- PASS: TestWebsitePublicationFanoutAcceptance/WEB-021" "$work_dir"/*.log; then
 		printf '%s\n' "WEB-021 integration did not produce the required PASS subtest line; refusing a zero-test success" >&2
 		return 1

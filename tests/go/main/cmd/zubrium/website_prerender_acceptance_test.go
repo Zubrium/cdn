@@ -392,13 +392,38 @@ export function dispose() {}
 		if _, err := worker.Render(cancelledCtx, web020PlanRequest("cancel-task", "cancel-key", plan, digest)); !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled render = %v, want context.Canceled", err)
 		}
-		directResult, err := worker.Render(ctx, web020PlanRequest("direct-task", scenarioID+"-direct-render", plan, digest))
-		if err != nil {
-			t.Fatalf("direct render of the pinned v5 plan: %v", err)
-		}
-		web020TrackFile(t, files, serviceSession, directResult.Manifest.FileID)
-		for _, artifact := range directResult.Artifacts {
-			web020TrackFile(t, files, serviceSession, artifact.FileID)
+		acceptanceOwner := t
+		var directResult prerender.Result
+		if !t.Run("WORKER-PRERENDER-001", func(t *testing.T) {
+			if !worker.Isolated() {
+				t.Fatal("worker is not running with the verified sandbox")
+			}
+			result, err := worker.Render(ctx, web020PlanRequest("worker-prerender-001", scenarioID+"-worker-prerender-001", plan, digest))
+			if err != nil {
+				t.Fatalf("render pinned v5 feature under explicit CPU/memory/PID/time bounds: %v", err)
+			}
+			manifestBytes := web020ReadCoreFile(t, ctx, files, serviceSession, result.Manifest.FileID, 1<<20)
+			manifest, err := prerendercontract.VerifyManifest(manifestBytes, digest)
+			if err != nil || manifest.Render.SeccompMode < 2 || !manifest.Render.NoNewPrivs ||
+				!manifest.Render.ReadOnlyRootFS || !manifest.Render.NetworkDenied ||
+				manifest.Render.MemoryLimitBytes != sandboxConfig.MemoryLimitBytes || manifest.Render.PIDsLimit != sandboxConfig.PIDsLimit {
+				t.Fatalf("bounded render proof = %+v, %v", manifest.Render, err)
+			}
+			var document []byte
+			for _, artifact := range manifest.Artifacts {
+				web020TrackFile(acceptanceOwner, files, serviceSession, artifact.FileID)
+				if artifact.Path == "index.html" {
+					document = web020ReadCoreFile(t, ctx, files, serviceSession, artifact.FileID, 1<<20)
+				}
+			}
+			if !bytes.Contains(document, []byte("<h1>Verified feature: /catalog/item</h1>")) ||
+				!bytes.Contains(document, []byte(`data-lifecycle="hydrate"`)) {
+				t.Fatalf("render result is not hydratable feature markup: %s", document)
+			}
+			web020TrackFile(acceptanceOwner, files, serviceSession, result.Manifest.FileID)
+			directResult = result
+		}) {
+			t.FailNow()
 		}
 		workflowHandler, err := websiteworkflow.NewHandler(websiteworkflow.Config{MaxAttempts: 3})
 		if err != nil {
@@ -637,225 +662,273 @@ export function dispose() {}
 		})
 
 		t.Run("WEB-032", func(t *testing.T) {
-			// Replay the durable Coordinator child through a newly constructed
-			// worker instance. The child identity and Core idempotency key remain
-			// unchanged across this worker restart.
-			restartedWorker, err := prerender.NewDockerWorker(ctx, prerender.Config{
-				Sandbox: sandboxConfig, Limits: workerLimits, Files: filePorts, Inputs: filePorts,
-			})
-			if err != nil {
-				t.Fatalf("construct replacement prerender worker: %v", err)
-			}
-			restartedOutcome, err := restartedWorker.WorkerHandler(ctx, replayTask)
-			if err != nil {
-				t.Fatalf("replay durable child task after worker restart: %v", err)
-			}
-			var restartedResult prerender.Result
-			if err := json.Unmarshal(restartedOutcome.Result, &restartedResult); err != nil ||
-				restartedResult.InputDigest != digest || restartedResult.Manifest.FileID != ready.ArtifactManifestFileID {
-				t.Fatalf("replacement worker changed durable artifact identity: %+v, %v", restartedResult, err)
-			}
-
-			// A fully re-digested plan with a corrupted pinned checksum must fail
-			// while loading Core inputs, before a sandbox or artifact write starts.
-			badAssetPlan := web032BadAssetPlan(t, plan)
-			countingWriter := &web032CountingArtifactWriter{inner: filePorts}
-			timedStaging := t.TempDir()
-			if err := os.Chmod(timedStaging, 0o700); err != nil {
-				t.Fatalf("secure WEB-032 staging directory: %v", err)
-			}
-			timeoutSandbox := sandboxConfig
-			timeoutSandbox.StagingRoot = timedStaging
-			timeoutSandbox.Timeout = 15 * time.Second
-			failureWorker, err := prerender.NewDockerWorker(ctx, prerender.Config{
-				Sandbox: timeoutSandbox, Limits: workerLimits, Files: countingWriter, Inputs: filePorts,
-			})
-			if err != nil {
-				t.Fatalf("construct bounded failure worker: %v", err)
-			}
-			badAssetRequest := web020PlanRequest("web032-bad-asset", scenarioID+"-web032-bad-asset", badAssetPlan, digest)
-			if _, err := failureWorker.Render(ctx, badAssetRequest); !errors.Is(err, prerender.ErrInputMismatch) {
-				t.Fatalf("corrupt pinned asset = %v, want ErrInputMismatch", err)
-			}
-			if countingWriter.writes.Load() != 0 {
-				t.Fatalf("corrupt input wrote %d artifact files", countingWriter.writes.Load())
-			}
-
-			// The slow feature keeps its lifecycle promise pending. Cancel only
-			// after the browser container has started, then prove the process and
-			// its private staging directory are removed.
-			slowEntry := []byte("export function render() { return new Promise(() => {}); }\n" +
-				"export function hydrate() {}\nexport function update() {}\nexport function dispose() {}\n")
-			slowEntryID, err := files.CreateFileVerified(ctx, serviceSession, uuid.NewString(), []string{"features"},
-				map[string]string{"scenario": "WEB-032 slow input"}, "text/javascript", int64(len(slowEntry)),
-				prerendercontract.HexDigest(slowEntry), bytes.NewReader(slowEntry))
-			if err != nil {
-				t.Fatalf("create pinned slow feature input: %v", err)
-			}
-			web020TrackFile(t, files, serviceSession, slowEntryID)
-			slowPlan, slowDigest := web032ReplaceFeatureEntryPlan(t, plan, slowEntryID, slowEntry)
-			cancelCtx, cancelRender := context.WithCancel(ctx)
-			cancelled := make(chan error, 1)
-			cancelContainersBefore := web032DockerContainers(t, dockerBinary)
-			go func() {
-				_, renderErr := failureWorker.Render(cancelCtx,
-					web020PlanRequest("web032-cancel", scenarioID+"-web032-cancel", slowPlan, slowDigest))
-				cancelled <- renderErr
-			}()
-			web032WaitForNewContainer(t, dockerBinary, cancelContainersBefore)
-			cancelRender()
-			select {
-			case err := <-cancelled:
-				if !errors.Is(err, context.Canceled) {
-					t.Fatalf("in-flight render cancellation = %v, want context.Canceled", err)
+			t.Run("WORKER-PRERENDER-002", func(t *testing.T) {
+				// Replay the durable Coordinator child through a newly constructed
+				// worker instance. The child identity and Core idempotency key remain
+				// unchanged across this worker restart.
+				restartedWorker, err := prerender.NewDockerWorker(ctx, prerender.Config{
+					Sandbox: sandboxConfig, Limits: workerLimits, Files: filePorts, Inputs: filePorts,
+				})
+				if err != nil {
+					t.Fatalf("construct replacement prerender worker: %v", err)
 				}
-			case <-time.After(15 * time.Second):
-				t.Fatal("cancelled renderer did not stop")
-			}
-			web032WaitForEmptyStaging(t, timedStaging)
-			web032AssertNoNewContainers(t, dockerBinary, cancelContainersBefore)
-			if countingWriter.writes.Load() != 0 {
-				t.Fatalf("cancelled render wrote %d artifact files", countingWriter.writes.Load())
-			}
-
-			// This second render reaches its caller deadline before the longer
-			// feature lifecycle timeout. The container must stop without partial
-			// immutable artifacts or staging files.
-			timeoutCtx, cancelTimeout := context.WithTimeout(ctx, 6*time.Second)
-			defer cancelTimeout()
-			timedOut := make(chan error, 1)
-			timeoutContainersBefore := web032DockerContainers(t, dockerBinary)
-			go func() {
-				_, renderErr := failureWorker.Render(timeoutCtx,
-					web020PlanRequest("web032-timeout", scenarioID+"-web032-timeout", slowPlan, slowDigest))
-				timedOut <- renderErr
-			}()
-			web032WaitForNewContainer(t, dockerBinary, timeoutContainersBefore)
-			select {
-			case err := <-timedOut:
-				if !errors.Is(err, context.DeadlineExceeded) {
-					t.Fatalf("render caller deadline = %v, want context.DeadlineExceeded", err)
+				restartedOutcome, err := restartedWorker.WorkerHandler(ctx, replayTask)
+				if err != nil {
+					t.Fatalf("replay durable child task after worker restart: %v", err)
 				}
-			case <-time.After(12 * time.Second):
-				t.Fatal("renderer did not stop at the caller deadline")
-			}
-			web032WaitForEmptyStaging(t, timedStaging)
-			web032AssertNoNewContainers(t, dockerBinary, timeoutContainersBefore)
-			if countingWriter.writes.Load() != 0 {
-				t.Fatalf("timed-out render wrote %d artifact files", countingWriter.writes.Load())
-			}
+				var restartedResult prerender.Result
+				if err := json.Unmarshal(restartedOutcome.Result, &restartedResult); err != nil ||
+					restartedResult.InputDigest != digest || restartedResult.Manifest.FileID != ready.ArtifactManifestFileID {
+					t.Fatalf("replacement worker changed durable artifact identity: %+v, %v", restartedResult, err)
+				}
 
-			// Bind a real Router route to an immutable prior artifact, verify public
-			// delivery, advance its locale CAS with a competing artifact, and then
-			// reject the stale prerender candidate against the old CAS revision.
-			routerOwned := &websiteOwnedKeys{store: routerData}
-			routeRepository, err := routesrepo.NewModuleDataRepository(routerData)
-			if err != nil {
-				t.Fatalf("construct Router repository: %v", err)
-			}
-			initialManifest := web032StaticManifest(t, ctx, files, serviceSession,
-				scenarioID+"-web032-prior", "<!doctype html><html><body>WEB-032 prior artifact</body></html>")
-			competitorManifest := web032StaticManifest(t, ctx, files, serviceSession,
-				scenarioID+"-web032-competitor", "<!doctype html><html><body>WEB-032 competing artifact</body></html>")
-			candidateManifest := web032PrerenderManifest(t, ctx, files, serviceSession, directResult)
-			routeTarget, err := routermodel.NewStaticArtifactTarget(web020Locale, []routermodel.LocaleArtifactTarget{{
-				Locale: web020Locale, Revision: 1, ArtifactManifestFileID: initialManifest,
-			}})
-			if err != nil {
-				t.Fatalf("construct initial static route target: %v", err)
-			}
-			routeModel, err := routermodel.NewRoute(web020RouteID, "/catalog/item", routermodel.MatchPrefix,
-				routeTarget, time.Now().UTC())
-			if err != nil {
-				t.Fatalf("construct pinned test route: %v", err)
-			}
-			seedKey := scenarioID + "-web032-route"
-			if _, err := routeRepository.Create(ctx, routeModel, seedKey, prerendercontract.HexDigest([]byte(seedKey))); err != nil {
-				t.Fatalf("seed Router route for the exact build identity: %v", err)
-			}
-			routerOwned.add(web032RouteRecordKey(routeModel.Path))
-			routerOwned.add(web032RouteIdempotencyKey(seedKey))
-			t.Cleanup(func() { routerOwned.deleteAll(t) })
+				t.Run("WORKER-PRERENDER-003", func(t *testing.T) {
+					timedStaging := t.TempDir()
+					if err := os.Chmod(timedStaging, 0o700); err != nil {
+						t.Fatalf("secure WEB-032 staging directory: %v", err)
+					}
+					timeoutSandbox := sandboxConfig
+					timeoutSandbox.StagingRoot = timedStaging
+					timeoutSandbox.Timeout = 15 * time.Second
+					successWorker, err := prerender.NewDockerWorker(ctx, prerender.Config{
+						Sandbox: timeoutSandbox, Limits: workerLimits, Files: filePorts, Inputs: filePorts,
+					})
+					if err != nil {
+						t.Fatalf("construct bounded success worker: %v", err)
+					}
+					committed, err := successWorker.Render(ctx, web020PlanRequest("worker-prerender-003-success",
+						scenarioID+"-worker-prerender-003-success", plan, digest))
+					if err != nil || committed.InputDigest != digest || committed.Manifest.FileID == "" {
+						t.Fatalf("bounded successful render = %+v, %v", committed, err)
+					}
+					for _, artifact := range committed.Artifacts {
+						web020TrackFile(t, files, serviceSession, artifact.FileID)
+					}
+					web020TrackFile(t, files, serviceSession, committed.Manifest.FileID)
+					committedManifestBytes := web020ReadCoreFile(t, ctx, files, serviceSession, committed.Manifest.FileID, 1<<20)
+					committedManifest, err := prerendercontract.VerifyManifest(committedManifestBytes, digest)
+					if err != nil {
+						t.Fatalf("verify successful immutable artifact: %v", err)
+					}
+					var committedDocumentID string
+					for _, artifact := range committedManifest.Artifacts {
+						web020TrackFile(t, files, serviceSession, artifact.FileID)
+						if artifact.Path == "index.html" {
+							committedDocumentID = artifact.FileID
+						}
+					}
+					if committedDocumentID == "" {
+						t.Fatal("successful immutable artifact has no document")
+					}
+					committedDocument := web020ReadCoreFile(t, ctx, files, serviceSession, committedDocumentID, 1<<20)
+					committedDocumentStat, err := files.StatFile(ctx, serviceSession, committedDocumentID)
+					if err != nil || committedDocumentStat.SHA256 != prerendercontract.HexDigest(committedDocument) {
+						t.Fatalf("successful document metadata = %+v, %v", committedDocumentStat, err)
+					}
+					web032WaitForEmptyStaging(t, timedStaging)
 
-			targetValidator, err := routerpresent.NewCoreTargetValidator(filePorts, nil)
-			if err != nil {
-				t.Fatalf("construct Router target validator: %v", err)
-			}
-			routerAccess, err := composition.NewCoreAccess(runtime, credential, []string{"router_routes"})
-			if err != nil {
-				t.Fatalf("construct Router DataBus access: %v", err)
-			}
-			routeService, err := routesapp.New(routeRepository, routerAccess, routerAccess, targetValidator,
-				routesapp.Config{AccessGroup: "router_routes", DefaultPageSize: 10, MaxPageSize: 100})
-			if err != nil {
-				t.Fatalf("construct Router application: %v", err)
-			}
-			routerAdapter, err := routerapi.NewAPIAdapter(routeService, nil)
-			if err != nil {
-				t.Fatalf("construct Router HTTP contract adapter: %v", err)
-			}
-			routerCtx, err := routerAdapter.Authenticate(ctx, credential)
-			if err != nil {
-				t.Fatalf("authenticate Router contract: %v", err)
-			}
-			routeResolver := web032RouteResolver{api: routerAdapter, authCtx: routerCtx, routeID: routeModel.ID}
-			delivery, err := routerpresent.NewCoreDelivery(filePorts, routeResolver, nil)
-			if err != nil {
-				t.Fatalf("construct actual Router artifact delivery: %v", err)
-			}
-			httpHandler, err := routerpresent.NewHandler(web032RouterHTTPAPI{Contract: routerAdapter, delivery: delivery},
-				routerpresent.Config{MaxJSONBytes: 1 << 20, DefaultPageSize: 10, MaxPageSize: 100})
-			if err != nil {
-				t.Fatalf("construct Router public HTTP handler: %v", err)
-			}
-			publicGet := func() *httptest.ResponseRecorder {
-				recorder := httptest.NewRecorder()
-				request := httptest.NewRequest(http.MethodGet, "http://public.example/catalog/item", nil)
-				httpHandler.PublicHTTPHandler().ServeHTTP(recorder, request)
-				return recorder
-			}
-			if response := publicGet(); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "WEB-032 prior artifact") {
-				t.Fatalf("prior public artifact: status=%d body=%q", response.Code, response.Body.String())
-			}
-			priorRoute, err := routerAdapter.GetRoute(routerCtx, routeModel.ID)
-			if err != nil {
-				t.Fatalf("read prior route target: %v", err)
-			}
-			priorSlot, ok := priorRoute.Target.LocaleTarget(web020Locale)
-			if !ok || priorSlot.Revision != 1 || priorSlot.ArtifactManifestFileID != initialManifest {
-				t.Fatalf("prior route target changed after failed renders: %+v", priorRoute.Target)
-			}
-			competingKey := scenarioID + "-web032-competing-cas"
-			staleKey := scenarioID + "-web032-stale-cas"
-			routerOwned.add(web032RouteIdempotencyKey(competingKey))
-			routerOwned.add(web032RouteIdempotencyKey(staleKey))
-			competingRoute, err := routerAdapter.ReplaceLocaleTarget(routerCtx, routerapi.ReplaceLocaleTargetRequest{
-				RouteID: routeModel.ID, Locale: web020Locale, ArtifactManifestFileID: competitorManifest,
-				ExpectedRouteRevision: priorRoute.Revision, ExpectedRevision: priorSlot.Revision,
-				IdempotencyKey: competingKey,
+					// A fully re-digested plan with a corrupted pinned checksum must fail
+					// while loading Core inputs, before a sandbox or artifact write starts.
+					badAssetPlan := web032BadAssetPlan(t, plan)
+					countingWriter := &web032CountingArtifactWriter{inner: filePorts}
+					failureWorker, err := prerender.NewDockerWorker(ctx, prerender.Config{
+						Sandbox: timeoutSandbox, Limits: workerLimits, Files: countingWriter, Inputs: filePorts,
+					})
+					if err != nil {
+						t.Fatalf("construct bounded failure worker: %v", err)
+					}
+					badAssetRequest := web020PlanRequest("web032-bad-asset", scenarioID+"-web032-bad-asset", badAssetPlan, digest)
+					if _, err := failureWorker.Render(ctx, badAssetRequest); !errors.Is(err, prerender.ErrInputMismatch) {
+						t.Fatalf("corrupt pinned asset = %v, want ErrInputMismatch", err)
+					}
+					if countingWriter.writes.Load() != 0 {
+						t.Fatalf("corrupt input wrote %d artifact files", countingWriter.writes.Load())
+					}
+
+					// The slow feature keeps its lifecycle promise pending. Cancel only
+					// after the browser container has started, then prove the process and
+					// its private staging directory are removed.
+					slowEntry := []byte("export function render() { return new Promise(() => {}); }\n" +
+						"export function hydrate() {}\nexport function update() {}\nexport function dispose() {}\n")
+					slowEntryID, err := files.CreateFileVerified(ctx, serviceSession, uuid.NewString(), []string{"features"},
+						map[string]string{"scenario": "WEB-032 slow input"}, "text/javascript", int64(len(slowEntry)),
+						prerendercontract.HexDigest(slowEntry), bytes.NewReader(slowEntry))
+					if err != nil {
+						t.Fatalf("create pinned slow feature input: %v", err)
+					}
+					web020TrackFile(t, files, serviceSession, slowEntryID)
+					slowPlan, slowDigest := web032ReplaceFeatureEntryPlan(t, plan, slowEntryID, slowEntry)
+					cancelCtx, cancelRender := context.WithCancel(ctx)
+					cancelled := make(chan error, 1)
+					cancelContainersBefore := web032DockerContainers(t, dockerBinary)
+					go func() {
+						_, renderErr := failureWorker.Render(cancelCtx,
+							web020PlanRequest("web032-cancel", scenarioID+"-web032-cancel", slowPlan, slowDigest))
+						cancelled <- renderErr
+					}()
+					web032WaitForNewContainer(t, dockerBinary, cancelContainersBefore)
+					cancelRender()
+					select {
+					case err := <-cancelled:
+						if !errors.Is(err, context.Canceled) {
+							t.Fatalf("in-flight render cancellation = %v, want context.Canceled", err)
+						}
+					case <-time.After(15 * time.Second):
+						t.Fatal("cancelled renderer did not stop")
+					}
+					web032WaitForEmptyStaging(t, timedStaging)
+					web032AssertNoNewContainers(t, dockerBinary, cancelContainersBefore)
+					if countingWriter.writes.Load() != 0 {
+						t.Fatalf("cancelled render wrote %d artifact files", countingWriter.writes.Load())
+					}
+
+					// This second render reaches its caller deadline before the longer
+					// feature lifecycle timeout. The container must stop without partial
+					// immutable artifacts or staging files.
+					timeoutCtx, cancelTimeout := context.WithTimeout(ctx, 6*time.Second)
+					defer cancelTimeout()
+					timedOut := make(chan error, 1)
+					timeoutContainersBefore := web032DockerContainers(t, dockerBinary)
+					go func() {
+						_, renderErr := failureWorker.Render(timeoutCtx,
+							web020PlanRequest("web032-timeout", scenarioID+"-web032-timeout", slowPlan, slowDigest))
+						timedOut <- renderErr
+					}()
+					web032WaitForNewContainer(t, dockerBinary, timeoutContainersBefore)
+					select {
+					case err := <-timedOut:
+						if !errors.Is(err, context.DeadlineExceeded) {
+							t.Fatalf("render caller deadline = %v, want context.DeadlineExceeded", err)
+						}
+					case <-time.After(12 * time.Second):
+						t.Fatal("renderer did not stop at the caller deadline")
+					}
+					web032WaitForEmptyStaging(t, timedStaging)
+					web032AssertNoNewContainers(t, dockerBinary, timeoutContainersBefore)
+					if countingWriter.writes.Load() != 0 {
+						t.Fatalf("timed-out render wrote %d artifact files", countingWriter.writes.Load())
+					}
+					preservedDocument := web020ReadCoreFile(t, ctx, files, serviceSession, committedDocumentID, 1<<20)
+					preservedDocumentStat, err := files.StatFile(ctx, serviceSession, committedDocumentID)
+					if err != nil || !bytes.Equal(preservedDocument, committedDocument) ||
+						preservedDocumentStat.SHA256 != committedDocumentStat.SHA256 ||
+						preservedDocumentStat.Size != committedDocumentStat.Size {
+						t.Fatalf("failed renders changed committed immutable document: %+v, %v", preservedDocumentStat, err)
+					}
+				})
+
+				// Bind a real Router route to an immutable prior artifact, verify public
+				// delivery, advance its locale CAS with a competing artifact, and then
+				// reject the stale prerender candidate against the old CAS revision.
+				routerOwned := &websiteOwnedKeys{store: routerData}
+				routeRepository, err := routesrepo.NewModuleDataRepository(routerData)
+				if err != nil {
+					t.Fatalf("construct Router repository: %v", err)
+				}
+				initialManifest := web032StaticManifest(t, ctx, files, serviceSession,
+					scenarioID+"-web032-prior", "<!doctype html><html><body>WEB-032 prior artifact</body></html>")
+				competitorManifest := web032StaticManifest(t, ctx, files, serviceSession,
+					scenarioID+"-web032-competitor", "<!doctype html><html><body>WEB-032 competing artifact</body></html>")
+				candidateManifest := web032PrerenderManifest(t, ctx, files, serviceSession, directResult)
+				routeTarget, err := routermodel.NewStaticArtifactTarget(web020Locale, []routermodel.LocaleArtifactTarget{{
+					Locale: web020Locale, Revision: 1, ArtifactManifestFileID: initialManifest,
+				}})
+				if err != nil {
+					t.Fatalf("construct initial static route target: %v", err)
+				}
+				routeModel, err := routermodel.NewRoute(web020RouteID, "/catalog/item", routermodel.MatchPrefix,
+					routeTarget, time.Now().UTC())
+				if err != nil {
+					t.Fatalf("construct pinned test route: %v", err)
+				}
+				seedKey := scenarioID + "-web032-route"
+				if _, err := routeRepository.Create(ctx, routeModel, seedKey, prerendercontract.HexDigest([]byte(seedKey))); err != nil {
+					t.Fatalf("seed Router route for the exact build identity: %v", err)
+				}
+				routerOwned.add(web032RouteRecordKey(routeModel.Path))
+				routerOwned.add(web032RouteIdempotencyKey(seedKey))
+				t.Cleanup(func() { routerOwned.deleteAll(t) })
+
+				targetValidator, err := routerpresent.NewCoreTargetValidator(filePorts, nil)
+				if err != nil {
+					t.Fatalf("construct Router target validator: %v", err)
+				}
+				routerAccess, err := composition.NewCoreAccess(runtime, credential, []string{"router_routes"})
+				if err != nil {
+					t.Fatalf("construct Router DataBus access: %v", err)
+				}
+				routeService, err := routesapp.New(routeRepository, routerAccess, routerAccess, targetValidator,
+					routesapp.Config{AccessGroup: "router_routes", DefaultPageSize: 10, MaxPageSize: 100})
+				if err != nil {
+					t.Fatalf("construct Router application: %v", err)
+				}
+				routerAdapter, err := routerapi.NewAPIAdapter(routeService, nil)
+				if err != nil {
+					t.Fatalf("construct Router HTTP contract adapter: %v", err)
+				}
+				routerCtx, err := routerAdapter.Authenticate(ctx, credential)
+				if err != nil {
+					t.Fatalf("authenticate Router contract: %v", err)
+				}
+				routeResolver := web032RouteResolver{api: routerAdapter, authCtx: routerCtx, routeID: routeModel.ID}
+				delivery, err := routerpresent.NewCoreDelivery(filePorts, routeResolver, nil)
+				if err != nil {
+					t.Fatalf("construct actual Router artifact delivery: %v", err)
+				}
+				httpHandler, err := routerpresent.NewHandler(web032RouterHTTPAPI{Contract: routerAdapter, delivery: delivery},
+					routerpresent.Config{MaxJSONBytes: 1 << 20, DefaultPageSize: 10, MaxPageSize: 100})
+				if err != nil {
+					t.Fatalf("construct Router public HTTP handler: %v", err)
+				}
+				publicGet := func() *httptest.ResponseRecorder {
+					recorder := httptest.NewRecorder()
+					request := httptest.NewRequest(http.MethodGet, "http://public.example/catalog/item", nil)
+					httpHandler.PublicHTTPHandler().ServeHTTP(recorder, request)
+					return recorder
+				}
+				if response := publicGet(); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "WEB-032 prior artifact") {
+					t.Fatalf("prior public artifact: status=%d body=%q", response.Code, response.Body.String())
+				}
+				priorRoute, err := routerAdapter.GetRoute(routerCtx, routeModel.ID)
+				if err != nil {
+					t.Fatalf("read prior route target: %v", err)
+				}
+				priorSlot, ok := priorRoute.Target.LocaleTarget(web020Locale)
+				if !ok || priorSlot.Revision != 1 || priorSlot.ArtifactManifestFileID != initialManifest {
+					t.Fatalf("prior route target changed after failed renders: %+v", priorRoute.Target)
+				}
+				competingKey := scenarioID + "-web032-competing-cas"
+				staleKey := scenarioID + "-web032-stale-cas"
+				routerOwned.add(web032RouteIdempotencyKey(competingKey))
+				routerOwned.add(web032RouteIdempotencyKey(staleKey))
+				competingRoute, err := routerAdapter.ReplaceLocaleTarget(routerCtx, routerapi.ReplaceLocaleTargetRequest{
+					RouteID: routeModel.ID, Locale: web020Locale, ArtifactManifestFileID: competitorManifest,
+					ExpectedRouteRevision: priorRoute.Revision, ExpectedRevision: priorSlot.Revision,
+					IdempotencyKey: competingKey,
+				})
+				if err != nil {
+					t.Fatalf("activate competing artifact: %v", err)
+				}
+				if _, err := routerAdapter.ReplaceLocaleTarget(routerCtx, routerapi.ReplaceLocaleTargetRequest{
+					RouteID: routeModel.ID, Locale: web020Locale, ArtifactManifestFileID: candidateManifest,
+					ExpectedRouteRevision: priorRoute.Revision, ExpectedRevision: priorSlot.Revision,
+					IdempotencyKey: staleKey,
+				}); !errors.Is(err, routerapi.ErrConflict) {
+					t.Fatalf("stale render CAS = %v, want Router conflict", err)
+				}
+				finalRoute, err := routerAdapter.GetRoute(routerCtx, routeModel.ID)
+				if err != nil {
+					t.Fatalf("read route after stale activation: %v", err)
+				}
+				finalSlot, ok := finalRoute.Target.LocaleTarget(web020Locale)
+				if !ok || finalSlot.Revision != 2 || finalSlot.ArtifactManifestFileID != competitorManifest ||
+					competingRoute.Target.LocaleTargets[0].ArtifactManifestFileID != competitorManifest {
+					t.Fatalf("stale result displaced competing artifact: route=%+v competitor=%+v", finalRoute.Target, competingRoute.Target)
+				}
+				if response := publicGet(); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "WEB-032 competing artifact") {
+					t.Fatalf("competing public artifact after stale CAS: status=%d body=%q", response.Code, response.Body.String())
+				}
 			})
-			if err != nil {
-				t.Fatalf("activate competing artifact: %v", err)
-			}
-			if _, err := routerAdapter.ReplaceLocaleTarget(routerCtx, routerapi.ReplaceLocaleTargetRequest{
-				RouteID: routeModel.ID, Locale: web020Locale, ArtifactManifestFileID: candidateManifest,
-				ExpectedRouteRevision: priorRoute.Revision, ExpectedRevision: priorSlot.Revision,
-				IdempotencyKey: staleKey,
-			}); !errors.Is(err, routerapi.ErrConflict) {
-				t.Fatalf("stale render CAS = %v, want Router conflict", err)
-			}
-			finalRoute, err := routerAdapter.GetRoute(routerCtx, routeModel.ID)
-			if err != nil {
-				t.Fatalf("read route after stale activation: %v", err)
-			}
-			finalSlot, ok := finalRoute.Target.LocaleTarget(web020Locale)
-			if !ok || finalSlot.Revision != 2 || finalSlot.ArtifactManifestFileID != competitorManifest ||
-				competingRoute.Target.LocaleTargets[0].ArtifactManifestFileID != competitorManifest {
-				t.Fatalf("stale result displaced competing artifact: route=%+v competitor=%+v", finalRoute.Target, competingRoute.Target)
-			}
-			if response := publicGet(); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "WEB-032 competing artifact") {
-				t.Fatalf("competing public artifact after stale CAS: status=%d body=%q", response.Code, response.Body.String())
-			}
 		})
 	})
 }
