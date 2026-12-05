@@ -14,6 +14,13 @@ SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_linux_release_version_is_read_from_os_release(self):
+        version = COMPOSE_ACCEPTANCE.parse_os_release_version(
+            'NAME="Ubuntu"\nVERSION="22.04.5 LTS"\nVERSION_ID="22.04"\n'
+        )
+
+        self.assertEqual(version, "22.04")
+
     def test_openobserve_password_meets_root_password_policy(self):
         password = COMPOSE_ACCEPTANCE.make_openobserve_password()
 

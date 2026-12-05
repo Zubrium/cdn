@@ -12,7 +12,7 @@ permissions:
 jobs:
   full-profile-compose:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compose-qa]')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -25,11 +25,19 @@ jobs:
         run: |
           printf 'runner=%s\nos=%s\narch=%s\nworkspace=%s\nrunner_temp=%s\n' \
             "$RUNNER_NAME" "$RUNNER_OS" "$RUNNER_ARCH" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          cat /etc/os-release
           df -h /
           docker version
           docker compose version
           google-chrome --version
           python3 --version
+          stat -fc 'cgroup_fs=%T' /sys/fs/cgroup
+          if test -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns; then
+            printf 'apparmor_restrict_unprivileged_userns='
+            cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          else
+            printf 'apparmor_restrict_unprivileged_userns=not-exposed\n'
+          fi
 
       - name: Run isolated full-profile Compose acceptance
         run: |

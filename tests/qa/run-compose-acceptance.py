@@ -34,6 +34,7 @@ SANDBOX_PLATFORM = "linux/amd64"
 SANDBOX_CPUS = "1"
 SANDBOX_MEMORY_LIMIT_BYTES = 536870912
 SANDBOX_PIDS_LIMIT = 128
+RUNNER_UBUNTU_VERSION = "22.04"
 DISK_START_BYTES = 14 * 1024**3
 DISK_FLOOR_BYTES = 4 * 1024**3
 DIND_IMAGE = "docker:29.5.2-dind@sha256:6b9cd914eb9c6b342c040a49a27a5eb3804453bae6ecc90f7ff96133595a95e8"
@@ -80,6 +81,14 @@ class AcceptanceError(RuntimeError):
 def disk_free(path: Path = Path("/")) -> int:
     stats = os.statvfs(path)
     return stats.f_bavail * stats.f_frsize
+
+
+def parse_os_release_version(contents: str) -> str:
+    for line in contents.splitlines():
+        key, separator, value = line.partition("=")
+        if key == "VERSION_ID" and separator:
+            return value.strip().strip("\"'")
+    return ""
 
 
 def make_openobserve_password() -> str:
@@ -329,7 +338,7 @@ class ComposeAcceptance:
                 f"runner_name={os.environ.get('RUNNER_NAME', 'not-exposed')}",
                 f"runner_os={os.environ.get('RUNNER_OS', 'not-exposed')}",
                 f"runner_arch={os.environ.get('RUNNER_ARCH', 'not-exposed')}",
-                f"runner_image=GitHub-hosted ubuntu-24.04 ephemeral job VM; provider VM ID is not exposed to the job",
+                f"runner_image=GitHub-hosted ubuntu-{RUNNER_UBUNTU_VERSION} ephemeral job VM; provider VM ID is not exposed to the job",
                 f"runner_temp={self.runner_temp}",
                 f"task_root={self.run_root}",
                 f"task_docker_config={self.docker_config}",
@@ -378,7 +387,10 @@ class ComposeAcceptance:
         if os.environ.get("GITHUB_ACTIONS") != "true":
             raise AcceptanceError("refusing to run destructive Compose QA outside a fresh GitHub-hosted Actions VM")
         if os.environ.get("RUNNER_OS") != "Linux" or os.environ.get("RUNNER_ARCH") != "X64":
-            raise AcceptanceError("this isolated executor recipe requires the ubuntu-24.04 x64 hosted runner")
+            raise AcceptanceError(f"this isolated executor recipe requires the ubuntu-{RUNNER_UBUNTU_VERSION} x64 hosted runner")
+        release_version = parse_os_release_version(Path("/etc/os-release").read_text(encoding="utf-8"))
+        if release_version != RUNNER_UBUNTU_VERSION:
+            raise AcceptanceError(f"runner OS must be Ubuntu {RUNNER_UBUNTU_VERSION}, got {release_version or 'unknown'}")
         if self.workspace.resolve() != ROOT.resolve():
             raise AcceptanceError("the runtime checkout differs from the script checkout")
         if not (self.workspace / "compose.yaml").is_file() or not (self.workspace / "main/Dockerfile").is_file():
@@ -393,6 +405,17 @@ class ComposeAcceptance:
         if expected_sha and self.checkout_sha != expected_sha:
             raise AcceptanceError(f"checkout SHA {self.checkout_sha} does not match workflow SHA {expected_sha}")
         self.record("preflight-manifest.txt", self.manifest())
+
+        cgroup_type = self.command(["stat", "-fc", "%T", "/sys/fs/cgroup"], evidence_name="sandbox-host-capabilities.txt").stdout.strip()
+        if cgroup_type != "cgroup2fs":
+            raise AcceptanceError(f"Prerender requires cgroup v2; runner reports {cgroup_type or 'unknown'}")
+        self.command(
+            ["unshare", "--user", "--map-root-user", "true"],
+            evidence_name="sandbox-host-capabilities.txt",
+        )
+        userns_policy = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+        policy_value = userns_policy.read_text(encoding="utf-8").strip() if userns_policy.is_file() else "not exposed by kernel"
+        self.append("sandbox-host-capabilities.txt", f"apparmor_restrict_unprivileged_userns={policy_value}\nuserns_preflight=PASS\n")
 
         self.assert_disk(DISK_START_BYTES, "initial runner preflight before temporary or Docker resources")
         if self.run_root.exists() or self.run_root.is_symlink():
