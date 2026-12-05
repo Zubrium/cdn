@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 )
 
@@ -83,7 +84,7 @@ func TestValidateSandboxConfigRequiresExplicitMediaResourceBounds(t *testing.T) 
 		t.Fatal(err)
 	}
 	config := DockerSandboxConfig{
-		Image: "ffmpeg@sha256:" + strings.Repeat("a", 64), DockerBinary: "docker", StagingRoot: staging,
+		Image: "ffmpeg@sha256:" + strings.Repeat("a", 64), Executor: mediaTestExecutor(t), StagingRoot: staging,
 		CPUs: "1", MemoryLimitBytes: 256 << 20, PIDsLimit: 16,
 		MaxInputBytes: 4 << 20, MaxOutputBytes: 4 << 20, Timeout: time.Minute,
 	}
@@ -94,8 +95,47 @@ func TestValidateSandboxConfigRequiresExplicitMediaResourceBounds(t *testing.T) 
 	if err := validateSandboxConfig(config); err != nil {
 		t.Fatalf("sandbox config with explicit resource bounds was rejected: %v", err)
 	}
+	config.Image = "sha256:" + strings.Repeat("a", 64)
+	if err := validateSandboxConfig(config); err != nil {
+		t.Fatalf("sandbox config with an immutable local image ID was rejected: %v", err)
+	}
 	config.MaxFrames = maxConfiguredFrames
 	if err := validateSandboxConfig(config); err == nil {
 		t.Fatal("sandbox config with overflowing max_frames was accepted")
+	}
+}
+
+func mediaTestExecutor(t *testing.T) dockerexecutor.Config {
+	t.Helper()
+	directory := t.TempDir()
+	config := dockerexecutor.Config{
+		Binary: "/usr/bin/docker", Host: "tcp://executor.example.invalid:2376",
+		CACertFile: directory + "/ca.pem", ClientCertFile: directory + "/client.pem", ClientKeyFile: directory + "/client-key.pem",
+	}
+	for index, path := range []string{config.CACertFile, config.ClientCertFile, config.ClientKeyFile} {
+		mode := os.FileMode(0o644)
+		if index == 2 {
+			mode = 0o600
+		}
+		if err := os.WriteFile(path, []byte("test material"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return config
+}
+
+func TestValidateSandboxConfigRejectsImplicitLocalDockerEngine(t *testing.T) {
+	staging := t.TempDir()
+	if err := os.Chmod(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := DockerSandboxConfig{
+		Image: "ffmpeg@sha256:" + strings.Repeat("a", 64), StagingRoot: staging,
+		CPUs: "1", MemoryLimitBytes: 256 << 20, PIDsLimit: 16,
+		MaxInputBytes: 4 << 20, MaxOutputBytes: 4 << 20, MaxPixels: 4096, MaxStreams: 4,
+		MaxFrames: 300, Timeout: time.Minute,
+	}
+	if err := validateSandboxConfig(config); err == nil {
+		t.Fatal("sandbox config without a dedicated mTLS executor was accepted")
 	}
 }

@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 )
 
@@ -54,7 +56,7 @@ type SandboxState struct {
 // explicit; the adapter has no hidden runtime defaults.
 type DockerSandboxConfig struct {
 	Image            string
-	DockerBinary     string
+	Executor         dockerexecutor.Config
 	StagingRoot      string
 	CPUs             string
 	MemoryLimitBytes int64
@@ -437,7 +439,8 @@ func (s *DockerSandbox) containerArgs(entrypoint, work string) []string {
 }
 
 func (s *DockerSandbox) runContainer(ctx context.Context, work string, args []string) (string, string, error) {
-	command := exec.CommandContext(ctx, s.config.DockerBinary, args...)
+	commandArgs := append(s.config.Executor.CLIArgs(), args...)
+	command := exec.CommandContext(ctx, s.config.Executor.Binary, commandArgs...)
 	command.Dir = work
 	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
 	var stdout, stderr strings.Builder
@@ -449,7 +452,8 @@ func (s *DockerSandbox) runContainer(ctx context.Context, work string, args []st
 		// still-running process.
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cleanupCancel()
-		cleanup := exec.CommandContext(cleanupCtx, s.config.DockerBinary, "rm", "-f", args[3])
+		cleanupArgs := append(s.config.Executor.CLIArgs(), "rm", "-f", args[3])
+		cleanup := exec.CommandContext(cleanupCtx, s.config.Executor.Binary, cleanupArgs...)
 		cleanup.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
 		_ = cleanup.Run()
 	}
@@ -469,8 +473,8 @@ func (s *DockerSandbox) newWorkDir() (string, error) {
 }
 
 func validateSandboxConfig(config DockerSandboxConfig) error {
-	if !strings.Contains(config.Image, "@sha256:") || len(config.Image) < 32 ||
-		strings.TrimSpace(config.DockerBinary) == "" ||
+	if !contracts.IsPinnedDockerImageReference(config.Image) ||
+		config.Executor.ValidateMaterial() != nil ||
 		!filepath.IsAbs(config.StagingRoot) || filepath.Clean(config.StagingRoot) != config.StagingRoot ||
 		config.CPUs == "" || config.MemoryLimitBytes <= 0 || config.PIDsLimit <= 0 ||
 		config.MaxInputBytes <= 0 || config.MaxOutputBytes <= 0 || config.MaxPixels <= 0 ||

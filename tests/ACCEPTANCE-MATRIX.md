@@ -4,33 +4,35 @@
 
 ## Состояние acceptance на текущем checkout
 
-Проверяемая ветка readiness-20261123; текущие r248 изменения в рабочем дереве проверены отдельным disposable run. r231 static/release report: 97/97 gates PASS (static-only scenario snapshot 91/148, 54 not_run, 3 blocked); r226 integration results remain the source for its scenarios. r227 подтвердил OBS 10/10; r229 прошёл 31/31 browser IDs и CACHE-009 через disposable nginx; r230 прошёл 3/3 UI-POL-013 browser tests. r241 прошёл CONTENT-006, а также повторно LOADER-005 и WEB-038 на disposable full-profile target. Построчный exact-ID union текущего machine ledger — 149/149 PASS (148 ID по reconciliation r231 плюс CONTENT-006 r241). UI-POL — отдельные 13/13 PASS. r232 прошёл ROUTER-DISP-005; r233–r237 закрыли 13/13 Content workspace inputs и live dispatch-failure/recovery на disposable PostgreSQL/S3; r243 подтвердил Archive-001/002; r244 подтвердил Archive-003 и Media-001; r245 подтвердил Media-002/003; r248 подтвердил Prerender-001/002/003. Полный Website integration selector завершился exit 0: шесть registered fixtures PASS, включая operational subtests Archive 3/3, Media 3/3 и Prerender 3/3. Логи: [r248 integration](../output/e2e/r248-prerender-ops-20261205/website-red-integration.log), [r248 evidence](qa/evidence/20261205-r248-prerender-operational.md), [r245 Media evidence](qa/evidence/20261205-r245-media-recovery.md), [r244 worker evidence](qa/evidence/20261205-r244-worker-bounds.md).
+Проверяемая ветка `readiness-20261123`, состояние на 5 декабря 2026 года. Свежие проверки: Go 66/66 команд (21 модуль плюс `main -tags=full`), Admin 4/4 команд; Website integration r252 — 6/6 fixtures PASS; browser/E2E r251 — 32/32 уникальных IDs PASS, дополнительно WEB-038, LOADER-005, CACHE-009 и FORMS-LIVE-010. Observability contract r227 — 10/10. Current functional union — 186/186: 149 tracked machine IDs, UI-POL 13, Content workspace 13, Content dispatch recovery 1, worker operational 9 и legacy Router cleanup 1. Browser IDs пересекаются с machine ledger и отдельно не суммируются. Текущие ссылки на evidence: [QA report](../docs/QA_REPORT.md), [r251 Playwright](../output/e2e/r251-e2e-20261205/playwright.log), [r252 integration](../output/e2e/r249-live-20261205/r252-website-red-integration.log), [Go summary](../output/e2e/r249-live-20261205/go-modules-r249-go126-auto/summary.tsv).
 
-Суммарный индекс объявленного acceptance scope: **186/186 = 100%** по текущему счётчику сценариев. В знаменатель входят 149 tracked machine IDs, 13 UI-POL inputs, 13 Content workspace inputs, один дополнительный live dispatch-recovery input, 9 worker operational inputs и один legacy Router cleanup input. CONTENT-006 входит в 149 tracked IDs и в Content scope, поэтому отдельно повторно не считается. Исторические результаты r198–r221 и r203–r205 не засчитываются, если exact current-checkout run отсутствует. Browser suite — 32/32 уникальных ID по свежему evidence r229+r241; он пересекается с machine ledger и отдельно к 186 не прибавляется. Workers прошли 9/9 operational inputs. Этот сценарный индекс не подтверждает deployment readiness: full-profile Compose blocker учитывается отдельно.
+Full-profile Compose deployment — отдельный обязательный gate **0/1 PASS**. r253 собрал app image, поднял disposable PostgreSQL/Moto и подтвердил mTLS Docker API из product image, однако приложение не дошло до readiness. Диагностика выявила ошибку именно в одноразовой QA-конфигурации: `prerender.staging_directory` не совпадал с Compose mount target. Результат не засчитывается как PASS; новая корректная Compose приёмка остаётся обязательной. [r253 diagnostic](qa/evidence/20261205-r253-compose-not-passed.md), [cleanup](../output/e2e/r249-live-20261205/r253-compose-cleanup-verification.txt).
 
 | Ledger / область | Знаменатель | Текущий PASS | Остаток |
 | --- | ---: | ---: | --- |
 | Tracked machine scenario IDs | 149 | 149 | — |
-| Browser/E2E unique IDs | 32 | 32 | r229: 31; r241: CONTENT-006; пересекаются с machine ledger |
+| Browser/E2E unique IDs | 32 | 32 | Пересекаются с machine ledger; r251 |
 | UI policy | 13 | 13 | — |
 | Coordinator CC | 31 | 31 | — |
 | Core cache | 9 | 9 | — |
 | Router cache | 6 | 6 | — |
 | Cache, оба слоя | 15 | 15 | — |
 | Content formal ledger | 5 | 5 | Не включает workspace/API extensions |
-| Content workspace | 13 | 13 | 13 current-checkout inputs passed; [evidence](qa/evidence/20261205-content-workspace-current.md) |
-| Additional Content dispatch-recovery input | 1 | 1 | PASS r237; CONTENT-006 counted in tracked machine IDs and Content total |
+| Content workspace | 13 | 13 | [Current evidence](qa/evidence/20261205-content-workspace-current.md) |
+| Additional Content dispatch-recovery input | 1 | 1 | CONTENT-006 counted in tracked IDs and Content scope |
 | Forms | 15 | 15 | — |
 | Loader | 5 | 5 | — |
-| Observability | 10 | 10 | — |
+| Observability | 10 | 10 | Deployment gate оценивается отдельно |
 | Router path + CAS | 7 | 7 | — |
-| Legacy Router cleanup | 1 | 1 | ROUTER-DISP-005 PASS r232 on disposable PostgreSQL/MinIO |
-| Worker operational checks | 9 | 9 | Archive 3/3, Media 3/3, Prerender 3/3; [r248 evidence](qa/evidence/20261205-r248-prerender-operational.md) |
-| Declared system scope | 186 | 186 | Все перечисленные input/result scenarios имеют PASS evidence; Compose deployment gate оценивается отдельно |
+| Legacy Router cleanup | 1 | 1 | ROUTER-DISP-005 на disposable PostgreSQL/MinIO |
+| Worker operational checks | 9 | 9 | Archive 3/3, Media 3/3, Prerender 3/3; [evidence](qa/evidence/20261205-r248-prerender-operational.md) |
+| Declared functional scenario scope | 186 | 186 | PASS evidence есть для каждого объявленного input/result scenario |
+| Full-profile Compose deployment gate | 1 | 0 | BLOCKED: корректный readiness smoke ещё не пройден; [r253 evidence](qa/evidence/20261205-r253-compose-not-passed.md) |
 
-Команды, module readiness, cleanup verification и ограничения описаны в [QA report](../docs/QA_REPORT.md). Источники для 148 исходных tracked ID — в [scenario reconciliation](qa/evidence/20261204-r231-scenario-reconciliation.json); CONTENT-006 — в [r241 evidence](qa/evidence/20261205-r241-content-shortkey.md); Router cleanup — в [r232 evidence](qa/evidence/20261205-r232-router-disp-005.md). Raw logs/reports живут в ignored output/; они оставлены на этой машине и намеренно не коммитятся.
+186/186 функциональных сценариев не означает, что весь продукт готов к выпуску. Если добавить отдельный deployment gate к этому счётчику, получится 186/187; OBS-001..010 остаются отдельным пройденным знаменателем. Release-ready статус запрещён, пока full-profile Compose gate не пройдёт на новой disposable среде.
 
-Старые PASS-строки в разделах ниже сохраняют описания прежних прогонов. Они не входят в current-checkout индекс, если новый run не указан в строке или в scenario reconciliation.
+Команды, module readiness, cleanup verification и ограничения описаны в [QA report](../docs/QA_REPORT.md). Точные источники для исходных machine IDs — [scenario reconciliation](qa/evidence/20261204-r231-scenario-reconciliation.json); CONTENT-006 — [r241 evidence](qa/evidence/20261205-r241-content-shortkey.md); Router cleanup — [r232 evidence](qa/evidence/20261205-r232-router-disp-005.md). Raw logs/reports живут в ignored `output/`; они намеренно не коммитятся.
+
 ## Целевой Website/Content контракт
 
 Pages имеют server-generated UUID и независимые snapshot trees в пределах `page_id`; snapshots и pages не содержат URL или route. System-wide model и Content records/publication общие для страниц, но разделены по locale: переводы — отдельные records с отдельными IDs и общей translation identity, а публикации и selections изолированы по locale. Публикация запускает durable rebuild fan-out по связанным `(route, locale)` targets; каждый Router target активируется отдельным CAS. При частичном отказе неуспешный target сохраняет прежнюю выдачу, успешные не откатываются, stale results отбрасываются, повторная попытка безопасна.
@@ -189,7 +191,7 @@ Admin-чтение требует Website group level 1, изменение — 
 | Сценарий | Ожидаемый результат | Статус |
 | --- | --- | --- |
 | Оператор открывает список и детали маршрута, создаёт маршрут и меняет цель. | HTTP-ответы содержат контрактные поля; сохраняются ID/revision, неизвестные поля отклоняются, Admin показывает revision. | PASS r229: Admin route create/edit, required disposition, path-only request and public delivery were exercised in E2E-ROUTER-006 and route cleanup flows. [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
-| Запуск продукта на свежей PostgreSQL с единым конфигом Router. | Один публичный listener маршрутизирует только по path; домены и публичная CORS policy принадлежат proxy; неизвестные YAML keys отвергаются. | PASS r229 for disposable host-process full profile, one Router listener and host-independent path delivery. Compose app startup is not proven: sandbox preflight failed in r227. [E2E](../output/e2e/mvp-20261204-r229/playwright.log). |
+| Запуск продукта на свежей PostgreSQL с единым конфигом Router. | Один публичный listener маршрутизирует только по path; домены и публичная CORS policy принадлежат proxy; неизвестные YAML keys отвергаются. | PASS r229 for disposable host-process full profile, one Router listener and host-independent path delivery. Compose deployment is not proven: r227 preflight failed, while r253 used a mismatched staging path in its disposable test config and exited before readiness. Neither attempt counts as deployment PASS. [E2E](../output/e2e/mvp-20261204-r229/playwright.log), [r253 evidence](qa/evidence/20261205-r253-compose-not-passed.md). |
 
 ## Router core-file disposition scenarios
 
@@ -252,7 +254,7 @@ UI-POL-001..013 — отдельный browser acceptance denominator (13 сце
 
 ## Observability
 
-Контракт: [SPEC-observability](../spec/observability/SPEC-observability.md). Все сценарии ниже — исполняемые input/result проверки, а не утверждения о наличии кода. `pass` выставляется только после реального прогона и записи команды/результата в [QA report](../docs/QA_REPORT.md); `blocked` сохраняет точный prerequisite и не считается пройденным. Denominator OBS-сценариев считается отдельно от Website ledger; statement coverage его не заменяет.
+Контракт: [SPEC-observability](../spec/observability/SPEC-observability.md). OBS-001..010 — исполняемые input/result проверки, а не утверждения о наличии кода. Full-profile Compose deployment — отдельный acceptance gate и не входит в OBS denominator. `pass` выставляется только после реального прогона и записи команды/результата в [QA report](../docs/QA_REPORT.md); `blocked` сохраняет точный prerequisite и не считается пройденным. Denominator OBS-сценариев считается отдельно от Website ledger; statement coverage его не заменяет.
 
 | ID | Вход и предусловия | Ожидаемый результат | Статус |
 | -- | ------------------ | ------------------- | ------ |
@@ -266,6 +268,14 @@ UI-POL-001..013 — отдельный browser acceptance denominator (13 сце
 | OBS-008 | Full-profile fixture always executes a local file-mode boundary: HTTP middleware → typed task call → worker-task Dispatcher constructor shared with production worker-pool wiring → production worker-observation wrapper. With disposable endpoints configured, it then runs against a closed Collector and live OTLP with a fresh recovery trace ID. | HTTP and task results stay successful; request/shutdown remain bounded; OpenObserve contains `http.server`, `bus.dispatch`, and `worker.task` in one recovery trace. | PASS r227 live disposable stack. [Report](../output/e2e/mvp-20261204-r227-obs/obs-integration-report.json), [cleanup](../output/e2e/mvp-20261204-r227-obs/cleanup-verification.txt). |
 | OBS-009 | Попытка передать в observer атрибуты с ключами `token`, `cookie`, `authorization`, `body`, `form`, `query`, а также PII под безопасным ключом; отдельно — ключи кэша, `file.id`, `principal.id`, `url`, `locale` и `user.agent` из [SPEC-caching.md](../spec/architecture/SPEC-caching.md). | Сгенерированные записи не содержат эти ключи/значения; строковые значения санитизированы и ограничены по длине; метрические серии остаются низкой кардинальности. | pass |
 | OBS-010 | Параллельные HTTP-запросы и bus dispatch с последующим graceful shutdown приложения/компонента. | `trace_id` не смешиваются между запросами; span закрывается один раз; метрики не дублируются после shutdown; `Close` завершается в пределах shutdown timeout и не меняет бизнес-результат. | pass |
+
+## Full-profile deployment acceptance
+
+This gate is mandatory for release and has an independent denominator; it is not part of OBS-001..010 or the 186 functional scenario union.
+
+| ID | Input and expected result | Current status |
+| --- | --- | --- |
+| DEPLOY-COMPOSE-001 | Start the full product profile from a fresh disposable PostgreSQL/Moto/Collector/OpenObserve Compose project; use a dedicated mTLS executor; make the host staging path, app mount destination, and configured prerender staging path agree; verify sandbox preflight, `/healthz`, readiness, exactly one public Router listener, one path-only route smoke, and exact cleanup. | BLOCKED, 0/1. r253 did not satisfy the staging-path precondition in its private QA config and the app exited before readiness. Correct next setup: host `/var/lib/zubrium` → container `/var/lib/zubrium`, config `/var/lib/zubrium/prerender`; provision UID/GID 1000 mode 0700. Re-run needs ≥14 GiB free before new disposable profile creation. [Diagnostic](qa/evidence/20261205-r253-compose-not-passed.md), [cleanup](../output/e2e/r249-live-20261205/r253-compose-cleanup-verification.txt). |
 
 ## Кэширование
 
@@ -324,4 +334,4 @@ These nine inputs define the separate operational denominator for Archive, Media
 | WORKER-PRERENDER-002 | Cancel a prerender and restart/retry the durable build; stale attempts cannot win Router CAS and a retry is bounded. | PASS r248; reconstructed worker replayed the same Coordinator child and immutable manifest; stale Router CAS was rejected, competing artifact stayed active. [Evidence](qa/evidence/20261205-r248-prerender-operational.md), [integration](../output/e2e/r248-prerender-ops-20261205/website-red-integration.log). |
 | WORKER-PRERENDER-003 | Exercise success, failure and cancellation; clean staging and failed artifacts while preserving committed immutable artifacts. | PASS r248; success was committed, corrupt input failed before writes, cancellation/deadline left no output or staging and preserved prior bytes/checksum/size. [Evidence](qa/evidence/20261205-r248-prerender-operational.md), [integration](../output/e2e/r248-prerender-ops-20261205/website-red-integration.log). |
 
-Current worker operational acceptance is 9/9: Archive 3/3, Media 3/3, Prerender 3/3. Full-profile Compose deployment remains a separate unpassed gate; see [QA report](../docs/QA_REPORT.md) and [active TODO](../docs/TODO-admin-snapshots-content-files.md).
+Current worker operational acceptance is 9/9: Archive 3/3, Media 3/3, Prerender 3/3. The separate mandatory `DEPLOY-COMPOSE-001` remains blocked 0/1; see [r253 evidence](qa/evidence/20261205-r253-compose-not-passed.md), [QA report](../docs/QA_REPORT.md) and [active TODO](../docs/TODO-admin-snapshots-content-files.md).

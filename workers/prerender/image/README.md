@@ -4,10 +4,10 @@
 
 ```sh
 docker build --platform linux/arm64 --tag website-engine-prerender:local workers/prerender/image
-docker image inspect website-engine-prerender:local --format '{{index .RepoDigests 0}}'
+docker image inspect website-engine-prerender:local --format '{{.Id}}'
 ```
 
-Укажите полученную ссылку с `@sha256:` в `prerender.sandbox_image` и соответствующий `sandbox_platform`. Для установки на другом хосте сначала опубликуйте образ в реестре и используйте digest опубликованного образа. Хосту нужен cgroup v2 и поддержка непривилегированных user namespaces для Chromium. Директория staging должна существовать с правами `0700` и быть доступна Docker как bind mount.
+Локальный вывод `.Id` имеет вид `sha256:<64 hex>` и задаёт неизменяемый Docker image ID; его можно указать непосредственно в `prerender.sandbox_image`. После публикации в registry используйте canonical `repository@sha256:<digest>` и соответствующий `sandbox_platform`. Mutable tags отклоняются. Хосту нужен cgroup v2 и поддержка непривилегированных user namespaces для Chromium. Директория staging должна существовать с правами `0700` и быть доступна Docker как bind mount.
 
 Воркера запускает Go supervisor. Он передаёт фиксированному runner только каталоги текущей задачи в режиме чтения. У контейнера нет внешней сети, root filesystem доступна для чтения, все capabilities сняты. Chromium запускается от `pwuser` с собственным sandbox. Supervisor проверяет ограничения в самом контейнере при каждом запуске.
 

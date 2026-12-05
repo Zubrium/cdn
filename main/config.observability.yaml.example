@@ -203,10 +203,17 @@ worker:
 
 # Full profile registers the prerender worker; its sandbox must be configured
 # explicitly. Adjust sandbox_platform to the host architecture if needed.
+sandbox_executor:
+  docker_binary: "/usr/bin/docker"
+  docker_host: "tcp://host.docker.internal:2376"
+  ca_cert_file: "/run/secrets/zubrium-sandbox/ca.pem"
+  client_cert_file: "/run/secrets/zubrium-sandbox/client.pem"
+  client_key_file: "/run/secrets/zubrium-sandbox/client-key.pem"
+
+# Replace the syntactically pinned placeholder with the image ID or repository digest built by the deployer.
 prerender:
-  sandbox_image: "website-engine-prerender@sha256:<digest-of-built-image>"
+  sandbox_image: "website-engine-prerender@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   sandbox_platform: "linux/arm64"
-  docker_binary: "/usr/local/bin/docker"
   staging_directory: "/var/lib/zubrium/prerender"
   cpus: "1"
   memory_limit_bytes: 536870912

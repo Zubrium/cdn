@@ -120,7 +120,7 @@ if wrapper.is_symlink() or not wrapper.is_file():
 docker_wrapper = config_dir / "context-wrapper"
 if docker_wrapper.is_symlink() or not docker_wrapper.is_file() or not docker_wrapper.stat().st_mode & 0o111:
     raise SystemExit("Docker wrapper is not a regular executable run-scoped file")
-allowed = {"config.json", "context-wrapper"}
+allowed = {"config.json", "context-wrapper", "sandbox-tls"}
 for name in ("contexts", "cli-plugins"):
     child = config_dir / name
     if child.is_symlink():
@@ -135,8 +135,23 @@ if {child.name for child in children} != allowed:
 config = config_dir / "config.json"
 if config.is_symlink() or not config.is_file():
     raise SystemExit("Docker config.json is not a regular file")
+tls_dir = config_dir / "sandbox-tls"
+if tls_dir.is_symlink() or not tls_dir.is_dir():
+    raise SystemExit("sandbox TLS directory is not a regular run-scoped directory")
+if {child.name for child in tls_dir.iterdir()} != {"ca.pem", "client.pem", "client-key.pem"}:
+    raise SystemExit("unexpected contents in run-scoped sandbox TLS directory")
+for child in tls_dir.iterdir():
+    if child.is_symlink() or not child.is_file():
+        raise SystemExit("sandbox TLS material is not a regular file")
+    if child.name == "client-key.pem" and child.stat().st_mode & 0o077:
+        raise SystemExit("sandbox client key permissions are too broad")
 for child in children:
-    child.unlink()
+    if child == tls_dir:
+        for tls_file in tls_dir.iterdir():
+            tls_file.unlink()
+        tls_dir.rmdir()
+    else:
+        child.unlink()
 config_dir.rmdir()
 wrapper.unlink()
 PY

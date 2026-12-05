@@ -165,12 +165,15 @@ services:
     ports:
       - "127.0.0.1:18080:8080"
       - "127.0.0.1:18081:8081"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     user: "1000:1000"
-    tmpfs:
-      # Владелец совпадает с user: непривилегированный процесс создаёт staging и JSONL.
-      - /var/lib/zubrium:uid=1000,gid=1000,mode=0700
     volumes:
-      - ./main/config.observability.yaml:/etc/zubrium/config.yaml:ro
+      # The daemon receives the same absolute staging path used by the app.
+      # The deployer provisions this directory for UID/GID 1000 with mode 0700.
+      - ${ZUBRIUM_SANDBOX_STAGING_HOST_DIRECTORY:?set a dedicated executor-visible staging directory}:/var/lib/zubrium
+      - ${ZUBRIUM_SANDBOX_TLS_HOST_DIRECTORY:?set the mTLS client material directory}:/run/secrets/zubrium-sandbox:ro
+      - ${ZUBRIUM_CONFIG_HOST_FILE:?set the product configuration file}:/etc/zubrium/config.yaml:ro
     command: ["--config", "/etc/zubrium/config.yaml"]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]

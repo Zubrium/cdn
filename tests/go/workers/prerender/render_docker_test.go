@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 	wire "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -33,56 +33,19 @@ func (m artifactMemory) WriteArtifact(_ context.Context, key, _ string, sizeType
 	return id, nil
 }
 
-func dockerForExplicitTestContext(t *testing.T, docker string) string {
+func testExecutorFromEnvironment(t *testing.T) dockerexecutor.Config {
 	t.Helper()
-	context := os.Getenv("DOCKER_CONTEXT")
-	if context == "" || context == "default" {
-		t.Fatal("set DOCKER_CONTEXT to the verified disposable context for the prerender container acceptance test")
+	config := dockerexecutor.Config{
+		Binary:         os.Getenv("WEBSITE_TEST_SANDBOX_DOCKER_BINARY"),
+		Host:           os.Getenv("WEBSITE_TEST_SANDBOX_DOCKER_HOST"),
+		CACertFile:     os.Getenv("WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE"),
+		ClientCertFile: os.Getenv("WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE"),
+		ClientKeyFile:  os.Getenv("WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE"),
 	}
-	docker, err := filepath.Abs(docker)
-	if err != nil {
-		t.Fatal(err)
+	if err := config.ValidateMaterial(); err != nil {
+		t.Fatal("set run-scoped Docker executor endpoint and private mTLS material")
 	}
-	dockerConfig := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dockerConfig, "config.json"), []byte(`{"auths":{}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	configSource := os.Getenv("DOCKER_CONFIG")
-	if configSource == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			t.Fatal(err)
-		}
-		configSource = filepath.Join(home, ".docker")
-	}
-	contexts := filepath.Join(configSource, "contexts")
-	if info, err := os.Stat(contexts); err != nil || !info.IsDir() {
-		t.Fatalf("explicit Docker context metadata is unavailable in the selected Docker config")
-	}
-	if err := os.Symlink(contexts, filepath.Join(dockerConfig, "contexts")); err != nil {
-		t.Fatal(err)
-	}
-	root, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(root, "go.work")); err == nil {
-			break
-		}
-		parent := filepath.Dir(root)
-		if parent == root {
-			t.Fatal("cannot locate repository root for Docker context wrapper")
-		}
-		root = parent
-	}
-	helper := filepath.Join(root, "tests", "qa", "docker", "context_wrapper.py")
-	wrapper := filepath.Join(dockerConfig, "docker-context-wrapper")
-	cmd := exec.Command("python3", helper, wrapper, docker, context, dockerConfig)
-	if _, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("cannot create run-scoped Docker context wrapper: %v", err)
-	}
-	return wrapper
+	return config
 }
 
 func TestDockerWorkerPublishesPinnedLifecycleArtifact(t *testing.T) {
@@ -90,11 +53,7 @@ func TestDockerWorkerPublishesPinnedLifecycleArtifact(t *testing.T) {
 	if image == "" {
 		t.Skip("set WEBSITE_QA_PRERENDER_IMAGE to the built, digest-pinned disposable image")
 	}
-	docker, err := exec.LookPath("docker")
-	if err != nil {
-		t.Fatal(err)
-	}
-	docker = dockerForExplicitTestContext(t, docker)
+	executor := testExecutorFromEnvironment(t)
 	staging := t.TempDir()
 	if err := os.Chmod(staging, 0o700); err != nil {
 		t.Fatal(err)
@@ -105,6 +64,7 @@ export function render(root, context) {
   title.textContent = context.content.title + ' — ' + context.route.path;
   root.append(title);
 }
+
 export function hydrate(root) { root.dataset.hydrated = 'true'; }
 export function update() {}
 export function dispose() {}
@@ -118,7 +78,7 @@ export function dispose() {}
 	request := planRequest(mustMarshalPlan(t, plan), plan.InputDigest)
 	artifacts := artifactMemory{}
 	worker, err := NewDockerWorker(t.Context(), Config{
-		Sandbox: DockerSandboxConfig{Image: image, Platform: "linux/" + runtime.GOARCH, DockerBinary: docker,
+		Sandbox: DockerSandboxConfig{Image: image, Platform: "linux/" + runtime.GOARCH, Executor: executor,
 			StagingRoot: staging, CPUs: "1", MemoryLimitBytes: 512 << 20, PIDsLimit: 128,
 			MaxDocumentBytes: 1 << 20, Timeout: 30 * time.Second},
 		Limits: Limits{MaxPlanBytes: 1 << 20, MaxArtifacts: 16, MaxArtifactBytes: 1 << 20, MaxTotalBytes: 4 << 20},
@@ -175,5 +135,51 @@ export function dispose() {}
 	entries, err := os.ReadDir(staging)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("staging was not cleaned: %v, %v", entries, err)
+	}
+}
+
+func TestValidateSandboxConfigRejectsImplicitLocalDockerEngine(t *testing.T) {
+	staging := t.TempDir()
+	if err := os.Chmod(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := DockerSandboxConfig{
+		Image:    "website-engine-prerender@sha256:" + strings.Repeat("a", 64),
+		Platform: "linux/arm64", StagingRoot: staging,
+		CPUs: "1", MemoryLimitBytes: 512 << 20, PIDsLimit: 128,
+		MaxDocumentBytes: 1 << 20, Timeout: time.Minute,
+	}
+	if err := validateSandboxConfig(config); err == nil {
+		t.Fatal("sandbox config without a dedicated mTLS executor was accepted")
+	}
+}
+
+func TestValidateSandboxConfigAcceptsImmutableLocalImageID(t *testing.T) {
+	staging := t.TempDir()
+	if err := os.Chmod(staging, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	material := t.TempDir()
+	config := DockerSandboxConfig{
+		Image: "sha256:" + strings.Repeat("a", 64), Platform: "linux/arm64", StagingRoot: staging,
+		Executor: dockerexecutor.Config{
+			Binary: "/usr/bin/docker", Host: "tcp://executor.example.invalid:2376",
+			CACertFile: filepath.Join(material, "ca.pem"), ClientCertFile: filepath.Join(material, "client.pem"),
+			ClientKeyFile: filepath.Join(material, "client-key.pem"),
+		},
+		CPUs: "1", MemoryLimitBytes: 512 << 20, PIDsLimit: 128,
+		MaxDocumentBytes: 1 << 20, Timeout: time.Minute,
+	}
+	for index, path := range []string{config.Executor.CACertFile, config.Executor.ClientCertFile, config.Executor.ClientKeyFile} {
+		mode := os.FileMode(0o644)
+		if index == 2 {
+			mode = 0o600
+		}
+		if err := os.WriteFile(path, []byte("test material"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := validateSandboxConfig(config); err != nil {
+		t.Fatalf("immutable local image ID was rejected: %v", err)
 	}
 }

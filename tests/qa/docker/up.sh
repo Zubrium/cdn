@@ -74,7 +74,8 @@ QA_S3_ACCESS_KEY QA_S3_SECRET_KEY WEBSITE_TEST_S3_ACCESS_KEY WEBSITE_TEST_S3_SEC
 WEBSITE_TEST_S3_ENDPOINT WEBSITE_TEST_S3_BUCKET WEBSITE_TEST_S3_REGION \
 WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN \
 TEST_ATLAS_BINARY \
-WEBSITE_TEST_DOCKER_BINARY \
+WEBSITE_TEST_DOCKER_BINARY WEBSITE_TEST_SANDBOX_DOCKER_BINARY WEBSITE_TEST_SANDBOX_DOCKER_HOST \
+WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE \
 WEBSITE_TEST_MEDIA_IMAGE \
 DOCKER_CONTEXT DOCKER_CONFIG WEBSITE_QA_DOCKER_CONTEXT \
 CORE_QA_POSTGRES_DSN CORE_QA_RUNTIME_DATABASE_URL CORE_QA_MIGRATION_DATABASE_URL \
@@ -138,7 +139,7 @@ else
 	python3 - "$media_image" <<'PY' || fail "WEBSITE_TEST_MEDIA_IMAGE must be pinned by sha256 digest"
 import re
 import sys
-if not re.fullmatch(r"[^@\s]+@sha256:[a-f0-9]{64}", sys.argv[1]):
+if not re.fullmatch(r"(?:[^@\s]+@)?sha256:[a-f0-9]{64}", sys.argv[1]):
     raise SystemExit(1)
 PY
 	pg_port=${QA_PG_PORT:-55433}
@@ -171,10 +172,41 @@ PY
 	[ ! -e "$docker_config_dir" ] && [ ! -L "$docker_config_dir" ] || fail "run-scoped Docker config already exists"
 	[ ! -e "$atlas_wrapper" ] && [ ! -L "$atlas_wrapper" ] || fail "run-scoped Atlas wrapper already exists"
 	docker_binary=$(command -v docker) || fail "docker is not available"
-	python3 - "$docker_config_dir" "$atlas_wrapper" "$repo_root/tests/qa/docker/atlas-wrapper.py" "$docker_context" "$docker_wrapper" "$script_dir/context_wrapper.py" "$docker_binary" <<'PY' || fail "cannot prepare run-scoped Docker boundaries"
+	executor_host=${WEBSITE_QA_SANDBOX_DOCKER_HOST:-}
+	executor_ca=${WEBSITE_QA_SANDBOX_DOCKER_CA_FILE:-}
+	executor_cert=${WEBSITE_QA_SANDBOX_DOCKER_CLIENT_CERT_FILE:-}
+	executor_key=${WEBSITE_QA_SANDBOX_DOCKER_CLIENT_KEY_FILE:-}
+	[ -n "$executor_host" ] && [ -n "$executor_ca" ] && [ -n "$executor_cert" ] && [ -n "$executor_key" ] ||
+		fail "set the run-scoped mTLS Docker executor endpoint and client files"
+	python3 - "$tmp_root" "$executor_host" "$executor_ca" "$executor_cert" "$executor_key" <<'PY' || fail "invalid run-scoped Docker executor material"
+import pathlib
+import stat
+import sys
+import urllib.parse
+
+root = pathlib.Path(sys.argv[1]).resolve()
+endpoint = urllib.parse.urlsplit(sys.argv[2])
+if endpoint.scheme != "tcp" or not endpoint.hostname or not endpoint.port or endpoint.username or endpoint.path or endpoint.query or endpoint.fragment:
+    raise SystemExit("executor must be a tcp://host:port mTLS endpoint")
+for index, raw in enumerate(sys.argv[3:]):
+    path = pathlib.Path(raw)
+    if not path.is_absolute() or path.is_symlink() or not path.is_file():
+        raise SystemExit("executor TLS material must be regular run-scoped files")
+    try:
+        path.resolve().relative_to(root)
+    except ValueError:
+        raise SystemExit("executor TLS material must be under the run TMPDIR")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if index == 2 and mode & 0o077:
+        raise SystemExit("executor client key must be owner-only")
+    if index < 2 and mode & 0o022:
+        raise SystemExit("executor CA/client certificate must not be group/world writable")
+PY
+	python3 - "$docker_config_dir" "$atlas_wrapper" "$repo_root/tests/qa/docker/atlas-wrapper.py" "$docker_context" "$docker_wrapper" "$script_dir/context_wrapper.py" "$docker_binary" "$executor_ca" "$executor_cert" "$executor_key" <<'PY' || fail "cannot prepare run-scoped Docker boundaries"
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -185,6 +217,7 @@ context = sys.argv[4]
 docker_wrapper = pathlib.Path(sys.argv[5])
 context_wrapper_helper = pathlib.Path(sys.argv[6])
 docker_binary = pathlib.Path(sys.argv[7])
+executor_files = [pathlib.Path(value) for value in sys.argv[8:11]]
 created_config = False
 created_wrapper = False
 try:
@@ -193,6 +226,12 @@ try:
     target = config_dir / "config.json"
     target.write_text(json.dumps({"auths": {}}), encoding="utf-8")
     target.chmod(0o600)
+    tls_dir = config_dir / "sandbox-tls"
+    tls_dir.mkdir(mode=0o700)
+    for source, name in zip(executor_files, ("ca.pem", "client.pem", "client-key.pem")):
+        destination = tls_dir / name
+        shutil.copyfile(source, destination)
+        destination.chmod(0o600)
     docker_home = pathlib.Path.home() / ".docker"
     for name in ("cli-plugins", "contexts"):
         source = docker_home / name
@@ -285,6 +324,11 @@ DOCKER_CONFIG="$docker_config_dir"
 WEBSITE_QA_DOCKER_CONTEXT=$docker_context
 TEST_ATLAS_BINARY="$atlas_wrapper"
 WEBSITE_TEST_DOCKER_BINARY="$docker_wrapper"
+WEBSITE_TEST_SANDBOX_DOCKER_BINARY="$docker_binary"
+WEBSITE_TEST_SANDBOX_DOCKER_HOST=$executor_host
+WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE="$docker_config_dir/sandbox-tls/ca.pem"
+WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE="$docker_config_dir/sandbox-tls/client.pem"
+WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE="$docker_config_dir/sandbox-tls/client-key.pem"
 WEBSITE_TEST_MEDIA_IMAGE=$media_image
 CORE_QA_POSTGRES_DSN=postgres://core_qa_admin:$pg_password@127.0.0.1:$pg_port/postgres?sslmode=disable
 CORE_QA_RUNTIME_DATABASE_URL=postgres://core_qa_runtime:$runtime_password@127.0.0.1:$pg_port/zubrium_core_qa_platform?sslmode=disable

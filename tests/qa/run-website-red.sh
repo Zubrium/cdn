@@ -111,7 +111,7 @@ run_ui_contract_selector() {
 
 require_integration_prerequisites() {
 	missing=""
-	for name in WEBSITE_TEST_DISPOSABLE WEBSITE_TEST_RUN_ID WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN WEBSITE_TEST_S3_BUCKET WEBSITE_QA_PRERENDER_IMAGE WEBSITE_TEST_MEDIA_IMAGE DOCKER_CONFIG WEBSITE_TEST_DOCKER_BINARY; do
+	for name in WEBSITE_TEST_DISPOSABLE WEBSITE_TEST_RUN_ID WEBSITE_TEST_POSTGRES_DSN WEBSITE_TEST_POSTGRES_MIGRATION_DSN WEBSITE_TEST_S3_BUCKET WEBSITE_QA_PRERENDER_IMAGE WEBSITE_TEST_MEDIA_IMAGE DOCKER_CONFIG WEBSITE_TEST_DOCKER_BINARY WEBSITE_TEST_SANDBOX_DOCKER_BINARY WEBSITE_TEST_SANDBOX_DOCKER_HOST WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE; do
 		eval "value=\${$name-}"
 		if [ -z "$value" ]; then
 			missing="$missing $name"
@@ -137,7 +137,7 @@ require_integration_prerequisites() {
 	if ! python3 - "$WEBSITE_TEST_MEDIA_IMAGE" <<'PY'
 import re
 import sys
-if not re.fullmatch(r"[^@\s]+@sha256:[a-f0-9]{64}", sys.argv[1]):
+if not re.fullmatch(r"(?:[^@\s]+@)?sha256:[a-f0-9]{64}", sys.argv[1]):
     raise SystemExit("WEBSITE_TEST_MEDIA_IMAGE must be pinned by sha256 digest")
 PY
 	then
@@ -154,6 +154,35 @@ PY
 		[ ! -f "$WEBSITE_TEST_DOCKER_BINARY" ] || [ ! -x "$WEBSITE_TEST_DOCKER_BINARY" ] ||
 		[ -L "$WEBSITE_TEST_DOCKER_BINARY" ]; then
 		printf '%s\n' "WEBSITE_TEST_DOCKER_BINARY must be the executable wrapper inside the run-scoped DOCKER_CONFIG" >&2
+		return 1
+	fi
+	if ! python3 - "$DOCKER_CONFIG" "$WEBSITE_TEST_SANDBOX_DOCKER_BINARY" "$WEBSITE_TEST_SANDBOX_DOCKER_HOST" "$WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE" "$WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE" "$WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE" <<'PY'
+import pathlib
+import stat
+import sys
+import urllib.parse
+
+config = pathlib.Path(sys.argv[1]).resolve()
+binary = pathlib.Path(sys.argv[2])
+endpoint = urllib.parse.urlsplit(sys.argv[3])
+if not binary.is_absolute() or not binary.is_file() or not binary.stat().st_mode & 0o111:
+    raise SystemExit("sandbox Docker binary must be an absolute executable")
+if endpoint.scheme != "tcp" or not endpoint.hostname or not endpoint.port or endpoint.username or endpoint.path or endpoint.query or endpoint.fragment:
+    raise SystemExit("sandbox executor must be tcp://host:port with explicit TLS material")
+expected = [config / "sandbox-tls/ca.pem", config / "sandbox-tls/client.pem", config / "sandbox-tls/client-key.pem"]
+for path, raw in zip(expected, sys.argv[4:]):
+    supplied = pathlib.Path(raw)
+    if supplied != path or supplied.is_symlink() or not supplied.is_file():
+        raise SystemExit("sandbox executor material must be the exact run-scoped private files")
+for index, path in enumerate(expected):
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if index == 2 and mode & 0o077:
+        raise SystemExit("sandbox executor key permissions are too broad")
+    if index < 2 and mode & 0o022:
+        raise SystemExit("sandbox executor certificates are writable by group/other")
+PY
+	then
+		printf '%s\n' "sandbox executor configuration must be run-scoped TCP mTLS material under DOCKER_CONFIG" >&2
 		return 1
 	fi
 	case "$WEBSITE_TEST_RUN_ID" in

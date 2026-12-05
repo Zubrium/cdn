@@ -21,6 +21,8 @@ import (
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
 	publicationapp "github.com/Zubrium/cdn/main/internal/publication"
+	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/Zubrium/cdn/presentation/fileapi"
 	"github.com/Zubrium/cdn/workers/archive"
@@ -195,7 +197,6 @@ type FeatureImport struct {
 type Media struct {
 	ServiceCredentialEnv string `yaml:"service_credential_env"`
 	SandboxImage         string `yaml:"sandbox_image"`
-	DockerBinary         string `yaml:"docker_binary"`
 	StagingDirectory     string `yaml:"staging_directory"`
 	ProcessorVersion     string `yaml:"processor_version"`
 	CPUs                 string `yaml:"cpus"`
@@ -215,7 +216,6 @@ type Media struct {
 type Prerender struct {
 	SandboxImage     string `yaml:"sandbox_image"`
 	SandboxPlatform  string `yaml:"sandbox_platform"`
-	DockerBinary     string `yaml:"docker_binary"`
 	StagingDirectory string `yaml:"staging_directory"`
 	CPUs             string `yaml:"cpus"`
 	MemoryLimitBytes int64  `yaml:"memory_limit_bytes"`
@@ -226,6 +226,21 @@ type Prerender struct {
 	MaxArtifactBytes int64  `yaml:"max_artifact_bytes"`
 	MaxTotalBytes    int64  `yaml:"max_total_bytes"`
 	Timeout          string `yaml:"timeout"`
+}
+
+// SandboxExecutor configures the dedicated remote Docker Engine used only for
+// bounded Media and Prerender sandbox work. Its mTLS identity is explicit.
+type SandboxExecutor struct {
+	DockerBinary   string `yaml:"docker_binary"`
+	DockerHost     string `yaml:"docker_host"`
+	CACertFile     string `yaml:"ca_cert_file"`
+	ClientCertFile string `yaml:"client_cert_file"`
+	ClientKeyFile  string `yaml:"client_key_file"`
+}
+
+func (c SandboxExecutor) RuntimeConfig() dockerexecutor.Config {
+	return dockerexecutor.Config{Binary: c.DockerBinary, Host: c.DockerHost,
+		CACertFile: c.CACertFile, ClientCertFile: c.ClientCertFile, ClientKeyFile: c.ClientKeyFile}
 }
 
 type HTTP struct {
@@ -343,7 +358,6 @@ type MediaSettings struct {
 	Enabled           bool
 	ServiceCredential string
 	SandboxImage      string
-	DockerBinary      string
 	StagingDirectory  string
 	ProcessorVersion  string
 	CPUs              string
@@ -362,7 +376,6 @@ type PrerenderSettings struct {
 	Enabled          bool
 	SandboxImage     string
 	SandboxPlatform  string
-	DockerBinary     string
 	StagingDirectory string
 	CPUs             string
 	MemoryLimitBytes int64
@@ -425,6 +438,7 @@ type Resolved struct {
 	FeatureImport          FeatureImportSettings
 	Media                  MediaSettings
 	Prerender              PrerenderSettings
+	SandboxExecutor        dockerexecutor.Config
 	HTTP                   HTTPServerConfig
 	Coordinator            CoordinatorSettings
 	CoordinatorFingerprint string
@@ -820,14 +834,14 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			}
 		}
 	}
-	mediaConfigured := c.Media.ServiceCredentialEnv != "" || c.Media.SandboxImage != "" || c.Media.DockerBinary != "" ||
+	mediaConfigured := c.Media.ServiceCredentialEnv != "" || c.Media.SandboxImage != "" ||
 		c.Media.StagingDirectory != "" || c.Media.ProcessorVersion != "" || c.Media.CPUs != "" || c.Media.MemoryLimitBytes != 0 ||
 		c.Media.PIDsLimit != 0 || c.Media.MaxInputBytes != 0 || c.Media.MaxOutputBytes != 0 || c.Media.MaxPixels != 0 ||
 		c.Media.MaxStreams != 0 || c.Media.MaxFrames != 0 || c.Media.MaxConcurrency != 0 || c.Media.Timeout != ""
 	if mediaConfigured {
 		settings := c.Media
-		if !envName.MatchString(settings.ServiceCredentialEnv) || !strings.Contains(settings.SandboxImage, "@sha256:") ||
-			strings.TrimSpace(settings.DockerBinary) == "" || !filepath.IsAbs(settings.StagingDirectory) ||
+		if !envName.MatchString(settings.ServiceCredentialEnv) || !contracts.IsPinnedDockerImageReference(settings.SandboxImage) ||
+			!filepath.IsAbs(settings.StagingDirectory) ||
 			filepath.Clean(settings.StagingDirectory) != settings.StagingDirectory || settings.StagingDirectory == string(filepath.Separator) ||
 			settings.ProcessorVersion == "" || settings.CPUs == "" || settings.MemoryLimitBytes <= 0 || settings.PIDsLimit <= 0 ||
 			settings.MaxInputBytes <= 0 || settings.MaxOutputBytes <= 0 || settings.MaxPixels <= 0 ||
@@ -835,20 +849,31 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			return Resolved{}, errors.New("media requires a sandbox image digest, service credential, staging directory, processor version and explicit limits")
 		}
 	}
-	prerenderConfigured := c.Prerender.SandboxImage != "" || c.Prerender.SandboxPlatform != "" || c.Prerender.DockerBinary != "" ||
+	prerenderConfigured := c.Prerender.SandboxImage != "" || c.Prerender.SandboxPlatform != "" ||
 		c.Prerender.StagingDirectory != "" || c.Prerender.CPUs != "" || c.Prerender.MemoryLimitBytes != 0 || c.Prerender.PIDsLimit != 0 ||
 		c.Prerender.MaxDocumentBytes != 0 || c.Prerender.MaxPlanBytes != 0 || c.Prerender.MaxArtifacts != 0 ||
 		c.Prerender.MaxArtifactBytes != 0 || c.Prerender.MaxTotalBytes != 0 || c.Prerender.Timeout != ""
 	if prerenderConfigured {
 		settings := c.Prerender
-		if !strings.Contains(settings.SandboxImage, "@sha256:") ||
+		if !contracts.IsPinnedDockerImageReference(settings.SandboxImage) ||
 			(settings.SandboxPlatform != "linux/amd64" && settings.SandboxPlatform != "linux/arm64") ||
-			strings.TrimSpace(settings.DockerBinary) == "" || !filepath.IsAbs(settings.StagingDirectory) ||
+			!filepath.IsAbs(settings.StagingDirectory) ||
 			filepath.Clean(settings.StagingDirectory) != settings.StagingDirectory || settings.StagingDirectory == string(filepath.Separator) ||
 			settings.CPUs == "" || settings.MemoryLimitBytes <= 0 || settings.PIDsLimit <= 0 || settings.MaxDocumentBytes <= 0 ||
 			settings.MaxPlanBytes <= 0 || settings.MaxArtifacts <= 0 || settings.MaxArtifactBytes <= 0 || settings.MaxTotalBytes < settings.MaxArtifactBytes {
-			return Resolved{}, errors.New("prerender requires a digest-pinned image, platform, docker binary, private staging directory and explicit limits")
+			return Resolved{}, errors.New("prerender requires a digest-pinned image, platform, private staging directory and explicit limits")
 		}
+	}
+	sandboxExecutorConfigured := c.SandboxExecutor.DockerBinary != "" || c.SandboxExecutor.DockerHost != "" ||
+		c.SandboxExecutor.CACertFile != "" || c.SandboxExecutor.ClientCertFile != "" || c.SandboxExecutor.ClientKeyFile != ""
+	var sandboxExecutor dockerexecutor.Config
+	if mediaConfigured || prerenderConfigured {
+		sandboxExecutor = c.SandboxExecutor.RuntimeConfig()
+		if err := sandboxExecutor.Validate(); err != nil {
+			return Resolved{}, errors.New("enabled media/prerender workers require a dedicated TCP Docker executor with explicit mutual TLS")
+		}
+	} else if sandboxExecutorConfigured {
+		return Resolved{}, errors.New("sandbox_executor requires an enabled media or prerender worker")
 	}
 	if int64(moduleDataLimits.MaxPayloadBytes) < c.FileAPI.MaxAttributeBytes+int64(c.FileAPI.MaxGroupsPerFile*68)+4096 {
 		return Resolved{}, errors.New("Core module-data payload limit is too small for configured Loader sessions")
@@ -1101,14 +1126,14 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 				MaxEntryBytes: c.FeatureImport.MaxEntryBytes, MaxExpandedBytes: c.FeatureImport.MaxExpandedBytes,
 				MaxCompressionRatio: c.FeatureImport.MaxCompressionRatio}},
 		Prerender: PrerenderSettings{Enabled: prerenderConfigured, SandboxImage: c.Prerender.SandboxImage,
-			SandboxPlatform: c.Prerender.SandboxPlatform, DockerBinary: c.Prerender.DockerBinary,
+			SandboxPlatform:  c.Prerender.SandboxPlatform,
 			StagingDirectory: c.Prerender.StagingDirectory, CPUs: c.Prerender.CPUs,
 			MemoryLimitBytes: c.Prerender.MemoryLimitBytes, PIDsLimit: c.Prerender.PIDsLimit,
 			MaxDocumentBytes: c.Prerender.MaxDocumentBytes, MaxPlanBytes: c.Prerender.MaxPlanBytes,
 			MaxArtifacts: c.Prerender.MaxArtifacts, MaxArtifactBytes: c.Prerender.MaxArtifactBytes,
 			MaxTotalBytes: c.Prerender.MaxTotalBytes, Timeout: prerenderTimeout},
 		Media: MediaSettings{Enabled: mediaConfigured, ServiceCredential: mediaCredential,
-			SandboxImage: c.Media.SandboxImage, DockerBinary: c.Media.DockerBinary, StagingDirectory: c.Media.StagingDirectory,
+			SandboxImage: c.Media.SandboxImage, StagingDirectory: c.Media.StagingDirectory,
 			ProcessorVersion: c.Media.ProcessorVersion, CPUs: c.Media.CPUs, MemoryLimitBytes: c.Media.MemoryLimitBytes,
 			PIDsLimit: c.Media.PIDsLimit, MaxInputBytes: c.Media.MaxInputBytes, MaxOutputBytes: c.Media.MaxOutputBytes,
 			MaxPixels: c.Media.MaxPixels, MaxStreams: c.Media.MaxStreams, MaxFrames: c.Media.MaxFrames,
@@ -1123,6 +1148,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		}, CoordinatorFingerprint: coordinatorFingerprint, HTTP: HTTPServerConfig{ListenAddress: c.HTTP.ListenAddress,
 			ReadHeaderTimeout: httpDurations[0], ReadTimeout: httpDurations[1], WriteTimeout: httpDurations[2], IdleTimeout: httpDurations[3],
 			ShutdownTimeout: httpDurations[4], MaxHeaderBytes: c.HTTP.MaxHeaderBytes}, Observability: observabilityConfig, Scales: scales,
+		SandboxExecutor:    sandboxExecutor,
 		PublishedArtifacts: publishedArtifacts}, nil
 }
 
@@ -1196,25 +1222,26 @@ func resolveWarmupKeys(c Config) ([]platform.CacheKey, []ResolvedPublishedArtifa
 }
 
 type Config struct {
-	Core          Core                `yaml:"core"`
-	Loader        Loader              `yaml:"loader"`
-	Admin         AdminConfig         `yaml:"admin"`
-	Router        RouterConfig        `yaml:"router"`
-	Bus           BusConfig           `yaml:"bus"`
-	Worker        WorkerConfig        `yaml:"worker"`
-	FileAPI       FileAPI             `yaml:"file_api"`
-	AdminAPI      AdminAPI            `yaml:"admin_api"`
-	RouterAPI     RouterAPI           `yaml:"router_api"`
-	FormsAPI      FormsAPI            `yaml:"forms_api"`
-	ContentAPI    ContentAPI          `yaml:"content_api"`
-	Publication   Publication         `yaml:"publication"`
-	Retirement    Retirement          `yaml:"retirement"`
-	FeatureImport FeatureImport       `yaml:"feature_import"`
-	Media         Media               `yaml:"media"`
-	Prerender     Prerender           `yaml:"prerender"`
-	HTTP          HTTP                `yaml:"http"`
-	Coordinator   CoordinatorConfig   `yaml:"coordinator"`
-	Observability ObservabilityConfig `yaml:"observability"`
+	Core            Core                `yaml:"core"`
+	Loader          Loader              `yaml:"loader"`
+	Admin           AdminConfig         `yaml:"admin"`
+	Router          RouterConfig        `yaml:"router"`
+	Bus             BusConfig           `yaml:"bus"`
+	Worker          WorkerConfig        `yaml:"worker"`
+	FileAPI         FileAPI             `yaml:"file_api"`
+	AdminAPI        AdminAPI            `yaml:"admin_api"`
+	RouterAPI       RouterAPI           `yaml:"router_api"`
+	FormsAPI        FormsAPI            `yaml:"forms_api"`
+	ContentAPI      ContentAPI          `yaml:"content_api"`
+	Publication     Publication         `yaml:"publication"`
+	Retirement      Retirement          `yaml:"retirement"`
+	FeatureImport   FeatureImport       `yaml:"feature_import"`
+	Media           Media               `yaml:"media"`
+	Prerender       Prerender           `yaml:"prerender"`
+	SandboxExecutor SandboxExecutor     `yaml:"sandbox_executor"`
+	HTTP            HTTP                `yaml:"http"`
+	Coordinator     CoordinatorConfig   `yaml:"coordinator"`
+	Observability   ObservabilityConfig `yaml:"observability"`
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

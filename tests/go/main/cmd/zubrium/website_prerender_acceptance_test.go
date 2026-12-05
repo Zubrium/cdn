@@ -71,7 +71,7 @@ func TestWebsitePrerenderAcceptance(t *testing.T) {
 		if dockerBinary == "" {
 			t.Fatal("set WEBSITE_TEST_DOCKER_BINARY to the run-scoped Docker wrapper")
 		}
-		_, imageHash, pinned := strings.Cut(image, "@")
+		imageHash, pinned := pinnedDockerImageDigest(image)
 		if !pinned {
 			t.Fatal("prerender image must be pinned")
 		}
@@ -344,7 +344,7 @@ export function dispose() {}
 			t.Fatalf("secure run-owned prerender staging: %v", err)
 		}
 		sandboxConfig := prerender.DockerSandboxConfig{
-			Image: image, Platform: "linux/" + goruntime.GOARCH, DockerBinary: dockerBinary,
+			Image: image, Platform: "linux/" + goruntime.GOARCH, Executor: websiteTestExecutor(t),
 			StagingRoot: staging, CPUs: "1", MemoryLimitBytes: 512 << 20, PIDsLimit: 128,
 			MaxDocumentBytes: 1 << 20, Timeout: 90 * time.Second,
 		}
@@ -931,6 +931,34 @@ export function dispose() {}
 			})
 		})
 	})
+}
+
+func pinnedDockerImageDigest(image string) (string, bool) {
+	if !contracts.IsPinnedDockerImageReference(image) {
+		return "", false
+	}
+	if _, digest, hasRepository := strings.Cut(image, "@"); hasRepository {
+		return digest, true
+	}
+	return image, true
+}
+
+func TestPinnedDockerImageDigestSupportsImmutableLocalImageID(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	for _, test := range []struct {
+		image string
+		want  string
+		ok    bool
+	}{
+		{image: "registry.example/worker@" + digest, want: digest, ok: true},
+		{image: digest, want: digest, ok: true},
+		{image: "worker:latest", ok: false},
+	} {
+		got, ok := pinnedDockerImageDigest(test.image)
+		if got != test.want || ok != test.ok {
+			t.Fatalf("pinnedDockerImageDigest(%q) = %q, %t; want %q, %t", test.image, got, ok, test.want, test.ok)
+		}
+	}
 }
 
 type web020LocaleCatalog struct{ revision atomic.Int64 }

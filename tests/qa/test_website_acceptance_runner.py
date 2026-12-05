@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -62,12 +63,18 @@ class WebsiteAcceptanceRunnerTests(unittest.TestCase):
             temp_root = Path(tmp)
             bin_dir = temp_root / "bin"
             bin_dir.mkdir()
-            docker_config = temp_root / "docker config"
+            docker_config = (temp_root / "docker config").resolve()
             docker_config.mkdir()
             (docker_config / "config.json").write_text('{"auths":{}}', encoding="utf-8")
             docker_wrapper = docker_config / "context-wrapper"
             docker_wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             docker_wrapper.chmod(0o700)
+            sandbox_tls = docker_config / "sandbox-tls"
+            sandbox_tls.mkdir(mode=0o700)
+            for name in ("ca.pem", "client.pem", "client-key.pem"):
+                path = sandbox_tls / name
+                path.write_text("test material", encoding="utf-8")
+                path.chmod(0o600)
             calls_path = temp_root / "go-calls.jsonl"
             python_shim = bin_dir / "python3"
             python_shim.write_text(
@@ -125,10 +132,15 @@ class WebsiteAcceptanceRunnerTests(unittest.TestCase):
                     "WEBSITE_TEST_POSTGRES_MIGRATION_DSN": "postgres://qa:qa@127.0.0.1:55433/qa?sslmode=disable",
                     "WEBSITE_TEST_S3_BUCKET": "qa-test-bucket",
                     "WEBSITE_TEST_S3_MOCK": "1",
-                    "WEBSITE_QA_PRERENDER_IMAGE": "qa@sha256:" + "0" * 64,
-                    "WEBSITE_TEST_MEDIA_IMAGE": "media@sha256:" + "1" * 64,
+                    "WEBSITE_QA_PRERENDER_IMAGE": "sha256:" + "0" * 64,
+                    "WEBSITE_TEST_MEDIA_IMAGE": "sha256:" + "1" * 64,
                     "DOCKER_CONFIG": str(docker_config),
                     "WEBSITE_TEST_DOCKER_BINARY": str(docker_wrapper),
+                    "WEBSITE_TEST_SANDBOX_DOCKER_BINARY": shutil.which("docker") or "/usr/bin/docker",
+                    "WEBSITE_TEST_SANDBOX_DOCKER_HOST": "tcp://executor.example.invalid:2376",
+                    "WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE": str(sandbox_tls / "ca.pem"),
+                    "WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE": str(sandbox_tls / "client.pem"),
+                    "WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE": str(sandbox_tls / "client-key.pem"),
                 }
             )
             result = subprocess.run(

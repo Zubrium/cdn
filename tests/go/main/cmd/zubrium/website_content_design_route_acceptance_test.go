@@ -333,7 +333,7 @@ export function dispose() {}
 		t.Fatalf("secure WEB-031 media staging: %v", err)
 	}
 	mediaSandbox, err := workerMedia.NewDockerSandbox(ctx, workerMedia.DockerSandboxConfig{
-		Image: processorImage, DockerBinary: dockerBinary, StagingRoot: mediaStaging,
+		Image: processorImage, Executor: websiteTestExecutor(t), StagingRoot: mediaStaging,
 		CPUs: "1", MemoryLimitBytes: 256 << 20, PIDsLimit: 16,
 		MaxInputBytes: 4 << 20, MaxOutputBytes: 4 << 20,
 		MaxPixels: 4096, MaxStreams: 4, MaxFrames: 300, Timeout: 60 * time.Second,

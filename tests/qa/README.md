@@ -28,7 +28,15 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
   но по-прежнему требует run-specific PostgreSQL DSN, bucket и
   `WEBSITE_TEST_DISPOSABLE=1`. Он также требует run-scoped Docker wrapper
   (`WEBSITE_TEST_DOCKER_BINARY`) из `tests/qa/docker/up.sh`: wrapper закрепляет
-  disposable context и sanitized config для media/prerender subprocesses.
+  disposable context и sanitized config для операций над QA-стеком. Media и
+  Prerender используют отдельный Docker CLI с явными `--host` и mTLS-файлами;
+  переменные `WEBSITE_QA_SANDBOX_DOCKER_HOST`, `..._CA_FILE`,
+  `..._CLIENT_CERT_FILE`, `..._CLIENT_KEY_FILE` передаются `up.sh` только для
+  текущего disposable run. Executor должен быть отдельной VM/Engine, не default
+  context и не рабочим Vitasil daemon. Его client certificate root-equivalent
+  для этого Engine. `up.sh` проверяет, что исходные TLS-файлы находятся под
+  run-specific `TMPDIR`, копирует их в закрытый `DOCKER_CONFIG/sandbox-tls`, а
+  `down.sh` удаляет только эти три файла вместе с ресурсами данного run.
   При создании нового стека задайте `WEBSITE_TEST_MEDIA_IMAGE` с локальным
   образом и точным sha256 digest; `up.sh` проверяет pin и записывает образ в
   приватный run env.
@@ -58,6 +66,9 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
   `WEBSITE_E2E_CACHE_PROXY_PORT` дополнительно включает `CACHE-009` через
   установленный nginx. Runner использует отдельный loopback-порт, проверяет
   gzip и cookie-варианты и хранит кэш в каталоге текущего прогона.
+  Runner требует четыре `WEBSITE_QA_SANDBOX_DOCKER_*` переменные и формирует
+  одну общую секцию `sandbox_executor` для Media и Prerender; per-worker
+  `docker_binary` больше не является контрактом.
   Логи и артефакты прогона остаются в `output/e2e/<run-id>/`; Docker-стек,
   приватный env-файл и временная копия удаляются только для этого run ID.
   Docker CLI, Compose и Atlas используют этот же явный context; `default`

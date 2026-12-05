@@ -15,7 +15,6 @@ import (
 	"hash/crc32"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -149,7 +148,7 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 			maxOutputBytes = int64(4 << 20)
 		)
 		sandboxConfig := media.DockerSandboxConfig{
-			Image: image, DockerBinary: dockerBinary, StagingRoot: staging,
+			Image: image, Executor: websiteTestExecutor(t), StagingRoot: staging,
 			CPUs: "1", MemoryLimitBytes: 268435456, PIDsLimit: 16,
 			MaxInputBytes: maxInputBytes, MaxOutputBytes: maxOutputBytes,
 			MaxPixels: 4096, MaxStreams: 4, MaxFrames: 300, Timeout: 60 * time.Second,
@@ -1597,15 +1596,13 @@ func web019BuildVideoFixture(t *testing.T, ctx context.Context, config media.Doc
 		"-pix_fmt", "yuv420p", "-f", "mp4", "/work/source.mp4")
 	fixtureCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(fixtureCtx, config.DockerBinary, args...)
+	command := websiteExecutorCommand(fixtureCtx, config.Executor, args...)
 	command.Dir = work
-	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
 	output, err := command.CombinedOutput()
 	if err != nil {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cleanupCancel()
-		cleanup := exec.CommandContext(cleanupCtx, config.DockerBinary, "rm", "-f", containerName)
-		cleanup.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
+		cleanup := websiteExecutorCommand(cleanupCtx, config.Executor, "rm", "-f", containerName)
 		_ = cleanup.Run()
 		t.Fatalf("generate %d-stream, %d-frame test video: %v: %s", streams, frames, err, strings.TrimSpace(string(output)))
 	}
@@ -1638,9 +1635,8 @@ func web019CountVideoFrames(t *testing.T, ctx context.Context, config media.Dock
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	command := exec.CommandContext(probeCtx, config.DockerBinary, args...)
+	command := websiteExecutorCommand(probeCtx, config.Executor, args...)
 	command.Dir = work
-	command.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("count output video frames: %v: %s", err, strings.TrimSpace(string(output)))

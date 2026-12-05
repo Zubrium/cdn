@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 go build -trimpath -tags "${BUILD_TAGS}" -o /out/zubrium ./mai
 FROM --platform=$BUILDPLATFORM arigaio/atlas:1.3.0 AS atlas
 
 FROM alpine:3.22
-RUN addgroup -S zubrium && adduser -S -G zubrium zubrium
+RUN apk add --no-cache docker-cli && addgroup -S zubrium && adduser -S -G zubrium zubrium
 COPY --from=build /out/zubrium /usr/local/bin/zubrium
 COPY --from=atlas --chmod=0755 /atlas /usr/local/bin/atlas
 USER zubrium

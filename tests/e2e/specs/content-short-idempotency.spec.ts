@@ -26,14 +26,26 @@ test("CONTENT-006 replays a locale publication with a one-character key exactly 
   await loadRunState();
   const session = await loginAdmin(browser);
   const listPublicationWorkflows = async () => {
-    const response = await adminGet<CoordinatorWorkflowPage>(
-      session.context.request,
-      session.headers,
-      "/api/coordinator/workflows?limit=100",
-    );
-    expect(response.status, "Coordinator workflow list status").toBe(200);
-    expect(response.body.next_cursor ?? "", "one page is sufficient for the disposable workflow inventory").toBe("");
-    return response.body.items.filter((workflow) => workflow.owner_engine_id === "engine.publication");
+    const workflows: CoordinatorWorkflow[] = [];
+    const seenCursors = new Set<string>();
+    let before = "";
+    for (let page = 0; page < 1000; page += 1) {
+      const query = new URLSearchParams({ limit: "100" });
+      if (before) query.set("before", before);
+      const response = await adminGet<CoordinatorWorkflowPage>(
+        session.context.request,
+        session.headers,
+        `/api/coordinator/workflows?${query.toString()}`,
+      );
+      expect(response.status, "Coordinator workflow list status").toBe(200);
+      workflows.push(...response.body.items.filter((workflow) => workflow.owner_engine_id === "engine.publication"));
+      const next = response.body.next_cursor ?? "";
+      if (!next) return workflows;
+      expect(seenCursors.has(next), "Coordinator workflow cursor must advance without cycles").toBe(false);
+      seenCursors.add(next);
+      before = next;
+    }
+    throw new Error("Coordinator workflow inventory exceeded 1000 pages");
   };
 
   const initialWorkspace = await adminGet<Workspace>(

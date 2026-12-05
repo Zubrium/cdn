@@ -315,7 +315,7 @@ func (c *coreComponent) configureMedia(ctx context.Context, runtime *platform.Ru
 		return err
 	}
 	sandbox, err := media.NewDockerSandbox(ctx, media.DockerSandboxConfig{
-		Image: settings.SandboxImage, DockerBinary: settings.DockerBinary, StagingRoot: settings.StagingDirectory,
+		Image: settings.SandboxImage, Executor: c.config.SandboxExecutor, StagingRoot: settings.StagingDirectory,
 		CPUs: settings.CPUs, MemoryLimitBytes: settings.MemoryLimitBytes, PIDsLimit: settings.PIDsLimit,
 		MaxInputBytes: settings.MaxInputBytes, MaxOutputBytes: settings.MaxOutputBytes,
 		MaxPixels: settings.MaxPixels, MaxStreams: settings.MaxStreams, MaxFrames: settings.MaxFrames,
@@ -360,7 +360,7 @@ func (c *coreComponent) configurePrerender(ctx context.Context, runtime *platfor
 	}
 	worker, err := prerender.NewDockerWorker(ctx, prerender.Config{
 		Sandbox: prerender.DockerSandboxConfig{
-			Image: settings.SandboxImage, Platform: settings.SandboxPlatform, DockerBinary: settings.DockerBinary,
+			Image: settings.SandboxImage, Platform: settings.SandboxPlatform, Executor: c.config.SandboxExecutor,
 			StagingRoot: settings.StagingDirectory, CPUs: settings.CPUs,
 			MemoryLimitBytes: settings.MemoryLimitBytes, PIDsLimit: settings.PIDsLimit,
 			MaxDocumentBytes: settings.MaxDocumentBytes, Timeout: settings.Timeout,

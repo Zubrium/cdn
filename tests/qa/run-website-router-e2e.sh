@@ -24,10 +24,10 @@ docker_context=${DOCKER_CONTEXT:-}
 [[ "$docker_context" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "set DOCKER_CONTEXT to the verified disposable Docker context"
 [[ "$docker_context" != default ]] || fail "default Docker context is forbidden for destructive QA"
 export DOCKER_CONTEXT="$docker_context"
-[[ ${WEBSITE_QA_PRERENDER_IMAGE:-} =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]] ||
+[[ ${WEBSITE_QA_PRERENDER_IMAGE:-} =~ ^([^@[:space:]]+@)?sha256:[a-f0-9]{64}$ ]] ||
 	fail "set WEBSITE_QA_PRERENDER_IMAGE to a locally built digest-pinned prerender image"
 docker image inspect "$WEBSITE_QA_PRERENDER_IMAGE" >/dev/null || fail "prerender image is not available locally"
-[[ ${WEBSITE_QA_MEDIA_IMAGE:-} =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]] ||
+[[ ${WEBSITE_QA_MEDIA_IMAGE:-} =~ ^([^@[:space:]]+@)?sha256:[a-f0-9]{64}$ ]] ||
 	fail "set WEBSITE_QA_MEDIA_IMAGE to a locally available digest-pinned media image"
 docker image inspect "$WEBSITE_QA_MEDIA_IMAGE" >/dev/null || fail "media image is not available locally"
 case "$(uname -m)" in
@@ -44,6 +44,10 @@ root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
 tmp_root=${TMPDIR:-/tmp}
 [ -d "$tmp_root" ] || fail "TMPDIR does not exist: $tmp_root"
 tmp_root=$(CDPATH= cd -- "$tmp_root" && pwd -P) || fail "cannot resolve TMPDIR"
+for name in WEBSITE_QA_SANDBOX_DOCKER_HOST WEBSITE_QA_SANDBOX_DOCKER_CA_FILE \
+	WEBSITE_QA_SANDBOX_DOCKER_CLIENT_CERT_FILE WEBSITE_QA_SANDBOX_DOCKER_CLIENT_KEY_FILE; do
+	[[ -n "${!name:-}" ]] || fail "set run-scoped mTLS executor input $name"
+done
 
 # sanitized DOCKER_CONFIG for public image pulls in headless shells
 docker_config_dir=${WEBSITE_E2E_DOCKER_CONFIG_DIRECTORY:-}
@@ -241,7 +245,8 @@ private_tmp_directory=$run_tmp_dir
 forms_service_env_file=$run_dir/forms-service.env
 private_env_file=$env_file
 temporary_docker_config=$docker_config_dir
-sandbox_docker_wrapper=$run_dir/docker-context-wrapper
+sandbox_executor_endpoint=${WEBSITE_QA_SANDBOX_DOCKER_HOST}
+sandbox_executor_tls_sources=$(dirname "$WEBSITE_QA_SANDBOX_DOCKER_CLIENT_KEY_FILE")
 cleanup=run-scoped docker compose down --volumes --remove-orphans; remove this run's env, Docker config and temporary directory
 EOF
 chmod 600 "$resources_file"
@@ -254,6 +259,10 @@ printf '==> starting disposable PostgreSQL and S3\n'
 docker_cleanup_required=1
 WEBSITE_TEST_RUN_ID="$run_id" \
 WEBSITE_TEST_MEDIA_IMAGE="$WEBSITE_QA_MEDIA_IMAGE" \
+WEBSITE_QA_SANDBOX_DOCKER_HOST="$WEBSITE_QA_SANDBOX_DOCKER_HOST" \
+WEBSITE_QA_SANDBOX_DOCKER_CA_FILE="$WEBSITE_QA_SANDBOX_DOCKER_CA_FILE" \
+WEBSITE_QA_SANDBOX_DOCKER_CLIENT_CERT_FILE="$WEBSITE_QA_SANDBOX_DOCKER_CLIENT_CERT_FILE" \
+WEBSITE_QA_SANDBOX_DOCKER_CLIENT_KEY_FILE="$WEBSITE_QA_SANDBOX_DOCKER_CLIENT_KEY_FILE" \
 QA_PG_PORT="$pg_port" \
 QA_S3_API_PORT="$s3_port" \
 QA_S3_CONSOLE_PORT="$s3_console_port" \
@@ -443,9 +452,6 @@ mkdir -p "$run_dir/staging/feature-import" "$run_dir/staging/media" "$run_dir/st
 chmod 700 "$run_dir/staging" "$run_dir/staging/feature-import" "$run_dir/staging/media" "$run_dir/staging/prerender" "$run_dir/staging/router"
 
 atlas_wrapper="$run_dir/atlas-wrapper.py"
- sandbox_docker_wrapper="$run_dir/docker-context-wrapper"
-python3 "$checkout/tests/qa/docker/context_wrapper.py" "$sandbox_docker_wrapper" \
-	"$docker_bin" "$docker_context" "$docker_config_dir" || fail "cannot write run-scoped sandbox Docker context wrapper"
 python3 - "$atlas_wrapper" "$checkout/tests/qa/docker/atlas-wrapper.py" "$docker_context" "$docker_config_dir" <<'PY' || fail "cannot write run-scoped Atlas context shim"
 import pathlib
 import sys
@@ -474,7 +480,7 @@ write_config() {
 	forms_credential_env=$5
 	python3 - "$checkout" "$target" "$admin_port" "$public_port" "$atlas_wrapper" \
 		"$run_dir/staging/feature-import" "$run_dir/staging/prerender" "$run_dir/staging/router" \
-		"$file_set_id" "$bindings_json" "$sandbox_docker_wrapper" "$sandbox_platform" "$evidence_dir/observability" \
+		"$file_set_id" "$bindings_json" "$sandbox_platform" "$evidence_dir/observability" \
 		"$config_s3_endpoint" "$WEBSITE_TEST_S3_BUCKET" "$retirement_json" "$forms_credential_env" <<'PY'
 import json
 import os
@@ -485,8 +491,8 @@ import sys
 (
     checkout, target, admin_port, public_port, atlas,
     feature_stage, prerender_stage, router_stage, file_set_id, bindings_json,
-    docker_bin, sandbox_platform, observability_dir, s3_endpoint, s3_bucket, retirement_json, forms_credential_env,
-) = sys.argv[1:18]
+    sandbox_platform, observability_dir, s3_endpoint, s3_bucket, retirement_json, forms_credential_env,
+) = sys.argv[1:17]
 
 source = (pathlib.Path(checkout) / "main/config.example.yaml").read_text(encoding="utf-8")
 text = source
@@ -584,7 +590,6 @@ prerender_block = "\n".join([
     "prerender:",
     "  sandbox_image: " + yaml(os.environ["WEBSITE_QA_PRERENDER_IMAGE"]),
     "  sandbox_platform: " + yaml(sandbox_platform),
-    "  docker_binary: " + yaml(docker_bin),
     "  staging_directory: " + yaml(prerender_stage),
     '  cpus: "1"',
     "  memory_limit_bytes: 536870912",
@@ -601,7 +606,6 @@ media_block = "\n".join([
     "media:",
     "  service_credential_env: ZUBRIUM_E2E_SERVICE_CREDENTIAL",
     "  sandbox_image: " + yaml(os.environ["WEBSITE_QA_MEDIA_IMAGE"]),
-    "  docker_binary: " + yaml(docker_bin),
     "  staging_directory: " + yaml(str(pathlib.Path(prerender_stage).parent / "media")),
     "  processor_version: ffmpeg-7.1-web019",
     '  cpus: "1"',
@@ -614,6 +618,15 @@ media_block = "\n".join([
     "  max_frames: 216000",
     "  max_concurrency: 2",
     "  timeout: 90s",
+    "",
+])
+sandbox_executor_block = "\n".join([
+    "sandbox_executor:",
+    "  docker_binary: " + yaml(os.environ["WEBSITE_TEST_SANDBOX_DOCKER_BINARY"]),
+    "  docker_host: " + yaml(os.environ["WEBSITE_TEST_SANDBOX_DOCKER_HOST"]),
+    "  ca_cert_file: " + yaml(os.environ["WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE"]),
+    "  client_cert_file: " + yaml(os.environ["WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE"]),
+    "  client_key_file: " + yaml(os.environ["WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE"]),
     "",
 ])
 bindings = json.loads(bindings_json)
@@ -648,7 +661,7 @@ if retirement_bindings:
 
 if "\nhttp:\n" not in text:
     raise SystemExit("cannot locate http block")
-text = text.replace("\nhttp:\n", "\n" + feature_block + media_block + prerender_block + publication_block + retirement_block + "http:\n", 1)
+text = text.replace("\nhttp:\n", "\n" + feature_block + sandbox_executor_block + media_block + prerender_block + publication_block + retirement_block + "http:\n", 1)
 pathlib.Path(target).write_text(text, encoding="utf-8")
 PY
 }

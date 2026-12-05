@@ -18,7 +18,6 @@ func TestLoadAcceptsExplicitMediaPixelStreamAndFrameLimits(t *testing.T) {
 media:
   service_credential_env: ZUBRIUM_MEDIA_SERVICE_CREDENTIAL
   sandbox_image: ffmpeg@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-  docker_binary: /usr/bin/docker
   staging_directory: /var/lib/website-engine/media
   processor_version: ffmpeg-test
   cpus: "1"
@@ -31,6 +30,12 @@ media:
   max_frames: 300
   max_concurrency: 2
   timeout: 60s
+sandbox_executor:
+  docker_binary: /usr/bin/docker
+  docker_host: tcp://executor.example.invalid:2376
+  ca_cert_file: /run/secrets/sandbox/ca.pem
+  client_cert_file: /run/secrets/sandbox/client.pem
+  client_key_file: /run/secrets/sandbox/client-key.pem
 `
 	cfg, err := Load(strings.NewReader(input))
 	if err != nil {
@@ -39,6 +44,9 @@ media:
 	if cfg.Media.MaxPixels != 4096 || cfg.Media.MaxStreams != 4 || cfg.Media.MaxFrames != 300 {
 		t.Fatalf("Media bounds = pixels:%d streams:%d frames:%d, want 4096/4/300",
 			cfg.Media.MaxPixels, cfg.Media.MaxStreams, cfg.Media.MaxFrames)
+	}
+	if cfg.SandboxExecutor.DockerHost != "tcp://executor.example.invalid:2376" || cfg.SandboxExecutor.ClientKeyFile != "/run/secrets/sandbox/client-key.pem" {
+		t.Fatalf("loaded sandbox executor config = %+v", cfg.SandboxExecutor)
 	}
 }
 
@@ -55,8 +63,8 @@ func TestResolveRejectsMediaWithoutExplicitPixelStreamAndFrameBounds(t *testing.
 	cfg.Media = Media{
 		ServiceCredentialEnv: "ZUBRIUM_MEDIA_SERVICE_CREDENTIAL",
 		SandboxImage:         "ffmpeg@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		DockerBinary:         "/usr/bin/docker", StagingDirectory: "/var/lib/website-engine/media",
-		ProcessorVersion: "ffmpeg-test", CPUs: "1", MemoryLimitBytes: 268435456, PIDsLimit: 16,
+		StagingDirectory:     "/var/lib/website-engine/media",
+		ProcessorVersion:     "ffmpeg-test", CPUs: "1", MemoryLimitBytes: 268435456, PIDsLimit: 16,
 		MaxInputBytes: 4194304, MaxOutputBytes: 4194304, MaxConcurrency: 2, Timeout: "60s",
 	}
 	env := map[string]string{
@@ -83,6 +91,21 @@ func TestResolveRejectsMediaWithoutExplicitPixelStreamAndFrameBounds(t *testing.
 		t.Fatalf("resolved Media bounds = pixels:%d streams:%d frames:%d, want 4096/4/300",
 			resolved.Media.MaxPixels, resolved.Media.MaxStreams, resolved.Media.MaxFrames)
 	}
+	if resolved.SandboxExecutor.Host != "tcp://host.docker.internal:2376" || resolved.SandboxExecutor.CACertFile != "/run/secrets/zubrium-sandbox/ca.pem" {
+		t.Fatalf("resolved sandbox executor config = %+v", resolved.SandboxExecutor)
+	}
+	localImageID := "sha256:" + strings.Repeat("a", 64)
+	cfg.Media.SandboxImage = localImageID
+	cfg.Prerender.SandboxImage = localImageID
+	if _, err := cfg.Resolve(func(name string) string { return env[name] }); err != nil {
+		t.Fatalf("Resolve rejected immutable local image IDs for sandbox workers: %v", err)
+	}
+	executor := cfg.SandboxExecutor
+	cfg.SandboxExecutor = SandboxExecutor{}
+	if _, err := cfg.Resolve(func(name string) string { return env[name] }); err == nil || !strings.Contains(err.Error(), "dedicated TCP Docker executor") {
+		t.Fatalf("Resolve without an explicit TLS executor = %v, want fail-closed executor error", err)
+	}
+	cfg.SandboxExecutor = executor
 	cfg.Media.MaxFrames = int64(1<<63 - 1)
 	if _, err := cfg.Resolve(func(name string) string { return env[name] }); err == nil || !strings.Contains(err.Error(), "media requires") {
 		t.Fatalf("Resolve error for overflowing max_frames = %v, want Media limit validation", err)

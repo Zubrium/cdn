@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 )
 
 var (
@@ -25,7 +27,6 @@ var (
 	runnerSource []byte
 	//go:embed image/seccomp.json
 	seccompProfile []byte
-	imageDigest    = regexp.MustCompile(`^[^@[:space:]]+@sha256:[a-f0-9]{64}$`)
 )
 
 // SandboxState is the read-only proof gathered from inside the exact container
@@ -51,7 +52,7 @@ type SandboxState struct {
 type DockerSandboxConfig struct {
 	Image            string
 	Platform         string
-	DockerBinary     string
+	Executor         dockerexecutor.Config
 	StagingRoot      string
 	CPUs             string
 	MemoryLimitBytes int64
@@ -235,7 +236,8 @@ func cpuLimitMatches(configured, observed string) bool {
 }
 
 func (s *DockerSandbox) docker(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, s.config.DockerBinary, args...)
+	commandArgs := append(s.config.Executor.CLIArgs(), args...)
+	cmd := exec.CommandContext(ctx, s.config.Executor.Binary, commandArgs...)
 	cmd.Env = []string{"LANG=C", "LC_ALL=C", "PATH=/usr/bin:/bin"}
 	return cmd
 }
@@ -268,9 +270,9 @@ func (s *DockerSandbox) newWorkDir() (string, error) {
 }
 
 func validateSandboxConfig(config DockerSandboxConfig) error {
-	if !imageDigest.MatchString(config.Image) ||
+	if !contracts.IsPinnedDockerImageReference(config.Image) ||
 		(config.Platform != "linux/amd64" && config.Platform != "linux/arm64") ||
-		strings.TrimSpace(config.DockerBinary) == "" ||
+		config.Executor.ValidateMaterial() != nil ||
 		!filepath.IsAbs(config.StagingRoot) || filepath.Clean(config.StagingRoot) != config.StagingRoot ||
 		config.CPUs == "" || config.MemoryLimitBytes <= 0 || config.PIDsLimit <= 0 ||
 		config.MaxDocumentBytes <= 0 || config.MaxDocumentBytes > 16<<20 || config.Timeout <= 0 {

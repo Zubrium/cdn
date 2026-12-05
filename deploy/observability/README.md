@@ -47,13 +47,18 @@ unset _BASE64
 ```sh
 cd "$CHECKOUT"
 cp -n main/config.observability.yaml.example main/config.observability.yaml
+export ZUBRIUM_CONFIG_HOST_FILE="$PWD/main/config.observability.yaml"
+export ZUBRIUM_SANDBOX_STAGING_HOST_DIRECTORY=/var/lib/zubrium
+export ZUBRIUM_SANDBOX_TLS_HOST_DIRECTORY=/var/lib/zubrium-sandbox-tls
 # При необходимости проверьте синтаксис до старта:
 docker compose --profile observability run --rm --no-deps --entrypoint /usr/local/bin/zubrium \
   zubrium-obs --check-config /etc/zubrium/config.yaml
 docker compose --profile observability up -d --build
 ```
 
-Локальный `main/config.observability.yaml` — несекретный (только `*_env` и адреса внутри docker network), но является артефактом конкретного прогона; не коммитьте его. Compose монтирует его только для чтения в `/etc/zubrium/config.yaml`. Сборка использует корневой context и `main/Dockerfile` с `BUILD_TAGS=full`: пример конфига включает компоненты, которые есть только в full-профиле. Top-level блок `prerender` обязателен для full-профиля; при запуске на хосте создайте указанный `staging_directory` с режимом `0700`, иначе preflight sandbox отклонит конфигурацию.
+Локальный `main/config.observability.yaml` — несекретный (только `*_env` и адреса внутри docker network), но является артефактом конкретного deployment; не коммитьте его. Compose монтирует его только для чтения в `/etc/zubrium/config.yaml`. Сборка использует корневой context и `main/Dockerfile` с `BUILD_TAGS=full`: пример конфига включает компоненты, которые есть только в full-профиле. Top-level блок `sandbox_executor` обязателен для включённых Media/Prerender workers. Он задаёт dedicated Docker Engine по TCP+mTLS. Клиентский сертификат даёт полномочия уровня root на этом Engine: выделите ему отдельный host/VM одной логической системы без посторонних контейнеров, секретов и данных, закройте listener private network и не подключайте host Docker socket к приложению или sandbox. Docker CLI уже входит в product image; Compose подключает только TLS directory read-only.
+
+На Docker Engine host проверьте, что `/var/lib/zubrium` — выделенный staging-каталог, затем назначьте его пользователю контейнера UID/GID `1000` и режим `0700`. `ZUBRIUM_SANDBOX_STAGING_HOST_DIRECTORY` указывает на этот host-каталог, который Compose монтирует в контейнер как `/var/lib/zubrium`; эти два абсолютных пути должны совпадать, чтобы удалённый daemon видел те же bytes. Значение `prerender.staging_directory` вложено в mount, например `/var/lib/zubrium/prerender`; заранее создайте этот каталог на host с UID/GID `1000` и режимом `0700`. Именно путь `prerender.staging_directory` будет source для bind-mount sandbox container, поэтому он обязан существовать и в app container, и на Docker Engine host. Укажите в `ZUBRIUM_SANDBOX_TLS_HOST_DIRECTORY` каталог с `ca.pem`, `client.pem` и `client-key.pem`: файлы должны принадлежать UID/GID `1000`, private key — иметь режим `0600`, каталог — быть доступен только этому пользователю. Сертификат server должен содержать SAN `host.docker.internal`, соответствующий адресу в `sandbox_executor.docker_host`. Секреты и сертификаты создаёт deployer; не помещайте их в репозиторий. Полный пример не запускается без явно настроенного executor и staging preflight.
 
 ## 4. Что где смотреть
 
