@@ -460,7 +460,6 @@ volumes:
         temporary.chmod(0o400)
         self.command(["sudo", "chown", "1000:1000", str(temporary)])
         os.replace(temporary, self.config_file)
-        self.config_file.chmod(0o400)
         self.command(["sudo", "chown", "1000:1000", str(self.config_file)])
         self.record("config-used.yaml", text)
 
