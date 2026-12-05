@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 STAGING_ROOT = Path("/var/lib/zubrium")
 STAGING_CHILD = STAGING_ROOT / "prerender"
 SANDBOX_PROBE_DIRECTORY = STAGING_CHILD / "qa-probe"
+SANDBOX_PROBE_DIRECTORY_MODE = "0755"
 SANDBOX_PLATFORM = "linux/amd64"
 SANDBOX_CPUS = "1"
 SANDBOX_MEMORY_LIMIT_BYTES = 536870912
@@ -158,6 +159,30 @@ def sandbox_mount_probe_args(image_id: str, container_name: str) -> list[str]:
         "set -eu; id; /usr/bin/stat -c '%u:%g %a %n' /input /input/runner.mjs /input/seccomp.json",
     ]
     return args
+
+
+def sandbox_probe_cleanup_script(container_names: tuple[str, ...]) -> str:
+    commands: list[str] = []
+    docker = [
+        "/usr/bin/docker",
+        "--host=tcp://sandbox-executor:2376",
+        "--tlsverify",
+        "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem",
+        "--tlscert=/run/secrets/zubrium-sandbox/client.pem",
+        "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem",
+    ]
+    for name in container_names:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", name):
+            raise AcceptanceError("refusing an invalid run-scoped sandbox container name")
+        inspect = shlex.join(docker + ["ps", "-aq", "--filter", f"name=^/{name}$"])
+        remove = shlex.join(docker + ["rm", "--force"]) + ' "$id"'
+        message = shlex.quote(f"no residual {name}\n")
+        commands.append(
+            f"id=$({inspect}); if [ -n \"$id\" ]; then {remove}; else printf {message}; fi"
+        )
+    if not commands:
+        raise AcceptanceError("sandbox cleanup requires at least one exact container name")
+    return "set -eu; " + "; ".join(commands)
 
 
 class ComposeAcceptance:
@@ -328,7 +353,7 @@ class ComposeAcceptance:
                 f"host_staging={STAGING_ROOT} (must be absent before run)",
                 f"container_staging={STAGING_ROOT} (app and executor bind source are identical)",
                 f"prerender_staging={STAGING_CHILD}",
-                f"prerender_probe_directory={SANDBOX_PROBE_DIRECTORY} (contains checkout runner.mjs and seccomp.json only)",
+                f"prerender_probe_directory={SANDBOX_PROBE_DIRECTORY} mode={SANDBOX_PROBE_DIRECTORY_MODE} (contains checkout runner.mjs and seccomp.json only)",
                 f"staging_run_sentinel={STAGING_ROOT / '.website-engine-qa-run'}",
                 f"executor_tls_material={self.executor_certs} and {self.client_tls} (private run-only paths)",
                 f"config_file={self.config_file}",
@@ -759,7 +784,7 @@ volumes:
         probe_container = f"zubrium-prerender-qa-probe-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
         probe_dir = SANDBOX_PROBE_DIRECTORY
         self.command(
-            ["sudo", "install", "-d", "-o", "1000", "-g", "1000", "-m", "0700", str(probe_dir)],
+            ["sudo", "install", "-d", "-o", "1000", "-g", "1000", "-m", SANDBOX_PROBE_DIRECTORY_MODE, str(probe_dir)],
             evidence_name="sandbox-probe-setup.txt",
         )
         for source, target, mode in (
@@ -824,21 +849,7 @@ volumes:
             check=False,
             evidence_name="sandbox-docker-probe.txt",
         )
-        cleanup_script = " ".join(
-            (
-                "id=$(/usr/bin/docker --host=tcp://sandbox-executor:2376 --tlsverify "
-                "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem "
-                "--tlscert=/run/secrets/zubrium-sandbox/client.pem "
-                "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem "
-                f"ps -aq --filter name=^/{name}$); "
-                "if [ -n \"$id\" ]; then /usr/bin/docker --host=tcp://sandbox-executor:2376 --tlsverify "
-                "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem "
-                "--tlscert=/run/secrets/zubrium-sandbox/client.pem "
-                "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem rm --force \"$id\"; "
-                f"else printf 'no residual {name}\\n'; fi"
-            )
-            for name in (mount_probe_container, probe_container)
-        )
+        cleanup_script = sandbox_probe_cleanup_script((mount_probe_container, probe_container))
         cleanup = self.compose(
             "run",
             "--rm",

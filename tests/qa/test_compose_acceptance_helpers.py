@@ -116,6 +116,25 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
         ):
             self.assertIn(expected, args)
 
+    def test_sandbox_probe_input_directory_matches_production_read_mode(self):
+        self.assertEqual(COMPOSE_ACCEPTANCE.SANDBOX_PROBE_DIRECTORY_MODE, "0755")
+
+    def test_sandbox_probe_cleanup_script_has_valid_shell_syntax(self):
+        names = ("mount-probe-run-123", "probe-run-123")
+        script = COMPOSE_ACCEPTANCE.sandbox_probe_cleanup_script(names)
+
+        result = subprocess.run(
+            ["/bin/sh", "-n", "-c", script],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for name in names:
+            self.assertIn(name, script)
+
 
 if __name__ == "__main__":
     unittest.main()
