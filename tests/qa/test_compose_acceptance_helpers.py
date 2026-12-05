@@ -1,0 +1,94 @@
+import importlib.util
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+RUNNER = Path(__file__).with_name("run-compose-acceptance.py")
+SPEC = importlib.util.spec_from_file_location("compose_acceptance", RUNNER)
+assert SPEC is not None and SPEC.loader is not None
+COMPOSE_ACCEPTANCE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
+
+
+class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_openobserve_password_meets_root_password_policy(self):
+        password = COMPOSE_ACCEPTANCE.make_openobserve_password()
+
+        self.assertGreaterEqual(len(password), 8)
+        self.assertLessEqual(len(password), 128)
+        self.assertRegex(password, r"[a-z]")
+        self.assertRegex(password, r"[A-Z]")
+        self.assertRegex(password, r"[0-9]")
+        self.assertRegex(password, r"[^A-Za-z0-9]")
+
+    def test_staging_cleanup_requires_matching_run_sentinel(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "zubrium"
+            root.mkdir()
+            (root / ".website-engine-qa-run").write_text("run-123\n", encoding="utf-8")
+            script = COMPOSE_ACCEPTANCE.staging_cleanup_script(root)
+
+            result = subprocess.run(
+                [sys.executable, "-c", script, str(root), "other-run"],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(root.exists(), "a mismatched sentinel must preserve the staging directory")
+
+    def test_staging_cleanup_removes_only_matching_run_root(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "zubrium"
+            root.mkdir()
+            (root / ".website-engine-qa-run").write_text("run-123\n", encoding="utf-8")
+            (root / "prerender").mkdir()
+            script = COMPOSE_ACCEPTANCE.staging_cleanup_script(root)
+
+            result = subprocess.run(
+                [sys.executable, "-c", script, str(root), "run-123"],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertFalse(root.exists())
+
+    def test_sandbox_probe_keeps_the_production_isolation_contract(self):
+        args = COMPOSE_ACCEPTANCE.sandbox_probe_args("sha256:" + "a" * 64, "probe-run-123")
+
+        for expected in (
+            "--tlsverify",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "no-new-privileges:true",
+            f"seccomp={COMPOSE_ACCEPTANCE.SANDBOX_PROBE_DIRECTORY}/seccomp.json",
+            "--cpus",
+            "1",
+            "--memory",
+            "536870912",
+            "--memory-swap",
+            "536870912",
+            "--pids-limit",
+            "128",
+            "type=bind,src=/var/lib/zubrium/prerender/qa-probe,dst=/input,readonly",
+            "pwuser",
+            "probe",
+        ):
+            self.assertIn(expected, args)
+        self.assertIn("--host=tcp://sandbox-executor:2376", args)
+        self.assertEqual(args[-3], "sha256:" + "a" * 64)
+
+
+if __name__ == "__main__":
+    unittest.main()

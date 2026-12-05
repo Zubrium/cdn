@@ -32,7 +32,9 @@ jobs:
           python3 --version
 
       - name: Run isolated full-profile Compose acceptance
-        run: python3 tests/qa/run-compose-acceptance.py
+        run: |
+          python3 -m unittest tests/qa/test_compose_acceptance_helpers.py
+          python3 tests/qa/run-compose-acceptance.py
 
       - name: Upload allowlisted Compose evidence
         if: always()

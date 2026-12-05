@@ -28,6 +28,11 @@ from http.client import HTTPConnection
 ROOT = Path(__file__).resolve().parents[2]
 STAGING_ROOT = Path("/var/lib/zubrium")
 STAGING_CHILD = STAGING_ROOT / "prerender"
+SANDBOX_PROBE_DIRECTORY = STAGING_CHILD / "qa-probe"
+SANDBOX_PLATFORM = "linux/amd64"
+SANDBOX_CPUS = "1"
+SANDBOX_MEMORY_LIMIT_BYTES = 536870912
+SANDBOX_PIDS_LIMIT = 128
 DISK_START_BYTES = 14 * 1024**3
 DISK_FLOOR_BYTES = 4 * 1024**3
 DIND_IMAGE = "docker:29.5.2-dind@sha256:6b9cd914eb9c6b342c040a49a27a5eb3804453bae6ecc90f7ff96133595a95e8"
@@ -74,6 +79,75 @@ class AcceptanceError(RuntimeError):
 def disk_free(path: Path = Path("/")) -> int:
     stats = os.statvfs(path)
     return stats.f_bavail * stats.f_frsize
+
+
+def make_openobserve_password() -> str:
+    return secrets.token_hex(16) + "Aa1!"
+
+
+def staging_cleanup_script(expected_root: Path = STAGING_ROOT) -> str:
+    expected = json.dumps(str(expected_root))
+    return (
+        "import pathlib,shutil,sys; "
+        f"expected=pathlib.Path({expected}); "
+        "p=pathlib.Path(sys.argv[1]); m=p/'.website-engine-qa-run'; "
+        "assert p==expected and not p.is_symlink() and p.is_dir(), 'staging path is unsafe'; "
+        "assert m.is_file() and not m.is_symlink(), 'staging run sentinel is missing or unsafe'; "
+        "assert m.read_text(encoding='utf-8').strip()==sys.argv[2], 'staging run sentinel does not match'; "
+        "shutil.rmtree(p)"
+    )
+
+
+def sandbox_probe_args(image_id: str, container_name: str) -> list[str]:
+    return [
+        "/usr/bin/docker",
+        "--host=tcp://sandbox-executor:2376",
+        "--tlsverify",
+        "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem",
+        "--tlscert=/run/secrets/zubrium-sandbox/client.pem",
+        "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem",
+        "run",
+        "--rm",
+        "--name",
+        container_name,
+        "--platform",
+        SANDBOX_PLATFORM,
+        "--pull",
+        "never",
+        "--init",
+        "--network",
+        "none",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
+        "--security-opt",
+        f"seccomp={SANDBOX_PROBE_DIRECTORY}/seccomp.json",
+        "--cpus",
+        SANDBOX_CPUS,
+        "--memory",
+        str(SANDBOX_MEMORY_LIMIT_BYTES),
+        "--memory-swap",
+        str(SANDBOX_MEMORY_LIMIT_BYTES),
+        "--pids-limit",
+        str(SANDBOX_PIDS_LIMIT),
+        "--env",
+        "HOME=/tmp",
+        "--env",
+        "TZ=UTC",
+        "--mount",
+        f"type=bind,src={SANDBOX_PROBE_DIRECTORY},dst=/input,readonly",
+        "--user",
+        "pwuser",
+        "--entrypoint",
+        "/usr/bin/node",
+        image_id,
+        "/input/runner.mjs",
+        "probe",
+    ]
 
 
 class ComposeAcceptance:
@@ -228,6 +302,9 @@ class ComposeAcceptance:
                 f"compose_project={self.project}",
                 f"compose_file={self.workspace / 'compose.yaml'} plus {self.override_file}",
                 f"compose_containers={','.join(self.project + '-' + service + '-1' for service in ('obs-postgres','obs-minio','obs-minio-init','openobserve','otel-collector','zubrium-obs','sandbox-executor'))}",
+                f"compose_probe_helper_container={self.project}-sandbox-probe (one-off, --rm)",
+                f"compose_probe_cleanup_container={self.project}-sandbox-probe-cleanup (one-off, --rm)",
+                f"prerender_probe_container=zubrium-prerender-qa-probe-{os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '')} (--rm)",
                 f"compose_network={self.project}_default",
                 f"compose_named_volumes={self.project}_openobserve-data,{self.project}_sandbox-executor-data",
                 "postgres_database=zubrium_obs (service tmpfs only)",
@@ -235,6 +312,7 @@ class ComposeAcceptance:
                 f"host_staging={STAGING_ROOT} (must be absent before run)",
                 f"container_staging={STAGING_ROOT} (app and executor bind source are identical)",
                 f"prerender_staging={STAGING_CHILD}",
+                f"prerender_probe_directory={SANDBOX_PROBE_DIRECTORY} (contains checkout runner.mjs and seccomp.json only)",
                 f"executor_tls_material={self.executor_certs} and {self.client_tls} (private run-only paths)",
                 f"config_file={self.config_file}",
                 f"credentials_file={self.env_file} (random, mode 0600; never uploaded)",
@@ -322,7 +400,7 @@ class ComposeAcceptance:
             "OBS_CONTENT_CREDENTIAL": secrets.token_hex(32),
             "OBS_BOOTSTRAP_SECRET": secrets.token_hex(32),
             "OBS_OPENOBSERVE_EMAIL": "qa-r255@example.invalid",
-            "OBS_OPENOBSERVE_PASSWORD": secrets.token_hex(32),
+            "OBS_OPENOBSERVE_PASSWORD": make_openobserve_password(),
             "OBS_OPENOBSERVE_AUTH": "",
             "ZUBRIUM_SANDBOX_STAGING_HOST_DIRECTORY": str(STAGING_ROOT),
             "ZUBRIUM_SANDBOX_TLS_HOST_DIRECTORY": str(self.client_tls),
@@ -442,8 +520,11 @@ volumes:
         replacements = (
             (r'(?m)^(\s*docker_host:\s*).+$', '"tcp://sandbox-executor:2376"', "sandbox executor endpoint"),
             (r'(?m)^(\s*sandbox_image:\s*).+$', json.dumps(image_id), "immutable Prerender image ID"),
-            (r'(?m)^(\s*sandbox_platform:\s*).+$', '"linux/amd64"', "sandbox platform"),
+            (r'(?m)^(\s*sandbox_platform:\s*).+$', json.dumps(SANDBOX_PLATFORM), "sandbox platform"),
             (r'(?m)^(\s*staging_directory:\s*).+$', json.dumps(str(STAGING_CHILD)), "staging directory"),
+            (r'(?m)^(\s*cpus:\s*).+$', json.dumps(SANDBOX_CPUS), "sandbox CPU limit"),
+            (r'(?m)^(\s*memory_limit_bytes:\s*).+$', str(SANDBOX_MEMORY_LIMIT_BYTES), "sandbox memory limit"),
+            (r'(?m)^(\s*pids_limit:\s*).+$', str(SANDBOX_PIDS_LIMIT), "sandbox process limit"),
         )
         text = source
         for pattern, replacement, label in replacements:
@@ -653,6 +734,92 @@ volumes:
             evidence_name="application-config-check.txt",
         )
 
+    def run_sandbox_probe(self) -> None:
+        probe_container = f"zubrium-prerender-qa-probe-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+        probe_dir = SANDBOX_PROBE_DIRECTORY
+        self.command(
+            ["sudo", "install", "-d", "-o", "1000", "-g", "1000", "-m", "0700", str(probe_dir)],
+            evidence_name="sandbox-probe-setup.txt",
+        )
+        for source, target, mode in (
+            (self.workspace / "workers/prerender/runner.mjs", probe_dir / "runner.mjs", "0644"),
+            (self.workspace / "workers/prerender/image/seccomp.json", probe_dir / "seccomp.json", "0644"),
+        ):
+            self.command(
+                ["sudo", "install", "-o", "1000", "-g", "1000", "-m", mode, str(source), str(target)],
+                evidence_name="sandbox-probe-setup.txt",
+            )
+        self.append(
+            "sandbox-probe-setup.txt",
+            f"probe_directory={probe_dir}\nprobe_files=runner.mjs,seccomp.json from checkout {self.checkout_sha}\n"
+            "input=probe mode only; no feature, user or database content is mounted\n",
+        )
+
+        args = sandbox_probe_args(self.image_id, probe_container)
+        cleanup_args = args[:6] + ["rm", "--force", probe_container]
+        trap = "trap " + shlex.quote(shlex.join(cleanup_args) + " >/dev/null 2>&1 || true") + " EXIT HUP INT TERM"
+        script = trap + "\n" + shlex.join(args)
+        helper_name = f"{self.project}-sandbox-probe"
+        result = self.compose(
+            "run",
+            "--rm",
+            "--no-deps",
+            "--name",
+            helper_name,
+            "--user",
+            "1000:1000",
+            "--entrypoint",
+            "/bin/sh",
+            "zubrium-obs",
+            "-c",
+            script,
+            timeout=180,
+            check=False,
+            evidence_name="sandbox-docker-probe.txt",
+        )
+        cleanup_script = (
+            "id=$(/usr/bin/docker --host=tcp://sandbox-executor:2376 --tlsverify "
+            "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem "
+            "--tlscert=/run/secrets/zubrium-sandbox/client.pem "
+            "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem "
+            f"ps -aq --filter name=^/{probe_container}$); "
+            "if [ -n \"$id\" ]; then /usr/bin/docker --host=tcp://sandbox-executor:2376 --tlsverify "
+            "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem "
+            "--tlscert=/run/secrets/zubrium-sandbox/client.pem "
+            "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem rm --force $id; "
+            "else printf 'no residual probe container\\n'; fi"
+        )
+        cleanup = self.compose(
+            "run",
+            "--rm",
+            "--no-deps",
+            "--name",
+            f"{self.project}-sandbox-probe-cleanup",
+            "--user",
+            "1000:1000",
+            "--entrypoint",
+            "/bin/sh",
+            "zubrium-obs",
+            "-c",
+            cleanup_script,
+            timeout=60,
+            check=False,
+            evidence_name="sandbox-probe-cleanup.txt",
+        )
+        if cleanup.returncode != 0:
+            raise AcceptanceError(f"run-scoped sandbox diagnostic container cleanup failed (exit {cleanup.returncode})")
+        if result.returncode != 0:
+            raise AcceptanceError(
+                f"isolated production-equivalent Chromium probe failed (exit {result.returncode}); "
+                "see sandbox-docker-probe.txt for the raw probe-only Docker diagnostic"
+            )
+        self.append(
+            "sandbox-docker-probe.txt",
+            f"result=PASS\nimage_id={self.image_id}\ncontainer={probe_container}\n"
+            "security_limits=production config values; mTLS executor; no network; seccomp; no-new-privileges; "
+            "read-only root; 64MiB tmpfs; CPU/memory/PID caps; pwuser; probe mode only\n",
+        )
+
     def wait_http(self, path: str, timeout: int = 240) -> tuple[int, str]:
         deadline = time.monotonic() + timeout
         last_error = "not attempted"
@@ -776,13 +943,7 @@ volumes:
     def remove_staging(self) -> None:
         if not self.staging_created:
             return
-        marker = STAGING_ROOT / ".website-engine-qa-run"
-        if not STAGING_ROOT.is_dir() or STAGING_ROOT.is_symlink() or not marker.is_file():
-            raise AcceptanceError("staging cleanup refused: run-owned sentinel is missing or path is unsafe")
-        if marker.read_text(encoding="utf-8").strip() != self.run_id:
-            raise AcceptanceError("staging cleanup refused: sentinel run ID does not match")
-        script = "import pathlib,shutil,sys; p=pathlib.Path(sys.argv[1]); m=p/'.website-engine-qa-run'; assert p==pathlib.Path('/var/lib/zubrium') and not p.is_symlink() and p.is_dir(); assert m.is_file() and not m.is_symlink() and m.read_text().strip()==sys.argv[2]; shutil.rmtree(p)"
-        self.command(["sudo", "python3", "-c", script, str(STAGING_ROOT), self.run_id])
+        self.command(["sudo", "python3", "-c", staging_cleanup_script(), str(STAGING_ROOT), self.run_id])
         if STAGING_ROOT.exists() or STAGING_ROOT.is_symlink():
             raise AcceptanceError("staging root remains after exact run-owned cleanup")
 
@@ -932,6 +1093,7 @@ volumes:
             if executor_id:
                 self.append("compose-dependencies-start.txt", f"sandbox_executor_container_id={executor_id}\n")
             self.build_and_check_product()
+            self.run_sandbox_probe()
             self.run_smoke(executor_id)
             self.failure = None
             return_code = 0
