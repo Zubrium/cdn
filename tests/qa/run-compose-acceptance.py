@@ -1,0 +1,959 @@
+#!/usr/bin/env python3
+"""Run the full Compose gate on one fresh GitHub-hosted Linux runner.
+
+This runner is intentionally not reusable locally. The product stack uses a
+run-scoped Compose project and a separate mTLS-enabled Docker-in-Docker
+executor; the executor has no published host port and receives the same
+absolute staging path as the application container.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import shlex
+import socket
+import subprocess
+import sys
+import time
+from typing import Any
+from http.client import HTTPConnection
+
+
+ROOT = Path(__file__).resolve().parents[2]
+STAGING_ROOT = Path("/var/lib/zubrium")
+STAGING_CHILD = STAGING_ROOT / "prerender"
+DISK_START_BYTES = 14 * 1024**3
+DISK_FLOOR_BYTES = 4 * 1024**3
+DIND_IMAGE = "docker:29.5.2-dind@sha256:6b9cd914eb9c6b342c040a49a27a5eb3804453bae6ecc90f7ff96133595a95e8"
+HOST_IMAGES = (
+    DIND_IMAGE,
+    "postgres:16-alpine",
+    "motoserver/moto:latest",
+    "amazon/aws-cli:latest",
+    "public.ecr.aws/zinclabs/openobserve:v1.1.2",
+    "otel/opentelemetry-collector-contrib:latest",
+    "node:22.23.4-alpine3.24",
+    "golang:1.26-alpine",
+    "arigaio/atlas:1.3.0",
+    "alpine:3.22",
+)
+PORTS = {
+    15432: "PostgreSQL",
+    15900: "Moto S3",
+    15080: "OpenObserve",
+    14318: "OTLP HTTP",
+    14317: "OTLP gRPC",
+    18080: "Admin HTTP",
+    18081: "public Router HTTP",
+}
+SECRET_KEYS = (
+    "OBS_POSTGRES_PASSWORD",
+    "OBS_POSTGRES_MIGRATION_PASSWORD",
+    "OBS_POSTGRES_RUNTIME_PASSWORD",
+    "OBS_S3_ACCESS_KEY",
+    "OBS_S3_SECRET_KEY",
+    "OBS_ROUTER_CREDENTIAL",
+    "OBS_FORMS_CREDENTIAL",
+    "OBS_CONTENT_CREDENTIAL",
+    "OBS_BOOTSTRAP_SECRET",
+    "OBS_OPENOBSERVE_PASSWORD",
+    "OBS_OPENOBSERVE_AUTH",
+)
+
+
+class AcceptanceError(RuntimeError):
+    pass
+
+
+def disk_free(path: Path = Path("/")) -> int:
+    stats = os.statvfs(path)
+    return stats.f_bavail * stats.f_frsize
+
+
+class ComposeAcceptance:
+    def __init__(self) -> None:
+        run = os.environ.get("GITHUB_RUN_ID", "")
+        attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+        if not re.fullmatch(r"[0-9]+", run) or not re.fullmatch(r"[0-9]+", attempt):
+            raise AcceptanceError("GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT are required")
+        self.run_id = f"r255-compose-{run}-{attempt}"
+        self.project = f"website-obs-r255-{run}-{attempt}"
+        if len(self.project) > 48:
+            raise AcceptanceError("run-scoped Compose project name exceeds the accepted limit")
+
+        self.workspace = Path(os.environ.get("GITHUB_WORKSPACE", "")).resolve()
+        self.runner_temp = Path(os.environ.get("RUNNER_TEMP", "")).resolve()
+        if not self.workspace.is_dir() or not (self.workspace / "go.work").is_file():
+            raise AcceptanceError("GITHUB_WORKSPACE does not contain this Website Engine checkout")
+        if not self.runner_temp.is_dir():
+            raise AcceptanceError("RUNNER_TEMP is not an existing directory")
+
+        self.evidence = self.workspace / "output" / "e2e" / self.run_id
+        self.run_root = self.runner_temp / f"website-engine-{self.run_id}"
+        self.docker_config = self.run_root / "docker-config"
+        self.executor_certs = self.run_root / "executor-certs"
+        self.client_tls = self.run_root / "client-tls"
+        self.e2e_dir = self.run_root / "e2e"
+        self.config_file = self.run_root / "config.yaml"
+        self.env_file = self.run_root / "compose.env"
+        self.override_file = self.run_root / "compose.override.yaml"
+        self.context = f"website-qa-r255-{run}-{attempt}"
+        self.product_image = f"website-engine-qa/zubrium-full:{run}-{attempt}"
+        self.browser_executable = shutil.which("google-chrome") or shutil.which("google-chrome-stable")
+        self.checkout_sha = ""
+        self.secrets: list[str] = []
+        self.values: dict[str, str] = {}
+        self.image_inventory: dict[str, str | None] = {}
+        self.task_root_created = False
+        self.context_created = False
+        self.staging_created = False
+        self.compose_definition_ready = False
+        self.compose_resources_started = False
+        self.image_id = ""
+        self.product_image_id = ""
+        self.failure: str | None = None
+        self.router_smoke_passed = False
+        self.cleanup_errors: list[str] = []
+        self.env = os.environ.copy()
+
+    def redact(self, text: str) -> str:
+        for secret in sorted(self.secrets, key=len, reverse=True):
+            if secret:
+                text = text.replace(secret, "[redacted]")
+        return text
+
+    def record(self, name: str, text: str) -> None:
+        self.evidence.mkdir(parents=True, exist_ok=True)
+        (self.evidence / name).write_text(self.redact(text), encoding="utf-8")
+
+    def append(self, name: str, text: str) -> None:
+        self.evidence.mkdir(parents=True, exist_ok=True)
+        target = self.evidence / name
+        with target.open("a", encoding="utf-8") as output:
+            output.write(self.redact(text))
+
+    def command(
+        self,
+        args: list[str],
+        *,
+        env: dict[str, str] | None = None,
+        cwd: Path | None = None,
+        timeout: int = 180,
+        evidence_name: str | None = None,
+        check: bool = True,
+    ) -> subprocess.CompletedProcess[str]:
+        try:
+            result = subprocess.run(
+                args,
+                cwd=cwd or ROOT,
+                env=env or self.env,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            output = error.stdout or ""
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", errors="replace")
+            result = subprocess.CompletedProcess(args, 124, f"{output}\ncommand timed out after {timeout}s\n")
+        rendered = f"$ {shlex.join(args)}\n{self.redact(result.stdout)}\nexit_code={result.returncode}\n"
+        if evidence_name:
+            self.append(evidence_name, rendered)
+        if check and result.returncode != 0:
+            raise AcceptanceError(
+                f"command failed ({result.returncode}): {shlex.join(args)}\n"
+                f"{self.redact(result.stdout)[-5000:]}"
+            )
+        return result
+
+    def compose(self, *args: str, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return self.command(
+            [
+                "docker",
+                "compose",
+                "--project-name",
+                self.project,
+                "--project-directory",
+                str(self.workspace),
+                "--env-file",
+                str(self.env_file),
+                "--file",
+                str(self.workspace / "compose.yaml"),
+                "--file",
+                str(self.override_file),
+                "--profile",
+                "observability",
+                *args,
+            ],
+            **kwargs,
+        )
+
+    def assert_disk(self, minimum: int, phase: str) -> None:
+        free = disk_free()
+        gib = free / 1024**3
+        self.append("disk-checks.txt", f"phase={phase} free_bytes={free} free_gib={gib:.2f} minimum_bytes={minimum}\n")
+        if free < minimum:
+            raise AcceptanceError(f"disk preflight failed at {phase}: {gib:.2f} GiB free")
+
+    def ensure_port_free(self, port: int) -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            try:
+                listener.bind(("127.0.0.1", port))
+            except OSError as error:
+                raise AcceptanceError(f"loopback port {port} ({PORTS[port]}) is already in use: {error}") from error
+
+    def manifest(self) -> str:
+        return "\n".join(
+            [
+                f"run_id={self.run_id}",
+                f"github_run_url={os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}",
+                f"checkout={self.workspace}",
+                f"checkout_sha={self.checkout_sha or 'not-yet-verified'}",
+                f"runner_name={os.environ.get('RUNNER_NAME', 'not-exposed')}",
+                f"runner_os={os.environ.get('RUNNER_OS', 'not-exposed')}",
+                f"runner_arch={os.environ.get('RUNNER_ARCH', 'not-exposed')}",
+                f"runner_image=GitHub-hosted ubuntu-24.04 ephemeral job VM; provider VM ID is not exposed to the job",
+                f"runner_temp={self.runner_temp}",
+                f"task_root={self.run_root}",
+                f"task_docker_config={self.docker_config}",
+                f"docker_context={self.context}",
+                f"compose_project={self.project}",
+                f"compose_file={self.workspace / 'compose.yaml'} plus {self.override_file}",
+                f"compose_containers={','.join(self.project + '-' + service + '-1' for service in ('obs-postgres','obs-minio','obs-minio-init','openobserve','otel-collector','zubrium-obs','sandbox-executor'))}",
+                f"compose_network={self.project}_default",
+                f"compose_named_volumes={self.project}_openobserve-data,{self.project}_sandbox-executor-data",
+                "postgres_database=zubrium_obs (service tmpfs only)",
+                "s3_bucket=zubrium-private (Moto in-memory only)",
+                f"host_staging={STAGING_ROOT} (must be absent before run)",
+                f"container_staging={STAGING_ROOT} (app and executor bind source are identical)",
+                f"prerender_staging={STAGING_CHILD}",
+                f"executor_tls_material={self.executor_certs} and {self.client_tls} (private run-only paths)",
+                f"config_file={self.config_file}",
+                f"credentials_file={self.env_file} (random, mode 0600; never uploaded)",
+                f"preflight_evidence={self.evidence / 'preflight-manifest.txt'}",
+                f"evidence_directory={self.evidence} (retained; allowlisted files only)",
+                f"sandbox_executor_image={DIND_IMAGE}",
+                f"product_image={self.product_image} (built from this checkout main/Dockerfile)",
+                "prerender_image=local immutable Docker image ID, built from this checkout workers/prerender/image/Dockerfile inside the isolated mTLS executor",
+                "public_router_listener=127.0.0.1:18081 -> zubrium-obs:8081 (exactly one)",
+                "admin_listener=127.0.0.1:18080 -> zubrium-obs:8080",
+                "loopback_ports=" + ",".join(f"{port}:{label}" for port, label in PORTS.items()),
+                "executor_listener=tcp://sandbox-executor:2376 on the private Compose network only; no host port mapping",
+                "cleanup_scope=only this Compose project, its exact networks and volumes, the unique image tags, the unique Docker context/config, this run root, and the staging path created after an absence check",
+                "persistent resources=none; PostgreSQL data is tmpfs, Moto object state is in-memory, named volumes are run-scoped and removed",
+                "",
+            ]
+        )
+
+    def preflight(self) -> None:
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            raise AcceptanceError("refusing to run destructive Compose QA outside a fresh GitHub-hosted Actions VM")
+        if os.environ.get("RUNNER_OS") != "Linux" or os.environ.get("RUNNER_ARCH") != "X64":
+            raise AcceptanceError("this isolated executor recipe requires the ubuntu-24.04 x64 hosted runner")
+        if self.workspace.resolve() != ROOT.resolve():
+            raise AcceptanceError("the runtime checkout differs from the script checkout")
+        if not (self.workspace / "compose.yaml").is_file() or not (self.workspace / "main/Dockerfile").is_file():
+            raise AcceptanceError("checkout is missing its product Compose or Dockerfile")
+
+        self.evidence.parent.mkdir(parents=True, exist_ok=True)
+        if self.evidence.exists():
+            raise AcceptanceError(f"evidence path already exists: {self.evidence}")
+        self.evidence.mkdir(mode=0o700)
+        self.checkout_sha = self.command(["git", "rev-parse", "HEAD"]).stdout.strip()
+        expected_sha = os.environ.get("GITHUB_SHA", "")
+        if expected_sha and self.checkout_sha != expected_sha:
+            raise AcceptanceError(f"checkout SHA {self.checkout_sha} does not match workflow SHA {expected_sha}")
+        self.record("preflight-manifest.txt", self.manifest())
+
+        self.assert_disk(DISK_START_BYTES, "initial runner preflight before temporary or Docker resources")
+        if self.run_root.exists() or self.run_root.is_symlink():
+            raise AcceptanceError(f"run-specific temporary path already exists: {self.run_root}")
+        if STAGING_ROOT.exists() or STAGING_ROOT.is_symlink():
+            raise AcceptanceError("/var/lib/zubrium already exists on the supposedly fresh hosted runner")
+        if not self.browser_executable:
+            raise AcceptanceError("Google Chrome is not installed on this runner image; stopping before resource creation")
+        for port in PORTS:
+            self.ensure_port_free(port)
+
+        default_docker_config = Path(os.environ.get("DOCKER_CONFIG", Path.home() / ".docker"))
+        inspect = subprocess.run(
+            ["docker", "--config", str(default_docker_config), "context", "inspect", self.context],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        if inspect.returncode == 0:
+            raise AcceptanceError(f"run-specific Docker context already exists: {self.context}")
+
+        self.append(
+            "preflight-manifest.txt",
+            f"preflight=PASS\ninitial_free_bytes={disk_free()}\nchrome_executable={self.browser_executable}\n",
+        )
+
+    def create_private_inputs(self) -> None:
+        self.run_root.mkdir(mode=0o700)
+        self.task_root_created = True
+        (self.run_root / ".run-id").write_text(self.run_id + "\n", encoding="utf-8")
+        (self.run_root / ".run-id").chmod(0o600)
+        for path in (self.docker_config, self.executor_certs, self.client_tls):
+            path.mkdir(mode=0o700)
+        (self.docker_config / "config.json").write_text('{"auths":{}}\n', encoding="utf-8")
+        (self.docker_config / "config.json").chmod(0o600)
+
+        self.values = {
+            "OBS_POSTGRES_USER": "obs_admin",
+            "OBS_POSTGRES_DB": "zubrium_obs",
+            "OBS_POSTGRES_PASSWORD": secrets.token_hex(32),
+            "OBS_POSTGRES_MIGRATION_PASSWORD": secrets.token_hex(32),
+            "OBS_POSTGRES_RUNTIME_PASSWORD": secrets.token_hex(32),
+            "OBS_S3_ACCESS_KEY": "QA" + secrets.token_hex(12),
+            "OBS_S3_SECRET_KEY": secrets.token_hex(32),
+            "OBS_ROUTER_CREDENTIAL": secrets.token_hex(32),
+            "OBS_FORMS_CREDENTIAL": secrets.token_hex(32),
+            "OBS_CONTENT_CREDENTIAL": secrets.token_hex(32),
+            "OBS_BOOTSTRAP_SECRET": secrets.token_hex(32),
+            "OBS_OPENOBSERVE_EMAIL": "qa-r255@example.invalid",
+            "OBS_OPENOBSERVE_PASSWORD": secrets.token_hex(32),
+            "OBS_OPENOBSERVE_AUTH": "",
+            "ZUBRIUM_SANDBOX_STAGING_HOST_DIRECTORY": str(STAGING_ROOT),
+            "ZUBRIUM_SANDBOX_TLS_HOST_DIRECTORY": str(self.client_tls),
+            "ZUBRIUM_CONFIG_HOST_FILE": str(self.config_file),
+            "GITHUB_WORKSPACE_HOST_DIRECTORY": str(self.workspace),
+            "RUNNER_TEMP_ROOT": str(self.run_root),
+            "WEBSITE_QA_RUN_ID": self.run_id,
+            "COMPOSE_PROJECT_NAME": self.project,
+            "SANDBOX_EXECUTOR_IMAGE": DIND_IMAGE,
+            "ZUBRIUM_QA_IMAGE": self.product_image,
+        }
+        self.values["OBS_OPENOBSERVE_AUTH"] = base64.b64encode(
+            f"{self.values['OBS_OPENOBSERVE_EMAIL']}:{self.values['OBS_OPENOBSERVE_PASSWORD']}".encode()
+        ).decode("ascii")
+        self.secrets = [self.values[key] for key in SECRET_KEYS]
+        self.env_file.write_text(
+            "".join(f"{key}={value}\n" for key, value in self.values.items()), encoding="utf-8"
+        )
+        self.env_file.chmod(0o600)
+
+        self.write_override()
+        self.write_config("sha256:" + "0" * 64)
+
+        self.env["DOCKER_CONFIG"] = str(self.docker_config)
+        self.env["COMPOSE_PROJECT_NAME"] = self.project
+        context_host = "unix:///var/run/docker.sock"
+        context_env = self.env.copy()
+        context_env.pop("DOCKER_CONTEXT", None)
+        self.command(
+            ["docker", "context", "create", self.context, "--docker", f"host={context_host}"],
+            env=context_env,
+            evidence_name="docker-context.txt",
+        )
+        self.context_created = True
+        self.env["DOCKER_CONTEXT"] = self.context
+        self.command(["docker", "--context", self.context, "info", "--format", "{{json .}}"], evidence_name="docker-engine-info.json")
+
+        existing_containers = self.command(
+            ["docker", "--context", self.context, "ps", "--all", "--quiet", "--filter", f"label=com.docker.compose.project={self.project}"],
+            check=False,
+        ).stdout.split()
+        existing_network = self.command(
+            ["docker", "--context", self.context, "network", "inspect", f"{self.project}_default"],
+            check=False,
+        )
+        existing_volumes = [
+            volume
+            for volume in (f"{self.project}_openobserve-data", f"{self.project}_sandbox-executor-data")
+            if self.command(["docker", "--context", self.context, "volume", "inspect", volume], check=False).returncode == 0
+        ]
+        existing_product_image = self.command(
+            ["docker", "--context", self.context, "image", "inspect", self.product_image],
+            check=False,
+        )
+        if existing_containers or existing_network.returncode == 0 or existing_volumes or existing_product_image.returncode == 0:
+            raise AcceptanceError("run-specific Compose resource names already exist; refusing to reuse or remove them")
+
+        preexisting: list[str] = []
+        for image in HOST_IMAGES:
+            result = self.command(
+                ["docker", "--context", self.context, "image", "inspect", "--format", "{{.Id}}", image],
+                check=False,
+            )
+            image_id = result.stdout.strip() if result.returncode == 0 else None
+            self.image_inventory[image] = image_id
+            preexisting.append(f"image={image} preexisting={'yes' if image_id else 'no'} id={image_id or 'absent'}")
+        self.image_inventory[self.product_image] = None
+        preexisting.append(f"image={self.product_image} preexisting=no id=absent (run-unique tag)")
+        self.record("image-inventory-before.txt", "\n".join(preexisting) + "\n")
+
+    def write_override(self) -> None:
+        self.override_file.write_text(
+            """services:
+  zubrium-obs:
+    image: ${ZUBRIUM_QA_IMAGE:?set unique product image}
+    depends_on:
+      sandbox-executor:
+        condition: service_healthy
+    labels:
+      com.website-engine.qa.run: ${WEBSITE_QA_RUN_ID:?set run id}
+  sandbox-executor:
+    profiles: [observability]
+    image: ${SANDBOX_EXECUTOR_IMAGE:?set immutable executor image}
+    privileged: true
+    restart: "no"
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: DNS:sandbox-executor
+    volumes:
+      - /var/lib/zubrium:/var/lib/zubrium
+      - ${GITHUB_WORKSPACE_HOST_DIRECTORY:?set checkout path}:/workspace:ro
+      - ${RUNNER_TEMP_ROOT:?set run root}/executor-certs:/certs
+      - sandbox-executor-data:/var/lib/docker
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test -s /certs/client/ca.pem &&
+          test -s /certs/client/cert.pem &&
+          test -s /certs/client/key.pem &&
+          docker --host=tcp://127.0.0.1:2376 --tlsverify
+          --tlscacert=/certs/client/ca.pem --tlscert=/certs/client/cert.pem
+          --tlskey=/certs/client/key.pem version >/dev/null 2>&1
+      interval: 2s
+      timeout: 5s
+      retries: 90
+      start_period: 5s
+volumes:
+  sandbox-executor-data:
+""",
+            encoding="utf-8",
+        )
+        self.override_file.chmod(0o600)
+
+    def write_config(self, image_id: str) -> None:
+        source = (self.workspace / "main/config.observability.yaml.example").read_text(encoding="utf-8")
+        replacements = (
+            (r'(?m)^(\s*docker_host:\s*).+$', '"tcp://sandbox-executor:2376"', "sandbox executor endpoint"),
+            (r'(?m)^(\s*sandbox_image:\s*).+$', json.dumps(image_id), "immutable Prerender image ID"),
+            (r'(?m)^(\s*sandbox_platform:\s*).+$', '"linux/amd64"', "sandbox platform"),
+            (r'(?m)^(\s*staging_directory:\s*).+$', json.dumps(str(STAGING_CHILD)), "staging directory"),
+        )
+        text = source
+        for pattern, replacement, label in replacements:
+            text, count = re.subn(pattern, lambda match: match.group(1) + replacement, text, count=1)
+            if count != 1:
+                raise AcceptanceError(f"cannot set {label} in observability config example")
+        if "- http://127.0.0.1:18080" not in text:
+            raise AcceptanceError("Admin Origin does not match the Compose loopback listener")
+        if "public_listen_address: 0.0.0.0:8081" not in text:
+            raise AcceptanceError("Router config does not select the single Compose public listener")
+
+        temporary = self.run_root / "config.yaml.tmp"
+        temporary.write_text(text, encoding="utf-8")
+        temporary.chmod(0o400)
+        self.command(["sudo", "chown", "1000:1000", str(temporary)])
+        os.replace(temporary, self.config_file)
+        self.config_file.chmod(0o400)
+        self.command(["sudo", "chown", "1000:1000", str(self.config_file)])
+        self.record("config-used.yaml", text)
+
+    def prepare_staging(self) -> None:
+        create = (
+            "import os,pathlib,sys; "
+            "root=pathlib.Path(sys.argv[1]); child=pathlib.Path(sys.argv[2]); "
+            "assert not root.exists() and not root.is_symlink(), 'staging root appeared after preflight'; "
+            "root.mkdir(mode=0o700); os.chown(root,1000,1000); "
+            "child.mkdir(mode=0o700); os.chown(child,1000,1000); "
+            "marker=root/'.website-engine-qa-run'; marker.write_text(sys.argv[3]+'\\n'); "
+            "os.chown(marker,1000,1000); marker.chmod(0o600)"
+        )
+        self.command(["sudo", "python3", "-c", create, str(STAGING_ROOT), str(STAGING_CHILD), self.run_id], evidence_name="staging-permissions.txt")
+        self.staging_created = True
+
+    def compose_config_summary(self) -> dict[str, Any]:
+        raw = self.compose("config", "--format", "json", timeout=60).stdout
+        config = json.loads(raw)
+        services = config.get("services", {})
+        if "sandbox-executor" not in services or "zubrium-obs" not in services:
+            raise AcceptanceError("resolved Compose config omitted the product or sandbox executor")
+        for service_name, target in (("zubrium-obs", "/var/lib/zubrium"), ("sandbox-executor", "/var/lib/zubrium")):
+            mounts = services[service_name].get("volumes", [])
+            matching = [mount for mount in mounts if mount.get("target") == target and mount.get("type") == "bind"]
+            if len(matching) != 1 or matching[0].get("source") != str(STAGING_ROOT):
+                raise AcceptanceError(f"{service_name} does not mount host /var/lib/zubrium at the identical container path")
+
+        all_ports: list[tuple[str, int, int, str]] = []
+        for service_name, service in services.items():
+            for port in service.get("ports", []) or []:
+                all_ports.append((service_name, int(port["target"]), int(port["published"]), str(port.get("host_ip", ""))))
+        public = [entry for entry in all_ports if entry[1] == 8081]
+        if public != [("zubrium-obs", 8081, 18081, "127.0.0.1")]:
+            raise AcceptanceError(f"Compose must publish exactly one loopback public Router listener, got {public}")
+        if services["sandbox-executor"].get("ports"):
+            raise AcceptanceError("mTLS sandbox executor must not publish a host port")
+        expected = {
+            ("obs-postgres", 5432, 15432, "127.0.0.1"),
+            ("obs-minio", 5000, 15900, "127.0.0.1"),
+            ("openobserve", 5080, 15080, "127.0.0.1"),
+            ("otel-collector", 4318, 14318, "127.0.0.1"),
+            ("otel-collector", 4317, 14317, "127.0.0.1"),
+            ("zubrium-obs", 8080, 18080, "127.0.0.1"),
+            ("zubrium-obs", 8081, 18081, "127.0.0.1"),
+        }
+        if set(all_ports) != expected:
+            raise AcceptanceError(f"resolved Compose host ports differ from preflight manifest: {sorted(all_ports)}")
+        self.compose_definition_ready = True
+        return {
+            "services": sorted(services),
+            "ports": [
+                {"service": service, "container_port": target, "host_port": published, "host_ip": host_ip}
+                for service, target, published, host_ip in all_ports
+            ],
+            "staging_mounts": {
+                service: [mount for mount in services[service].get("volumes", []) if mount.get("target") == "/var/lib/zubrium"]
+                for service in ("zubrium-obs", "sandbox-executor")
+            },
+            "executor_host_ports": services["sandbox-executor"].get("ports", []),
+            "named_volumes": sorted(config.get("volumes", {})),
+            "project_networks": sorted(config.get("networks", {})),
+        }
+
+    def wait_service(self, service: str, desired: str, timeout: int = 180) -> str:
+        deadline = time.monotonic() + timeout
+        last = "container not created"
+        while time.monotonic() < deadline:
+            result = self.compose("ps", "--all", "--quiet", service, check=False)
+            container_id = result.stdout.strip().splitlines()[0] if result.returncode == 0 and result.stdout.strip() else ""
+            if container_id:
+                state = self.command(
+                    ["docker", "--context", self.context, "inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.ExitCode}}", container_id],
+                    check=False,
+                )
+                last = state.stdout.strip()
+                parts = last.split("|")
+                status = parts[0] if parts else ""
+                health = parts[1] if len(parts) > 1 else ""
+                exit_code = parts[2] if len(parts) > 2 else ""
+                if desired == "healthy" and health == "healthy":
+                    return container_id
+                if desired == "running" and status == "running":
+                    return container_id
+                if desired == "exited-0" and status == "exited" and exit_code == "0":
+                    return container_id
+                if status == "exited" and desired != "exited-0":
+                    break
+            time.sleep(2)
+        raise AcceptanceError(f"service {service} did not reach {desired}; last state: {last}")
+
+    def prepare_browser(self) -> None:
+        source = self.workspace / "tests" / "e2e"
+        shutil.copytree(source, self.e2e_dir, ignore=shutil.ignore_patterns("node_modules", "test-results", "playwright-report"))
+        npm_cache = self.run_root / "npm-cache"
+        browser_path = self.run_root / "playwright-browsers"
+        npm_cache.mkdir(mode=0o700)
+        browser_path.mkdir(mode=0o700)
+        browser_env = self.env.copy()
+        browser_env["npm_config_cache"] = str(npm_cache)
+        browser_env["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
+        self.command(["npm", "ci", "--prefix", str(self.e2e_dir)], env=browser_env, timeout=600, evidence_name="playwright-install.txt")
+        self.env["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
+        self.env["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"] = self.browser_executable or ""
+        self.assert_disk(DISK_START_BYTES, "before creating Compose resources after Playwright dependencies")
+
+    def start_dependencies(self) -> str:
+        self.compose_resources_started = True
+        self.compose(
+            "up",
+            "-d",
+            "sandbox-executor",
+            "obs-postgres",
+            "obs-minio",
+            "openobserve",
+            "otel-collector",
+            timeout=240,
+            evidence_name="compose-dependencies-start.txt",
+        )
+        executor_id = self.wait_service("sandbox-executor", "healthy", timeout=180)
+        self.wait_service("obs-postgres", "healthy", timeout=180)
+        self.wait_service("obs-minio", "healthy", timeout=180)
+        self.append("compose-dependencies-start.txt", "PostgreSQL, Moto S3, OpenObserve, Collector and TLS executor became healthy/started.\n")
+
+        self.compose("up", "-d", "obs-minio-init", timeout=120, evidence_name="moto-bucket-init.txt")
+        self.wait_service("obs-minio-init", "exited-0", timeout=120)
+        self.append("moto-bucket-init.txt", "bucket=zubrium-private public-access-block=enabled exit=0\n")
+
+        self.command(["sudo", "install", "-d", "-o", "1000", "-g", "1000", "-m", "0700", str(self.client_tls)], evidence_name="mtls-material.txt")
+        self.command(["sudo", "install", "-o", "1000", "-g", "1000", "-m", "0644", str(self.executor_certs / "client/ca.pem"), str(self.client_tls / "ca.pem")], evidence_name="mtls-material.txt")
+        self.command(["sudo", "install", "-o", "1000", "-g", "1000", "-m", "0644", str(self.executor_certs / "client/cert.pem"), str(self.client_tls / "client.pem")], evidence_name="mtls-material.txt")
+        self.command(["sudo", "install", "-o", "1000", "-g", "1000", "-m", "0600", str(self.executor_certs / "client/key.pem"), str(self.client_tls / "client-key.pem")], evidence_name="mtls-material.txt")
+        self.command(["sudo", "chmod", "0700", str(self.client_tls)])
+        self.command(["sudo", "openssl", "x509", "-in", str(self.executor_certs / "server/cert.pem"), "-noout", "-subject", "-issuer", "-ext", "subjectAltName"], evidence_name="mtls-material.txt")
+
+        self.command(
+            [
+                "docker",
+                "--context",
+                self.context,
+                "exec",
+                executor_id,
+                "docker",
+                "image",
+                "build",
+                "--pull",
+                "--platform",
+                "linux/amd64",
+                "--tag",
+                f"website-engine-prerender:{self.run_id}",
+                "--file",
+                "/workspace/workers/prerender/image/Dockerfile",
+                "/workspace/workers/prerender/image",
+            ],
+            timeout=1200,
+            evidence_name="prerender-image-build.txt",
+        )
+        image_result = self.command(
+            ["docker", "--context", self.context, "exec", executor_id, "docker", "image", "inspect", "--format", "{{.Id}}", f"website-engine-prerender:{self.run_id}"],
+            evidence_name="prerender-image-id.txt",
+        )
+        self.image_id = image_result.stdout.strip()
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", self.image_id):
+            raise AcceptanceError("Prerender executor image did not resolve to an immutable Docker image ID")
+        self.append("prerender-image-id.txt", f"immutable_image_id={self.image_id}\nplatform=linux/amd64\n")
+        self.write_config(self.image_id)
+        self.assert_disk(DISK_FLOOR_BYTES, "after sandbox image build")
+        return executor_id
+
+    def build_and_check_product(self) -> None:
+        self.compose("config", "--quiet", timeout=60, evidence_name="compose-config-check.txt")
+        self.compose("build", "--pull", "--progress", "plain", "zubrium-obs", timeout=1800, evidence_name="product-image-build.txt")
+        self.assert_disk(DISK_FLOOR_BYTES, "after full-profile product image build")
+        result = self.command(["docker", "--context", self.context, "image", "inspect", "--format", "{{.Id}}", self.product_image])
+        self.product_image_id = result.stdout.strip()
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", self.product_image_id):
+            raise AcceptanceError("product image is not available under its run-unique image tag")
+        self.record(
+            "product-image-id.txt",
+            f"product_image={self.product_image}\nimmutable_image_id={self.product_image_id}\nbuild_tags=full\ncheckout_sha={self.checkout_sha}\n",
+        )
+
+        self.compose(
+            "run",
+            "--rm",
+            "--no-deps",
+            "zubrium-obs",
+            "--check-config",
+            "/etc/zubrium/config.yaml",
+            timeout=120,
+            evidence_name="application-config-check.txt",
+        )
+
+    def wait_http(self, path: str, timeout: int = 240) -> tuple[int, str]:
+        deadline = time.monotonic() + timeout
+        last_error = "not attempted"
+        while time.monotonic() < deadline:
+            connection = None
+            try:
+                connection = HTTPConnection("127.0.0.1", 18080, timeout=4)
+                connection.request("GET", path, headers={"Cache-Control": "no-store"})
+                response = connection.getresponse()
+                response.read()
+                identity = response.getheader("X-Zubrium-Build-Identity", "")
+                if response.status == 204:
+                    return response.status, identity
+                last_error = f"HTTP {response.status} for {path}"
+            except OSError as error:
+                last_error = str(error)
+            finally:
+                if connection is not None:
+                    connection.close()
+            time.sleep(2)
+        raise AcceptanceError(f"{path} did not return 204 within {timeout}s: {last_error}")
+
+    def run_smoke(self, executor_id: str) -> None:
+        self.compose("up", "-d", "zubrium-obs", timeout=300, evidence_name="compose-product-start.txt")
+        self.wait_service("zubrium-obs", "running", timeout=60)
+        health_status, identity = self.wait_http("/healthz")
+        ready_status, ready_identity = self.wait_http("/readyz")
+        if health_status != 204 or ready_status != 204 or not identity or identity != ready_identity:
+            raise AcceptanceError("Admin health/readiness or build identity checks did not agree")
+        self.record(
+            "health-readiness.txt",
+            f"GET http://127.0.0.1:18080/healthz status={health_status} build_identity={identity}\n"
+            f"GET http://127.0.0.1:18080/readyz status={ready_status} build_identity={ready_identity}\n",
+        )
+
+        mapping = self.compose("port", "zubrium-obs", "8081", evidence_name="router-listener.txt").stdout.strip()
+        if mapping != "127.0.0.1:18081":
+            raise AcceptanceError(f"the single public Router listener maps unexpectedly: {mapping}")
+        self.append("router-listener.txt", "public_listener_count=1\npath_match=path-only (Host and forwarded host are not part of route identity)\n")
+
+        app_id = self.wait_service("zubrium-obs", "running", timeout=10)
+        mtls = self.command(
+            [
+                "docker",
+                "--context",
+                self.context,
+                "exec",
+                "--user",
+                "1000:1000",
+                app_id,
+                "/usr/bin/docker",
+                "--host=tcp://sandbox-executor:2376",
+                "--tlsverify",
+                "--tlscacert=/run/secrets/zubrium-sandbox/ca.pem",
+                "--tlscert=/run/secrets/zubrium-sandbox/client.pem",
+                "--tlskey=/run/secrets/zubrium-sandbox/client-key.pem",
+                "version",
+                "--format",
+                "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}",
+            ],
+            timeout=60,
+            evidence_name="sandbox-preflight.txt",
+        )
+        if not mtls.stdout.strip():
+            raise AcceptanceError("mTLS Docker API from the product container returned no executor identity")
+        stat_lines: list[str] = []
+        for label, args in (
+            ("host", ["stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD)]),
+            ("app-container", ["exec", "--user", "1000:1000", app_id, "stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD)]),
+            ("executor-container", ["exec", executor_id, "stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD)]),
+        ):
+            prefix = ["sudo", "stat"] if label == "host" else ["docker", "--context", self.context]
+            if label == "host":
+                args = ["-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD)]
+            result = self.command(prefix + args, evidence_name="sandbox-preflight.txt")
+            stat_lines.append(f"{label}: {result.stdout.strip()}")
+        for line in stat_lines:
+            if "1000:1000 700" not in line:
+                raise AcceptanceError(f"staging ownership/permissions differ from UID/GID 1000 mode 0700: {line}")
+        self.append(
+            "sandbox-preflight.txt",
+            "\n".join(stat_lines)
+            + "\nstartup readiness=204 after full-profile component readiness\n"
+            + "The Prerender worker constructor requires its in-container DockerSandbox.Probe proof; startup fails closed when that preflight fails.\n",
+        )
+
+        self.env["E2E_ADMIN_URL"] = "http://127.0.0.1:18080"
+        self.env["E2E_PUBLIC_URL"] = "http://127.0.0.1:18081"
+        self.env["E2E_EXPECTED_BUILD_IDENTITY"] = identity
+        self.env["E2E_BOOTSTRAP_CREDENTIAL"] = self.values["OBS_BOOTSTRAP_SECRET"]
+        self.env["E2E_RUN_ID"] = self.run_id
+        self.env["E2E_DISPOSABLE"] = "1"
+        self.command(
+            [
+                str(self.e2e_dir / "node_modules/.bin/playwright"),
+                "test",
+                "specs/router-disposition.spec.ts",
+                "--config",
+                str(self.e2e_dir / "playwright.config.ts"),
+                "--reporter=list",
+            ],
+            cwd=self.e2e_dir,
+            timeout=900,
+            evidence_name="path-only-router-browser-smoke.txt",
+        )
+        self.router_smoke_passed = True
+        self.append(
+            "path-only-router-browser-smoke.txt",
+            "scenario=E2E-ROUTER-006\ninput=Core file route at /qa; requests use distinct Host and X-Forwarded-Host values\nexpected=the same configured path returns the Core file for both hosts, while an unconfigured child path returns 404\nresult=PASS\ndenominator=1/1 Compose route smoke\n",
+        )
+
+    def record_runtime_failure(self) -> None:
+        if not self.context_created or not self.compose_definition_ready:
+            return
+        try:
+            result = self.compose("logs", "--no-color", timeout=60, check=False)
+            self.record("compose-runtime-logs.txt", result.stdout)
+        except Exception as error:  # evidence collection must not mask cleanup
+            self.record("compose-runtime-logs.txt", f"log capture failed: {error}\n")
+
+    def remove_staging(self) -> None:
+        if not self.staging_created:
+            return
+        marker = STAGING_ROOT / ".website-engine-qa-run"
+        if not STAGING_ROOT.is_dir() or STAGING_ROOT.is_symlink() or not marker.is_file():
+            raise AcceptanceError("staging cleanup refused: run-owned sentinel is missing or path is unsafe")
+        if marker.read_text(encoding="utf-8").strip() != self.run_id:
+            raise AcceptanceError("staging cleanup refused: sentinel run ID does not match")
+        script = "import pathlib,shutil,sys; p=pathlib.Path(sys.argv[1]); m=p/'.website-engine-qa-run'; assert p==pathlib.Path('/var/lib/zubrium') and not p.is_symlink() and p.is_dir(); assert m.is_file() and not m.is_symlink() and m.read_text().strip()==sys.argv[2]; shutil.rmtree(p)"
+        self.command(["sudo", "python3", "-c", script, str(STAGING_ROOT), self.run_id])
+        if STAGING_ROOT.exists() or STAGING_ROOT.is_symlink():
+            raise AcceptanceError("staging root remains after exact run-owned cleanup")
+
+    def cleanup(self) -> None:
+        outcomes: list[str] = []
+        if self.failure:
+            try:
+                self.record_runtime_failure()
+            except Exception as error:
+                self.cleanup_errors.append(f"runtime evidence capture: {error}")
+
+        if self.compose_resources_started and self.compose_definition_ready and self.context_created:
+            down = self.compose("down", "--volumes", "--remove-orphans", "--timeout", "30", timeout=180, check=False, evidence_name="cleanup-commands.txt")
+            outcomes.append(f"compose_down_exit={down.returncode}")
+            project_containers = self.command(
+                ["docker", "--context", self.context, "ps", "--all", "--quiet", "--filter", f"label=com.docker.compose.project={self.project}"],
+                check=False,
+            ).stdout.split()
+            if project_containers:
+                removed = self.command(["docker", "--context", self.context, "rm", "--force", *project_containers], check=False)
+                outcomes.append(f"remaining_project_containers_removed_exit={removed.returncode}")
+            for network in (f"{self.project}_default",):
+                found = self.command(["docker", "--context", self.context, "network", "inspect", network], check=False)
+                if found.returncode == 0:
+                    removed = self.command(["docker", "--context", self.context, "network", "rm", network], check=False)
+                    outcomes.append(f"network_{network}_remove_exit={removed.returncode}")
+            for volume in (f"{self.project}_openobserve-data", f"{self.project}_sandbox-executor-data"):
+                found = self.command(["docker", "--context", self.context, "volume", "inspect", volume], check=False)
+                if found.returncode == 0:
+                    removed = self.command(["docker", "--context", self.context, "volume", "rm", volume], check=False)
+                    outcomes.append(f"volume_{volume}_remove_exit={removed.returncode}")
+
+            for image, was_present in self.image_inventory.items():
+                if was_present is not None:
+                    continue
+                present = self.command(["docker", "--context", self.context, "image", "inspect", image], check=False)
+                if present.returncode == 0:
+                    removed = self.command(["docker", "--context", self.context, "image", "rm", "--", image], check=False)
+                    outcomes.append(f"image_{image}_remove_exit={removed.returncode}")
+
+            containers_left = self.command(
+                ["docker", "--context", self.context, "ps", "--all", "--quiet", "--filter", f"label=com.docker.compose.project={self.project}"],
+                check=False,
+            ).stdout.split()
+            networks_left = self.command(["docker", "--context", self.context, "network", "inspect", f"{self.project}_default"], check=False)
+            volumes_left = [
+                volume
+                for volume in (f"{self.project}_openobserve-data", f"{self.project}_sandbox-executor-data")
+                if self.command(["docker", "--context", self.context, "volume", "inspect", volume], check=False).returncode == 0
+            ]
+            images_left = [
+                image
+                for image, was_present in self.image_inventory.items()
+                if was_present is None and self.command(["docker", "--context", self.context, "image", "inspect", image], check=False).returncode == 0
+            ]
+            for key, leftovers in (("project_containers", containers_left), ("project_network", networks_left.returncode == 0), ("project_volumes", volumes_left), ("run_images", images_left)):
+                if leftovers:
+                    self.cleanup_errors.append(f"{key} remain: {leftovers}")
+            outcomes.extend(
+                [
+                    f"project_containers_remaining={len(containers_left)}",
+                    f"project_network_remaining={'yes' if networks_left.returncode == 0 else 'no'}",
+                    f"project_volumes_remaining={','.join(volumes_left) if volumes_left else 'none'}",
+                    f"run_images_remaining={','.join(images_left) if images_left else 'none'}",
+                ]
+            )
+        else:
+            outcomes.append("compose_resources_created=no")
+
+        try:
+            self.remove_staging()
+            outcomes.append(f"staging_root_remaining={'yes' if STAGING_ROOT.exists() else 'no'}")
+        except Exception as error:
+            self.cleanup_errors.append(f"staging: {error}")
+
+        if self.context_created:
+            context_env = self.env.copy()
+            context_env.pop("DOCKER_CONTEXT", None)
+            removed = self.command(["docker", "context", "rm", "--force", self.context], env=context_env, check=False)
+            outcomes.append(f"docker_context_remove_exit={removed.returncode}")
+            if removed.returncode != 0:
+                self.cleanup_errors.append("run-scoped Docker context was not removed")
+
+        if self.task_root_created:
+            marker = self.run_root / ".run-id"
+            if not marker.is_file() or marker.read_text(encoding="utf-8").strip() != self.run_id:
+                self.cleanup_errors.append("private task root sentinel is missing or mismatched; root was preserved")
+            else:
+                cleanup_script = (
+                    "import pathlib,shutil,sys; p=pathlib.Path(sys.argv[1]); parent=pathlib.Path(sys.argv[2]).resolve(); "
+                    "assert p.parent.resolve()==parent and p.name=='website-engine-'+sys.argv[3]; "
+                    "assert not p.is_symlink() and p.is_dir(); m=p/'.run-id'; "
+                    "assert m.is_file() and not m.is_symlink() and m.read_text().strip()==sys.argv[3]; shutil.rmtree(p)"
+                )
+                removed = self.command(["sudo", "python3", "-c", cleanup_script, str(self.run_root), str(self.runner_temp), self.run_id], check=False)
+                if removed.returncode != 0:
+                    self.cleanup_errors.append("private task root cleanup failed; run-owned path was preserved")
+                if self.run_root.exists() or self.run_root.is_symlink():
+                    self.cleanup_errors.append("private task root remains after exact cleanup")
+            outcomes.append(f"private_task_root_remaining={'yes' if self.run_root.exists() or self.run_root.is_symlink() else 'no'}")
+        else:
+            outcomes.append("private_task_root_created=no")
+
+        for port, label in PORTS.items():
+            try:
+                self.ensure_port_free(port)
+                outcomes.append(f"port_{port}_{label}=free")
+            except Exception as error:
+                outcomes.append(f"port_{port}_{label}=occupied: {error}")
+                self.cleanup_errors.append(f"loopback port {port} remains occupied")
+
+        status = "PASS" if not self.cleanup_errors else "FAIL"
+        gate_pass = self.failure is None and status == "PASS"
+        gate_status = "PASS (1/1)" if gate_pass else "NOT PASS"
+        status_text = f"DEPLOY-COMPOSE-001={gate_status}\npath-only-router-smoke={'PASS (1/1)' if self.router_smoke_passed else 'NOT PASS'}\ncleanup={status}\n"
+        if self.failure:
+            status_text += f"failure={self.failure}\n"
+        if self.cleanup_errors:
+            status_text += "cleanup_errors:\n" + "\n".join(self.cleanup_errors) + "\n"
+        self.record("status.txt", status_text)
+        text = "cleanup_verification=" + status + "\n" + "\n".join(outcomes) + "\n"
+        if self.cleanup_errors:
+            text += "errors:\n" + "\n".join(self.cleanup_errors) + "\n"
+        self.record("cleanup-verification.txt", text)
+
+        summary = (
+            f"### Compose QA {self.run_id}\n\n"
+            f"- Deployment gate: {gate_status}\n"
+            f"- Cleanup: {status}\n"
+            f"- Evidence: `{self.evidence.relative_to(self.workspace)}`\n"
+        )
+        summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_file:
+            with Path(summary_file).open("a", encoding="utf-8") as output:
+                output.write(summary)
+
+    def run(self) -> int:
+        try:
+            self.preflight()
+            self.create_private_inputs()
+            self.prepare_browser()
+            self.prepare_staging()
+            self.compose("config", "--quiet", timeout=60, evidence_name="compose-config-check.txt")
+            summary = self.compose_config_summary()
+            self.record("compose-resolved-resources.json", json.dumps(summary, indent=2, sort_keys=True) + "\n")
+            executor_id = self.start_dependencies()
+            if executor_id:
+                self.append("compose-dependencies-start.txt", f"sandbox_executor_container_id={executor_id}\n")
+            self.build_and_check_product()
+            self.run_smoke(executor_id)
+            self.failure = None
+            return_code = 0
+        except Exception as error:
+            self.failure = f"{type(error).__name__}: {error}"
+            self.record("status.txt", f"DEPLOY-COMPOSE-001=NOT PASS\nreason={self.failure}\n")
+            print(self.failure, file=sys.stderr)
+            return_code = 1
+        finally:
+            self.cleanup()
+        return 1 if self.cleanup_errors else return_code
+
+
+def main() -> int:
+    try:
+        runner = ComposeAcceptance()
+    except Exception as error:
+        print(f"compose acceptance initialization failed: {error}", file=sys.stderr)
+        return 1
+    return runner.run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

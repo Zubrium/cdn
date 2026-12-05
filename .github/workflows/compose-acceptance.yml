@@ -1,0 +1,44 @@
+name: Compose acceptance
+
+on:
+  push:
+    branches:
+      - readiness-*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-profile-compose:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compose-qa]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.23.4
+
+      - name: Record hosted runner inventory
+        run: |
+          printf 'runner=%s\nos=%s\narch=%s\nworkspace=%s\nrunner_temp=%s\n' \
+            "$RUNNER_NAME" "$RUNNER_OS" "$RUNNER_ARCH" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          df -h /
+          docker version
+          docker compose version
+          google-chrome --version
+          python3 --version
+
+      - name: Run isolated full-profile Compose acceptance
+        run: python3 tests/qa/run-compose-acceptance.py
+
+      - name: Upload allowlisted Compose evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: r255-compose-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 7
