@@ -53,15 +53,14 @@ test("E2E-ROUTER-006 requires a file disposition and serves the explicit mode", 
     expect(browserListResponse.status()).toBe(200);
     const browserRoutePage = await browserListResponse.json() as { items: Array<{
       path: string;
-      target: { kind: string; default_locale?: string; locale_targets?: Array<{ locale: string }> };
+      target: { kind: string; file_id?: string; disposition?: string };
     }> };
-    expect(browserRoutePage.items.some((item) => item.path === path), JSON.stringify(browserRoutePage.items)).toBe(true);
-    const artifactRoute = browserRoutePage.items.find((item) => item.target.kind === "static-site-artifact");
-    expect(artifactRoute?.target.locale_targets?.length).toBeGreaterThan(0);
+    const listedRoute = browserRoutePage.items.find((item) => item.path === path);
+    expect(listedRoute, JSON.stringify(browserRoutePage.items)).toBeDefined();
+    expect(listedRoute?.target).toMatchObject({ kind: "core-file", file_id: file.id, disposition: "inline" });
     const route = page.locator("article").filter({ has: page.getByRole("heading", { name: path, exact: true }) });
     await expect(route.getByRole("heading", { name: path, exact: true })).toBeVisible();
-    const artifactCard = page.locator("article").filter({ has: page.getByRole("heading", { name: artifactRoute?.path ?? "", exact: true }) });
-    await expect(artifactCard).toContainText(`Локали: ${artifactRoute?.target.locale_targets?.map((item) => item.locale).join(" · ")}`);
+    await expect(route).toContainText(`Файл Core · GET/HEAD · ${file.id}`);
     await route.getByRole("button", { name: "Изменить цель" }).click();
     const edit = page.getByRole("dialog", { name: "Изменить цель маршрута" });
     await expect(edit.locator("#router-file-disposition")).toHaveValue("inline");
