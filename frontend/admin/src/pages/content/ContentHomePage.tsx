@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
-import { api } from "@/api";
+import { api, isApiError } from "@/api";
 import { ErrorState, LoadingPage, useDocumentTitle } from "@/components/common/page";
 import { ModelContentEditor } from "./model-content-editor";
 import { loadContentMediaPageContexts } from "./components/model-content-editor/content-media-contexts";
+import ContentLocaleSetup from "./ContentLocaleSetup";
 
 export default function ContentHomePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -42,7 +43,10 @@ export default function ContentHomePage() {
     enabled: Boolean(recordId && workspace.data?.dataModel),
   });
   if (localeConfig.isLoading) return <LoadingPage label="Загружаем каталог локалей…" />;
-  if (localeConfig.error) return <div className="page-grid"><ErrorState error={localeConfig.error} title="Не удалось загрузить локали контента" onRetry={() => void localeConfig.refetch()} /></div>;
+  if (localeConfig.error) {
+    if (isApiError(localeConfig.error) && localeConfig.error.status === 404) return <ContentLocaleSetup onRetry={() => void localeConfig.refetch()} />;
+    return <div className="page-grid"><ErrorState error={localeConfig.error} title="Не удалось загрузить локали контента" onRetry={() => void localeConfig.refetch()} /></div>;
+  }
   if (!localeConfig.data || !selectedLocale) return <div className="page-grid"><ErrorState error={new Error("Для сайта не настроен каталог локалей контента")} title="Каталог локалей недоступен" /></div>;
   if (workspace.isLoading) return <LoadingPage label="Загружаем контент…" />;
   if (workspace.error) return <div className="page-grid"><ErrorState error={workspace.error} title="Не удалось загрузить контент" onRetry={() => void workspace.refetch()} /></div>;

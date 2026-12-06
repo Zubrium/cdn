@@ -13,6 +13,7 @@ import {
 } from "react-router-dom";
 import {
   ChevronLeft,
+  Database,
   Home,
   Image,
   Inbox,
@@ -95,7 +96,11 @@ const settingsNav: NavItem[] = [
 ];
 
 const contentNav: NavItem[] = [
-  { to: "/content", label: "Редактор", icon: Layers, match: (p) => p === "/content" },
+  { to: "/content", label: "Редактор", icon: Layers, match: (p) => p === "/content" || p.startsWith("/content/entities") || p === "/content/placements" },
+];
+
+const dataModelNav: NavItem[] = [
+  { to: "/content/data-model", label: "Модель данных", icon: Database, match: (p) => p === "/content/data-model" || p.startsWith("/content/data-model/") },
 ];
 
 const formSchemaNav: NavItem[] = [
@@ -294,7 +299,13 @@ function SidebarContent({
         aria-label="Основная навигация"
       >
         <NavGroup label="Обзор" collapsed={collapsed} items={homeNav} onNavigate={onNavigate} />
-        {contentReader && <NavGroup label="Контент" collapsed={collapsed} items={contentNav} onNavigate={onNavigate} className="mt-3" />}
+        {(contentReader || siteManager) && <NavGroup
+          label="Контент"
+          collapsed={collapsed}
+          items={[...(contentReader ? contentNav : []), ...(siteManager ? dataModelNav : [])]}
+          onNavigate={onNavigate}
+          className="mt-3"
+        />}
         {(schemaReader || submissionReader) && (
           <NavGroup
             label="Формы"
@@ -362,7 +373,7 @@ export function AppShell() {
     getSyntheticDataMode,
     getSyntheticDataMode,
   );
-  const routeCanvas = location.pathname.startsWith("/site/pages") || location.pathname.startsWith("/site/templates") || location.pathname === "/site/data-model";
+  const routeCanvas = location.pathname.startsWith("/site/pages") || location.pathname.startsWith("/site/templates") || location.pathname === "/content/data-model" || location.pathname.startsWith("/content/data-model/");
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return window.localStorage.getItem(SIDEBAR_KEY) === "true";

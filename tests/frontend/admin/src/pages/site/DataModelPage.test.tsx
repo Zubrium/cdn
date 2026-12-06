@@ -6,11 +6,11 @@ import type { DataModel, SiteEditorDraft } from "@/types";
 
 const mocks = vi.hoisted(() => ({
   useConfirm: vi.fn(),
-  useSiteWorkspace: vi.fn(),
+  useDataModelWorkspace: vi.fn(),
 }));
 
 vi.mock("@/components/common/confirm", () => ({ useConfirm: mocks.useConfirm }));
-vi.mock("../../../../../../frontend/admin/src/pages/site/SiteWorkspace", () => ({ useSiteWorkspace: mocks.useSiteWorkspace }));
+vi.mock("../../../../../../frontend/admin/src/pages/site/DataModelWorkspace", () => ({ useDataModelWorkspace: mocks.useDataModelWorkspace }));
 
 import DataModelPage, {
   addDataModelEntity,
@@ -33,6 +33,12 @@ const categoryID = "22222222-2222-4222-8222-222222222222";
 const titleFieldID = "33333333-3333-4333-8333-333333333333";
 const statusFieldID = "44444444-4444-4444-8444-444444444444";
 
+const config: SiteEditorDraft = {
+  formatVersion: 3,
+  pages: [],
+  routeTree: { id: "site", type: "site", children: [] },
+};
+
 const model: DataModel = {
   formatVersion: 1,
   entities: [
@@ -51,12 +57,6 @@ const model: DataModel = {
   positions: { [productID]: { x: 50, y: 60 } },
 };
 
-const config: SiteEditorDraft = {
-  formatVersion: 3,
-  pages: [],
-  routeTree: { id: "site", type: "site", children: [] },
-};
-
 function renderWithRoute(element: React.ReactNode, path: string, initialEntry: string) {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[initialEntry]}>
@@ -69,7 +69,7 @@ describe("flat data model", () => {
   beforeEach(() => {
     mocks.useConfirm.mockReset();
     mocks.useConfirm.mockResolvedValue(true);
-    mocks.useSiteWorkspace.mockReturnValue({ config, dataModel: model, updateDataModel: vi.fn(), dirty: true, saving: false, snapshot: null });
+    mocks.useDataModelWorkspace.mockReturnValue({ dataModel: model, updateDataModel: vi.fn() });
   });
 
   it("creates models with a readable key, selected cardinality and retained layout position", () => {
@@ -134,22 +134,24 @@ describe("flat data model", () => {
     expect(dataModelFieldBindingImpacts(boundConfig, model, productID, titleFieldID)[0]?.paths).toEqual(["/title", "маршрут: slug"]);
   });
 
-  it("renders a compact model list with snapshot deep links and no relation navigation", () => {
-    const html = renderWithRoute(createElement(DataModelPage), "/site/data-model", "/site/data-model?snapshot=snapshot-1");
+  it("renders the system-wide model list without snapshot context or relation navigation", () => {
+    const html = renderWithRoute(createElement(DataModelPage), "/content/data-model", "/content/data-model?snapshot=legacy-snapshot");
     expect(html).toContain("Модель данных");
     expect(html).toContain("Коллекции");
     expect(html).toContain("Одиночные настройки");
-    expect(html).toContain("href=\"/site/data-model/product?snapshot=snapshot-1\"");
+    expect(html).toContain("href=\"/content/data-model/product\"");
+    expect(html).not.toContain("legacy-snapshot");
     expect(html).not.toMatch(/Связ(и|ей|ь)/u);
     expect(html).not.toContain(productID);
   });
 
   it("renders a selected model with fields, ordering controls and no relation tab", () => {
-    const html = renderWithRoute(createElement(DataModelEntityPage), "/site/data-model/:model", "/site/data-model/product?snapshot=snapshot-1");
+    const html = renderWithRoute(createElement(DataModelEntityPage), "/content/data-model/:model", "/content/data-model/product?snapshot=legacy-snapshot");
     expect(html).toContain("Название модели");
     expect(html).toContain("Добавить поле");
     expect(html).toContain("Перетащить поле Название");
-    expect(html).toContain("href=\"/site/data-model?snapshot=snapshot-1\"");
+    expect(html).toContain("href=\"/content/data-model\"");
+    expect(html).not.toContain("legacy-snapshot");
     expect(html).not.toContain("Связи");
   });
 });

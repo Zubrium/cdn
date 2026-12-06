@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, Database, Plus, Search } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useDocumentTitle } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,11 +13,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { DataModelEntity } from "@/types";
-import { useSiteWorkspace } from "./SiteWorkspace";
-import { siteContextQuery } from "./site-query";
+import { useDataModelWorkspace } from "./DataModelWorkspace";
 import {
   addDataModelEntity,
-  dataModelEntityBindingImpacts,
   emptyDataModel,
 } from "./components/data-model/model-operations";
 
@@ -28,17 +26,14 @@ type ModelSort = "name" | "fields";
 
 export default function DataModelPage() {
   useDocumentTitle("Модель данных");
-  const { config, dataModel, updateDataModel } = useSiteWorkspace();
+  const { dataModel, updateDataModel } = useDataModelWorkspace();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ModelFilter>("all");
   const [sort, setSort] = useState<ModelSort>("name");
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newCardinality, setNewCardinality] = useState<NonNullable<DataModelEntity["cardinality"]>>("many");
-  const snapshotId = searchParams.get("snapshot") ?? "";
-  const suffix = siteContextQuery(snapshotId, searchParams.get("page_id") ?? "");
   const model = useMemo(() => dataModel ?? emptyDataModel(), [dataModel]);
   const fieldCount = model.entities.reduce((count, entity) => count + entity.fields.length, 0);
 
@@ -76,7 +71,7 @@ export default function DataModelPage() {
       return next;
     });
     setCreateOpen(false);
-    if (createdKey) navigate(`/site/data-model/${createdKey}${suffix}`);
+    if (createdKey) navigate(`/content/data-model/${createdKey}`);
   };
 
   return <div className="h-full min-h-0 overflow-y-auto bg-background">
@@ -84,7 +79,7 @@ export default function DataModelPage() {
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Модель данных</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Модели и поля общие для всех страниц сайта.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Модели и поля действуют на всём сайте и не зависят от выбранной страницы или снапшота.</p>
         </div>
         <Button type="button" className="min-h-11" onClick={openCreate}><Plus />Новая модель</Button>
       </header>
@@ -130,10 +125,9 @@ export default function DataModelPage() {
           </div>
           <div className="divide-y divide-border/70">
             {group.entities.map((entity) => {
-              const impacts = dataModelEntityBindingImpacts(config, model, entity.id);
               return <Link
                 key={entity.id}
-                to={`/site/data-model/${encodeURIComponent(entity.key)}${suffix}`}
+                to={`/content/data-model/${encodeURIComponent(entity.key)}`}
                 className="group grid min-h-16 min-w-0 gap-2 px-1 py-3 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[minmax(0,1fr)_9rem_11rem_auto] sm:items-center"
               >
                 <span className="min-w-0">
@@ -141,10 +135,7 @@ export default function DataModelPage() {
                   <span className="mt-0.5 block truncate text-xs text-muted-foreground">{entity.fields.slice(0, 3).map((field) => field.name).join(" · ") || "Полей пока нет"}</span>
                 </span>
                 <span className="text-xs text-muted-foreground">{entity.cardinality === "singleton" ? "Одна запись" : "Коллекция"}</span>
-                <span className="text-xs text-muted-foreground">
-                  {entity.fields.length} {entity.fields.length === 1 ? "поле" : entity.fields.length < 5 ? "поля" : "полей"}
-                  {impacts.length > 0 ? ` · ${impacts.length} привязок` : ""}
-                </span>
+                <span className="text-xs text-muted-foreground">{entity.fields.length} {entity.fields.length === 1 ? "поле" : entity.fields.length < 5 ? "поля" : "полей"}</span>
                 <span className="flex items-center justify-end gap-2 text-sm text-muted-foreground group-hover:text-foreground">Открыть<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" /></span>
               </Link>;
             })}

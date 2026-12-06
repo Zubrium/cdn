@@ -3,6 +3,7 @@ import {
   createBrowserRouter,
   Navigate,
   Outlet,
+  useParams,
   useLocation,
 } from "react-router-dom";
 import { useAuth } from "@/app/auth";
@@ -27,6 +28,7 @@ const PageDetailPage = lazy(() => import("@/pages/site/PageDetailPage"));
 const FeatureEditorPage = lazy(() => import("@/pages/site/FeatureEditorPage"));
 const FeatureRegistryPage = lazy(() => import("@/pages/site/FeatureRegistryPage"));
 const DataModelPage = lazy(() => import("@/pages/site/DataModelPage"));
+const DataModelWorkspace = lazy(() => import("@/pages/site/DataModelWorkspace"));
 const DesignSystemPage = lazy(() => import("@/pages/site/DesignSystemPage"));
 const DataModelEntityPage = lazy(() => import("@/pages/site/DataModelEntityPage"));
 const SnapshotManagementLayout = lazy(() => import("@/pages/site/SnapshotManagementLayout"));
@@ -117,6 +119,11 @@ function RequireAnyGroup({ children }: { children?: React.ReactNode }) {
   return <Outlet />;
 }
 
+function LegacyDataModelRedirect() {
+  const { model } = useParams();
+  return <Navigate to={`/content/data-model${model ? `/${encodeURIComponent(model)}` : ""}`} replace />;
+}
+
 export const router = createBrowserRouter(
   [
     {
@@ -137,6 +144,10 @@ export const router = createBrowserRouter(
             { path: "content/entities/:entityKey", element: <RequireGroup group="content"><ContentHomePage /></RequireGroup> },
             { path: "content/entities/:entityKey/records/:recordId", element: <RequireGroup group="content"><ContentHomePage /></RequireGroup> },
             { path: "content/placements", element: <RequireGroup group="content"><ContentHomePage /></RequireGroup> },
+            { path: "content/data-model", element: <RequireSiteManager><DataModelWorkspace /></RequireSiteManager>, children: [
+              { index: true, element: <DataModelPage /> },
+              { path: ":model", element: <DataModelEntityPage /> },
+            ] },
             { path: "snapshots", element: <RequireSiteManager><SnapshotManagementLayout /></RequireSiteManager>, children: [
               { index: true, element: <Navigate to="tree" replace /> },
               { path: "registry", element: <FeatureBuildRegistryPage /> },
@@ -155,10 +166,13 @@ export const router = createBrowserRouter(
             { path: "router/routes", element: <RequireGroup group="router_routes"><RouterRoutesPage /></RequireGroup> },
             {
               element: <RequireGroup group="features" level={1} />,
-              children: [{
-                path: "site",
-                element: <SiteWorkspace />,
-                children: [
+              children: [
+                { path: "site/data-model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
+                { path: "site/data-model/:model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
+                {
+                  path: "site",
+                  element: <SiteWorkspace />,
+                  children: [
                   { index: true, element: <Navigate to="pages" replace /> },
                   { path: "pages", element: <PagesPage /> },
                   { path: "templates", element: <PageTemplatesPage /> },
@@ -167,10 +181,9 @@ export const router = createBrowserRouter(
                   { path: "pages/:pageId/features/:placementId", element: <RequireSiteManager><FeatureEditorPage /></RequireSiteManager> },
                   { path: "settings", element: <RequireSiteManager><SiteMetadataPage /></RequireSiteManager> },
                   { path: "design-system", element: <RequireSiteManager><DesignSystemPage /></RequireSiteManager> },
-                  { path: "data-model", element: <RequireSiteManager><DataModelPage /></RequireSiteManager> },
-                  { path: "data-model/:model", element: <RequireSiteManager><DataModelEntityPage /></RequireSiteManager> },
-                ],
-              }],
+                  ],
+                },
+              ],
             },
             {
               element: <RequireAdministratorManagement />,

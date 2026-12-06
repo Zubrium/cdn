@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useRef } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, GripVertical, Plus, Trash2 } from "lucide-react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useConfirm } from "@/components/common/confirm";
 import { useDocumentTitle } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SortableItem, SortableList } from "@/components/ui/sortable-list";
 import type { DataModel, DataModelEntity, DataModelField, DataModelFieldType } from "@/types";
-import { useSiteWorkspace } from "./SiteWorkspace";
-import { siteContextQuery } from "./site-query";
+import { useDataModelWorkspace } from "./DataModelWorkspace";
 import {
   addDataModelField,
   changeDataModelFieldType,
   dataModelAddFieldControlID,
-  dataModelEntityBindingImpacts,
   dataModelEntityNameControlID,
-  dataModelFieldBindingImpacts,
   dataModelFieldNameControlID,
-  describeBindingImpacts,
   fieldTypes,
   focusDataModelControl,
   emptyDataModel,
@@ -34,14 +30,11 @@ import {
 
 export default function DataModelEntityPage() {
   const { model: entityKey = "" } = useParams();
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { config, dataModel, updateDataModel } = useSiteWorkspace();
+  const { dataModel, updateDataModel } = useDataModelWorkspace();
   const confirm = useConfirm();
   const model = useMemo(() => dataModel ?? emptyDataModel(), [dataModel]);
   const entity = model.entities.find((item) => item.key === entityKey);
-  const snapshotId = searchParams.get("snapshot") ?? "";
-  const suffix = siteContextQuery(snapshotId, searchParams.get("page_id") ?? "");
   const pendingFocusID = useRef<string | null>(null);
   useDocumentTitle(entity?.name ?? "Модель");
 
@@ -57,7 +50,7 @@ export default function DataModelEntityPage() {
       <div>
         <h1 className="text-xl font-semibold">Модель не найдена</h1>
         <p className="mt-2 text-sm text-muted-foreground">Она могла быть удалена из рабочего черновика.</p>
-        <Button asChild variant="outline" className="mt-5 min-h-11"><Link to={`/site/data-model${suffix}`}><ArrowLeft />К моделям</Link></Button>
+        <Button asChild variant="outline" className="mt-5 min-h-11"><Link to="/content/data-model"><ArrowLeft />К моделям</Link></Button>
       </div>
     </div>;
   }
@@ -71,10 +64,9 @@ export default function DataModelEntityPage() {
     changeModel((current) => addDataModelField(current, entity.id, () => id));
   };
   const removeField = async (field: DataModelField) => {
-    const impacts = dataModelFieldBindingImpacts(config, model, entity.id, field.id);
     if (!(await confirm({
       title: "Удалить поле?",
-      description: `Поле «${field.name}» будет удалено из общей модели сайта. Проверьте связанные привязки перед сохранением.${describeBindingImpacts(impacts)}`,
+      description: `Поле «${field.name}» будет удалено из системной модели сайта. Перед сохранением проверьте страницы и записи, использующие это поле.`,
       confirmLabel: "Удалить поле",
       destructive: true,
     }))) return;
@@ -83,10 +75,9 @@ export default function DataModelEntityPage() {
   };
   const changeFieldType = async (field: DataModelField, type: DataModelFieldType) => {
     if (field.type === type) return;
-    const impacts = dataModelFieldBindingImpacts(config, model, entity.id, field.id);
     if (!(await confirm({
       title: "Изменить тип поля?",
-      description: `«${field.name}» изменится с «${fieldTypes.find((item) => item.value === field.type)?.label}» на «${fieldTypes.find((item) => item.value === type)?.label}».${describeBindingImpacts(impacts)}`,
+      description: `«${field.name}» изменится с «${fieldTypes.find((item) => item.value === field.type)?.label}» на «${fieldTypes.find((item) => item.value === type)?.label}». Изменение применяется ко всем страницам сайта.`,
       confirmLabel: "Изменить тип",
       destructive: true,
     }))) return;
@@ -106,21 +97,20 @@ export default function DataModelEntityPage() {
     changeModel((current) => updateDataModelEntityCardinality(current, entity.id, cardinality));
   };
   const deleteEntity = async () => {
-    const impacts = dataModelEntityBindingImpacts(config, model, entity.id);
     if (!(await confirm({
       title: "Удалить модель?",
-      description: `Модель «${entity.name}» и её поля будут удалены из общей модели сайта. Проверьте связанные привязки и записи перед сохранением.${describeBindingImpacts(impacts)}`,
+      description: `Модель «${entity.name}» и её поля будут удалены из системной модели сайта. Перед сохранением проверьте страницы и записи, использующие эту модель.`,
       confirmLabel: "Удалить модель",
       destructive: true,
     }))) return;
     changeModel((current) => removeDataModelEntity(current, entity.id));
-    navigate(`/site/data-model${suffix}`);
+    navigate("/content/data-model");
   };
 
   return <div className="h-full min-h-0 overflow-y-auto bg-background">
     <div className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-7 sm:py-7">
       <nav aria-label="Путь к модели" className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted-foreground">
-        <Link to={`/site/data-model${suffix}`} className="inline-flex min-h-11 items-center gap-1.5 px-1 hover:text-foreground"><ArrowLeft className="size-4" />Модель данных</Link>
+        <Link to="/content/data-model" className="inline-flex min-h-11 items-center gap-1.5 px-1 hover:text-foreground"><ArrowLeft className="size-4" />Модель данных</Link>
         <span aria-hidden="true">/</span>
         <span className="min-w-0 truncate px-1 text-foreground" aria-current="page">{entity.name}</span>
       </nav>

@@ -48,6 +48,22 @@ describe("admin navigation permissions", () => {
     expect(submissionReader).toContain("Заявки");
   });
 
+  it("places the system-wide data model beside Content Editor for site managers", () => {
+    const rendered = renderShell({ group_access: { content: 1, features: 2 }, can_manage_administrators: false });
+
+    expect(rendered).toContain('aria-label="Контент"');
+    expect(rendered).toContain('href="/content"');
+    expect(rendered).toContain('href="/content/data-model"');
+    expect(rendered).toContain("Модель данных");
+  });
+
+  it("keeps the data model entry behind site schema write access", () => {
+    const rendered = renderShell({ group_access: { content: 1, features: 1 }, can_manage_administrators: false });
+
+    expect(rendered).toContain('href="/content"');
+    expect(rendered).not.toContain('href="/content/data-model"');
+  });
+
   it("clearly marks synthetic engine fixtures and their non-persistent writes", () => {
     mocks.syntheticDataMode = true;
     const rendered = renderShell({ group_access: { features: 1 }, can_manage_administrators: false });

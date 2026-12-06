@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, isApiError } from "@/api";
@@ -49,13 +49,11 @@ const siteEditorModes = [
   ["/site/features", "Версии"],
   ["/site/settings", "Настройки"],
   ["/site/design-system", "Дизайн"],
-  ["/site/data-model", "Модель данных"],
 ] as const;
 const siteEditorModePaths = new Set<string>(siteEditorModes.map(([path]) => path));
 function isSiteEditorPath(pathname: string): boolean {
   return siteEditorModePaths.has(pathname)
-    || pathname.startsWith("/site/pages/")
-    || pathname.startsWith("/site/data-model/");
+    || pathname.startsWith("/site/pages/");
 }
 
 function childSnapshotName(snapshot: SiteSnapshot): string {
@@ -107,7 +105,6 @@ function emptyConfig(): SiteEditorDraft {
 
 export function SiteWorkspace({ children }: { children?: ReactNode }) {
   const location = useLocation();
-  const navigate = useNavigate();
   const confirm = useConfirm();
   const principal = useAuth().principal;
   const canManageSite = hasGroupAccess(principal, "features", 2);
@@ -485,9 +482,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
   }
 
   const canvas = location.pathname.startsWith("/site/pages")
-    || location.pathname.startsWith("/site/templates")
-    || location.pathname === "/site/data-model"
-    || location.pathname.startsWith("/site/data-model/");
+    || location.pathname.startsWith("/site/templates");
   const visibleModes = canManageSite
     ? siteEditorModes
     : siteEditorModes.filter(([path]) => path === "/site/pages" || path === "/site/templates");
@@ -501,28 +496,16 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
             if (allDirty && !(await confirm({ title: "Отбросить изменения?", description: "Несохранённые изменения редактора будут потеряны.", confirmLabel: "Отбросить", destructive: true }))) return;
             if (allDirty && principal) { try { const key = siteDraftKey(principal.id, selected); if (localDraftConflict.current || localStorage.getItem(key) !== lastLocalDraft.current) throw new Error("Local draft changed in another tab"); localStorage.removeItem(key); lastLocalDraft.current = null; } catch { toast.error("Локальная копия изменилась или недоступна. Сохраните правки перед переключением."); return; } }
             guardBypass.current = true;
-            if (location.pathname.startsWith("/site/data-model/")) {
-              const next = new URLSearchParams(location.search);
-              if (value === "new") {
-                next.delete("snapshot");
-              } else {
+            setParams((current) => {
+              const next = new URLSearchParams(current);
+              if (value === "new") next.delete("snapshot");
+              else {
                 const item = snapshots.data?.items.find((candidate) => candidate.id === value);
                 next.set("snapshot", value);
                 if (item?.pageId) next.set("page_id", item.pageId);
               }
-              navigate({ pathname: "/site/data-model", search: next.size ? `?${next}` : "" });
-            } else {
-              setParams((current) => {
-                const next = new URLSearchParams(current);
-                if (value === "new") next.delete("snapshot");
-                else {
-                  const item = snapshots.data?.items.find((candidate) => candidate.id === value);
-                  next.set("snapshot", value);
-                  if (item?.pageId) next.set("page_id", item.pageId);
-                }
-                return next;
-              });
-            }
+              return next;
+            });
           }}>
             <SelectTrigger className="w-full sm:w-80" aria-label="Рабочий снапшот"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -535,8 +518,7 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
           <nav aria-label="Режим редактора сайта" className="flex flex-wrap gap-1 rounded-md border border-border p-1">
             {visibleModes.map(([path, label]) => {
               const active = location.pathname === path
-                || path === "/site/pages" && location.pathname.startsWith("/site/pages/")
-                || path === "/site/data-model" && location.pathname.startsWith("/site/data-model/");
+                || path === "/site/pages" && location.pathname.startsWith("/site/pages/");
               return <Link key={path} to={`${path}${siteContextQuery(selected, snapshot?.pageId ?? requestedPageID)}`} aria-current={active ? "page" : undefined} className={`inline-flex min-h-11 items-center rounded px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 ${active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}>{label}</Link>;
             })}
           </nav>

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
+	"github.com/google/uuid"
 	modernsqlite "modernc.org/sqlite"
 )
 
@@ -502,6 +503,21 @@ func normalizeScanError(scan scanFunc, dest ...any) error {
 				var decoded []string
 				if err := json.Unmarshal([]byte(value.String), &decoded); err != nil {
 					return err
+				}
+				*typed = decoded
+				return nil
+			}
+		case *[]uuid.UUID:
+			value := new(sql.NullString)
+			raw[i] = value
+			post[i] = func() error {
+				if !value.Valid {
+					*typed = nil
+					return nil
+				}
+				var decoded []uuid.UUID
+				if err := json.Unmarshal([]byte(value.String), &decoded); err != nil {
+					return fmt.Errorf("decode SQLite UUID array: %w", err)
 				}
 				*typed = decoded
 				return nil

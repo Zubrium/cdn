@@ -68,6 +68,22 @@ func TestSQLiteRelationalPoolMapsIDsJSONTimesAndSchemaNames(t *testing.T) {
 	}
 }
 
+func TestSQLiteRelationalPoolScansJSONUUIDArrays(t *testing.T) {
+	db, ctx := openTestPool(t)
+	want := []uuid.UUID{
+		uuid.MustParse("032edb40-e380-457b-9323-d9481ec0fb6c"),
+		uuid.MustParse("65d1155b-b827-4b08-a64c-45ec4a057e54"),
+	}
+	var got []uuid.UUID
+	err := db.RelationalPool().QueryRow(ctx, `SELECT json_array($1,$2)`, want[0].String(), want[1].String()).Scan(&got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("UUID array=%v, want %v", got, want)
+	}
+}
+
 func TestSQLiteSubstringSearchPreservesColumnAndArgumentExpressions(t *testing.T) {
 	db, ctx := openTestPool(t)
 	if _, err := db.SQL.Exec(`CREATE TABLE substring_items(name TEXT NOT NULL); INSERT INTO substring_items(name) VALUES('Example Site')`); err != nil {
