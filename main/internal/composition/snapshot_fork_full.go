@@ -65,7 +65,7 @@ func (h snapshotForkWebsiteFinalizerHandle) MarkSnapshotReady(ctx context.Contex
 	if website == nil || website.service == nil {
 		return websiteapi.Snapshot{}, snapshotForkStageError("resolve Website service", errors.New("website fork dependency is not initialized"))
 	}
-	credential := h.component.config.ContentAPI.ServiceCredential
+	credential := h.component.config.WebsiteAPI.ServiceCredential
 	if credential == "" {
 		return websiteapi.Snapshot{}, snapshotForkStageError("resolve Website credential", errors.New("website service credential is not configured"))
 	}

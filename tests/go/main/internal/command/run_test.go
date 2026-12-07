@@ -171,6 +171,8 @@ forms_api:
 content_api:
   service_credential_env: TEST_CONTENT_SERVICE
   locale: en-US
+website_api:
+  service_credential_env: TEST_WEBSITE_SERVICE
 admin:
   concurrency:
     http:
@@ -259,6 +261,7 @@ coordinator:
 	t.Setenv("TEST_ROUTER_SERVICE", "test")
 	t.Setenv("TEST_FORMS_SERVICE", "test")
 	t.Setenv("TEST_CONTENT_SERVICE", "test")
+	t.Setenv("TEST_WEBSITE_SERVICE", "test")
 	out.Reset()
 	stderr.Reset()
 	if code := Run([]string{"--check-config", path}, &out, &stderr); code != 0 {

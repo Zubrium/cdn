@@ -45,7 +45,6 @@ const WorkspaceContext = createContext<Workspace | null>(null);
 const SNAPSHOT_NAME_LIMIT = 120;
 const siteEditorModes = [
   ["/site/pages", "Страницы"],
-  ["/site/templates", "Шаблоны"],
   ["/site/features", "Версии"],
   ["/site/settings", "Настройки"],
   ["/site/design-system", "Дизайн"],
@@ -481,11 +480,10 @@ export function SiteWorkspace({ children }: { children?: ReactNode }) {
     return <SnapshotStateNotice snapshot={snapshot} onRefresh={() => void snapshots.refetch()} />;
   }
 
-  const canvas = location.pathname.startsWith("/site/pages")
-    || location.pathname.startsWith("/site/templates");
+  const canvas = location.pathname.startsWith("/site/pages");
   const visibleModes = canManageSite
     ? siteEditorModes
-    : siteEditorModes.filter(([path]) => path === "/site/pages" || path === "/site/templates");
+    : siteEditorModes.filter(([path]) => path === "/site/pages");
   return (
     <WorkspaceContext.Provider value={{ config, savedConfig, dataModel, modelRevision, modelDirty, modelConflict, metadata, revision: snapshot?.revision ?? 0, snapshot, dirty: allDirty, structureDirty, setDesignDirty, selectDesignChild, saving: saving || modelSaving, conflict, localSaveError, update, updateDataModel, updateMetadata, save, saveDataModel, reload }}>
       {guard.dialog}

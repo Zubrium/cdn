@@ -36,6 +36,9 @@ func (component *websiteEngineComponent) Start(ctx context.Context) error {
 	if component == nil || ctx == nil || component.core == nil || component.core.runtime == nil || component.core.dispatcher == nil {
 		return errors.New("Website dependencies are not initialized")
 	}
+	if component.config.WebsiteAPI.ServiceCredential == "" {
+		return errors.New("Website service credential is required")
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -130,7 +133,7 @@ func (component *websiteEngineComponent) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	serviceCtx, err := service.Authenticate(ctx, component.config.ContentAPI.ServiceCredential)
+	serviceCtx, err := service.Authenticate(ctx, component.config.WebsiteAPI.ServiceCredential)
 	if err != nil || serviceCtx == nil {
 		return errors.New("Website service context could not be established")
 	}

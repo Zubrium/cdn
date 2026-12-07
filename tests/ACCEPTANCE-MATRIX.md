@@ -1,11 +1,24 @@
 # Acceptance matrix
 
-> Core local-storage acceptance below was run on the current working tree based
-> on `b5da106`. The older product-wide results later in this file refer to the
-> previously accepted baseline `451df72` and are reusable only for unchanged code.
+## Snapshot lifecycle and standalone template library — checkout `7a693c2`
+
+Этот follow-up имеет отдельный знаменатель **5 независимых input/result сценариев** и результат **5/5 PASS**. Он проверяется поверх ранее принятого baseline и не меняет исторический знаменатель 186/186. Свежий evidence для этого checkout: [snapshot/template follow-up](qa/evidence/20261207-snapshot-templates.md).
+
+| ID | Вход | Ожидаемый результат | Фактический результат |
+| --- | --- | --- | --- |
+| SNAPSHOT-CFG-001 | Собрать полный build plan с `engine.website`, но без явно заданного `website_api.service_credential_env`/credential; затем повторить с корректным разрешённым credential. | Неполная конфигурация отклоняется до старта; корректная конфигурация принимает Website service identity независимо от Content identity. | PASS: `go -C main test -overlay=<run>/overlay.json -count=1 -run '^(TestWebsiteEngineRequiresDedicatedServiceCredential\|TestResolveObservabilityExample\|TestWebsiteBuildRequiresServiceCredentialWithoutSiteConfiguration)$' ./internal/config`; credential обязателен, валидная Website identity принимается отдельно от Content. |
+| SNAPSHOT-LIVE-001 | На именованном disposable full-profile ресурсе аутентифицировать Website service principal с `features:2`, создать ready root, создать child с expected parent revision и дождаться terminal Coordinator result. | Workflow `snapshot.fork.finalize` завершается; child становится `ready`, parent immutable, latest page snapshot указывает на child; fork не создаёт Content copy task и не меняет Router targets. | PASS на локальном disposable Compose `website-engine-20261206-79ac6fce`: workflow `2cda9e5f-3491-479d-93d7-744725a863f1` и `snapshot.fork.finalize` — `succeeded`; root/parent/child `327141e2`/`b6d2a5a5`/`2c4431a3` готовы; page latest указывает на child, Router route `e0825379` `/` и target/revision не изменились. |
+| TEMPLATE-NAV-001 | Проверить Admin shell для `features:1` и `features:2` и открыть страницу шаблонов с устаревшим snapshot query. | Reader видит ссылку; для write-пользователя шаблоны стоят в «Управлении» после редактора страниц; direct route явно защищён уровнем `features:1`; template navigation не протаскивает snapshot/page context. | PASS: Admin unit tests проверили ссылку для `features:1` и `features:2`; route зарегистрирован под `RequireGroup(features, level=1)`; живой browser подтвердил порядок и то, что ссылка на редактор страницы не унаследовала старые query-параметры. |
+| TEMPLATE-WORKSPACE-001 | Открыть `/site/templates?snapshot=<existing>&page_id=<existing>`, создать шаблон и создать из него страницу. | Библиотека рендерится независимо от snapshot workspace; ссылка создания содержит только `create` и `template_id`; страница получает готовый root snapshot. | PASS: browser `POST /api/admin/templates` → `201`; строгий config без `kind`; CTA `/admin/site/pages?create=1&template_id=…`; `POST /api/admin/pages` → `201`, latest root snapshot `ready`; browser console errors `0`. |
+| TEMPLATE-REVISION-001 | Создать шаблон при ненулевой глобальной Core revision; перечитать через list/detail, обновить по его публичной revision, повторить со stale revision и создать страницу по точному `template_revision`. | Публичная версия шаблона остаётся `1`, затем увеличивается до `2`; Core CAS использует свою фактическую запись revision; stale update отклоняется, provenance страницы содержит выбранную версию. | PASS: `TestPageTemplatesCRUDAndApplyMaterializesExactRevision` сначала воспроизвёл `Core revision 8` вместо публичной `1`, после исправления подтверждает list/detail `1`, update `2`, stale CAS conflict и template provenance; live browser повторно создал страницу с `template_revision:1`, root snapshot `ready` и provenance `1`. |
+
+> Core local-storage acceptance below is dated 5 December 2026 and was run from
+> checkout `b5da106` on `readiness-20261123`; it does not assert that these checks
+> were repeated on the 7 December checkout. The older product-wide results later
+> in this file refer to baseline `451df72` and are reusable only for unchanged code.
 > Contract: [SPEC-local-storage-target.md](../spec/core/SPEC-local-storage-target.md).
 
-## Core local-storage acceptance — current working tree
+## Core local-storage acceptance — checkout `b5da106` (5 December 2026)
 
 Знаменатель — **11 независимых input/result сценариев**. `LOCAL-STORE-001`
 содержит четыре отдельные конфигурационные подкомбинации. Runtime acceptance

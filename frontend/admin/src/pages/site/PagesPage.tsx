@@ -16,7 +16,6 @@ import { Input, Label } from "@/components/ui/input";
 import type { WebsitePage, WebsitePageRetirement, WebsitePageTemplate } from "@/types";
 import { errorMessage } from "@/lib/errors";
 import { hasGroupAccess } from "@/lib/permissions";
-import { useSiteWorkspace } from "./SiteWorkspace";
 import { siteContextQuery } from "./site-query";
 
 const PAGE_LIST_LIMIT = 100;
@@ -57,7 +56,6 @@ function waitForRetirementPoll(signal: AbortSignal): Promise<void> {
 
 export default function PagesPage() {
   useDocumentTitle("Страницы");
-  const { snapshot } = useSiteWorkspace();
   const auth = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -263,7 +261,7 @@ export default function PagesPage() {
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
         <div className="min-w-0"><h1 className="text-2xl font-semibold tracking-tight">Страницы</h1><p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Страницы создаются отдельно от публичных маршрутов. URL и привязки настраиваются в Router.</p></div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild type="button" variant="outline" className="min-h-11"><Link to={`/site/templates${siteContextQuery(snapshot?.id ?? "", snapshot?.pageId)}`}><LayoutTemplate />Шаблоны</Link></Button>
+          <Button asChild type="button" variant="outline" className="min-h-11"><Link to="/site/templates"><LayoutTemplate />Шаблоны</Link></Button>
           {canEdit && <Button type="button" className="min-h-11" onClick={() => openCreate()}><Plus />Новая страница</Button>}
         </div>
       </header>

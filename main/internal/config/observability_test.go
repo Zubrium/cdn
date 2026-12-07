@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	platform "github.com/Zubrium/cdn/core/presentation"
 )
 
 func TestObservabilityExampleResolves(t *testing.T) {
@@ -28,6 +30,7 @@ func TestObservabilityExampleResolves(t *testing.T) {
 		"ZUBRIUM_ROUTER_SERVICE_CREDENTIAL":     "dummy-router",
 		"ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL": "dummy-forms",
 		"ZUBRIUM_CONTENT_SERVICE_CREDENTIAL":    "dummy-content",
+		"ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL":    "dummy-website",
 		"ZUBRIUM_OBS_OTLP_HEADERS":              "X-OBS-STACK=observability",
 	}
 	resolved, err := cfg.Resolve(func(name string) string { return env[name] })
@@ -39,6 +42,57 @@ func TestObservabilityExampleResolves(t *testing.T) {
 	}
 	if len(resolved.Observability.Headers) != 1 || resolved.Observability.Headers["X-OBS-STACK"] != "observability" {
 		t.Fatalf("OTLP headers were not resolved from the environment: %#v", resolved.Observability.Headers)
+	}
+	if resolved.WebsiteAPI.ServiceCredential != "dummy-website" {
+		t.Fatal("Website service credential was not resolved")
+	}
+}
+
+func TestWebsiteEngineRequiresDedicatedServiceCredential(t *testing.T) {
+	file, err := os.Open("../../config.observability.yaml.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	cfg, err := Load(file)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	websiteCredentialEnv := cfg.WebsiteAPI.ServiceCredentialEnv
+	if websiteCredentialEnv == "" {
+		t.Fatal("observability example must explicitly configure a Website service credential")
+	}
+	cfg.WebsiteAPI.ServiceCredentialEnv = ""
+	env := map[string]string{
+		"ZUBRIUM_DATABASE_URL":                  "postgres://obs_admin:pwd@obs-postgres:5432/zubrium_obs?sslmode=disable",
+		"ZUBRIUM_MIGRATION_DATABASE_URL":        "postgres://obs_migrator:pwd@obs-postgres:5432/zubrium_obs?sslmode=disable",
+		"ZUBRIUM_BOOTSTRAP_SECRET":              "dummy-bootstrap",
+		"ZUBRIUM_S3_ACCESS_KEY":                 "dummy-access",
+		"ZUBRIUM_S3_SECRET_KEY":                 "dummy-secret",
+		"ZUBRIUM_ROUTER_SERVICE_CREDENTIAL":     "dummy-router",
+		"ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL": "dummy-forms",
+		"ZUBRIUM_CONTENT_SERVICE_CREDENTIAL":    "dummy-content",
+		"ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL":    "dummy-website",
+		"ZUBRIUM_OBS_OTLP_HEADERS":              "X-OBS-STACK=observability",
+	}
+	getenv := func(name string) string { return env[name] }
+	resolved, err := cfg.Resolve(getenv)
+	if err != nil {
+		t.Fatalf("Resolve without Website service credential setting: %v", err)
+	}
+	plan := platform.BuildPlan{Components: []string{"engine.website"}}
+	resolved.RouterAPI.LocalePreferenceEnabled = false
+	if err := resolved.ValidateBuildPlan(plan); err == nil || !strings.Contains(err.Error(), "Website Engine requires an explicit service credential") {
+		t.Fatalf("ValidateBuildPlan without Website service credential = %v, want explicit Website credential error", err)
+	}
+	cfg.WebsiteAPI.ServiceCredentialEnv = websiteCredentialEnv
+	resolved, err = cfg.Resolve(getenv)
+	if err != nil {
+		t.Fatalf("Resolve with Website service credential: %v", err)
+	}
+	resolved.RouterAPI.LocalePreferenceEnabled = false
+	if err := resolved.ValidateBuildPlan(plan); err != nil {
+		t.Fatalf("ValidateBuildPlan with Website service credential: %v", err)
 	}
 }
 

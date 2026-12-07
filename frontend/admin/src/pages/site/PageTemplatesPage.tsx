@@ -13,8 +13,8 @@ import { Input, Label, Textarea } from "@/components/ui/input";
 import type { SiteConfig, SiteMetadata, SiteSnapshot, WebsitePage, WebsitePageTemplate, WebsitePageTemplateConfiguration } from "@/types";
 import { errorMessage } from "@/lib/errors";
 import { hasGroupAccess } from "@/lib/permissions";
-import { useSiteWorkspace } from "./SiteWorkspace";
 import { siteContextQuery } from "./site-query";
+import { createBlankPageTemplateConfiguration } from "./page-template-config";
 
 const LIST_LIMIT = 100;
 const MAX_NAME_LENGTH = 120;
@@ -47,7 +47,7 @@ function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function templatePage(configuration: WebsitePageTemplateConfiguration): SiteConfig["pages"][number] {
+function templatePage(configuration: WebsitePageTemplateConfiguration): WebsitePageTemplateConfiguration["payload"]["config"]["pages"][number] {
   const page = configuration.payload.config.pages?.[0];
   if (!page || typeof page.name !== "string" || !Array.isArray(page.placements)) {
     throw new Error("Шаблон не содержит корректную конфигурацию страницы.");
@@ -55,7 +55,7 @@ function templatePage(configuration: WebsitePageTemplateConfiguration): SiteConf
   return page;
 }
 
-function featurePinsForConfig(config: SiteConfig): Record<string, string> {
+function featurePinsForConfig(config: { pages: readonly { placements: SiteConfig["pages"][number]["placements"] }[] }): Record<string, string> {
   return Object.fromEntries(config.pages[0].placements.map((placement) => [placement.build.featureKey, placement.build.version]));
 }
 
@@ -88,19 +88,6 @@ function copySnapshotConfiguration(
   };
 }
 
-function newBlankConfiguration(pageName: string, sourceMetadata: SiteMetadata): WebsitePageTemplateConfiguration {
-  const metadata = cloneValue(sourceMetadata);
-  metadata.pages = {};
-  return {
-    schema_version: 1,
-    payload: {
-      config: { format_version: 3, pages: [{ id: "template-page", name: pageName.trim(), kind: "page", placements: [] }] },
-      metadata,
-    },
-    feature_pins: {},
-  };
-}
-
 function configurationWithPageName(configuration: WebsitePageTemplateConfiguration, pageName: string): WebsitePageTemplateConfiguration {
   const next = cloneValue(configuration);
   const page = templatePage(next);
@@ -116,7 +103,6 @@ function readableConfiguration(configuration: WebsitePageTemplateConfiguration, 
   return JSON.stringify({
     page: {
       name: page.name,
-      kind: page.kind,
       placements: page.placements,
     },
     metadata: value.payload.metadata,
@@ -125,12 +111,8 @@ function readableConfiguration(configuration: WebsitePageTemplateConfiguration, 
   }, null, 2);
 }
 
-function contextURL(snapshotID: string, pageID: string): string {
-  return siteContextQuery(snapshotID, pageID);
-}
-
-function createPageURL(templateID: string, snapshotID: string, pageID: string): string {
-  const query = new URLSearchParams(contextURL(snapshotID, pageID).replace(/^\\?/u, ""));
+function createPageURL(templateID: string): string {
+  const query = new URLSearchParams();
   query.set("create", "1");
   query.set("template_id", templateID);
   return `/site/pages?${query.toString()}`;
@@ -138,7 +120,6 @@ function createPageURL(templateID: string, snapshotID: string, pageID: string): 
 
 export default function PageTemplatesPage() {
   useDocumentTitle("Шаблоны страниц");
-  const { snapshot, metadata } = useSiteWorkspace();
   const auth = useAuth();
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -223,7 +204,7 @@ export default function PageTemplatesPage() {
       } else if (draft.configuration) {
         configuration = configurationWithPageName(draft.configuration, pageName);
       } else {
-        configuration = newBlankConfiguration(pageName, metadata);
+        configuration = createBlankPageTemplateConfiguration(pageName);
       }
       const input = { name: cleanName, description: draft.description.trim(), configuration };
       if (draft.id) {
@@ -331,7 +312,7 @@ export default function PageTemplatesPage() {
       setApplicationOpen(false);
       setApplicationPreview(null);
       toast.success(created.state === "ready" ? "Шаблон применён: создан дочерний снапшот" : "Дочерний снапшот создан и готовится");
-      navigate(`/site/pages/${encodeURIComponent(applicationPreview.page.id)}${contextURL(created.id, applicationPreview.page.id)}`);
+      navigate(`/site/pages/${encodeURIComponent(applicationPreview.page.id)}${siteContextQuery(created.id, applicationPreview.page.id)}`);
     } catch (error) {
       setApplicationError(errorMessage(error));
       void queryClient.invalidateQueries({ queryKey: ["site", "website-pages"] });
@@ -382,7 +363,7 @@ export default function PageTemplatesPage() {
               <div className="min-w-0"><h2 className="truncate text-sm font-semibold">{template.name}</h2><p className="mt-1 line-clamp-2 text-sm leading-5 text-muted-foreground">{template.description || "Описание не задано."}</p><p className="mt-2 text-xs text-muted-foreground">Страница «{pageName}» · {featureCount} фич · {placementCount} размещений · ревизия {template.revision}</p></div>
             </div>
             {canEdit && <div className="flex flex-wrap gap-2 sm:shrink-0">
-              <Button asChild type="button" variant="outline" className="min-h-10"><Link to={createPageURL(template.id, snapshot?.id ?? "", snapshot?.pageId ?? "")}><FilePlus2 />Создать страницу</Link></Button>
+              <Button asChild type="button" variant="outline" className="min-h-10"><Link to={createPageURL(template.id)}><FilePlus2 />Создать страницу</Link></Button>
               <Button type="button" variant="outline" className="min-h-10" onClick={() => openApplication(template)}><Copy />Применить к странице</Button>
               <Button type="button" variant="outline" className="min-h-10" onClick={() => openEdit(template)}><Pencil />Изменить</Button>
               <Button type="button" variant="destructive" className="min-h-10" onClick={() => void deleteTemplate(template)} aria-label={`Удалить шаблон ${template.name}`}><Trash2 /><span className="hidden sm:inline">Удалить</span></Button>

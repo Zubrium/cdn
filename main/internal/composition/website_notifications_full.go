@@ -48,7 +48,7 @@ func (h featureImportFinalizeHandle) WorkerHandler(ctx context.Context, task con
 	if err != nil {
 		return contracts.OperationOutcome{}, err
 	}
-	authCtx, err := website.service.Authenticate(ctx, h.component.config.ContentAPI.ServiceCredential)
+	authCtx, err := website.service.Authenticate(ctx, h.component.config.WebsiteAPI.ServiceCredential)
 	if err != nil {
 		return contracts.OperationOutcome{}, err
 	}
@@ -82,7 +82,7 @@ func (h mediaFinalizeHandle) WorkerHandler(ctx context.Context, task contracts.O
 	if err != nil {
 		return contracts.OperationOutcome{}, err
 	}
-	authCtx, err := website.service.Authenticate(ctx, h.component.config.ContentAPI.ServiceCredential)
+	authCtx, err := website.service.Authenticate(ctx, h.component.config.WebsiteAPI.ServiceCredential)
 	if err != nil {
 		return contracts.OperationOutcome{}, err
 	}
@@ -109,7 +109,7 @@ func (h featureImportFinalizeHandle) website() (*websiteEngineComponent, error) 
 		return nil, errors.New("feature import finalizer is not initialized")
 	}
 	website := h.component.websiteHandle.Load()
-	if website == nil || website.service == nil || h.component.config.ContentAPI.ServiceCredential == "" {
+	if website == nil || website.service == nil || h.component.config.WebsiteAPI.ServiceCredential == "" {
 		return nil, fmt.Errorf("feature import finalizer: %w", contracts.ErrDispatcherUnavailable)
 	}
 	return website, nil
@@ -120,7 +120,7 @@ func (h mediaFinalizeHandle) website() (*websiteEngineComponent, error) {
 		return nil, errors.New("media finalizer is not initialized")
 	}
 	website := h.component.websiteHandle.Load()
-	if website == nil || website.service == nil || h.component.config.ContentAPI.ServiceCredential == "" {
+	if website == nil || website.service == nil || h.component.config.WebsiteAPI.ServiceCredential == "" {
 		return nil, fmt.Errorf("media finalizer: %w", contracts.ErrDispatcherUnavailable)
 	}
 	return website, nil

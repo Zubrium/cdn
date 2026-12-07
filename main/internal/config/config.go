@@ -155,6 +155,10 @@ type ContentAPI struct {
 	Locale               string `yaml:"locale"`
 }
 
+type WebsiteAPI struct {
+	ServiceCredentialEnv string `yaml:"service_credential_env"`
+}
+
 // PublicationBinding is a server-owned (route, page snapshot, locale) slot.
 // Route and page identities are fixed by startup configuration; no HTTP client
 // can supply or alter them.
@@ -334,6 +338,10 @@ type ContentAPISettings struct {
 	Locale            string
 }
 
+type WebsiteAPISettings struct {
+	ServiceCredential string
+}
+
 type PublicationSettings struct {
 	Enabled           bool
 	Targets           []publicationapp.Target
@@ -438,6 +446,7 @@ type Resolved struct {
 	RouterAPI              RouterAPISettings
 	FormsAPI               FormsAPISettings
 	ContentAPI             ContentAPISettings
+	WebsiteAPI             WebsiteAPISettings
 	Publication            PublicationSettings
 	Retirement             RetirementSettings
 	FeatureImport          FeatureImportSettings
@@ -480,6 +489,11 @@ func (r Resolved) ValidateBuildPlan(plan platform.BuildPlan) error {
 	if _, hasRouterEngine := selected["engine.router"]; hasRouterEngine {
 		if r.RouterAPI.ServiceCredential == "" {
 			return errors.New("Router Engine requires a service credential")
+		}
+	}
+	if _, hasWebsiteEngine := selected["engine.website"]; hasWebsiteEngine {
+		if _, fixtures := selected["development.fixtures"]; !fixtures && r.WebsiteAPI.ServiceCredential == "" {
+			return errors.New("Website Engine requires an explicit service credential")
 		}
 	}
 	if _, hasPublicRouter := selected["public.router"]; hasPublicRouter {
@@ -775,6 +789,9 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	if c.ContentAPI.ServiceCredentialEnv != "" && (!envName.MatchString(c.ContentAPI.ServiceCredentialEnv) || len(c.ContentAPI.ServiceCredentialEnv) > 128) {
 		return Resolved{}, errors.New("invalid Content service credential environment name")
 	}
+	if c.WebsiteAPI.ServiceCredentialEnv != "" && (!envName.MatchString(c.WebsiteAPI.ServiceCredentialEnv) || len(c.WebsiteAPI.ServiceCredentialEnv) > 128) {
+		return Resolved{}, errors.New("invalid Website service credential environment name")
+	}
 	// A missing content_api block is valid for profiles without engine.content.
 	// Once either field is present, both values must be explicitly usable.
 	if c.ContentAPI.ServiceCredentialEnv != "" || c.ContentAPI.Locale != "" {
@@ -978,6 +995,13 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			return Resolved{}, errors.New("configured Content service credential is empty or invalid")
 		}
 	}
+	var websiteServiceCredential string
+	if c.WebsiteAPI.ServiceCredentialEnv != "" {
+		websiteServiceCredential = getenv(c.WebsiteAPI.ServiceCredentialEnv)
+		if websiteServiceCredential == "" || strings.ContainsRune(websiteServiceCredential, '\x00') {
+			return Resolved{}, errors.New("configured Website service credential is empty or invalid")
+		}
+	}
 	var featureImportCredential string
 	if featureImportConfigured {
 		featureImportCredential = getenv(c.FeatureImport.ServiceCredentialEnv)
@@ -1162,6 +1186,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			VisitorSessionCleanupEvery: formsCleanupInterval, ExportMaxConcurrent: c.FormsAPI.ExportMaxConcurrent,
 			ExportMaxRows: c.FormsAPI.ExportMaxRows, ExportMaxBytes: c.FormsAPI.ExportMaxBytes},
 		ContentAPI: ContentAPISettings{ServiceCredential: contentServiceCredential, Locale: c.ContentAPI.Locale},
+		WebsiteAPI: WebsiteAPISettings{ServiceCredential: websiteServiceCredential},
 		Publication: PublicationSettings{Enabled: publicationConfigured, Targets: publicationTargets,
 			BuildTimeout: publicationBuildTimeout, PollInterval: publicationPollInterval,
 			WebsiteCredential: publicationWebsiteCredential, RouterCredential: routerServiceCredential},
@@ -1281,6 +1306,7 @@ type Config struct {
 	RouterAPI       RouterAPI           `yaml:"router_api"`
 	FormsAPI        FormsAPI            `yaml:"forms_api"`
 	ContentAPI      ContentAPI          `yaml:"content_api"`
+	WebsiteAPI      WebsiteAPI          `yaml:"website_api"`
 	Publication     Publication         `yaml:"publication"`
 	Retirement      Retirement          `yaml:"retirement"`
 	FeatureImport   FeatureImport       `yaml:"feature_import"`
@@ -1305,6 +1331,7 @@ func configFingerprint(config Config, runtimeURL, migrationURL string) (string, 
 	config.RouterAPI.PublicListenAddress = ""
 	config.Publication.WebsiteCredentialEnv = ""
 	config.Retirement.WebsiteCredentialEnv = ""
+	config.WebsiteAPI.ServiceCredentialEnv = ""
 	// Telemetry is deployment-local and does not change the shared Coordinator policy.
 	config.Observability = ObservabilityConfig{}
 	databaseIdentity := func(value string) (string, error) {

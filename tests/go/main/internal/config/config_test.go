@@ -371,10 +371,14 @@ func TestResolveRejectsSharedRuntimeAndMigrationDatabaseUser(t *testing.T) {
 	}
 }
 
-func TestWebsiteBuildUsesSingleImplicitScope(t *testing.T) {
+func TestWebsiteBuildRequiresServiceCredentialWithoutSiteConfiguration(t *testing.T) {
 	production := platform.BuildPlan{Components: []string{"engine.website"}}
-	if err := (Resolved{}).ValidateBuildPlan(production); err != nil {
-		t.Fatalf("Website production build must not require site configuration: %v", err)
+	if err := (Resolved{}).ValidateBuildPlan(production); err == nil {
+		t.Fatal("Website production build accepted a missing service credential")
+	}
+	configured := Resolved{WebsiteAPI: WebsiteAPISettings{ServiceCredential: "website-service-credential"}}
+	if err := configured.ValidateBuildPlan(production); err != nil {
+		t.Fatalf("Website production build rejected its service credential: %v", err)
 	}
 	fixtures := platform.BuildPlan{Components: []string{"engine.website", "development.fixtures"}}
 	if err := (Resolved{}).ValidateBuildPlan(fixtures); err != nil {

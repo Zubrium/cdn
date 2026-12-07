@@ -1,5 +1,15 @@
 # Active release blockers
 
+## Website snapshots and standalone template library — current checkout
+
+- [x] Prove the snapshot-fork worker authenticates with the dedicated Website service principal (`features:2`) and reaches `ready` on a disposable full-profile system; assert parent immutability, page latest pointer and absence of Content/Router side effects.
+- [x] Keep Website and Content service credentials independently required and documented in every Website-enabled profile and Compose/E2E setup.
+- [x] Keep `/site/templates` outside the snapshot workspace and expose it in «Управление» beside the page editor; verify reader/write navigation, the route's `features:1` guard, stale snapshot query isolation and snapshot-free page creation in a real browser.
+- [x] Separate public template revision from Core's global storage revision; verify create/list/detail/update/apply CAS behavior using a non-zero global Core revision.
+- [x] Update the module architecture and Website template specifications, then record current-checkout evidence in the [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md), [QA report](QA_REPORT.md), and [focused evidence](../tests/qa/evidence/20261207-snapshot-templates.md).
+
+All five focused scenarios in the follow-up matrix have fresh evidence for this checkout; detailed commands and limitations are recorded in the focused report. Historical snapshot/browser acceptance alone does not prove the Website service-credential contract, template route isolation, or template revision consistency.
+
 ## Core local storage
 
 - [x] Явный выбор PostgreSQL/SQLite и S3/FS; все четыре конфигурации разрешаются независимо.
@@ -8,7 +18,7 @@
 - [x] Операторские SQLite backup/restore команды проверены; процедуру парного snapshot SQLite+FS фиксирует [спецификация](../spec/core/SPEC-local-storage-target.md).
 - [x] Завершить `test`, `vet`, `build` отдельно для всех 21 Go-модуля и `main -tags=full`; сохранить текущие результаты в [QA report](QA_REPORT.md) и [evidence](../tests/qa/evidence/20261205-core-local-storage.md).
 
-Свежая целевая приёмка всех четырёх сочетаний пройдена на текущем незакоммиченном checkout; детали, знаменатель и disposable resource cleanup — в [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и [evidence](../tests/qa/evidence/20261205-core-local-storage.md). Предыдущие результаты PostgreSQL/S3 и DEPLOY-COMPOSE-001 относятся к SHA `451df724ec16df569d906150cd93fceb97e2b94d` и учитываются только для неизменённого кода.
+Свежая целевая приёмка всех четырёх сочетаний прошла на checkout `readiness-20261123`, `b5da106`, 5 декабря; детали, знаменатель и disposable resource cleanup — в [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и [evidence](../tests/qa/evidence/20261205-core-local-storage.md). Более старые результаты PostgreSQL/S3 и DEPLOY-COMPOSE-001 относятся к SHA `451df724ec16df569d906150cd93fceb97e2b94d` и учитываются только для неизменённого кода.
 
 ## Последняя проверка deployment gate на прежнем baseline
 

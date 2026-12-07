@@ -52,6 +52,7 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
             "OBS_ROUTER_CREDENTIAL": "r" * 32,
             "OBS_FORMS_CREDENTIAL": "f" * 32,
             "OBS_CONTENT_CREDENTIAL": "c" * 32,
+            "OBS_WEBSITE_CREDENTIAL": "w" * 32,
         }
 
         bootstrap_values = COMPOSE_ACCEPTANCE.bootstrap_service_credentials(values)
@@ -59,6 +60,7 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
         self.assertEqual(bootstrap_values["OBS_ROUTER_CREDENTIAL"], values["OBS_BOOTSTRAP_SECRET"])
         self.assertEqual(bootstrap_values["OBS_FORMS_CREDENTIAL"], values["OBS_BOOTSTRAP_SECRET"])
         self.assertEqual(bootstrap_values["OBS_CONTENT_CREDENTIAL"], values["OBS_BOOTSTRAP_SECRET"])
+        self.assertEqual(bootstrap_values["OBS_WEBSITE_CREDENTIAL"], values["OBS_BOOTSTRAP_SECRET"])
         self.assertEqual(values["OBS_ROUTER_CREDENTIAL"], "r" * 32, "input values must not be mutated")
 
     def test_provisioned_service_credentials_are_distinct_from_bootstrap_and_each_other(self):
@@ -67,6 +69,7 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
             "router": {"id": "11111111-1111-4111-8111-111111111111", "credential": "router-credential-" + "r" * 32},
             "forms": {"id": "22222222-2222-4222-8222-222222222222", "credential": "forms-credential-" + "f" * 32},
             "content": {"id": "33333333-3333-4333-8333-333333333333", "credential": "content-credential-" + "c" * 32},
+            "website": {"id": "44444444-4444-4444-8444-444444444444", "credential": "website-credential-" + "w" * 32},
         }
 
         provisioned = COMPOSE_ACCEPTANCE.with_provisioned_service_credentials(values, services)
@@ -74,7 +77,8 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
         self.assertEqual(provisioned["OBS_ROUTER_CREDENTIAL"], services["router"]["credential"])
         self.assertEqual(provisioned["OBS_FORMS_CREDENTIAL"], services["forms"]["credential"])
         self.assertEqual(provisioned["OBS_CONTENT_CREDENTIAL"], services["content"]["credential"])
-        self.assertEqual(len(set(provisioned[key] for key in COMPOSE_ACCEPTANCE.SERVICE_CREDENTIAL_KEYS)), 3)
+        self.assertEqual(provisioned["OBS_WEBSITE_CREDENTIAL"], services["website"]["credential"])
+        self.assertEqual(len(set(provisioned[key] for key in COMPOSE_ACCEPTANCE.SERVICE_CREDENTIAL_KEYS)), 4)
         self.assertNotIn(values["OBS_BOOTSTRAP_SECRET"], [provisioned[key] for key in COMPOSE_ACCEPTANCE.SERVICE_CREDENTIAL_KEYS])
 
     def test_provisioned_service_credentials_reject_missing_duplicate_or_invalid_credentials(self):
@@ -83,6 +87,7 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
             "router": {"id": "11111111-1111-4111-8111-111111111111", "credential": "router-credential-" + "r" * 32},
             "forms": {"id": "22222222-2222-4222-8222-222222222222", "credential": "forms-credential-" + "f" * 32},
             "content": {"id": "33333333-3333-4333-8333-333333333333", "credential": "content-credential-" + "c" * 32},
+            "website": {"id": "44444444-4444-4444-8444-444444444444", "credential": "website-credential-" + "w" * 32},
         }
         cases = (
             {},

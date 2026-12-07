@@ -169,13 +169,13 @@ export const router = createBrowserRouter(
               children: [
                 { path: "site/data-model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
                 { path: "site/data-model/:model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
+                { path: "site/templates", element: <PageTemplatesPage /> },
                 {
                   path: "site",
                   element: <SiteWorkspace />,
                   children: [
                   { index: true, element: <Navigate to="pages" replace /> },
                   { path: "pages", element: <PagesPage /> },
-                  { path: "templates", element: <PageTemplatesPage /> },
                   { path: "features", element: <RequireSiteManager><FeatureRegistryPage /></RequireSiteManager> },
                   { path: "pages/:pageId", element: <RequireSiteManager><PageDetailPage /></RequireSiteManager> },
                   { path: "pages/:pageId/features/:placementId", element: <RequireSiteManager><FeatureEditorPage /></RequireSiteManager> },

@@ -490,7 +490,7 @@ func (s *Service) UpdatePageTemplate(ctx context.Context, request websiteapi.Upd
 	if err != nil {
 		return websiteapi.PageTemplate{}, err
 	}
-	if record.Revision != request.ExpectedRevision {
+	if current.Revision != request.ExpectedRevision {
 		return websiteapi.PageTemplate{}, websiteapi.ErrConflict
 	}
 	if current.Revision == math.MaxInt64 {
@@ -519,11 +519,11 @@ func (s *Service) DeletePageTemplate(ctx context.Context, request websiteapi.Del
 	if request.ExpectedRevision < 1 {
 		return websiteapi.ErrInvalid
 	}
-	_, record, err := s.loadPageTemplate(ctx, request.TemplateID)
+	current, record, err := s.loadPageTemplate(ctx, request.TemplateID)
 	if err != nil {
 		return err
 	}
-	if record.Revision != request.ExpectedRevision {
+	if current.Revision != request.ExpectedRevision {
 		return websiteapi.ErrConflict
 	}
 	if err := s.store.Batch(ctx, []recorddata.RecordMutation{{Key: websiterepo.PageTemplateKey(request.TemplateID), ExpectedRevision: record.Revision}}); err != nil {
@@ -618,7 +618,7 @@ func decodePageTemplate(key recorddata.RecordKey, record recorddata.Record) (web
 	}
 	if key.Namespace != websiterepo.TemplateNamespace || key.ScopeType != "global" || key.ScopeID != "global" || record.PayloadVersion != pageTemplateRecordVersion || record.Revision < 1 ||
 		json.Unmarshal(record.Payload, &value) != nil || json.Unmarshal(record.IndexData, &index) != nil || index.RecordType != "page_template" ||
-		index.TemplateID != value.ID || index.Revision < 1 || index.Digest != value.Digest ||
+		index.TemplateID != value.ID || value.Revision < 1 || index.Revision != value.Revision || index.Digest != value.Digest ||
 		!snapshotIDPattern.MatchString(value.ID) || key.RecordKey != "template/"+value.ID || !validSnapshotName(value.Name) ||
 		!validTemplateDescription(value.Description) || value.UpdatedAt.IsZero() || !sha256HexPattern.MatchString(value.Digest) {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
@@ -630,7 +630,6 @@ func decodePageTemplate(key recorddata.RecordKey, record recorddata.Record) (web
 	if _, err := validatePageTemplateConfiguration(value.Configuration); err != nil {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 	}
-	value.Revision = record.Revision
 	return value, nil
 }
 

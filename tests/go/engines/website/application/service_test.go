@@ -876,7 +876,7 @@ func TestCreatePageRegistersReadyRootAndSupportsIdempotentReplay(t *testing.T) {
 }
 
 func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
-	store := newMemoryStore()
+	store := newGlobalRevisionMemoryStore()
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
@@ -891,12 +891,15 @@ func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 	if createdTemplate.Revision != 1 || len(createdTemplate.Digest) != 64 {
 		t.Fatalf("created template = %#v", createdTemplate)
 	}
+	if recordRevision := store.records[websiterepo.PageTemplateKey(createdTemplate.ID)].Revision; recordRevision <= createdTemplate.Revision {
+		t.Fatalf("test requires independent Core and template revisions, got Core=%d template=%d", recordRevision, createdTemplate.Revision)
+	}
 	listed, err := service.ListPageTemplates(ctx, "", 10)
-	if err != nil || len(listed.Items) != 1 || listed.Items[0].ID != createdTemplate.ID {
+	if err != nil || len(listed.Items) != 1 || listed.Items[0].ID != createdTemplate.ID || listed.Items[0].Revision != createdTemplate.Revision {
 		t.Fatalf("ListPageTemplates = %#v, %v", listed, err)
 	}
 	loaded, err := service.GetPageTemplate(ctx, createdTemplate.ID)
-	if err != nil || loaded.Digest != createdTemplate.Digest {
+	if err != nil || loaded.Digest != createdTemplate.Digest || loaded.Revision != createdTemplate.Revision {
 		t.Fatalf("GetPageTemplate = %#v, %v", loaded, err)
 	}
 	page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Custom landing", TemplateID: createdTemplate.ID, TemplateRevision: 1, IdempotencyKey: "idempotency-page-from-template-01"})

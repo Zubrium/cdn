@@ -68,6 +68,7 @@ SECRET_KEYS = (
     "OBS_ROUTER_CREDENTIAL",
     "OBS_FORMS_CREDENTIAL",
     "OBS_CONTENT_CREDENTIAL",
+    "OBS_WEBSITE_CREDENTIAL",
     "OBS_BOOTSTRAP_SECRET",
     "OBS_OPENOBSERVE_PASSWORD",
     "OBS_OPENOBSERVE_AUTH",
@@ -76,8 +77,9 @@ SERVICE_CREDENTIAL_KEYS = (
     "OBS_ROUTER_CREDENTIAL",
     "OBS_FORMS_CREDENTIAL",
     "OBS_CONTENT_CREDENTIAL",
+    "OBS_WEBSITE_CREDENTIAL",
 )
-SERVICE_NAMES = ("router", "forms", "content")
+SERVICE_NAMES = ("router", "forms", "content", "website")
 
 
 class AcceptanceError(RuntimeError):
@@ -140,7 +142,7 @@ def with_provisioned_service_credentials(
 ) -> dict[str, str]:
     """Bind only verified, unique API-issued principals to the final Compose run."""
     if set(services) != set(SERVICE_NAMES):
-        raise AcceptanceError("Core did not provision exactly the configured Router, Forms and Content identities")
+        raise AcceptanceError("Core did not provision exactly the configured Router, Forms, Content and Website identities")
     bootstrap = values.get("OBS_BOOTSTRAP_SECRET", "")
     credentials: list[str] = []
     principal_ids: list[str] = []
@@ -539,6 +541,7 @@ class ComposeAcceptance:
             "OBS_ROUTER_CREDENTIAL": secrets.token_hex(32),
             "OBS_FORMS_CREDENTIAL": secrets.token_hex(32),
             "OBS_CONTENT_CREDENTIAL": secrets.token_hex(32),
+            "OBS_WEBSITE_CREDENTIAL": secrets.token_hex(32),
             "OBS_BOOTSTRAP_SECRET": secrets.token_hex(32),
             "OBS_OPENOBSERVE_EMAIL": "qa-r255@example.invalid",
             "OBS_OPENOBSERVE_PASSWORD": make_openobserve_password(),
@@ -1047,8 +1050,8 @@ volumes:
         self.append(
             "service-identity-provisioning.txt",
             "input=full profile ready on an empty disposable Core database; service env initially references only the one-time bootstrap credential\n"
-            "action=POST /api/admin/principals for Router, Forms and Content; authenticate each issued credential through /api/admin/session; atomically replace Compose env credentials\n"
-            "expected=three active principals with module/file group grants; unique credentials differ from bootstrap and each other; no secret is persisted in evidence\n"
+            "action=POST /api/admin/principals for Router, Forms, Content and Website; authenticate each issued credential through /api/admin/session; atomically replace Compose env credentials\n"
+            "expected=four active principals with module/file group grants; unique credentials differ from bootstrap and each other; no secret is persisted in evidence\n"
             + "\n".join(
                 f"{name}_principal_id={state['serviceCredentials'][name]['id']}"
                 for name in SERVICE_NAMES

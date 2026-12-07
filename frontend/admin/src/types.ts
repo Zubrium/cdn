@@ -145,7 +145,10 @@ export interface WebsitePagePage {
 
 export interface WebsitePageTemplateConfiguration {
   schema_version: 1;
-  payload: WebsiteSnapshotPayload;
+  payload: {
+    config: Omit<SiteConfig, "pages"> & { pages: [Omit<SitePage, "kind">] };
+    metadata: SiteMetadata;
+  };
   feature_pins: Record<string, string>;
   placement_slots?: Array<{ id: string; label: string }>;
 }

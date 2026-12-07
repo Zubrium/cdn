@@ -78,6 +78,7 @@ func TestResolveRejectsMediaWithoutExplicitPixelStreamAndFrameBounds(t *testing.
 		"ZUBRIUM_ROUTER_SERVICE_CREDENTIAL":     "dummy-router",
 		"ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL": "dummy-forms",
 		"ZUBRIUM_CONTENT_SERVICE_CREDENTIAL":    "dummy-content",
+		"ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL":    "dummy-website",
 		"ZUBRIUM_MEDIA_SERVICE_CREDENTIAL":      "dummy-media",
 		"ZUBRIUM_OBS_OTLP_HEADERS":              "X-OBS-STACK=observability",
 	}

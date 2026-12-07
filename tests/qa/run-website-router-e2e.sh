@@ -568,6 +568,7 @@ if count != 1:
 text = text.replace("ZUBRIUM_ROUTER_SERVICE_CREDENTIAL", "ZUBRIUM_E2E_SERVICE_CREDENTIAL")
 text = text.replace("ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL", forms_credential_env)
 text = text.replace("ZUBRIUM_CONTENT_SERVICE_CREDENTIAL", "ZUBRIUM_E2E_SERVICE_CREDENTIAL")
+text = text.replace("ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL", "ZUBRIUM_E2E_SERVICE_CREDENTIAL")
 text = text.replace("core:\n", "core:\n  bootstrap_secret_env: ZUBRIUM_E2E_SERVICE_CREDENTIAL\n", 1)
 text = text.replace("  upload_staging_directory: /var/lib/zubrium/router-staging",
                     "  upload_staging_directory: " + yaml(router_stage), 1)

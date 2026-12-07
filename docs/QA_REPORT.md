@@ -1,10 +1,38 @@
 # QA report — Website Engine
 
-## Текущее изменение: Core local storage
+## Текущее изменение: snapshot lifecycle и библиотека шаблонов — 7 декабря 2026
 
-Проверка 5 декабря 2026 года относится к текущему незакоммиченному checkout
-`readiness-20261123`, `HEAD b5da10697a4c475e8fe5c50bd87a2f4537055b89`.
-Предыдущие рабочие изменения сохранены. Пользовательские `.claude/` и
+Проверка относится к текущему checkout ветки `dev_v2`, base `7a693c2`, и
+сфокусирована на создании/финализации snapshot, service identity Website и
+отдельном Admin workflow шаблонов страниц. Знаменатель — **5 независимых
+сценариев, 5/5 PASS**: конфигурация credential, live snapshot fork, navigation,
+создание страницы из шаблона и разделение публичной template revision от
+глобальной Core revision. Детальные входы, результаты, resource inventory и
+ограничения — в [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и
+[snapshot/template evidence](../tests/qa/evidence/20261207-snapshot-templates.md).
+
+- `engines/website`: test/vet/build — **3/3 PASS**; тесты запускались через
+  актуальный внешний `tests/go` overlay.
+- `main`: default и `-tags=full`, test/vet/build — **6/6 PASS**; config
+  regression подтверждает обязательную Website service identity.
+- Admin из `frontend/`: typecheck/test/build/ESLint — **4/4 PASS**;
+  Vitest **315/315** в **68/68** файлах.
+- QA setup helpers: **14/14** Python unit tests, Node syntax check и Bash
+  syntax check — PASS.
+- Disposable full binary: Compose app `healthy`, `/healthz=204`, `/readyz=204`,
+  один loopback Admin/API listener на `18180` и один Router listener на `18181`.
+  Стек и его disposable SQLite volume оставлены запущенными для проверки
+  пользователем; Vitasil и внешние ресурсы не затрагивались.
+
+Эти результаты подтверждают только объявленный snapshot/template scope и не
+обновляют оценки готовности остальных модулей или историческую полную
+приёмку. Готовность всей системы на 100% не заявляется.
+
+## Изменение Core local storage — evidence от 5 декабря 2026
+
+Проверка 5 декабря 2026 года относится к checkout `readiness-20261123`,
+`HEAD b5da10697a4c475e8fe5c50bd87a2f4537055b89`; она предшествует текущему
+checkout `dev_v2`. Пользовательские `.claude/` и
 `.idea/LanguageServersSettings.xml` в эту проверку и staged changes не входят.
 
 - Целевой Core scope: **11/11 независимых сценарных групп PASS**, включая 4/4

@@ -355,6 +355,7 @@ if (mode === "provision-services") {
     { key: "router", name: `Router file service ${runId}`, group_access: { router_routes: 2, features: 2 } },
     { key: "forms", name: `Forms file service ${runId}`, group_access: { features: 2 } },
     { key: "content", name: `Content service ${runId}`, group_access: { content: 2, features: 1 } },
+    { key: "website", name: `Website service ${runId}`, group_access: { features: 2 } },
   ];
   const serviceCredentials = {};
   for (const specification of specifications) {

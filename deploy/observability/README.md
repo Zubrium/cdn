@@ -27,25 +27,26 @@ export OBS_OPENOBSERVE_PASSWORD='<random-password>'
 export OBS_ROUTER_CREDENTIAL='<Core-issued Router service credential>'
 export OBS_FORMS_CREDENTIAL='<Core-issued Forms service credential>'
 export OBS_CONTENT_CREDENTIAL='<Core-issued Content service credential>'
+export OBS_WEBSITE_CREDENTIAL='<Core-issued Website service credential>'
 export OBS_BOOTSTRAP_SECRET='<random-bootstrap-secret>'
 ```
 
-`OBS_ROUTER_CREDENTIAL`, `OBS_FORMS_CREDENTIAL` и `OBS_CONTENT_CREDENTIAL`
+`OBS_ROUTER_CREDENTIAL`, `OBS_FORMS_CREDENTIAL`, `OBS_CONTENT_CREDENTIAL` и `OBS_WEBSITE_CREDENTIAL`
 должны быть credentials уже созданных Core principals; произвольные случайные
 строки не пройдут startup authentication. Для новой disposable-системы сначала
 выполните одноразовое bootstrap provisioning:
 
-1. На первом старте временно задайте все три `OBS_*_CREDENTIAL` тем же значением,
+1. На первом старте временно задайте все четыре `OBS_*_CREDENTIAL` тем же значением,
    что и `OBS_BOOTSTRAP_SECRET`. Compose публикует Admin и Router только на
    `127.0.0.1`; не подключайте эти порты к внешнему proxy и не размещайте данные
    до завершения provisioning.
-2. Войдите в Admin с `OBS_BOOTSTRAP_SECRET` и создайте три principals с
+2. Войдите в Admin с `OBS_BOOTSTRAP_SECRET` и создайте четыре principals с
    `can_manage_administrators: false` и прямыми grants:
    Router — `router_routes: 2`, `features: 2`; Forms — `features: 2`;
-   Content — `content: 2`, `features: 1`. Сохраните показанный при создании
+   Content — `content: 2`, `features: 1`; Website — `features: 2`. Сохраните показанный при создании
    credential каждого principal в соответствующую переменную окружения; не
    помещайте credentials в YAML или отчёты.
-3. Пересоздайте только продуктовый контейнер, чтобы он стартовал уже на трёх
+3. Пересоздайте только продуктовый контейнер, чтобы он стартовал уже на четырёх
    отдельных Core credentials:
 
    ```sh

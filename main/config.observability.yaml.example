@@ -275,6 +275,9 @@ content_api:
   service_credential_env: ZUBRIUM_CONTENT_SERVICE_CREDENTIAL
   locale: en-US
 
+website_api:
+  service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL
+
 http:
   listen_address: 0.0.0.0:8080
   read_header_timeout: 5s
