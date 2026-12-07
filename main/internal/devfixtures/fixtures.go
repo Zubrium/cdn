@@ -17,6 +17,7 @@ import (
 	website "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 )
 
 const (
@@ -195,11 +196,35 @@ func (a *Website) CreatePageTemplate(ctx context.Context, _ website.CreatePageTe
 func (a *Website) UpdatePageTemplate(ctx context.Context, _ website.UpdatePageTemplateRequest) (website.PageTemplate, error) {
 	return website.PageTemplate{}, a.writeUnavailable(ctx)
 }
+func (a *Website) MigratePageTemplateShell(ctx context.Context, _ website.MigratePageTemplateShellRequest) (website.PageTemplate, error) {
+	return website.PageTemplate{}, a.writeUnavailable(ctx)
+}
 func (a *Website) DeletePageTemplate(ctx context.Context, _ website.DeletePageTemplateRequest) error {
 	return a.writeUnavailable(ctx)
 }
 func (a *Website) ApplyPageTemplate(ctx context.Context, _ website.ApplyPageTemplateRequest) (website.Snapshot, error) {
 	return website.Snapshot{}, a.writeUnavailable(ctx)
+}
+func (a *Website) GetDocumentShell(ctx context.Context) (website.DocumentShell, error) {
+	if err := a.require(ctx, core.AccessLevelRead); err != nil {
+		return website.DocumentShell{}, err
+	}
+	configuration := documentshell.Standard()
+	digest, err := documentshell.Digest(configuration)
+	if err != nil {
+		return website.DocumentShell{}, website.ErrUnavailable
+	}
+	return website.DocumentShell{DraftRevision: 0, DraftDigest: digest, PublishedRevision: 0,
+		PublishedDigest: digest, Configuration: configuration, UpdatedAt: demoTime}, nil
+}
+func (a *Website) SaveDocumentShell(ctx context.Context, _ website.SaveDocumentShellRequest) (website.DocumentShell, error) {
+	return website.DocumentShell{}, a.writeUnavailable(ctx)
+}
+func (a *Website) PublishDocumentShell(ctx context.Context, _ website.PublishDocumentShellRequest) (website.DocumentShell, error) {
+	return website.DocumentShell{}, a.writeUnavailable(ctx)
+}
+func (a *Website) AuthorizeDocumentShellRetry(ctx context.Context, _, _ int64) (website.DocumentShell, error) {
+	return website.DocumentShell{}, a.writeUnavailable(ctx)
 }
 
 func (a *Website) ListFeatureCatalog(ctx context.Context, _ string, _ int) (website.FeatureVersionPage, error) {
