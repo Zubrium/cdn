@@ -49,6 +49,8 @@ Prerender строит для конкретной page identity и locale immut
 
 Archive импортирует ZIP как обычный Core file reference, валидирует central directory, manifest и каждый entry до записи результата. Запрещены absolute/traversal/ambiguous paths, symlinks, дубликаты, чрезмерные размеры, число записей и compression ratio. Для распаковки проверяются хэши нераспакованных bytes; вывод создаётся как immutable Core files в наборе, созданном Website по configuration. Частичный output не помечается готовым. Повторяемые шаги используют стабильные keys; исходный ZIP удаляется только после durable фиксации и проверки результата.
 
+Manifest validation follows the [Website feature runtime contract](../spec/engines/website/features/SPEC-feature-runtime.md): format 2 is placement-only; format 3 accepts placement and provider packages and requires their declared kind/dependency metadata. Archive checks the structural package contract and referenced files without resolving the dependency graph or executing feature code; Website resolves and pins provider dependencies before starting the durable import workflow.
+
 
 ### Media
 

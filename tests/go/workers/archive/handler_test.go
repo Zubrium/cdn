@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
@@ -249,6 +250,36 @@ func TestHandlerValidatesThenStoresAndReconcilesIdempotently(t *testing.T) {
 	}
 }
 
+func TestHandlerImportsFormatV3ProviderAndPlacementPackages(t *testing.T) {
+	cases := []struct {
+		name     string
+		manifest string
+	}{
+		{
+			name:     "provider",
+			manifest: `{"formatVersion":3,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`,
+		},
+		{
+			name:     "placement with provider dependency",
+			manifest: `{"formatVersion":3,"kind":"placement","key":"qa-primary-button","name":"QA Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"qa-ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := &fakeCoreFiles{}
+			result, err := testHandler(t, files, manifestZIPFixture(t, tc.manifest)).Import(context.Background(), Request{
+				TaskID: "task-v3-" + tc.name, SourceFileID: "source-v3",
+			})
+			if err != nil {
+				t.Fatalf("valid format-v3 %s package failed archive import: %v", tc.name, err)
+			}
+			if !result.Ready || len(result.FileIDs) != 2 || files.creates != 2 {
+				t.Fatalf("format-v3 %s package was not fully imported: result=%+v created=%d", tc.name, result, files.creates)
+			}
+		})
+	}
+}
+
 func TestHandlerResumesSourceCleanupWithoutRereadingArchive(t *testing.T) {
 	manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	files := &fakeCoreFiles{deleteFailures: 1}
@@ -373,6 +404,7 @@ func TestHandlerRejectsUnknownManifestFieldsBeforeAnyWrite(t *testing.T) {
 		`{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"unexpected":true}`,
 		`{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[{"key":"x","kind":"record","unknown":true}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
 		`{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"form":{"submissionSchema":{"type":"object"},"unknown":true},"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
+		`{"formatVersion":2,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
 	}
 	for _, manifest := range cases {
 		files := &fakeCoreFiles{}
@@ -380,6 +412,33 @@ func TestHandlerRejectsUnknownManifestFieldsBeforeAnyWrite(t *testing.T) {
 		if err == nil || files.creates != 0 {
 			t.Fatalf("manifest accepted or wrote outputs: err=%v creates=%d", err, files.creates)
 		}
+	}
+}
+
+func TestHandlerRejectsMalformedFormatV3PackageContractsBeforeAnyWrite(t *testing.T) {
+	validProvider := `{"formatVersion":3,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
+	validPlacement := `{"formatVersion":3,"kind":"placement","key":"qa-primary-button","name":"QA Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"qa-ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
+	cases := []struct {
+		name     string
+		manifest string
+	}{
+		{"missing dependencies", strings.Replace(validProvider, `,"dependencies":[]`, "", 1)},
+		{"provider declares placement slot", strings.Replace(validProvider, `"slots":[]`, `"slots":["main"]`, 1)},
+		{"missing runtime origins array", strings.Replace(validProvider, `,"origins":[]`, "", 1)},
+		{"placement declares provider exports", strings.Replace(validPlacement, `,"dependencies":[`, `,"exports":["mountButton"],"dependencies":[`, 1)},
+		{"invalid dependency range", strings.Replace(validPlacement, `"range":"^1.0.0"`, `"range":"latest"`, 1)},
+		{"dependency has no exports", strings.Replace(validPlacement, `"exports":["mountButton"]`, `"exports":[]`, 1)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := &fakeCoreFiles{}
+			_, err := testHandler(t, files, manifestZIPFixture(t, tc.manifest)).Import(context.Background(), Request{
+				TaskID: "task-invalid-v3-" + strings.ReplaceAll(tc.name, " ", "-"), SourceFileID: "source-invalid-v3",
+			})
+			if err == nil || files.creates != 0 {
+				t.Fatalf("invalid format-v3 manifest was accepted or wrote outputs: err=%v creates=%d", err, files.creates)
+			}
+		})
 	}
 }
 

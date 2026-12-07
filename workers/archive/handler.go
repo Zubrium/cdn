@@ -28,9 +28,26 @@ var (
 	ErrManifestMissing   = errors.New("archive root manifest missing")
 	requestKeyNamespace  = [16]byte{0x5f, 0xe6, 0x21, 0xc9, 0x2a, 0x7b, 0x5d, 0x42, 0x92, 0x39, 0x8a, 0x43, 0x27, 0xf9, 0x10, 0x6c}
 	semverPattern        = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
+	stableSemverPattern  = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+	providerKeyPattern   = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,127}$`)
+	exportNamePattern    = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 	featureOriginPattern = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 	ipLiteralPattern     = regexp.MustCompile(`^[0-9.]+$`)
 )
+
+const (
+	manifestFormatV2        = 2
+	manifestFormatV3        = 3
+	providerEngineAPI       = "website-runtime-api/v2"
+	maxProviderDependencies = 128
+)
+
+type archiveManifestDependency struct {
+	FeatureKey string   `json:"featureKey"`
+	Range      string   `json:"range"`
+	APIVersion string   `json:"apiVersion"`
+	Exports    []string `json:"exports"`
+}
 
 func validFeatureOrigin(value string) bool {
 	if !featureOriginPattern.MatchString(value) {
@@ -530,9 +547,9 @@ func readManifest(input io.ReaderAt, size, maximum int64) ([]byte, error) {
 	return nil, ErrManifestMissing
 }
 
-// validateManifest enforces the target format-2 fields explicitly identified
-// by the target contract and checks all runtime asset references against the
-// already verified ZIP. It does not execute or import feature code.
+// validateManifest enforces the target feature manifest fields identified by
+// the placement/provider contract and checks all runtime asset references
+// against the already verified ZIP. It does not execute or import feature code.
 func validateManifest(data []byte, files []File) error {
 	if err := rejectDuplicateJSONKeys(data); err != nil {
 		return errors.New("invalid archive manifest JSON")
@@ -542,26 +559,40 @@ func validateManifest(data []byte, files []File) error {
 		return errors.New("invalid archive manifest JSON")
 	}
 	var base struct {
-		FormatVersion int                      `json:"formatVersion"`
-		Key           string                   `json:"key"`
-		Name          string                   `json:"name"`
-		Version       string                   `json:"version"`
-		EngineAPI     string                   `json:"engineApi"`
-		Slots         []string                 `json:"slots"`
-		Arguments     map[string]any           `json:"arguments"`
-		DataInputs    []json.RawMessage        `json:"dataInputs"`
-		Content       json.RawMessage          `json:"content"`
-		Form          json.RawMessage          `json:"form"`
-		Runtime       json.RawMessage          `json:"runtime"`
-		Requests      json.RawMessage          `json:"requests"`
-		DesignTokens  designtokens.Definitions `json:"designTokens,omitempty"`
+		FormatVersion int                         `json:"formatVersion"`
+		Kind          string                      `json:"kind"`
+		Key           string                      `json:"key"`
+		Name          string                      `json:"name"`
+		Version       string                      `json:"version"`
+		EngineAPI     string                      `json:"engineApi"`
+		APIVersion    string                      `json:"apiVersion"`
+		Exports       []string                    `json:"exports"`
+		Dependencies  []archiveManifestDependency `json:"dependencies"`
+		Slots         []string                    `json:"slots"`
+		Arguments     map[string]any              `json:"arguments"`
+		DataInputs    []json.RawMessage           `json:"dataInputs"`
+		Content       json.RawMessage             `json:"content"`
+		Form          json.RawMessage             `json:"form"`
+		Runtime       json.RawMessage             `json:"runtime"`
+		Requests      json.RawMessage             `json:"requests"`
+		DesignTokens  designtokens.Definitions    `json:"designTokens,omitempty"`
 	}
 	decoderTop := json.NewDecoder(bytes.NewReader(data))
 	decoderTop.DisallowUnknownFields()
-	if decoderTop.Decode(&base) != nil || base.FormatVersion != 2 || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
+	if decoderTop.Decode(&base) != nil || (base.FormatVersion != manifestFormatV2 && base.FormatVersion != manifestFormatV3) || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
 		base.Name == "" || base.Version == "" || !semverPattern.MatchString(base.Version) || base.EngineAPI == "" || base.Slots == nil ||
 		base.Arguments == nil || base.DataInputs == nil || (len(base.Content) > 0 && string(base.Content) != "null") {
-		return errors.New("manifest is not a valid target format-2 manifest")
+		return errors.New("manifest is not a valid target feature manifest")
+	}
+	if base.FormatVersion == manifestFormatV2 {
+		for _, field := range []string{"kind", "apiVersion", "exports", "dependencies"} {
+			if _, present := manifest[field]; present {
+				return errors.New("format-2 manifests cannot declare provider metadata")
+			}
+		}
+		base.Kind = "placement"
+	} else if err := validateV3PackageContract(base.Key, base.Kind, base.EngineAPI, base.APIVersion, base.Exports, base.Dependencies, base.Slots, manifest); err != nil {
+		return err
 	}
 	for _, slot := range base.Slots {
 		if slot == "" || strings.TrimSpace(slot) != slot {
@@ -630,6 +661,15 @@ func validateManifest(data []byte, files []File) error {
 		!validPath(runtime.Entry) || (path.Ext(runtime.Entry) != ".js" && path.Ext(runtime.Entry) != ".mjs") {
 		return errors.New("manifest runtime must use static-lifecycle and a local ESM entry")
 	}
+	if base.FormatVersion == manifestFormatV3 {
+		var runtimeFields map[string]json.RawMessage
+		if json.Unmarshal(base.Runtime, &runtimeFields) != nil || runtime.Origins == nil {
+			return errors.New("format-3 runtime requires an origins array")
+		}
+		if base.Kind == "placement" && len(runtime.Origins) != 0 {
+			return errors.New("format-3 placement packages cannot declare runtime origins")
+		}
+	}
 	for _, origin := range runtime.Origins {
 		if !validFeatureOrigin(origin) {
 			return errors.New("manifest runtime declares an unsafe origin")
@@ -658,6 +698,86 @@ func validateManifest(data []byte, files []File) error {
 		}
 	}
 	return nil
+}
+
+func validateV3PackageContract(
+	owner, kind, engineAPI, apiVersion string,
+	exports []string,
+	dependencies []archiveManifestDependency,
+	slots []string,
+	fields map[string]json.RawMessage,
+) error {
+	if engineAPI != providerEngineAPI || (kind != "placement" && kind != "provider") || dependencies == nil || len(dependencies) > maxProviderDependencies {
+		return errors.New("invalid format-3 feature package metadata")
+	}
+	for _, required := range []string{"kind", "dependencies"} {
+		if _, present := fields[required]; !present {
+			return errors.New("format-3 package is missing required metadata")
+		}
+	}
+	switch kind {
+	case "placement":
+		if len(slots) == 0 || apiVersion != "" || len(exports) != 0 {
+			return errors.New("format-3 placement package has provider-only metadata or no slots")
+		}
+		if _, present := fields["apiVersion"]; present {
+			return errors.New("format-3 placement package cannot declare apiVersion")
+		}
+		if _, present := fields["exports"]; present {
+			return errors.New("format-3 placement package cannot declare exports")
+		}
+	case "provider":
+		if len(slots) != 0 || !semverPattern.MatchString(apiVersion) || len(exports) == 0 {
+			return errors.New("format-3 provider requires an API version and exports and cannot declare slots")
+		}
+		if _, present := fields["apiVersion"]; !present {
+			return errors.New("format-3 provider is missing apiVersion")
+		}
+		if _, present := fields["exports"]; !present {
+			return errors.New("format-3 provider is missing exports")
+		}
+	}
+	if !uniqueProviderExports(exports) {
+		return errors.New("format-3 package declares an invalid or duplicate provider export")
+	}
+	seen := make(map[string]struct{}, len(dependencies))
+	for _, dependency := range dependencies {
+		if !providerKeyPattern.MatchString(dependency.FeatureKey) || dependency.FeatureKey == owner ||
+			!validProviderVersionRange(dependency.Range) || !semverPattern.MatchString(dependency.APIVersion) ||
+			len(dependency.Exports) == 0 || !uniqueProviderExports(dependency.Exports) {
+			return errors.New("format-3 package declares an invalid provider dependency")
+		}
+		if _, exists := seen[dependency.FeatureKey]; exists {
+			return errors.New("format-3 package declares a duplicate provider dependency")
+		}
+		seen[dependency.FeatureKey] = struct{}{}
+	}
+	return nil
+}
+
+func validProviderVersionRange(expression string) bool {
+	value := strings.TrimSpace(expression)
+	for _, prefix := range []string{"^", "~", ">=", "<"} {
+		if strings.HasPrefix(value, prefix) {
+			value = strings.TrimPrefix(value, prefix)
+			break
+		}
+	}
+	return stableSemverPattern.MatchString(value)
+}
+
+func uniqueProviderExports(exports []string) bool {
+	seen := make(map[string]struct{}, len(exports))
+	for _, name := range exports {
+		if !exportNamePattern.MatchString(name) {
+			return false
+		}
+		if _, exists := seen[name]; exists {
+			return false
+		}
+		seen[name] = struct{}{}
+	}
+	return true
 }
 
 func validDataFieldType(value string) bool {
