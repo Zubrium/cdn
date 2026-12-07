@@ -52,6 +52,41 @@ describe("Website pagination API", () => {
     expect(JSON.parse(String(init.body))).toEqual(input);
     expect(new Headers(init.headers).get("Idempotency-Key")).toBe("media-request-1234");
   });
+
+  it("accepts page template configuration schema v2 with typed custom fields", async () => {
+    const template = {
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "Landing",
+      description: "",
+      revision: 1,
+      digest: "a".repeat(64),
+      updated_at: "2026-12-07T10:00:00Z",
+      configuration: {
+        schema_version: 2,
+        payload: {
+          config: { format_version: 3, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
+          metadata: { formatVersion: 1, siteName: "Landing", pages: {} },
+        },
+        feature_pins: {},
+        placement_slots: [],
+        custom_fields: {
+          schema: [
+            { key: "eyebrow", label: "Надзаголовок", type: "text" },
+            { key: "show_cta", label: "Показывать кнопку", type: "boolean", required: true },
+            { key: "target", label: "Ссылка", type: "url" },
+          ],
+          values: { eyebrow: "Лето", show_cta: false, target: "https://example.test/offer" },
+        },
+      },
+    };
+    stubAdminBrowser(vi.fn(async () => new Response(JSON.stringify(template), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    })));
+
+    await expect(api.website.pageTemplate(template.id)).resolves.toMatchObject({
+      configuration: { schema_version: 2, custom_fields: template.configuration.custom_fields },
+    });
+  });
 });
 
 describe("Forms schema API contract", () => {

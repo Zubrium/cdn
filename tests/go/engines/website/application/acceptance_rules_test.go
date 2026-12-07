@@ -209,11 +209,10 @@ func TestWebsiteScenarioDataModelCardinality(t *testing.T) {
 func TestWebsiteScenarioTemplateMaterialization(t *testing.T) {
 	t.Run("WEB-008", func(t *testing.T) {
 		store, service, ctx := newWebsiteScenarioService(t)
-		configuration := websiteapi.PageTemplateConfiguration{
-			SchemaVersion:  1,
-			FeaturePins:    map[string]string{},
-			PlacementSlots: []websiteapi.PlacementSlot{},
-			Payload:        scenarioPagePayload(t, "", "Template title", nil),
+		var configuration websiteapi.PageTemplateConfiguration
+		configurationJSON := json.RawMessage(`{"schema_version":2,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Template title","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Template title","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"eyebrow","label":"Надзаголовок","type":"text"},{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"eyebrow":"Лето","show_cta":false}}}`)
+		if err := json.Unmarshal(configurationJSON, &configuration); err != nil {
+			t.Fatal(err)
 		}
 		template, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Landing", Description: "Initial template", Configuration: configuration, IdempotencyKey: "scenario-template-create-001"})
 		if err != nil {
@@ -224,9 +223,23 @@ func TestWebsiteScenarioTemplateMaterialization(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var materializedMetadata map[string]any
+		if err := json.Unmarshal(root.Payload.Metadata, &materializedMetadata); err != nil {
+			t.Fatal(err)
+		}
+		pageMetadata, ok := materializedMetadata["pages"].(map[string]any)[page.ID].(map[string]any)
+		if !ok || pageMetadata["customFields"] == nil {
+			t.Fatalf("template custom fields were not materialized into the page: %#v", materializedMetadata)
+		}
+		customFields := pageMetadata["customFields"].(map[string]any)
+		if customFields["values"].(map[string]any)["show_cta"] != false || len(customFields["schema"].([]any)) != 2 {
+			t.Fatalf("page did not receive an independent schema/value copy: %#v", customFields)
+		}
 		rootConfig := append([]byte(nil), root.Payload.Config...)
+		rootMetadata := append([]byte(nil), root.Payload.Metadata...)
 
 		configuration.Payload = scenarioPagePayload(t, "", "Updated template", nil)
+		configuration.CustomFields.Values = map[string]json.RawMessage{"eyebrow": json.RawMessage(`"Changed"`), "show_cta": json.RawMessage(`true`)}
 		updated, err := service.UpdatePageTemplate(ctx, websiteapi.UpdatePageTemplateRequest{TemplateID: template.ID, ExpectedRevision: template.Revision, Name: "Landing v2", Description: "Updated template", Configuration: configuration})
 		if err != nil {
 			t.Fatal(err)
@@ -238,8 +251,8 @@ func TestWebsiteScenarioTemplateMaterialization(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(unchanged.Payload.Config, rootConfig) {
-			t.Fatalf("template update mutated materialized page: before=%s after=%s", rootConfig, unchanged.Payload.Config)
+		if !bytes.Equal(unchanged.Payload.Config, rootConfig) || !bytes.Equal(unchanged.Payload.Metadata, rootMetadata) {
+			t.Fatalf("template update mutated materialized page: config before=%s after=%s metadata before=%s after=%s", rootConfig, unchanged.Payload.Config, rootMetadata, unchanged.Payload.Metadata)
 		}
 
 		invalidConfig := configuration

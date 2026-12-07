@@ -9,13 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { SortableItem, SortableList } from "@/components/ui/sortable-list";
 import { MediaPickerDialog } from "@/domains/media/MediaPickerDialog";
-import type { SiteMetadataOverride, SitePage, SitePlacement } from "@/types";
+import type { PageCustomFields, SiteMetadataOverride, SitePage, SitePlacement } from "@/types";
 import { groupFeatureBuilds } from "./feature-builds";
 import { selectedFeatures } from "./feature-selection";
 import { useSiteWorkspace } from "./SiteWorkspace";
 import { siteContextQuery } from "./site-query";
+import { emptyPageCustomFields } from "@/domains/site/page-custom-fields";
+import { PageCustomFieldsEditor } from "./components/PageCustomFieldsEditor";
 
-type PageTab = "features" | "seo";
+type PageTab = "features" | "seo" | "custom-fields";
 
 export default function PageDetailPage() {
   const { pageId = "" } = useParams();
@@ -27,7 +29,7 @@ export default function PageDetailPage() {
   const snapshotId = searchParams.get("snapshot") ?? "";
   const listPath = `/site/pages${siteContextQuery(snapshotId, searchParams.get("page_id") ?? "")}`;
   const requestedTab = searchParams.get("tab");
-  const tab: PageTab = requestedTab === "seo" ? "seo" : "features";
+  const tab: PageTab = requestedTab === "seo" || requestedTab === "custom-fields" ? requestedTab : "features";
   const [seoImagePicker, setSeoImagePicker] = useState(false);
   const [newBuildId, setNewBuildId] = useState("");
   const buildsQuery = useQuery({ queryKey: ["site", "feature-builds"], queryFn: ({ signal }) => api.website.featureBuilds(signal) });
@@ -67,6 +69,11 @@ export default function PageDetailPage() {
     else Object.assign(next, { [key]: value });
     if (Object.keys(next).length) pages[page.id] = next;
     else delete pages[page.id];
+    return { ...current, pages };
+  });
+  const changeCustomFields = (customFields: PageCustomFields) => updateMetadata((current) => {
+    const pages = { ...(current.pages ?? {}) };
+    pages[page.id] = { ...(pages[page.id] ?? {}), customFields };
     return { ...current, pages };
   });
   const addFeature = () => {
@@ -121,8 +128,8 @@ export default function PageDetailPage() {
         </div>
       </header>
 
-      <nav aria-label="Настройки страницы" className="flex gap-1 border-b border-border py-3">
-        {([["features", "Фичи"], ["seo", "SEO"]] as const).map(([value, label]) => <button key={value} type="button" aria-current={tab === value ? "page" : undefined} className={`min-h-11 rounded-md px-3 text-sm font-medium ${tab === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`} onClick={() => changeTab(value)}>{label}</button>)}
+      <nav aria-label="Разделы страницы" className="flex flex-wrap gap-1 border-b border-border py-3">
+        {([["features", "Фичи"], ["seo", "SEO"], ["custom-fields", "Поля страницы"]] as const).map(([value, label]) => <button key={value} type="button" aria-current={tab === value ? "page" : undefined} className={`min-h-11 rounded-md px-3 text-sm font-medium ${tab === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`} onClick={() => changeTab(value)}>{label}</button>)}
       </nav>
 
       {tab === "features" && <section aria-labelledby="page-features-title" className="py-6">
@@ -180,6 +187,10 @@ export default function PageDetailPage() {
           <Button type="button" variant="outline" className="min-h-11 justify-self-start" onClick={() => updateMetadata((current) => { const pages = { ...(current.pages ?? {}) }; delete pages[page.id]; return { ...current, pages }; })}>Наследовать общие настройки</Button>
         </div>
       </section>}
+
+      {tab === "custom-fields" && <div className="max-w-3xl py-6">
+        <PageCustomFieldsEditor value={pageMetadata.customFields ?? emptyPageCustomFields()} onChange={changeCustomFields} idPrefix={`page-${page.id}-custom-fields`} />
+      </div>}
     </div>
 
     <MediaPickerDialog open={seoImagePicker} onClose={() => setSeoImagePicker(false)} accept="image" title="Изображение страницы для ссылки" initialSelected={pageMetadata.ogImageMediaId ? [pageMetadata.ogImageMediaId] : []} onSelect={(items) => {

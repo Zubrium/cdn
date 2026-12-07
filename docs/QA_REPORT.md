@@ -1,5 +1,36 @@
 # QA report — Website Engine
 
+## Page template v2: typed custom fields and explicit bulk apply — 7 December 2026
+
+Проверка относится к текущему checkout ветки `dev_v2`, HEAD `cc3e10e` плюс
+рабочее дерево. Она закрывает отдельный follow-up для шаблонов: типизированные
+page custom fields, независимую материализацию и opt-in multi-page apply.
+Знаменатель follow-up — **3 независимых сценария, 3/3 PASS**; Website ledger
+содержит 44/44 покрытых записи без gaps/blocked entries. Детальные входы и
+ограничения — в [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и
+[page-template evidence](../tests/qa/evidence/20261207-page-templates-v2.md).
+
+- `engines/website`: `go test ./...`, `go vet ./...`, `go build ./...` — 3/3
+  PASS; отдельно `TMPDIR=/tmp tests/qa/run-website-red.sh unit` прошёл с overlay,
+  подтвердив WEB-043/044 и зарегистрированные unit-сценарии. Selector
+  `TMPDIR=/tmp tests/qa/run-website-red.sh contract` также прошёл.
+- Из `main/` свежий OpenAPI contract selector прошёл: структуры YAML, HTTP
+  operation registration, уникальность operation IDs и Website Go DTO fields.
+- Admin из `frontend/`: typecheck, test, build и ESLint — 4/4 PASS; полная
+  Vitest suite — **326/326 тестов в 71 файле**.
+- Browser: текущий Admin на `127.0.0.1:5187`, Playwright перехватывал все
+  `/api/admin/*` и использовал in-memory fixtures. Preview/copy/confirmation и
+  per-page result report прошли; ответ B=`409` — намеренный fixture conflict.
+  Это UI/client contract evidence, не live HTTP/PostgreSQL integration. Mock
+  success status был `201`, тогда как OpenAPI задаёт `202`.
+- Worker/app stack, внешние API, БД, buckets, Docker volumes и пользовательские
+  данные не использовались. Один browser console resource error соответствует
+  ожидаемому mocked `409`; во время source-template save fixture повторил ID и
+  вызвал React duplicate-key warning. Сведения сохранены в evidence.
+
+Результат **3/3 относится только к зафиксированному template follow-up**. Он не
+обновляет продуктовую готовность всей системы и не заменяет live API acceptance.
+
 ## Текущее изменение: snapshot lifecycle и библиотека шаблонов — 7 декабря 2026
 
 Проверка относится к текущему checkout ветки `dev_v2`, base `7a693c2`, и

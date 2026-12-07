@@ -10,6 +10,17 @@
 
 All five focused scenarios in the follow-up matrix have fresh evidence for this checkout; detailed commands and limitations are recorded in the focused report. Historical snapshot/browser acceptance alone does not prove the Website service-credential contract, template route isolation, or template revision consistency.
 
+## Page template v2: typed fields and multi-page application
+
+- [x] Add strict typed page-field schema/value validation for `text`, `textarea`, `number`, `boolean`, `select`, and `url`; preserve false/zero and explicitly read-upcast stored template v1 records.
+- [x] Copy custom-field schema/value data from a template or a ready source page into each target page snapshot under its own `page_id`; verify existing snapshots do not change when the source template is edited.
+- [x] Keep page fields editor-only, separate from SEO, feature arguments, Content and public runtime; expose the page-level editor and template controls without a generic Settings tab in the page editor.
+- [x] Add opt-in multiple-page template apply with a complete per-page preview, exact template revision and parent snapshot CAS, unique per-page idempotency keys, and independent result/error rows.
+- [x] Synchronize the Website spec, Admin workspace spec, OpenAPI, shared Go DTOs, Admin TypeScript validation, UI and Website acceptance ledger.
+- [x] Run focused Website unit acceptance, full `engines/website` test/vet/build, Admin typecheck/test/build/ESLint, and the isolated browser UI/client flow; retain the mock API limitation in the [evidence](../tests/qa/evidence/20261207-page-templates-v2.md).
+
+The focused template follow-up is **3/3 independent scenarios PASS**. Browser confirmation used an in-memory Playwright API fixture; it is not evidence of live API/DB integration. Commands and exact outcomes are recorded in the [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) and [QA report](QA_REPORT.md).
+
 ## Core local storage
 
 - [x] Явный выбор PostgreSQL/SQLite и S3/FS; все четыре конфигурации разрешаются независимо.

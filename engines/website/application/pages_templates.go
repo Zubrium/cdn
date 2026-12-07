@@ -23,6 +23,7 @@ import (
 const (
 	pageRecordVersion         = 1
 	pageTemplateRecordVersion = 1
+	pageTemplateConfigVersion = 2
 	pageCursorVersion         = 1
 	maxPageNameRunes          = 120
 	maxTemplateDescription    = 1000
@@ -547,6 +548,9 @@ func (s *Service) ApplyPageTemplate(ctx context.Context, request websiteapi.Appl
 	if err != nil {
 		return websiteapi.Snapshot{}, err
 	}
+	if page.LifecycleState != "active" {
+		return websiteapi.Snapshot{}, websiteapi.ErrConflict
+	}
 	request.PageID = page.ID
 	request.ExpectedSnapshotID = strings.ToLower(request.ExpectedSnapshotID)
 	parent, parentRecord, err := s.snapshotInPage(ctx, request.PageID, request.ExpectedSnapshotID)
@@ -627,9 +631,22 @@ func decodePageTemplate(key recorddata.RecordKey, record recorddata.Record) (web
 	if err != nil || digest != value.Digest {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 	}
-	if _, err := validatePageTemplateConfiguration(value.Configuration); err != nil {
+	if value.Configuration.SchemaVersion == 1 {
+		if value.Configuration.CustomFields != nil {
+			return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
+		}
+		value.Configuration.SchemaVersion = pageTemplateConfigVersion
+		value.Configuration.CustomFields = emptyPageCustomFields()
+		value.Digest, err = pageTemplateDigest(value)
+		if err != nil {
+			return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
+		}
+	}
+	canonical, err := validatePageTemplateConfiguration(value.Configuration)
+	if err != nil {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 	}
+	value.Configuration = canonical
 	return value, nil
 }
 
@@ -684,7 +701,7 @@ func (s *Service) validateTemplateConfiguration(ctx context.Context, configurati
 }
 
 func validatePageTemplateConfiguration(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
-	if configuration.SchemaVersion != 1 || configuration.Payload.DesignSystem != nil || !validJSONObjectWithin(configuration.Payload.Config, maxSnapshotConfigBytes) ||
+	if configuration.SchemaVersion != pageTemplateConfigVersion || configuration.CustomFields == nil || configuration.Payload.DesignSystem != nil || !validJSONObjectWithin(configuration.Payload.Config, maxSnapshotConfigBytes) ||
 		!validDomainIndependentMetadata(configuration.Payload.Metadata) {
 		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
 	}
@@ -710,6 +727,11 @@ func validatePageTemplateConfiguration(configuration websiteapi.PageTemplateConf
 	if err != nil {
 		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
 	}
+	customFields, err := canonicalPageCustomFields(*configuration.CustomFields)
+	if err != nil {
+		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
+	}
+	canonical.CustomFields = &customFields
 	page, err := snapshotPageFromConfig(canonical.Payload.Config)
 	if err != nil || !validSnapshotName(page.Name) {
 		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
@@ -763,7 +785,11 @@ func materializeTemplate(configuration websiteapi.PageTemplateConfiguration, pag
 	if err != nil || len(encoded) > maxSnapshotConfigBytes {
 		return websiteapi.SnapshotPayload{}, websiteapi.ErrTooLarge
 	}
-	return websiteapi.SnapshotPayload{Config: encoded, Metadata: append(json.RawMessage(nil), configuration.Payload.Metadata...)}, nil
+	metadata, err := materializePageCustomFields(configuration.Payload.Metadata, pageID, configuration.CustomFields)
+	if err != nil {
+		return websiteapi.SnapshotPayload{}, err
+	}
+	return websiteapi.SnapshotPayload{Config: encoded, Metadata: metadata}, nil
 }
 
 func addTemplateMetadata(raw json.RawMessage, field, templateID string, revision int64) (json.RawMessage, error) {

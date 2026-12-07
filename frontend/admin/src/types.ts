@@ -144,13 +144,34 @@ export interface WebsitePagePage {
 }
 
 export interface WebsitePageTemplateConfiguration {
-  schema_version: 1;
+  schema_version: 2;
   payload: {
     config: Omit<SiteConfig, "pages"> & { pages: [Omit<SitePage, "kind">] };
     metadata: SiteMetadata;
   };
   feature_pins: Record<string, string>;
   placement_slots?: Array<{ id: string; label: string }>;
+  custom_fields: PageCustomFields;
+}
+
+export type PageCustomFieldKind = "text" | "textarea" | "number" | "boolean" | "select" | "url";
+
+export interface PageCustomFieldOption {
+  value: string;
+  label: string;
+}
+
+export interface PageCustomFieldDefinition {
+  key: string;
+  label: string;
+  type: PageCustomFieldKind;
+  required?: boolean;
+  options?: PageCustomFieldOption[];
+}
+
+export interface PageCustomFields {
+  schema: PageCustomFieldDefinition[];
+  values: Record<string, string | number | boolean>;
 }
 
 export interface WebsitePageTemplate {
@@ -766,18 +787,19 @@ export interface ModelContentHistoryResponse {
 }
 
 export interface SiteMetadataOverride {
- noIndex?: boolean;
+  noIndex?: boolean;
   siteName?: string | null;
   faviconMediaId?: string | null;
   description?: string | null;
   ogTitle?: string | null;
   ogDescription?: string | null;
   ogImageMediaId?: string | null;
+  customFields?: PageCustomFields;
 }
 
 export interface SiteMetadata {
- language?: string;
- noIndex?: boolean;
+  language?: string;
+  noIndex?: boolean;
   formatVersion: 1;
   siteName: string;
   faviconMediaId?: string;

@@ -719,6 +719,40 @@
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null
+    },
+    {
+      "id": "WEB-043",
+      "source": "spec/engines/website/SPEC-website-engine.md §Библиотека шаблонов страниц; SPEC-site-editor-workspace.md §Page custom fields",
+      "level": "unit",
+      "preconditions": [
+        "A Website template uses schema version 2 and defines page-scoped custom fields."
+      ],
+      "input": "One valid value for text, textarea, number, boolean, select and URL; invalid required values, wrong types, duplicate select options, unknown select values and unsafe URL schemes.",
+      "action": "Canonicalize the custom-field schema/value pair before template or snapshot persistence.",
+      "expected_result": "All six supported field types preserve typed values, including zero and false; invalid schemas and values are rejected.",
+      "expected_state": "Rejected custom-field input cannot be persisted or materialized into a page snapshot.",
+      "test_file": "engines/website/application/page_templates_custom_fields_test.go",
+      "test_symbol": "TestPageCustomFieldsAcceptance/WEB-043",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "WEB-044",
+      "source": "spec/engines/website/SPEC-website-engine.md §Библиотека шаблонов страниц; SPEC-site-editor-workspace.md §Page custom fields",
+      "level": "unit",
+      "preconditions": [
+        "A template with all supported typed custom-field definitions and values has a known public revision."
+      ],
+      "input": "Create a page from the exact template revision, then independently mutate the template custom-field value after page materialization.",
+      "action": "Run Website page-template materialization through the application service and inspect the created snapshot metadata.",
+      "expected_result": "The new page receives schema and typed values under its own page ID; false and zero remain intact.",
+      "expected_state": "Page metadata is an independent copy and does not change when the source template changes.",
+      "test_file": "tests/go/engines/website/application/service_test.go",
+      "test_symbol": "TestPageTemplatesCRUDAndApplyMaterializesExactRevision/WEB-044",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
     }
   ]
 }

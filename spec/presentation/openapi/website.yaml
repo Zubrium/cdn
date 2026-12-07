@@ -683,11 +683,12 @@ components:
     PageTemplateConfiguration:
       type: object
       additionalProperties: false
-      required: [schema_version, payload, feature_pins]
+      required: [schema_version, payload, feature_pins, custom_fields]
       properties:
-        schema_version: { type: integer, const: 1 }
+        schema_version: { type: integer, const: 2, description: Schema v2 adds typed page custom fields. Stored schema v1 records are explicitly upcast on read and are returned as v2. }
         payload: { $ref: '#/components/schemas/PageTemplatePayload' }
         feature_pins: { type: object, additionalProperties: { type: string } }
+        custom_fields: { $ref: '#/components/schemas/PageCustomFields' }
         placement_slots:
           type: array
           description: Ordered insertion positions using the existing Website placement contract; these do not create HTML wrappers. Any available feature may be added to a valid position.
@@ -697,6 +698,45 @@ components:
             required: [id, label]
             properties:
               id: { type: string, minLength: 1, maxLength: 128 }
+              label: { type: string, minLength: 1, maxLength: 120 }
+    PageCustomFields:
+      type: object
+      additionalProperties: false
+      required: [schema, values]
+      description: Editor-only page fields. Website copies both members into page snapshot metadata; they do not participate in SEO, feature arguments, Content, or public runtime.
+      properties:
+        schema:
+          type: array
+          maxItems: 128
+          items: { $ref: '#/components/schemas/PageCustomField' }
+        values:
+          type: object
+          maxProperties: 128
+          additionalProperties:
+            oneOf:
+              - { type: string }
+              - { type: number }
+              - { type: boolean }
+    PageCustomField:
+      type: object
+      additionalProperties: false
+      required: [key, label, type]
+      description: Keys match ^[a-z][a-z0-9_]{0,62}$. Select fields require options; other types reject options. URL values must be absolute HTTP(S) URLs without user-info. Required values are validated before template/snapshot writes.
+      properties:
+        key: { type: string, pattern: '^[a-z][a-z0-9_]{0,62}$' }
+        label: { type: string, minLength: 1, maxLength: 120 }
+        type: { type: string, enum: [text, textarea, number, boolean, select, url] }
+        required: { type: boolean }
+        options:
+          type: array
+          minItems: 1
+          maxItems: 128
+          items:
+            type: object
+            additionalProperties: false
+            required: [value, label]
+            properties:
+              value: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$' }
               label: { type: string, minLength: 1, maxLength: 120 }
     PageTemplateApplication:
       type: object
@@ -730,14 +770,14 @@ components:
       required: [config, metadata]
       properties:
         config: { type: object, description: Versioned template page structure., x-max-serialized-bytes: 8388608 }
-        metadata: { type: object, description: Versioned page metadata., x-max-serialized-bytes: 1048576 }
+        metadata: { type: object, description: 'Versioned page metadata; materialized custom fields are stored in pages[page_id].customFields.', x-max-serialized-bytes: 1048576 }
     SnapshotPayload:
       type: object
       additionalProperties: false
       required: [config, metadata]
       properties:
         config: { type: object, description: 'Versioned single-page Website structure; excludes the system-wide data_model, routes and public URLs.', x-max-serialized-bytes: 8388608 }
-        metadata: { type: object, description: Versioned page metadata., x-max-serialized-bytes: 1048576 }
+        metadata: { type: object, description: 'Versioned page metadata; page-scoped custom fields are stored in pages[page_id].customFields.', x-max-serialized-bytes: 1048576 }
         designSystem: { $ref: '#/components/schemas/DesignSystem' }
     SnapshotDesignWorkspace:
       type: object

@@ -876,13 +876,33 @@ func TestCreatePageRegistersReadyRootAndSupportsIdempotentReplay(t *testing.T) {
 }
 
 func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
+	t.Run("WEB-044", pageTemplatesCRUDAndApplyMaterializesExactRevision)
+}
+
+func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
+	// acceptance-scenario: WEB-044
 	store := newGlobalRevisionMemoryStore()
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-	configuration := websiteapi.PageTemplateConfiguration{SchemaVersion: 1, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{},
+	templateFields := &websiteapi.PageCustomFields{
+		Schema: []websiteapi.PageCustomField{
+			{Key: "eyebrow", Label: "Надзаголовок", Type: "text"},
+			{Key: "body", Label: "Текст", Type: "textarea"},
+			{Key: "rank", Label: "Порядок", Type: "number"},
+			{Key: "enabled", Label: "Включено", Type: "boolean", Required: true},
+			{Key: "theme", Label: "Тема", Type: "select", Options: &[]websiteapi.PageCustomFieldOption{{Value: "light", Label: "Светлая"}}},
+			{Key: "link", Label: "Ссылка", Type: "url"},
+		},
+		Values: map[string]json.RawMessage{
+			"eyebrow": json.RawMessage(`"Лето"`), "body": json.RawMessage(`"Специальное предложение"`),
+			"rank": json.RawMessage(`0`), "enabled": json.RawMessage(`false`),
+			"theme": json.RawMessage(`"light"`), "link": json.RawMessage(`"https://example.test/offer"`),
+		},
+	}
+	configuration := websiteapi.PageTemplateConfiguration{SchemaVersion: 2, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: templateFields,
 		Payload: websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"name":"Starter","placements":[]}}`), Metadata: json.RawMessage(`{}`)}}
 	createdTemplate, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Starter template", Description: "Reusable layout", Configuration: configuration, IdempotencyKey: "idempotency-template-create-001"})
 	if err != nil {
@@ -919,6 +939,18 @@ func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 	if json.Unmarshal(root.Payload.Config, &rootConfig) != nil || rootConfig.Page.ID != page.ID || rootConfig.Page.Name != "Custom landing" {
 		t.Fatalf("template root did not preserve generated page identity/name override: %s", root.Payload.Config)
 	}
+	var rootMetadata struct {
+		Pages map[string]struct {
+			CustomFields websiteapi.PageCustomFields `json:"customFields"`
+		} `json:"pages"`
+	}
+	if json.Unmarshal(root.Payload.Metadata, &rootMetadata) != nil {
+		t.Fatalf("template root metadata did not decode: %s", root.Payload.Metadata)
+	}
+	rootFields, ok := rootMetadata.Pages[page.ID]
+	if !ok || len(rootFields.CustomFields.Schema) != len(templateFields.Schema) || string(rootFields.CustomFields.Values["enabled"]) != "false" || string(rootFields.CustomFields.Values["rank"]) != "0" {
+		t.Fatalf("template fields were not copied under the generated page ID: %#v", rootMetadata.Pages)
+	}
 	var provenance map[string]map[string]any
 	if json.Unmarshal(root.Payload.Metadata, &provenance) != nil || provenance["template_source"]["template_id"] != createdTemplate.ID || provenance["template_source"]["template_revision"] != float64(1) {
 		t.Fatalf("template source provenance = %#v", provenance)
@@ -928,6 +960,7 @@ func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 	}
 
 	configuration.Payload.Config = json.RawMessage(`{"format_version":3,"page":{"name":"Updated starter","placements":[]}}`)
+	configuration.CustomFields.Values["eyebrow"] = json.RawMessage(`"Updated template"`)
 	updated, err := service.UpdatePageTemplate(ctx, websiteapi.UpdatePageTemplateRequest{TemplateID: createdTemplate.ID, ExpectedRevision: 1, Name: "Updated template", Description: "Updated layout", Configuration: configuration})
 	if err != nil {
 		t.Fatal(err)
@@ -965,8 +998,19 @@ func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 	if json.Unmarshal(child.Payload.Metadata, &childMetadata) != nil || childMetadata["template_application"]["selection_policy"] != "preserve_stable_ids" || childMetadata["template_application"]["template_revision"] != float64(2) {
 		t.Fatalf("template application provenance = %#v", childMetadata)
 	}
+	var appliedFields struct {
+		Pages map[string]struct {
+			CustomFields websiteapi.PageCustomFields `json:"customFields"`
+		} `json:"pages"`
+	}
+	if json.Unmarshal(child.Payload.Metadata, &appliedFields) != nil {
+		t.Fatalf("applied template custom fields did not decode: %s", child.Payload.Metadata)
+	}
+	if got := string(appliedFields.Pages[page.ID].CustomFields.Values["eyebrow"]); got != `"Updated template"` {
+		t.Fatalf("applied child custom-field value = %s, want updated template value", got)
+	}
 	parentAfter, err := service.GetSnapshot(ctx, root.ID)
-	if err != nil || parentAfter.State != root.State || string(parentAfter.Payload.Config) != string(root.Payload.Config) {
+	if err != nil || parentAfter.State != root.State || string(parentAfter.Payload.Config) != string(root.Payload.Config) || string(parentAfter.Payload.Metadata) != string(root.Payload.Metadata) {
 		t.Fatalf("template application mutated parent: %#v, %v", parentAfter, err)
 	}
 	replayed, err := service.ApplyPageTemplate(ctx, apply)

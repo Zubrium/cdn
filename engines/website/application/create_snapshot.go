@@ -218,7 +218,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 }
 
 func validDomainIndependentMetadata(raw json.RawMessage) bool {
-	if !validJSONObjectWithin(raw, maxSnapshotMetadataBytes) {
+	if !validJSONObjectWithin(raw, maxSnapshotMetadataBytes) || !validatePageCustomFieldsMetadata(raw) {
 		return false
 	}
 	var metadata map[string]json.RawMessage

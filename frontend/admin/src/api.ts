@@ -67,6 +67,7 @@ import type {
 
 import { hasControlCharacters, isActiveFormContentType } from "@/domains/forms/schema-draft";
 import { stripDomainMetadata } from "@/domains/site/metadata";
+import { hasValidPageCustomFieldsMetadata, isPageCustomFields } from "@/domains/site/page-custom-fields";
 import { designWorkspaceSchema } from "@/domains/design-system/schema";
 import type { SnapshotDesignWorkspace, StructuredDesignSystem } from "@/domains/design-system/types";
 
@@ -480,7 +481,7 @@ function snapshotPayloadFromWebsite(payload: { config: unknown; metadata: unknow
     throw new ApiError(request ? 400 : 502, request ? "invalid_snapshot_payload" : "invalid_response", message);
   };
   const rawConfig = payload.config;
-  if (!isRecord(rawConfig) || !isRecord(payload.metadata) || payload.metadata.formatVersion !== 1) {
+  if (!isRecord(rawConfig) || !isRecord(payload.metadata) || payload.metadata.formatVersion !== 1 || !hasValidPageCustomFieldsMetadata(payload.metadata)) {
     return invalid("Конфигурация снапшота должна соответствовать page-snapshot контракту");
   }
   const config = resolveSiteConfigRouteArguments(rawConfig, invalid) as Record<string, unknown>;
@@ -1049,9 +1050,10 @@ function parseWebsitePageTemplate(value: unknown): WebsitePageTemplate {
   if (!isRecord(value) || typeof value.id !== "string" || !uuidValuePattern.test(value.id) ||
     typeof value.name !== "string" || typeof value.description !== "string" || !Number.isSafeInteger(value.revision) ||
     (value.revision as number) < 1 || typeof value.digest !== "string" || !/^[a-f0-9]{64}$/i.test(value.digest) ||
-    typeof value.updated_at !== "string" || !isRecord(value.configuration) || value.configuration.schema_version !== 1 ||
+    typeof value.updated_at !== "string" || !isRecord(value.configuration) || value.configuration.schema_version !== 2 ||
     !isRecord(value.configuration.payload) || !isRecord(value.configuration.payload.config) || !isRecord(value.configuration.payload.metadata) ||
-    !isRecord(value.configuration.feature_pins) || (value.configuration.placement_slots !== undefined && !Array.isArray(value.configuration.placement_slots))) {
+    !isRecord(value.configuration.feature_pins) || !isPageCustomFields(value.configuration.custom_fields) ||
+    (value.configuration.placement_slots !== undefined && !Array.isArray(value.configuration.placement_slots))) {
     throw new ApiError(502, "invalid_response", "Сервер вернул некорректный шаблон страницы");
   }
   return value as unknown as WebsitePageTemplate;

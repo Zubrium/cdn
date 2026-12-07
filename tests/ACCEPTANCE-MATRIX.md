@@ -12,6 +12,28 @@
 | TEMPLATE-WORKSPACE-001 | Открыть `/site/templates?snapshot=<existing>&page_id=<existing>`, создать шаблон и создать из него страницу. | Библиотека рендерится независимо от snapshot workspace; ссылка создания содержит только `create` и `template_id`; страница получает готовый root snapshot. | PASS: browser `POST /api/admin/templates` → `201`; строгий config без `kind`; CTA `/admin/site/pages?create=1&template_id=…`; `POST /api/admin/pages` → `201`, latest root snapshot `ready`; browser console errors `0`. |
 | TEMPLATE-REVISION-001 | Создать шаблон при ненулевой глобальной Core revision; перечитать через list/detail, обновить по его публичной revision, повторить со stale revision и создать страницу по точному `template_revision`. | Публичная версия шаблона остаётся `1`, затем увеличивается до `2`; Core CAS использует свою фактическую запись revision; stale update отклоняется, provenance страницы содержит выбранную версию. | PASS: `TestPageTemplatesCRUDAndApplyMaterializesExactRevision` сначала воспроизвёл `Core revision 8` вместо публичной `1`, после исправления подтверждает list/detail `1`, update `2`, stale CAS conflict и template provenance; live browser повторно создал страницу с `template_revision:1`, root snapshot `ready` и provenance `1`. |
 
+## Typed page fields and explicit bulk template apply — current working tree on `dev_v2`
+
+Этот follow-up имеет отдельный знаменатель **3 независимых сценария, 3/3 PASS**.
+Он дополняет прежнюю библиотеку шаблонов: typed page fields, независимое
+копирование схемы/значений и opt-in multi-page apply. Сценарии WEB-043/044
+добавлены в Website ledger; вся матрица содержит **44/44 покрытых записи** без
+пробелов/blocked entries. Команда `tests/qa/run-website-red.sh unit` повторно
+проверила ledger и все зарегистрированные unit-сценарии, включая WEB-043/044.
+Browser часть использовала Admin из текущего checkout и полностью
+перехваченный in-memory API, не рабочую БД/API. Подробные входы, тела запросов,
+ограничения и команды: [page templates v2 evidence](qa/evidence/20261207-page-templates-v2.md).
+
+| ID | Вход | Ожидаемый результат | Фактический результат |
+| --- | --- | --- | --- |
+| TEMPLATE-FIELDS-001 | Создать все шесть видов поля; проверить false/zero и неверные схемы/значения. | Типы и значения сохранены; invalid, missing required, duplicate option, неизвестный select и небезопасный URL отклонены до записи. | PASS: `TestPageCustomFieldsAcceptance/WEB-043`, backend canonicalization; Admin typecheck и 326/326 tests; браузер показал controls и сохранил mock POST с typed schema/value. |
+| TEMPLATE-COPY-001 | Создать пустой template, сохранить template с готовой страницы, материализовать новую страницу, затем обновить template. | Обе формы создания копируют custom-field schema/value; target получает независимую копию по `page_id`; сохранение template не меняет готовый snapshot. | PASS: `TestPageTemplatesCRUDAndApplyMaterializesExactRevision/WEB-044`; browser подтвердил blank-template POST и source-page boolean `false` в source-template POST. Реальный service test проверяет материализацию и неизменность существующего page snapshot после template update. |
+| TEMPLATE-BULK-001 | Выбрать 3 active/ready страницы, открыть preview, подтвердить; для второй операции вернуть CAS conflict. | До подтверждения нет write-запросов; каждый API вызов использует exact template revision, собственные snapshot ID/revision и idempotency key; конфликт не останавливает остальные страницы, UI показывает три результата. | PASS: Playwright browser на localhost и in-memory API fixture; preview показал три полные пары до/после; A/C завершились успешно, B показала `409`, список результата отразил все outcomes. Это подтверждает Admin UI/client workflow, не live HTTP/API integration; mocked `201` на success отличается от OpenAPI `202`. |
+
+**Результат follow-up: 3/3 сценария.** Отдельно выполнены Website `go test ./...`,
+`go vet ./...`, `go build ./...` и Admin typecheck/test/build/full ESLint — все
+PASS; результаты и ограничения приведены в evidence и QA report.
+
 > Core local-storage acceptance below is dated 5 December 2026 and was run from
 > checkout `b5da106` on `readiness-20261123`; it does not assert that these checks
 > were repeated on the 7 December checkout. The older product-wide results later

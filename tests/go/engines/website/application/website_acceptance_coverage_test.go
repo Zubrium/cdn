@@ -244,7 +244,7 @@ func TestWebsiteScenarioTemplateApplicationCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		configuration := websiteapi.PageTemplateConfiguration{
-			SchemaVersion: 1, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{},
+			SchemaVersion: 2, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: &websiteapi.PageCustomFields{Schema: []websiteapi.PageCustomField{}, Values: map[string]json.RawMessage{}},
 			Payload: scenarioPagePayload(t, "", "Replacement", nil),
 		}
 		template, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{

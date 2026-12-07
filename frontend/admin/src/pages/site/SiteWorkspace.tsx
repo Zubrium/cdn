@@ -46,12 +46,12 @@ const SNAPSHOT_NAME_LIMIT = 120;
 const siteEditorModes = [
   ["/site/pages", "Страницы"],
   ["/site/features", "Версии"],
-  ["/site/settings", "Настройки"],
   ["/site/design-system", "Дизайн"],
 ] as const;
 const siteEditorModePaths = new Set<string>(siteEditorModes.map(([path]) => path));
 function isSiteEditorPath(pathname: string): boolean {
   return siteEditorModePaths.has(pathname)
+    || pathname === "/site/settings"
     || pathname.startsWith("/site/pages/");
 }
 

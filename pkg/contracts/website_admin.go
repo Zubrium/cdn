@@ -211,10 +211,29 @@ type AdminWebsiteCreatePageRequest struct {
 }
 
 type AdminWebsitePageTemplateConfiguration struct {
-	SchemaVersion  int                         `json:"schema_version"`
-	Payload        AdminWebsiteSnapshotPayload `json:"payload"`
-	FeaturePins    map[string]string           `json:"feature_pins"`
-	PlacementSlots []AdminWebsitePlacementSlot `json:"placement_slots,omitempty"`
+	SchemaVersion  int                           `json:"schema_version"`
+	Payload        AdminWebsiteSnapshotPayload   `json:"payload"`
+	FeaturePins    map[string]string             `json:"feature_pins"`
+	PlacementSlots []AdminWebsitePlacementSlot   `json:"placement_slots,omitempty"`
+	CustomFields   *AdminWebsitePageCustomFields `json:"custom_fields,omitempty"`
+}
+
+type AdminWebsitePageCustomFields struct {
+	Schema []AdminWebsiteCustomField  `json:"schema"`
+	Values map[string]json.RawMessage `json:"values"`
+}
+
+type AdminWebsiteCustomField struct {
+	Key      string                           `json:"key"`
+	Label    string                           `json:"label"`
+	Type     string                           `json:"type"`
+	Required bool                             `json:"required,omitempty"`
+	Options  *[]AdminWebsiteCustomFieldOption `json:"options,omitempty"`
+}
+
+type AdminWebsiteCustomFieldOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 type AdminWebsitePlacementSlot struct {
