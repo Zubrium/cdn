@@ -117,6 +117,7 @@ func TestWebsiteScenarioSystemModelGrantCoverage(t *testing.T) {
 func TestWebsiteScenarioModelCASHardeningCoverage(t *testing.T) {
 	t.Run("WEB-005", func(t *testing.T) {
 		store := newMemoryStore()
+		putScenarioCatalogFeature(t, store)
 		service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 		ctx, err := service.Authenticate(context.Background(), "credential")
 		if err != nil {
@@ -420,46 +421,46 @@ func TestWebsiteScenarioStructuralBoundaryCoverage(t *testing.T) {
 func TestWebsiteScenarioDependencyResolverCoverage(t *testing.T) {
 	t.Run("WEB-013", func(t *testing.T) {
 		resolver, err := runtime.NewResolver([]runtime.Candidate{
-			{FeatureID: "api", Version: "1.2.0", Digest: "sha256:api-120", APIVersion: "v1"},
-			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130", APIVersion: "v1"},
-			{FeatureID: "ui", Version: "2.0.0", Digest: "sha256:ui-200", APIVersion: "v1", Depends: []runtime.Dependency{{FeatureID: "api", Range: "^1.0.0"}}},
+			{FeatureID: "api", Version: "1.2.0", Digest: "sha256:api-120", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}},
+			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}},
+			{FeatureID: "ui", Version: "2.0.0", Digest: "sha256:ui-200", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"renderProducts"}, Depends: []runtime.Dependency{{FeatureID: "api", Range: "^1.0.0", APIVersion: "1.0.0", Exports: []string{"getProducts"}}}},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		lock, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0"}}, nil)
+		lock, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0", APIVersion: "1.0.0", Exports: []string{"renderProducts"}}}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(lock) != 2 || lock[0].FeatureID != "api" || lock[0].Version != "1.3.0" || lock[0].Digest != "sha256:api-130" || lock[0].APIVersion != "v1" ||
+		if len(lock) != 2 || lock[0].FeatureID != "api" || lock[0].Version != "1.3.0" || lock[0].Digest != "sha256:api-130" || lock[0].APIVersion != "1.0.0" ||
 			lock[1].FeatureID != "ui" || lock[1].Version != "2.0.0" {
 			t.Fatalf("resolved dependency lock = %#v", lock)
 		}
-		replayed, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0"}}, lock)
+		replayed, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0", APIVersion: "1.0.0", Exports: []string{"renderProducts"}}}, lock)
 		if err != nil || !reflect.DeepEqual(lock, replayed) {
 			t.Fatalf("locked dependency closure changed: lock=%#v replayed=%#v err=%v", lock, replayed, err)
 		}
 
 		ambiguous, err := runtime.NewResolver([]runtime.Candidate{
-			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130", APIVersion: "v1"},
-			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130-alt", APIVersion: "v1"},
+			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}},
+			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130-alt", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}},
 		})
 		if err == nil || !errors.Is(err, runtime.ErrDependency) {
 			t.Fatalf("ambiguous catalog version was accepted: resolver=%#v err=%v", ambiguous, err)
 		}
 
 		cycleResolver, err := runtime.NewResolver([]runtime.Candidate{
-			{FeatureID: "api", Version: "1.0.0", Digest: "sha256:a", APIVersion: "v1", Depends: []runtime.Dependency{{FeatureID: "ui", Range: "^1.0.0"}}},
-			{FeatureID: "ui", Version: "1.0.0", Digest: "sha256:b", APIVersion: "v1", Depends: []runtime.Dependency{{FeatureID: "api", Range: "^1.0.0"}}},
+			{FeatureID: "api", Version: "1.0.0", Digest: "sha256:a", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}, Depends: []runtime.Dependency{{FeatureID: "ui", Range: "^1.0.0", APIVersion: "1.0.0", Exports: []string{"renderProducts"}}}},
+			{FeatureID: "ui", Version: "1.0.0", Digest: "sha256:b", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"renderProducts"}, Depends: []runtime.Dependency{{FeatureID: "api", Range: "^1.0.0", APIVersion: "1.0.0", Exports: []string{"getProducts"}}}},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cycleResolver.Resolve([]runtime.Dependency{{FeatureID: "api", Range: "^1.0.0"}}, nil); !errors.Is(err, runtime.ErrCycle) {
+		if _, err := cycleResolver.Resolve([]runtime.Dependency{{FeatureID: "api", Range: "^1.0.0", APIVersion: "1.0.0", Exports: []string{"getProducts"}}}, nil); !errors.Is(err, runtime.ErrCycle) {
 			t.Fatalf("dependency cycle = %v, want cycle", err)
 		}
-		changed := []runtime.LockEntry{{FeatureID: "ui", Version: "2.0.0", Digest: "sha256:ui-changed", APIVersion: "v1"}}
-		if _, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0"}}, changed); !errors.Is(err, runtime.ErrLock) {
+		changed := []runtime.LockEntry{{FeatureID: "ui", Version: "2.0.0", Digest: "sha256:ui-changed", APIVersion: "1.0.0"}}
+		if _, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0", APIVersion: "1.0.0", Exports: []string{"renderProducts"}}}, changed); !errors.Is(err, runtime.ErrLock) {
 			t.Fatalf("changed locked dependency = %v, want lock mismatch", err)
 		}
 	})

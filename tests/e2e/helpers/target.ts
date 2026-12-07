@@ -43,6 +43,38 @@ export interface RunState {
   }>;
 }
 
+export interface ProviderRunState {
+  runId: string;
+  fileSetID: string;
+  providerPages: Array<{
+    pageID: string;
+    snapshotID: string;
+    routeID: string;
+    path: string;
+    placeholderManifestID: string;
+    publishedManifestID: string;
+    placements: Array<{ id: string; featureKey: string; label: string }>;
+  }>;
+}
+
+export async function loadProviderRunState(): Promise<ProviderRunState> {
+  const path = requiredEnv("E2E_STATE_FILE");
+  const file = await import("node:fs/promises").then((fs) => fs.readFile(path, "utf8"));
+  const state = JSON.parse(file) as ProviderRunState;
+  if (state.runId !== runId || !state.fileSetID || state.providerPages?.length !== 2) {
+    throw new Error("E2E provider run state is incomplete or belongs to a different run");
+  }
+  const expectedFeatures = ["qa-primary-button", "qa-secondary-button"];
+  for (const page of state.providerPages) {
+    if (!page.pageID || !page.snapshotID || !page.routeID || !page.path || !page.publishedManifestID ||
+        page.publishedManifestID === page.placeholderManifestID || page.placements?.length !== 2 ||
+        JSON.stringify(page.placements.map((placement) => placement.featureKey).sort()) !== JSON.stringify(expectedFeatures)) {
+      throw new Error("E2E provider page state is missing a published consumer placement");
+    }
+  }
+  return state;
+}
+
 export async function loadRunState(): Promise<RunState> {
   const path = requiredEnv("E2E_STATE_FILE");
   const file = await import("node:fs/promises").then((fs) => fs.readFile(path, "utf8"));

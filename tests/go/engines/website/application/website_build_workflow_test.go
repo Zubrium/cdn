@@ -188,11 +188,13 @@ func buildFeatureDigests() (string, string) {
 	packageDigest, _ := prerendercontract.FeatureManifestDigest(manifest, []string{fileID})
 	fileMap := map[string]string{"entry.mjs": fileID}
 	lockPayload, _ := json.Marshal(struct {
-		FeatureID string            `json:"feature_id"`
-		Version   string            `json:"version"`
-		Digest    string            `json:"digest"`
-		Files     map[string]string `json:"files"`
-	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Files: fileMap})
+		FeatureID  string            `json:"feature_id"`
+		Version    string            `json:"version"`
+		Digest     string            `json:"digest"`
+		Kind       string            `json:"kind"`
+		APIVersion string            `json:"api_version,omitempty"`
+		Files      map[string]string `json:"files"`
+	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Kind: "placement", Files: fileMap})
 	lockDigest, _ := prerendercontract.MergeInputDigests(map[string]string{"catalog-card": prerendercontract.HexDigest(lockPayload)})
 	mergedPackageDigest, _ := prerendercontract.MergeInputDigests(map[string]string{"catalog-card": packageDigest})
 	return mergedPackageDigest, lockDigest

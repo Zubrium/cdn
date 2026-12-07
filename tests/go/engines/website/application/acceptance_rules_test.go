@@ -15,10 +15,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
+	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 )
 
 func TestWebsiteScenarioPageRootCreation(t *testing.T) {
@@ -90,6 +93,7 @@ func TestWebsiteScenarioPageRootCreation(t *testing.T) {
 func TestWebsiteScenarioSnapshotCAS(t *testing.T) {
 	t.Run("WEB-004", func(t *testing.T) {
 		store, service, ctx := newWebsiteScenarioService(t)
+		putFeatureVersionRecord(t, store, "hero", "1.2.0", "ready")
 		page := createScenarioPage(t, service, ctx, "Home", "scenario-snapshot-cas-page-001")
 		parent, err := service.GetSnapshot(ctx, page.LatestSnapshotID)
 		if err != nil {
@@ -132,6 +136,7 @@ func TestWebsiteScenarioSnapshotCAS(t *testing.T) {
 func TestWebsiteScenarioSiteEditorBindings(t *testing.T) {
 	t.Run("WEB-006", func(t *testing.T) {
 		store, service, ctx := newWebsiteScenarioService(t)
+		putScenarioCatalogFeature(t, store)
 		page := createScenarioPage(t, service, ctx, "Catalog", "scenario-bindings-page-001")
 		parent, err := service.GetSnapshot(ctx, page.LatestSnapshotID)
 		if err != nil {
@@ -352,6 +357,39 @@ func newWebsiteScenarioService(t *testing.T) (*memoryStore, interface {
 		t.Fatal(err)
 	}
 	return store, service, ctx
+}
+
+func putScenarioCatalogFeature(t *testing.T, store *memoryStore) {
+	t.Helper()
+	manifest := mustJSON(map[string]any{
+		"formatVersion": 2,
+		"key":           "catalog",
+		"name":          "Scenario catalog",
+		"version":       "1.2.0",
+		"engineApi":     "website-runtime-api/v1",
+		"slots":         []string{"main"},
+		"arguments": map[string]any{"type": "object", "properties": map[string]any{
+			"label": map[string]any{"type": "string"},
+		}},
+		"dataInputs": []any{map[string]any{
+			"key": "items", "kind": "collection", "fields": []any{map[string]any{"path": "/title", "type": "text"}},
+		}},
+		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}, "sharedStyles": []any{}, "origins": []any{}, "sdk": []any{}},
+	})
+	fileID := "00000000-0000-4000-8000-000000000098"
+	fileSetID := "00000000-0000-4000-8000-000000000099"
+	payload := mustJSON(map[string]any{
+		"record_type": "feature_version", "feature_id": "catalog", "version": "1.2.0",
+		"manifest": []byte(manifest), "file_set_id": fileSetID, "files": map[string]string{"assets/app.js": fileID},
+		"digest": strings.Repeat("a", 64), "artifact_size": 123, "state": "ready", "created_at": time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	})
+	index := mustJSON(map[string]any{"record_type": "feature_version", "feature_id": "catalog", "version": "1.2.0", "state": "ready"})
+	if err := store.Batch(context.Background(), []recorddata.RecordMutation{{
+		Key: websiterepo.FeatureVersionKey("catalog", "1.2.0"), ExpectedRevision: 0,
+		Value: &recorddata.RecordValue{Payload: payload, PayloadVersion: 1, IndexData: index},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func createScenarioPage(t *testing.T, service interface {

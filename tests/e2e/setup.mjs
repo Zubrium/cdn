@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 const adminURL = required("E2E_ADMIN_URL").replace(/\/+$/, "");
 const publicURL = required("E2E_PUBLIC_URL").replace(/\/+$/, "");
@@ -10,8 +11,8 @@ const modelEntityID = "d6f6bc4f-7d24-4e6e-8d9c-c80c72cfb6a1";
 const modelTitleFieldID = "eb61e434-98a1-4f2c-a6d0-43a6e25de1cb";
 const modelMediaFieldID = "a070e7f2-b014-4f8c-8d77-079c8f3e16ae";
 const mode = process.argv[2];
-if (!["provision-services", "prepare", "fixtures", "baseline", "loader-resume", "build-recovery-start", "build-recovery-assert", "forms-pending-prepare", "forms-submit-interrupted", "forms-resume"].includes(mode)) {
-  throw new Error("usage: setup.mjs provision-services|prepare|fixtures|baseline|loader-resume|build-recovery-start|build-recovery-assert|forms-pending-prepare|forms-submit-interrupted|forms-resume");
+if (!["provision-services", "prepare", "fixtures", "baseline", "loader-resume", "build-recovery-start", "build-recovery-assert", "forms-pending-prepare", "forms-submit-interrupted", "forms-resume", "provider-prepare", "provider-fixtures", "provider-publish", "provider-baseline"].includes(mode)) {
+  throw new Error("usage: setup.mjs provision-services|prepare|fixtures|baseline|loader-resume|build-recovery-start|build-recovery-assert|forms-pending-prepare|forms-submit-interrupted|forms-resume|provider-prepare|provider-fixtures|provider-publish|provider-baseline");
 }
 
 function required(name) {
@@ -166,7 +167,7 @@ function makeZip(entries) {
   let offset = 0;
   for (const [name, content] of entries) {
     const nameBuffer = Buffer.from(name, "utf8");
-    const data = Buffer.from(content, "utf8");
+    const data = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
     const checksum = crc32(data);
     const local = Buffer.alloc(30 + nameBuffer.length);
     local.writeUInt32LE(0x04034b50, 0);
@@ -1104,4 +1105,186 @@ if (mode === "forms-pending-prepare") {
     throw new Error(`FileSet membership allowed access to file bytes: HTTP ${inaccessible.status}`);
   }
   process.stdout.write("PASS LOADER-005\n");
+}
+
+if (mode === "provider-prepare") {
+  await client.json("PUT", "/api/admin/content/locales", {
+    expected_revision: 0,
+    locales: ["en-US"],
+    default_locale: "en-US",
+  }, { "Idempotency-Key": key("provider-locales") });
+  const fileSet = await client.json("POST", "/api/files/sets", {
+    namespace: "e2e",
+    name: `feature-provider-${runId}`,
+    managementGroup: "features",
+  }, { "Idempotency-Key": key("provider-file-set") });
+  if (!fileSet.id) throw new Error("provider feature FileSet creation returned no ID");
+  await writeState({ runId, fileSetID: fileSet.id, providerPages: [] });
+  process.stdout.write(`Provider QA prepared isolated locale and FileSet for ${runId}\n`);
+}
+
+if (mode === "provider-fixtures") {
+  const state = await readState();
+  if (state.runId !== runId || !state.fileSetID) throw new Error("provider QA preparation state is missing or belongs to another run");
+  const fixtureRoot = required("E2E_FEATURE_FIXTURE_ROOT");
+  const featureFixtures = [
+    ["qa-ui-kit", "ui-kit"],
+    ["qa-primary-button", "primary-button"],
+    ["qa-secondary-button", "secondary-button"],
+  ];
+  const featureImports = [];
+  for (const [featureKey, fixtureDirectory] of featureFixtures) {
+    const directory = join(fixtureRoot, fixtureDirectory);
+    const manifestBytes = await readFile(join(directory, "manifest.json"));
+    const manifest = JSON.parse(manifestBytes.toString("utf8"));
+    const entryBytes = await readFile(join(directory, manifest.runtime.entry));
+    const archive = makeZip([
+      ["manifest.json", manifestBytes],
+      [manifest.runtime.entry, entryBytes],
+    ]);
+    const uploaded = await uploadFile(client, archive, {
+      name: `provider-${featureKey}-${runId}.zip`,
+    });
+    const job = await client.json("POST", "/api/admin/feature-imports", {
+      source_file_id: uploaded.id,
+      expected_sha256: uploaded.digest,
+    }, { "Idempotency-Key": key(`provider-import-${featureKey}`) });
+    const imported = await client.poll(
+      `/api/admin/feature-imports/${encodeURIComponent(job.id)}`,
+      (value) => ["ready", "succeeded", "failed", "cancelled"].includes(value.state),
+      `provider import ${featureKey}`,
+      240_000,
+    );
+    if (imported.state !== "succeeded" && imported.state !== "ready") {
+      throw new Error(`provider import ${featureKey} failed: ${JSON.stringify(imported).slice(0, 500)}`);
+    }
+    featureImports.push({ featureKey, sourceFileID: uploaded.id, importJobID: job.id, state: imported.state });
+  }
+
+  const providerPages = [];
+  for (const suffix of ["a", "b"]) {
+    const pageName = `Provider QA ${runId} ${suffix.toUpperCase()}`;
+    const page = await client.json("POST", "/api/admin/pages", { name: pageName }, {
+      "Idempotency-Key": key(`provider-page-${suffix}`),
+    });
+    const parent = await client.json("GET", `/api/admin/snapshots/${encodeURIComponent(page.latest_snapshot_id)}`);
+    const metadata = structuredClone(parent.payload.metadata);
+    metadata.siteName = pageName;
+    metadata.description = `Disposable Website Engine feature-provider acceptance page ${suffix.toUpperCase()}.`;
+    const placements = [
+      { key: "qa-primary-button", label: `Primary ${suffix.toUpperCase()} ${runId}` },
+      { key: "qa-secondary-button", label: `Secondary ${suffix.toUpperCase()} ${runId}` },
+    ].map(({ key: featureKey, label }) => ({
+      id: randomUUID(),
+      slot: "main",
+      build: { featureKey, version: "1.0.0" },
+      arguments: { label },
+      dataBindings: [],
+    }));
+    const child = await client.json("POST", "/api/admin/snapshots", {
+      page_id: page.id,
+      parent_id: parent.id,
+      name: `${pageName} configured`,
+      expected_revision: parent.revision,
+      payload: {
+        config: {
+          format_version: 3,
+          page: { id: page.id, name: pageName, placements },
+        },
+        metadata,
+        ...(parent.payload.designSystem ? { designSystem: parent.payload.designSystem } : {}),
+      },
+    }, { "Idempotency-Key": key(`provider-snapshot-${suffix}`) });
+    const snapshot = await client.poll(
+      `/api/admin/snapshots/${encodeURIComponent(child.id)}`,
+      (value) => value.state === "ready" || value.state === "failed",
+      `provider snapshot ${suffix}`,
+      240_000,
+    );
+    if (snapshot.state !== "ready") {
+      throw new Error(`provider snapshot ${suffix} failed: ${JSON.stringify(snapshot).slice(0, 700)}`);
+    }
+    const placementKeys = placements.map((placement) => placement.build.featureKey).sort();
+    if (JSON.stringify(Object.keys(snapshot.feature_pins ?? {}).sort()) !== JSON.stringify(placementKeys) ||
+        placementKeys.includes("qa-ui-kit") || snapshot.dependency_lock?.length !== 1 ||
+        snapshot.dependency_lock[0]?.feature_id !== "qa-ui-kit" ||
+        snapshot.dependency_lock[0]?.version !== "1.0.0" ||
+        snapshot.dependency_lock[0]?.api_version !== "1.0.0") {
+      throw new Error(`provider snapshot ${suffix} did not pin exactly one shared provider outside the placement set: ${JSON.stringify({
+        feature_pins: snapshot.feature_pins,
+        dependency_lock: snapshot.dependency_lock,
+        placementKeys,
+      })}`);
+    }
+
+    const placeholderManifestID = await uploadBootstrapArtifact(client, "en-US");
+    const path = `/qa-feature-provider-${runId}-${suffix}`;
+    const route = await client.json("POST", "/api/admin/router/routes", {
+      path,
+      match: "exact",
+      target: {
+        kind: "static-site-artifact",
+        default_locale: "en-US",
+        locale_targets: [{ locale: "en-US", artifact_manifest_file_id: placeholderManifestID }],
+      },
+    }, { "Idempotency-Key": key(`provider-route-${suffix}`) });
+    providerPages.push({
+      pageID: page.id,
+      snapshotID: snapshot.id,
+      routeID: route.id,
+      path,
+      placeholderManifestID,
+      placements: placements.map((placement) => ({
+        id: placement.id,
+        featureKey: placement.build.featureKey,
+        label: placement.arguments.label,
+      })),
+    });
+  }
+  await writeState({ ...state, featureImports, providerPages });
+  process.stdout.write(`Provider fixtures imported; two snapshots lock qa-ui-kit 1.0.0 and each contain two consumer placements\n`);
+}
+
+if (mode === "provider-publish") {
+  const state = await readState();
+  if (state.runId !== runId || state.providerPages?.length !== 2) throw new Error("provider publication targets are incomplete");
+  const workspace = await client.json("GET", "/api/admin/content/workspace?locale=en-US");
+  await client.json("POST", "/api/admin/content/workspace/publish?locale=en-US", {
+    expected_revision: workspace.revision,
+  }, { "Idempotency-Key": key("provider-publication") });
+  process.stdout.write("Provider pages submitted to configured durable publication fan-out\n");
+}
+
+if (mode === "provider-baseline") {
+  const state = await readState();
+  if (state.runId !== runId || state.providerPages?.length !== 2) throw new Error("provider publication state is incomplete");
+  const workflowPage = await client.poll(
+    "/api/coordinator/workflows?limit=100",
+    (page) => {
+      const workflows = (page?.items ?? []).filter((workflow) => workflow.owner_engine_id === "engine.publication");
+      return workflows.length >= 1 && workflows.every((workflow) => ["succeeded", "failed", "cancelled"].includes(workflow.state));
+    },
+    "provider publication workflows",
+    600_000,
+  );
+  const workflows = (workflowPage.items ?? []).filter((workflow) => workflow.owner_engine_id === "engine.publication");
+  if (workflows.length !== 1 || workflows.some((workflow) => workflow.state !== "succeeded")) {
+    throw new Error(`expected exactly one successful locale publication workflow, got: ${JSON.stringify(workflows).slice(0, 1200)}`);
+  }
+  for (const page of state.providerPages) {
+    const route = await client.json("GET", `/api/admin/router/routes/${encodeURIComponent(page.routeID)}`);
+    const manifestID = localeManifestFileID(route, "en-US");
+    if (!manifestID || manifestID === page.placeholderManifestID) {
+      throw new Error(`provider publication did not activate a new artifact on ${page.path}`);
+    }
+    const response = await fetch(publicURL + page.path);
+    const html = await response.text();
+    if (response.status !== 200 || !html.includes(`Primary ${page.path.endsWith("-a") ? "A" : "B"} ${runId}`) ||
+        !html.includes(`Secondary ${page.path.endsWith("-a") ? "A" : "B"} ${runId}`)) {
+      throw new Error(`provider artifact route smoke failed at ${page.path}: HTTP ${response.status}`);
+    }
+    page.publishedManifestID = manifestID;
+  }
+  await writeState(state);
+  process.stdout.write("PASS E2E-FEATURE-PROVIDER-001\n");
 }

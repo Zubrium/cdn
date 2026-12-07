@@ -14,6 +14,64 @@ SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_feature_provider_config_is_run_scoped_complete_and_inserted_once(self):
+        source = "service:\n  name: test\n\nhttp:\n  listen_address: 127.0.0.1:8080\n"
+        bindings = [
+            {
+                "route_id": "11111111-1111-4111-8111-111111111111",
+                "page_snapshot_id": "22222222-2222-4222-8222-222222222222",
+                "locale": "en-US",
+            },
+            {
+                "route_id": "33333333-3333-4333-8333-333333333333",
+                "page_snapshot_id": "44444444-4444-4444-8444-444444444444",
+                "locale": "en-US",
+            },
+        ]
+
+        result = COMPOSE_ACCEPTANCE.inject_provider_config(
+            source,
+            "55555555-5555-4555-8555-555555555555",
+            "/var/lib/zubrium/feature-import",
+            bindings,
+        )
+
+        self.assertIn("feature_import:\n  target_file_set_id: 55555555-5555-4555-8555-555555555555\n", result)
+        self.assertIn("  staging_directory: /var/lib/zubrium/feature-import\n", result)
+        self.assertIn("  service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL\n", result)
+        self.assertIn("publication:\n  bindings:\n", result)
+        self.assertEqual(result.count("\nhttp:\n"), 1)
+        self.assertLess(result.index("feature_import:"), result.index("http:"))
+        self.assertEqual(result.count("route_id:"), 2)
+
+        import_only = COMPOSE_ACCEPTANCE.inject_provider_config(
+            source,
+            "55555555-5555-4555-8555-555555555555",
+            "/var/lib/zubrium/feature-import",
+        )
+        self.assertIn("feature_import:", import_only)
+        self.assertNotIn("publication:", import_only)
+
+    def test_feature_provider_config_rejects_noncanonical_or_duplicate_targets(self):
+        source = "http:\n  listen_address: 127.0.0.1:8080\n"
+        binding = {
+            "route_id": "11111111-1111-4111-8111-111111111111",
+            "page_snapshot_id": "22222222-2222-4222-8222-222222222222",
+            "locale": "en-US",
+        }
+        common = (source, "55555555-5555-4555-8555-555555555555", "/var/lib/zubrium/feature-import")
+
+        with self.assertRaisesRegex(COMPOSE_ACCEPTANCE.AcceptanceError, "canonical UUID"):
+            COMPOSE_ACCEPTANCE.inject_provider_config(
+                *common, [{**binding, "route_id": "not-a-uuid"}]
+            )
+        with self.assertRaisesRegex(COMPOSE_ACCEPTANCE.AcceptanceError, "duplicate publication target"):
+            COMPOSE_ACCEPTANCE.inject_provider_config(*common, [binding, binding])
+        with self.assertRaisesRegex(COMPOSE_ACCEPTANCE.AcceptanceError, "already contains"):
+            COMPOSE_ACCEPTANCE.inject_provider_config(
+                "feature_import:\n  old: true\n\nhttp:\n", *common[1:], [binding]
+            )
+
     def test_build_identity_is_tied_to_the_run_and_checkout(self):
         identity = COMPOSE_ACCEPTANCE.compose_build_identity(
             "r255-compose-12345-1",

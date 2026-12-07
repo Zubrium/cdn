@@ -80,10 +80,82 @@ SERVICE_CREDENTIAL_KEYS = (
     "OBS_WEBSITE_CREDENTIAL",
 )
 SERVICE_NAMES = ("router", "forms", "content", "website")
+PROVIDER_FIXTURE_STAGING = STAGING_ROOT / "feature-import"
+CANONICAL_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+CONTENT_LOCALE = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
 
 
 class AcceptanceError(RuntimeError):
     pass
+
+
+def inject_provider_config(
+    source: str,
+    file_set_id: str,
+    staging_directory: str,
+    bindings: list[dict[str, str]] | None = None,
+) -> str:
+    """Insert explicit run-owned feature-import and optional publication config."""
+    if not isinstance(file_set_id, str) or not CANONICAL_UUID.fullmatch(file_set_id):
+        raise AcceptanceError("provider feature import requires a canonical UUID FileSet")
+    expected_staging = str(PROVIDER_FIXTURE_STAGING)
+    if staging_directory != expected_staging or not Path(staging_directory).is_absolute():
+        raise AcceptanceError("provider feature import requires its exact run-owned staging path")
+    if re.search(r"(?m)^(?:feature_import|publication):", source):
+        raise AcceptanceError("base config already contains feature_import or publication")
+    http_matches = list(re.finditer(r"(?m)^http:\s*$", source))
+    if len(http_matches) != 1:
+        raise AcceptanceError("base config must contain exactly one top-level http section")
+
+    lines = [
+        "feature_import:",
+        f"  target_file_set_id: {file_set_id}",
+        "  output_groups:",
+        "    - features",
+        f"  staging_directory: {staging_directory}",
+        "  service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL",
+        "  max_archive_bytes: 1048576",
+        "  max_entries: 16",
+        "  max_entry_bytes: 65536",
+        "  max_expanded_bytes: 262144",
+        "  max_compression_ratio: 100",
+    ]
+    if bindings is not None:
+        if not isinstance(bindings, list) or not 1 <= len(bindings) <= 256:
+            raise AcceptanceError("provider publication requires between 1 and 256 exact targets")
+        seen: set[tuple[str, str]] = set()
+        lines.extend(["publication:", "  bindings:"])
+        for binding in bindings:
+            if not isinstance(binding, dict) or set(binding) != {"route_id", "page_snapshot_id", "locale"}:
+                raise AcceptanceError("provider publication binding has an invalid shape")
+            route_id = binding["route_id"]
+            snapshot_id = binding["page_snapshot_id"]
+            locale = binding["locale"]
+            if not isinstance(route_id, str) or not CANONICAL_UUID.fullmatch(route_id) or not isinstance(snapshot_id, str) or not CANONICAL_UUID.fullmatch(snapshot_id):
+                raise AcceptanceError("provider publication targets require canonical UUID route/page snapshot identities")
+            if not isinstance(locale, str) or not CONTENT_LOCALE.fullmatch(locale):
+                raise AcceptanceError("provider publication targets require a valid explicit locale")
+            target = (route_id, locale)
+            if target in seen:
+                raise AcceptanceError("duplicate publication target for provider QA")
+            seen.add(target)
+            lines.extend(
+                [
+                    f"    - route_id: {route_id}",
+                    f"      page_snapshot_id: {snapshot_id}",
+                    f"      locale: {locale}",
+                ]
+            )
+        lines.extend(
+            [
+                "  website_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL",
+                "  build_timeout: 10m",
+                "  poll_interval: 1s",
+            ]
+        )
+    marker = http_matches[0].start()
+    block = "\n".join(lines) + "\n\n"
+    return source[:marker] + block + source[marker:]
 
 
 def disk_free(path: Path = Path("/")) -> int:
@@ -303,6 +375,7 @@ class ComposeAcceptance:
         self.secrets: list[str] = []
         self.values: dict[str, str] = {}
         self.image_inventory: dict[str, str | None] = {}
+        self.base_config_text = ""
         self.task_root_created = False
         self.context_created = False
         self.staging_created = False
@@ -312,6 +385,7 @@ class ComposeAcceptance:
         self.product_image_id = ""
         self.failure: str | None = None
         self.router_smoke_passed = False
+        self.provider_browser_passed = False
         self.cleanup_errors: list[str] = []
         self.env = os.environ.copy()
 
@@ -418,7 +492,7 @@ class ComposeAcceptance:
                 f"runner_temp={self.runner_temp}",
                 f"task_root={self.run_root}",
                 f"task_docker_config={self.docker_config}",
-                f"temporary_files={self.docker_config / 'config.json'},{self.env_file},{self.config_file},{self.override_file}",
+                f"temporary_files={self.docker_config / 'config.json'},{self.env_file},{self.config_file},{self.override_file},{self.run_root / 'feature-provider-state.json'}",
                 f"private_service_identity_state={self.run_root / 'service-identities.json'} (mode 0600; generated credentials; removed with this run root)",
                 f"temporary_directories={self.executor_certs},{self.client_tls},{self.e2e_dir},{self.run_root / 'npm-cache'},{self.run_root / 'playwright-browsers'},{self.e2e_dir / 'node_modules'}",
                 f"executor_tls_files={self.executor_certs / 'server/cert.pem'},{self.executor_certs / 'server/key.pem'},{self.executor_certs / 'client/ca.pem'},{self.executor_certs / 'client/cert.pem'},{self.executor_certs / 'client/key.pem'}",
@@ -439,6 +513,7 @@ class ComposeAcceptance:
                 f"host_staging={STAGING_ROOT} (must be absent before run)",
                 f"container_staging={STAGING_ROOT} (app and executor bind source are identical)",
                 f"prerender_staging={STAGING_CHILD}",
+                f"feature_import_staging={PROVIDER_FIXTURE_STAGING} (same run-owned root, UID/GID 1000 mode 0700)",
                 f"prerender_probe_directory={SANDBOX_PROBE_DIRECTORY} mode={SANDBOX_PROBE_DIRECTORY_MODE} (contains checkout runner.mjs and seccomp.json only)",
                 f"staging_run_sentinel={STAGING_ROOT / '.website-engine-qa-run'}",
                 f"executor_tls_material={self.executor_certs} and {self.client_tls} (private run-only paths)",
@@ -684,6 +759,7 @@ volumes:
         if "public_listen_address: 0.0.0.0:8081" not in text:
             raise AcceptanceError("Router config does not select the single Compose public listener")
 
+        self.base_config_text = text
         temporary = self.run_root / "config.yaml.tmp"
         temporary.write_text(text, encoding="utf-8")
         temporary.chmod(0o400)
@@ -692,17 +768,63 @@ volumes:
         self.command(["sudo", "chown", "1000:1000", str(self.config_file)])
         self.record("config-used.yaml", text)
 
+    def install_provider_config(self, file_set_id: str, bindings: list[dict[str, str]] | None = None) -> None:
+        if not self.base_config_text:
+            raise AcceptanceError("the validated base configuration is unavailable for provider QA")
+        text = inject_provider_config(
+            self.base_config_text,
+            file_set_id,
+            str(PROVIDER_FIXTURE_STAGING),
+            bindings,
+        )
+        temporary = self.run_root / "config.provider.yaml.tmp"
+        if temporary.exists() or temporary.is_symlink():
+            raise AcceptanceError("provider configuration temporary path unexpectedly exists")
+        temporary.write_text(text, encoding="utf-8")
+        temporary.chmod(0o400)
+        self.command(["sudo", "chown", "1000:1000", str(temporary)])
+        os.replace(temporary, self.config_file)
+        self.command(["sudo", "chown", "1000:1000", str(self.config_file)])
+        evidence_name = "config-provider-publication.yaml" if bindings is not None else "config-provider-import.yaml"
+        self.record(evidence_name, text)
+        self.compose("config", "--quiet", timeout=60, evidence_name=f"{evidence_name.removesuffix('.yaml')}-validation.txt")
+
+    def restart_product_with_config(self, phase: str, evidence_name: str) -> None:
+        self.compose(
+            "up", "-d", "--force-recreate", "zubrium-obs", timeout=300,
+            evidence_name=f"{phase}-restart.txt",
+        )
+        self.wait_service("zubrium-obs", "running", timeout=60)
+        health_status, identity = self.wait_http("/healthz")
+        ready_status, _ = self.wait_http("/readyz")
+        validate_health_readiness(
+            health_status,
+            identity,
+            ready_status,
+            self.values["WEBSITE_QA_BUILD_IDENTITY"],
+            phase,
+        )
+        self.append(
+            evidence_name,
+            f"phase={phase}\nGET /healthz status={health_status} build_identity={identity}\n"
+            f"GET /readyz status={ready_status}\nconfig_restart=PASS\n",
+        )
+
     def prepare_staging(self) -> None:
         create = (
             "import os,pathlib,sys; "
-            "root=pathlib.Path(sys.argv[1]); child=pathlib.Path(sys.argv[2]); "
+            "root=pathlib.Path(sys.argv[1]); child=pathlib.Path(sys.argv[2]); feature=pathlib.Path(sys.argv[3]); "
             "assert not root.exists() and not root.is_symlink(), 'staging root appeared after preflight'; "
             "root.mkdir(mode=0o700); os.chown(root,1000,1000); "
             "child.mkdir(mode=0o700); os.chown(child,1000,1000); "
-            "marker=root/'.website-engine-qa-run'; marker.write_text(sys.argv[3]+'\\n'); "
+            "feature.mkdir(mode=0o700); os.chown(feature,1000,1000); "
+            "marker=root/'.website-engine-qa-run'; marker.write_text(sys.argv[4]+'\\n'); "
             "os.chown(marker,1000,1000); marker.chmod(0o600)"
         )
-        self.command(["sudo", "python3", "-c", create, str(STAGING_ROOT), str(STAGING_CHILD), self.run_id], evidence_name="staging-permissions.txt")
+        self.command(
+            ["sudo", "python3", "-c", create, str(STAGING_ROOT), str(STAGING_CHILD), str(PROVIDER_FIXTURE_STAGING), self.run_id],
+            evidence_name="staging-permissions.txt",
+        )
         self.staging_created = True
 
     def compose_config_summary(self) -> dict[str, Any]:
@@ -793,7 +915,7 @@ volumes:
         browser_env = self.env.copy()
         browser_env["npm_config_cache"] = str(npm_cache)
         browser_env["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
-        self.command(["npm", "ci", "--prefix", str(self.e2e_dir)], env=browser_env, timeout=600, evidence_name="playwright-install.txt")
+        self.command(["npm", "ci", "--no-audit", "--no-fund"], env=browser_env, cwd=self.e2e_dir, timeout=600, evidence_name="playwright-install.txt")
         self.env["PLAYWRIGHT_BROWSERS_PATH"] = str(browser_path)
         self.env["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"] = self.browser_executable or ""
         self.assert_disk(DISK_START_BYTES, "before creating Compose resources after Playwright dependencies")
@@ -1131,18 +1253,18 @@ volumes:
             raise AcceptanceError("mTLS Docker API from the product container returned no executor identity")
         stat_lines: list[str] = []
         for label, args in (
-            ("host", ["stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD)]),
-            ("app-container", ["exec", "--user", "1000:1000", app_id, "stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD)]),
-            ("executor-container", ["exec", executor_id, "stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD)]),
+            ("host", ["stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD), str(PROVIDER_FIXTURE_STAGING)]),
+            ("app-container", ["exec", "--user", "1000:1000", app_id, "stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD), str(PROVIDER_FIXTURE_STAGING)]),
+            ("executor-container", ["exec", executor_id, "stat", "-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD), str(PROVIDER_FIXTURE_STAGING)]),
         ):
             prefix = ["sudo", "stat"] if label == "host" else ["docker", "--context", self.context]
             if label == "host":
-                args = ["-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD)]
+                args = ["-c", "%u:%g %a %n", str(STAGING_ROOT), str(STAGING_CHILD), str(PROVIDER_FIXTURE_STAGING)]
             result = self.command(prefix + args, evidence_name="sandbox-preflight.txt")
             stat_lines.append(f"{label}: {result.stdout.strip()}")
         for line in stat_lines:
-            if "1000:1000 700" not in line:
-                raise AcceptanceError(f"staging ownership/permissions differ from UID/GID 1000 mode 0700: {line}")
+            if line.count("1000:1000 700") != 3:
+                raise AcceptanceError(f"staging ownership/permissions differ from UID/GID 1000 mode 0700 for all run paths: {line}")
         self.append(
             "sandbox-preflight.txt",
             "\n".join(stat_lines)
@@ -1156,6 +1278,10 @@ volumes:
         self.env["E2E_BOOTSTRAP_CREDENTIAL"] = self.values["OBS_BOOTSTRAP_SECRET"]
         self.env["E2E_RUN_ID"] = self.run_id
         self.env["E2E_DISPOSABLE"] = "1"
+        provider_state_file = self.run_root / "feature-provider-state.json"
+        self.env["E2E_STATE_FILE"] = str(provider_state_file)
+        self.env["E2E_FEATURE_FIXTURE_ROOT"] = str(self.workspace / "tests" / "fixtures" / "feature-providers")
+        self.env["E2E_FEATURE_PROVIDER_LIGHTHOUSE_OUTPUT_FILE"] = str(self.evidence / "feature-provider-lighthouse.json")
         self.command(
             [
                 str(self.e2e_dir / "node_modules/.bin/playwright"),
@@ -1173,6 +1299,114 @@ volumes:
         self.append(
             "path-only-router-browser-smoke.txt",
             "scenario=E2E-ROUTER-006\ninput=Core file route at /qa; requests use distinct Host and X-Forwarded-Host values\nexpected=the same configured path returns the Core file for both hosts, while an unconfigured child path returns 404\nresult=PASS\ndenominator=1/1 Compose route smoke\n",
+        )
+
+        self.command(
+            ["node", str(self.e2e_dir / "setup.mjs"), "provider-prepare"],
+            cwd=self.e2e_dir,
+            timeout=180,
+            evidence_name="feature-provider-prepare.txt",
+        )
+        if not provider_state_file.is_file() or provider_state_file.is_symlink() or provider_state_file.stat().st_mode & 0o777 != 0o600:
+            raise AcceptanceError("provider setup did not create an exact run-scoped mode-0600 state file")
+        provider_state = json.loads(provider_state_file.read_text(encoding="utf-8"))
+        if provider_state.get("runId") != self.run_id or not CANONICAL_UUID.fullmatch(str(provider_state.get("fileSetID", ""))):
+            raise AcceptanceError("provider preparation returned a different run ID or invalid feature FileSet")
+
+        self.install_provider_config(provider_state["fileSetID"])
+        self.restart_product_with_config("feature-import-enabled", "feature-import-readiness.txt")
+        self.command(
+            ["node", str(self.e2e_dir / "setup.mjs"), "provider-fixtures"],
+            cwd=self.e2e_dir,
+            timeout=900,
+            evidence_name="feature-provider-fixtures.txt",
+        )
+        provider_state = json.loads(provider_state_file.read_text(encoding="utf-8"))
+        pages = provider_state.get("providerPages", [])
+        imports = provider_state.get("featureImports", [])
+        if provider_state.get("runId") != self.run_id or len(pages) != 2 or len(imports) != 3:
+            raise AcceptanceError("provider fixture setup did not create three imports and exactly two run-owned pages")
+        self.record(
+            "provider-created-resources.json",
+            json.dumps(
+                {
+                    "run_id": self.run_id,
+                    "file_set_id": provider_state["fileSetID"],
+                    "feature_imports": imports,
+                    "pages": pages,
+                },
+                indent=2,
+                sort_keys=True,
+            ) + "\n",
+        )
+        bindings = [
+            {"route_id": page["routeID"], "page_snapshot_id": page["snapshotID"], "locale": "en-US"}
+            for page in pages
+        ]
+        self.append(
+            "feature-provider-snapshots.txt",
+            "scenario=provider snapshot dependency closure\n"
+            "input=two pages with primary and secondary placements; both placement manifests require qa-ui-kit@1.0.0\n"
+            "expected=each snapshot pins only its two placement features and exactly one qa-ui-kit provider; provider is absent from page placements\n"
+            + "\n".join(
+                f"page_id={page['pageID']} snapshot_id={page['snapshotID']} route_id={page['routeID']} path={page['path']}"
+                for page in pages
+            )
+            + "\nresult=PASS\ndenominator=2/2 page snapshots\n",
+        )
+
+        self.install_provider_config(provider_state["fileSetID"], bindings)
+        self.restart_product_with_config("provider-publication-enabled", "provider-publication-readiness.txt")
+        self.command(
+            ["node", str(self.e2e_dir / "setup.mjs"), "provider-publish"],
+            cwd=self.e2e_dir,
+            timeout=180,
+            evidence_name="feature-provider-publish-request.txt",
+        )
+        self.command(
+            ["node", str(self.e2e_dir / "setup.mjs"), "provider-baseline"],
+            cwd=self.e2e_dir,
+            timeout=900,
+            evidence_name="feature-provider-publication-result.txt",
+        )
+        provider_state = json.loads(provider_state_file.read_text(encoding="utf-8"))
+        self.record(
+            "provider-result-targets.json",
+            json.dumps(
+                {
+                    "run_id": self.run_id,
+                    "targets": [
+                        {
+                            "route_id": page["routeID"],
+                            "page_id": page["pageID"],
+                            "snapshot_id": page["snapshotID"],
+                            "path": page["path"],
+                            "placeholder_manifest_file_id": page["placeholderManifestID"],
+                            "published_manifest_file_id": page["publishedManifestID"],
+                        }
+                        for page in provider_state["providerPages"]
+                    ],
+                },
+                indent=2,
+                sort_keys=True,
+            ) + "\n",
+        )
+        self.env["E2E_HARNESS_DIR"] = str(self.e2e_dir)
+        self.command(
+            ["bash", str(self.workspace / "tests" / "qa" / "run-feature-provider-e2e.sh")],
+            cwd=self.e2e_dir,
+            timeout=1200,
+            evidence_name="feature-provider-browser-lighthouse.txt",
+        )
+        self.provider_browser_passed = True
+        provider_state = json.loads(provider_state_file.read_text(encoding="utf-8"))
+        self.append(
+            "feature-provider-scenario.txt",
+            "scenario=E2E-FEATURE-PROVIDER-001\n"
+            "input=two newly imported placement ZIPs depend on one immutable ui-kit provider ZIP; each of two new pages has both placement packages; each path is bound to one exact publication target\n"
+            "expected=both snapshots lock the same provider version/digest/API; both route artifacts render two buttons, share one provider instance per artifact, hydrate without browser errors, and activate their exact placement; each route meets Lighthouse acceptance thresholds\n"
+            "actual=Feature Import succeeded for all three packages; publication switched both Router locale targets from placeholders; browser SSR, runtime dependency, hydration, click and Lighthouse assertions passed\n"
+            "result=PASS\ndenominator=2/2 published pages; Lighthouse=2/2 routes\n",
         )
 
     def record_runtime_failure(self) -> None:
@@ -1302,7 +1536,12 @@ volumes:
         status = "PASS" if not self.cleanup_errors else "FAIL"
         gate_pass = self.failure is None and status == "PASS"
         gate_status = "PASS (1/1)" if gate_pass else "NOT PASS"
-        status_text = f"DEPLOY-COMPOSE-001={gate_status}\npath-only-router-smoke={'PASS (1/1)' if self.router_smoke_passed else 'NOT PASS'}\ncleanup={status}\n"
+        status_text = (
+            f"DEPLOY-COMPOSE-001={gate_status}\n"
+            f"path-only-router-smoke={'PASS (1/1)' if self.router_smoke_passed else 'NOT PASS'}\n"
+            f"feature-provider-browser={'PASS (2/2 pages; 2/2 Lighthouse routes)' if self.provider_browser_passed else 'NOT PASS'}\n"
+            f"cleanup={status}\n"
+        )
         if self.failure:
             status_text += f"failure={self.failure}\n"
         if self.cleanup_errors:
