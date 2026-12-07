@@ -1113,6 +1113,16 @@ if (mode === "provider-prepare") {
     locales: ["en-US"],
     default_locale: "en-US",
   }, { "Idempotency-Key": key("provider-locales") });
+  // Content workspace reads require an explicit system-wide Website model,
+  // even when these button-only fixtures do not bind any Content inputs.
+  const contentModel = await client.json("PUT", "/api/admin/model", {
+    expected_revision: 0,
+    data_model: { formatVersion: 1, entities: [] },
+  }, { "Idempotency-Key": key("provider-content-model") });
+  if (contentModel.model_revision !== 1 || contentModel.data_model?.formatVersion !== 1 ||
+      !Array.isArray(contentModel.data_model.entities) || contentModel.data_model.entities.length !== 0) {
+    throw new Error(`provider QA did not initialize its empty system-wide Content model: ${JSON.stringify(contentModel)}`);
+  }
   const fileSet = await client.json("POST", "/api/files/sets", {
     namespace: "e2e",
     name: `feature-provider-${runId}`,
