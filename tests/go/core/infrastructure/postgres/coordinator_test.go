@@ -359,6 +359,19 @@ func TestDisposableRetryRequeuesTasksCancelledByWorkflowFailure(t *testing.T) {
 		t.Fatalf("extend task lease through CoordinatorStore: %v", err)
 	}
 	detail, err := store.GetWorkflowDetail(ctx, owner, epoch, failed.WorkflowID, 100, nil)
+	if err != nil {
+		t.Fatalf("read workflow detail containing a root task without dependencies: %v", err)
+	}
+	var storedRoot *corecoord.TaskSummary
+	for index := range detail.TaskPage.Items {
+		if detail.TaskPage.Items[index].ID == root.ID {
+			storedRoot = &detail.TaskPage.Items[index]
+			break
+		}
+	}
+	if storedRoot == nil || len(storedRoot.DependsOn) != 0 {
+		t.Fatalf("root task dependencies = %v, want an empty list", storedRoot)
+	}
 	var storedTask *corecoord.TaskSummary
 	for index := range detail.TaskPage.Items {
 		if detail.TaskPage.Items[index].ID == failed.ID {
