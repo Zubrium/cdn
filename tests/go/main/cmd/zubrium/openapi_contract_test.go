@@ -199,7 +199,7 @@ var openAPIModulePrefixes = map[string][]string{
 	"files.yaml":               {"/api/files"},
 	"forms.yaml":               {"/api/admin/forms"},
 	"router.yaml":              {"/api/admin/router", "/api/locale-preference", "/"},
-	"website.yaml":             {"/api/admin/model", "/api/admin/pages", "/api/admin/templates", "/api/admin/snapshots", "/api/admin/builds", "/api/admin/features", "/api/admin/feature-imports", "/api/admin/media"},
+	"website.yaml":             {"/api/admin/model", "/api/admin/pages", "/api/admin/templates", "/api/admin/snapshots", "/api/admin/builds", "/api/admin/features", "/api/admin/feature-imports", "/api/admin/media", "/api/admin/site/document-shell"},
 }
 
 func pathOwnedByPrefixes(path string, prefixes []string) bool {

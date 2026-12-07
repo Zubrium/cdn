@@ -10,6 +10,11 @@ func RecordDescriptor() recorddata.RecordDescriptor {
 	return recorddata.RecordDescriptor{
 		OwnerID: moduleID,
 		Namespaces: []recorddata.RecordNamespace{
+			{Name: "website/document-shells", ScopeTypes: []string{"global"}, Fields: map[string]recorddata.RecordSelectorField{
+				"record_type": {Type: recorddata.RecordSelectorString}, "revision": {Type: recorddata.RecordSelectorNumber},
+				"published_revision": {Type: recorddata.RecordSelectorNumber}, "digest": {Type: recorddata.RecordSelectorString},
+				"published_digest": {Type: recorddata.RecordSelectorString},
+			}},
 			{Name: "features/catalog", ScopeTypes: []string{"global"}, Fields: map[string]recorddata.RecordSelectorField{
 				"record_type": {Type: recorddata.RecordSelectorString}, "feature_id": {Type: recorddata.RecordSelectorString}, "version": {Type: recorddata.RecordSelectorString}, "state": {Type: recorddata.RecordSelectorString},
 			}},

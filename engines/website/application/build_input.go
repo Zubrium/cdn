@@ -65,6 +65,12 @@ type PinnedBuildInputResolver interface {
 	ResolveBuildInputPinned(context.Context, websiteapi.Snapshot, string, string, int64, int64) (prerendercontract.TrustedInput, error)
 }
 
+// DocumentShellPinnedBuildInputResolver can pin one immutable shell revision,
+// including revision zero. A nil revision means the current published shell.
+type DocumentShellPinnedBuildInputResolver interface {
+	ResolveBuildInputPinnedWithDocumentShell(context.Context, websiteapi.Snapshot, string, string, int64, int64, *int64) (prerendercontract.TrustedInput, error)
+}
+
 // ModuleBuildInputResolver resolves build inputs exclusively from registered
 // Core module-data records and the trusted Content projection capability.
 type ModuleBuildInputResolver struct {
@@ -95,10 +101,21 @@ func NewModuleBuildInputResolver(store RecordStore, content ContentBuildProjecti
 }
 
 func (r *ModuleBuildInputResolver) ResolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision int64) (prerendercontract.TrustedInput, error) {
-	return r.ResolveBuildInputPinned(ctx, snapshot, routeID, locale, catalogRevision, 0)
+	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, 0, nil)
 }
 
 func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64) (prerendercontract.TrustedInput, error) {
+	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, expectedContentRevision, nil)
+}
+
+func (r *ModuleBuildInputResolver) ResolveBuildInputPinnedWithDocumentShell(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64, expectedShellRevision *int64) (prerendercontract.TrustedInput, error) {
+	if expectedShellRevision != nil && *expectedShellRevision < 0 {
+		return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
+	}
+	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, expectedContentRevision, expectedShellRevision)
+}
+
+func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64, expectedShellRevision *int64) (prerendercontract.TrustedInput, error) {
 	if r == nil || !validInterface(r.store) || !validInterface(r.content) || !validInterface(r.routes) || ctx == nil || snapshot.Payload == nil ||
 		len(snapshot.Payload.Config) == 0 || !validBuildLocale(locale) || catalogRevision < 1 || expectedContentRevision < 0 {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrUnavailable
@@ -143,6 +160,10 @@ func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, 
 	if expectedContentRevision > 0 && projection.PublicationRevision != expectedContentRevision {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
 	}
+	shellRevision, shellDigest, _, err := resolveDocumentShellBuildPin(ctx, r.store, expectedShellRevision)
+	if err != nil {
+		return prerendercontract.TrustedInput{}, err
+	}
 	featureDigest, lockDigest, err := r.resolveFeaturePins(ctx, snapshot.FeaturePins)
 	if err != nil {
 		return prerendercontract.TrustedInput{}, err
@@ -157,6 +178,8 @@ func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, 
 		Locale:                     locale,
 		LocaleCatalogRevision:      catalogRevision,
 		ContentPublicationRevision: projection.PublicationRevision,
+		DocumentShellRevision:      shellRevision,
+		DocumentShellDigest:        shellDigest,
 		LocaleSelectionDigest:      projection.SelectionDigest,
 		ContentDataDigest:          projection.ContentDigest,
 		FeaturePackageDigest:       featureDigest,

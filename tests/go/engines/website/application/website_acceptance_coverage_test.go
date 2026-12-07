@@ -19,6 +19,7 @@ import (
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 )
 
 type web001CountingStore struct {
@@ -243,8 +244,9 @@ func TestWebsiteScenarioTemplateApplicationCoverage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		documentShell := documentshell.Standard()
 		configuration := websiteapi.PageTemplateConfiguration{
-			SchemaVersion: 2, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: &websiteapi.PageCustomFields{Schema: []websiteapi.PageCustomField{}, Values: map[string]json.RawMessage{}},
+			SchemaVersion: 3, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: &websiteapi.PageCustomFields{Schema: []websiteapi.PageCustomField{}, Values: map[string]json.RawMessage{}},
 			Payload: scenarioPagePayload(t, "", "Replacement", nil),
 		}
 		template, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{

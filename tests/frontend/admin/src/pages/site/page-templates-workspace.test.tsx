@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { WebsitePageTemplate } from "@/types";
+import type { SiteDocumentShell, WebsitePageTemplate } from "@/types";
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -40,12 +40,23 @@ const template: WebsitePageTemplate = {
   updated_at: "2026-12-07T00:00:00Z",
 };
 
+let selectedTemplate = template;
+const shell: SiteDocumentShell = {
+  format_version: 1,
+  head: [{ kind: "seo" }],
+  body: [
+    { kind: "element", tag: "main", children: [{ kind: "main_placements" }] },
+    { kind: "outside_placements" },
+  ],
+};
+
 describe("page template workspace", () => {
   beforeEach(() => {
+    selectedTemplate = template;
     mocks.useAuth.mockReturnValue({ principal: { group_access: { features: 2 } } });
     mocks.useConfirm.mockReturnValue(vi.fn(async () => true));
     mocks.useInfiniteQuery.mockImplementation(({ queryKey }: { queryKey: readonly unknown[] }) => ({
-      data: { pages: [{ items: queryKey[1] === "website-page-templates" ? [template] : [], next_cursor: null }] },
+      data: { pages: [{ items: queryKey[1] === "website-page-templates" ? [selectedTemplate] : [], next_cursor: null }] },
       isLoading: false,
       error: null,
       hasNextPage: false,
@@ -56,7 +67,7 @@ describe("page template workspace", () => {
     mocks.api.website.pages.mockReset();
   });
 
-  it("renders the template library with a page-creation link that has no snapshot context", () => {
+  it("shows legacy templates as requiring explicit migration", () => {
     const markup = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/site/templates?snapshot=old&page_id=page-1"] },
       createElement(Routes, null,
         createElement(Route, { path: "/site/templates", element: createElement(PageTemplatesPage) }),
@@ -64,6 +75,24 @@ describe("page template workspace", () => {
     ));
 
     expect(markup).toContain("Шаблоны страниц");
+    expect(markup).toContain("Legacy: требуется добавить снимок оболочки");
+    expect(markup).toContain("Добавить снимок оболочки");
+    expect(markup).not.toContain('href="/site/pages?create=1&amp;template_id=template-1"');
+  });
+
+  it("offers page materialization and shell promotion only for a current template snapshot", () => {
+    selectedTemplate = {
+      ...template,
+      configuration: { ...template.configuration, schema_version: 3, document_shell: shell },
+    };
+    const markup = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/site/templates?snapshot=old&page_id=page-1"] },
+      createElement(Routes, null,
+        createElement(Route, { path: "/site/templates", element: createElement(PageTemplatesPage) }),
+      ),
+    ));
+
+    expect(markup).toContain("Независимый снимок оболочки сохранён");
     expect(markup).toContain('href="/site/pages?create=1&amp;template_id=template-1"');
+    expect(markup).toContain("Взять оболочку сайта");
   });
 });

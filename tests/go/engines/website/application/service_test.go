@@ -14,6 +14,7 @@ import (
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 )
 
 const (
@@ -902,7 +903,8 @@ func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 			"theme": json.RawMessage(`"light"`), "link": json.RawMessage(`"https://example.test/offer"`),
 		},
 	}
-	configuration := websiteapi.PageTemplateConfiguration{SchemaVersion: 2, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: templateFields,
+	documentShell := documentshell.Standard()
+	configuration := websiteapi.PageTemplateConfiguration{SchemaVersion: 3, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: templateFields,
 		Payload: websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"name":"Starter","placements":[]}}`), Metadata: json.RawMessage(`{}`)}}
 	createdTemplate, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Starter template", Description: "Reusable layout", Configuration: configuration, IdempotencyKey: "idempotency-template-create-001"})
 	if err != nil {

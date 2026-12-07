@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -16,11 +17,13 @@ import (
 const web020InputDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 func trustedInput() prerendercontract.TrustedInput {
+	shellDigest, _ := documentshell.Digest(documentshell.Standard())
 	return prerendercontract.TrustedInput{
 		Version: prerendercontract.TrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
 		SnapshotRevision: 1, SnapshotDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		SystemModelRevision: 1, SystemModelDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		Locale: "en-US", LocaleCatalogRevision: 1, ContentPublicationRevision: 1,
+		DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
 		LocaleSelectionDigest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
 		ContentDataDigest:     "9999999999999999999999999999999999999999999999999999999999999999",
 		FeaturePackageDigest:  "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -72,7 +75,7 @@ func validPlanBytes(t *testing.T) []byte {
 	}
 	plan, err := prerendercontract.MarshalPlan(prerendercontract.Plan{
 		Version: prerendercontract.PlanVersion, InputDigest: digest, Input: input,
-		Page: prerendercontract.PagePlan{Title: "Catalog", Placements: []prerendercontract.PlacementPlan{{
+		Page: prerendercontract.PagePlan{Title: "Catalog", DocumentShell: documentshell.Standard(), Placements: []prerendercontract.PlacementPlan{{
 			ID: "placement-1", Slot: "main", FeatureKey: feature.Key, Version: feature.Version,
 			Context: prerendercontract.FeatureContextPlan{
 				Arguments: map[string]any{}, Content: map[string]any{"title": "Published item"},
@@ -302,7 +305,7 @@ func TestWorkerHandlerUsesRegisteredIdentityAndFailsClosed(t *testing.T) {
 	if outcome, err := worker.WorkerHandler(context.Background(), task); !errors.Is(err, ErrRenderUnavailable) || len(outcome.Result) != 0 {
 		t.Fatalf("task returned success without supervised renderer: outcome=%+v err=%v", outcome, err)
 	}
-	if descriptor := (Descriptor{}).ComponentDescriptor(); descriptor.ID != DataModuleID || len(descriptor.Operations) != 1 || descriptor.Operations[0].ID != OperationID || descriptor.Operations[0].ContractVersion != 3 {
+	if descriptor := (Descriptor{}).ComponentDescriptor(); descriptor.ID != DataModuleID || len(descriptor.Operations) != 1 || descriptor.Operations[0].ID != OperationID || descriptor.Operations[0].ContractVersion != prerendercontract.WorkerContractVersion {
 		t.Fatalf("unexpected worker descriptor: %+v", descriptor)
 	}
 }

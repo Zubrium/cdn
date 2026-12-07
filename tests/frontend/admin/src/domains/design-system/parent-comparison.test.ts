@@ -37,20 +37,18 @@ it("detects a changed inherited base value even when the feature link remains th
   });
 });
 
-it("compares pinned defaults and changes of source even when the effective values agree", () => {
+it("compares pinned defaults and ignores source-only changes when values agree", () => {
   const parent = { designSystem: theme(), featureTokens: [feature] };
   const updated = { ...feature, definition: { ...feature.definition, default: { number: 6, unit: "px" } } };
   expect(compareWithParent(theme(), undefined, parent).feature(updated)).toEqual({
     kind: "changed", previous: "2 px", previousSource: "Из фичи",
   });
   const override = theme({ featureValues: { [featureKey]: feature.definition.default } });
-  expect(compareWithParent(override, undefined, parent).feature(feature)).toMatchObject({ kind: "changed", previousSource: "Из фичи" });
+  expect(compareWithParent(override, undefined, parent).feature(feature)).toBeUndefined();
   const secondBase = { ...base, id: "second", name: "Второй отступ" };
   const child = theme({ baseTokens: [base, secondBase], featureValues: { [featureKey]: { baseTokenId: secondBase.id } } });
   const linkedParent = { ...parent, designSystem: theme({ featureValues: { [featureKey]: { baseTokenId: base.id } } }) };
-  expect(compareWithParent(child, undefined, linkedParent).feature(feature)).toEqual({
-    kind: "changed", previous: "4 px", previousSource: "Связан с «Отступ»",
-  });
+  expect(compareWithParent(child, undefined, linkedParent).feature(feature)).toBeUndefined();
 });
 
 it("identifies new tokens by stable identity and ignores equivalent color spelling", () => {

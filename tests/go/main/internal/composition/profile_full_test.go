@@ -11,6 +11,7 @@ import (
 	platform "github.com/Zubrium/cdn/core/presentation"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 )
 
 func TestFullProfileRegistersEngineContractsAndOperations(t *testing.T) {
@@ -56,10 +57,10 @@ func TestFullProfileCompilesWebsiteBuildAndPrerenderHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile task operations: %v", err)
 	}
-	if _, exists := operations[contracts.Key{ID: "build-page", Version: 2}]; !exists {
+	if _, exists := operations[contracts.Key{ID: "build-page", Version: prerendercontract.BuildContractVersion}]; !exists {
 		t.Fatalf("Website operation missing from static DataBus bindings: %v", operations)
 	}
-	child, exists := operations[contracts.Key{ID: "render-page", Version: 3}]
+	child, exists := operations[contracts.Key{ID: "render-page", Version: 4}]
 	if !exists || child.TaskClass != "worker.prerender" {
 		t.Fatalf("prerender child binding missing or misclassified: %+v", operations)
 	}
@@ -105,7 +106,7 @@ func TestFullProfileDisabledClassKeepsResolvableFailClosedBinding(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, exists := operations[contracts.Key{ID: "render-page", Version: 3}]
+	child, exists := operations[contracts.Key{ID: "render-page", Version: 4}]
 	if !exists || child.TaskClass != "worker.prerender" {
 		t.Fatalf("disabled prerender child binding is not resolvable: %+v", operations)
 	}

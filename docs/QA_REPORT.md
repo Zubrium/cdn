@@ -1,5 +1,71 @@
 # QA report — Website Engine
 
+## Website global document shell — 7 December 2026
+
+Проверка относится к текущему checkout `dev_v2`, HEAD `5493dc9` плюс рабочее
+дерево. Scope — согласованная общая visual HTML shell для Website pages:
+revisioned draft → явная публикация по настроенным targets; page SEO остаётся
+в настройках страницы; CSP/runtime/system markers управляются системой.
+Знаменатель — **9 независимых сценариев, 7/9 PASS, 2/9 NOT RUN**. Полный список
+входов, ожидаемых и фактических результатов находится в
+[acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#website-global-document-shell--current-checkout).
+
+- `pkg/`, `engines/website/`, `workers/prerender/` и
+  `presentation/admin/sites/`: из каждого каталога прошли
+  `go test -count=1 -overlay=/tmp/website-shell-prerender-overlay-final.json ./...`,
+  `go vet -overlay=/tmp/website-shell-prerender-overlay-final.json ./...` и
+  `go build -overlay=/tmp/website-shell-prerender-overlay-final.json ./...`.
+  Overlay добавляет тестовые файлы из `tests/go/` к отдельным Go-модулям.
+  Отдельный свежий запуск worker acceptance с временным overlay из всех семи
+  `tests/go/workers/prerender/*_test.go`: **26/27 верхнеуровневых тестов PASS,
+  1/27 SKIP**, `go vet` с тем же overlay PASS. Пропущен только
+  `TestDockerWorkerPublishesPinnedLifecycleArtifact`: не задана отдельная
+  digest-pinned disposable image/executor. Тест подготовки exact shell,
+  проверенного CSS asset, checksum/SRI и hydratable markup выполнен.
+- `main/`: default и full-profile прошли все шесть команд отдельно:
+  `go test -count=1 -overlay=/tmp/website-shell-prerender-overlay-final.json ./...`,
+  `go vet -overlay=/tmp/website-shell-prerender-overlay-final.json ./...`,
+  `go build -overlay=/tmp/website-shell-prerender-overlay-final.json ./...` и
+  тот же набор с `-tags full`. Дополнительно shell stale-race
+  integration suite скомпилирован с
+  `-tags full,website_acceptance,website_orchestration_acceptance -run '^$'`;
+  selector не исполнял test body.
+- Admin: typecheck прошёл; Vitest — **339 passed / 73 files**; ESLint — без
+  ошибок; production build завершился успешно через Vite с `--outDir
+  /tmp/website-admin-shell-build-20261207-final`, не переписывая
+  `pkg/static/dist/index.html`.
+- `python3 tests/qa/scenario-ledger.py tests/qa/website-scenarios.json`:
+  **45/45 covered, 0 gaps, 0 blocked; 44 pass, 1 not_run**. Единственный
+  not-run — `SITE-SHELL-STALE-001`; компиляция acceptance не считается pass.
+- Playwright UI использовал Admin Vite из этого checkout на
+  `127.0.0.1:52947`, отдельные browser contexts и in-memory API fixtures.
+  Shell editor flow подтвердил структуру, reorder, preview, unsaved guard,
+  mock partial publish/retry, CSRF header и мобильное состояние 390px.
+  Отдельный media flow подтвердил cancellation, CSS/JS MIME filtering и
+  preservation старого CSS ID после намеренно injected 503; browser `pageerror`
+  равен 0. Полный flow и screenshot — в
+  [shell evidence](../tests/qa/evidence/20261207-site-document-shell-publication.md)
+  и [mobile capture](../tests/qa/evidence/20261207-site-document-shell-mobile.png).
+- API proxy target `127.0.0.1:52948` был недоступен (`ECONNREFUSED`); все UI
+  запросы перехватывались Playwright. Живой Admin/API на `127.0.0.1:18180`,
+  PostgreSQL, S3, Docker/VM, buckets, volumes и пользовательские данные не
+  использовались. Vite был остановлен, listener `52947` после остановки
+  отсутствовал, два созданных browser tabs закрыты; пользовательский tab
+  оставлен без изменений.
+- Проверка alternative runtimes: доступные Docker contexts используют локальные
+  Unix sockets; текущий OrbStack и существующие contexts не запускались.
+  Colima показал только прежние остановленные profiles `codex-r148-routercas`
+  и `codex-r153-uipol`; существующий Podman SSH connection не подтверждён как
+  disposable и не использовался. В списке Cloud есть runnable default без
+  repository и environment `website`, настроенный на `main`, но не runnable;
+  ни один из них не является доступной изолированной средой для текущего
+  dirty checkout.
+- Disposable PostgreSQL/S3 publication fan-out и старый activation race
+  **NOT RUN**: свободное место составляло 725 MiB в начале и 655 MiB после
+  профильных проверок, что ниже требований
+  изолированной среды. Shell acceptance остаётся **7/9**, поэтому эти
+  проверки не подтверждают release readiness всей системы.
+
 ## Page template v2: typed custom fields and explicit bulk apply — 7 December 2026
 
 Проверка относится к текущему checkout ветки `dev_v2`, HEAD `cc3e10e` плюс
@@ -31,6 +97,62 @@ page custom fields, независимую материализацию и opt-i
 Результат **3/3 относится только к зафиксированному template follow-up**. Он не
 обновляет продуктовую готовность всей системы и не заменяет live API acceptance.
 
+## Page templates v3: complete shell snapshot per template — 7 December 2026
+
+Проверка для текущего working tree ветки `dev_v2`, `HEAD 5493dc9`; dirty
+пользовательские изменения сохранены. Знаменатель — **6 независимых сценариев,
+6/6 PASS**: пять application/HTTP acceptance сценариев
+`TEMPLATE-SHELL-001..005` и один browser UI сценарий
+`UI-TEMPLATE-SHELL-001`. Контракты требуют полный `document_shell` в schema v3;
+v1/v2 остаются читаемыми до явной миграции из текущего global draft. Применение
+page template остаётся page-only; перенос его оболочки в global draft —
+отдельное действие, а публикация запускается отдельно. Подробные входы,
+результаты, ограничения и screenshots: [template shell v3 evidence](../tests/qa/evidence/20261207-template-shell-v3.md).
+
+- Application acceptance `TestPageTemplateShellAcceptance` — **4/4 PASS**:
+  digest/validation, v1/v2 migration and preservation, stale/racing revision
+  conflict with refresh-and-retry, page-only materialization/application.
+- HTTP `TestPageTemplateShellMigrationHTTPAcceptance` — **1/1 PASS**:
+  required revision distinguishes omitted from explicit `0`, exact `If-Match`
+  and ETag behavior.
+- Relevant Go module matrix: `engines/website`, `pkg`,
+  `presentation/admin/sites`, `workers/prerender`, and `main` each passed
+  `go test ./...`, `go vet ./...`, `go build ./...`; `main` passed all three
+  again with `-tags=full` (**18/18 module commands PASS**). The prerender module's
+  default package test reports `[no test files]`; separate current-checkout
+  overlay acceptance ran 26/27 tests with one Docker lifecycle skip and passed
+  `go vet`. Static Admin
+  operation allowlist test, overlaid OpenAPI structure/operation/DTO selectors
+  and focused Website application acceptance also passed.
+- Admin from `frontend/`: typecheck, test, build and the prescribed `pnpm lint`
+  — **4/4 PASS**; Vitest **342/342 tests in 73/73 files**. Build generated the
+  expected Admin assets in `pkg/static/dist/`.
+- Browser QA used this checkout's Vite app at loopback `127.0.0.1:53279`; every
+  Admin API request was intercepted and answered from in-memory fixtures. Legacy
+  migration moved revision `1 → 2`; shell promotion sent only a draft `PUT` with
+  `If-Match: "0"`, and the UI confirmed publication was not launched. No live
+  service, database, bucket, volume or user data was used.
+- At `390×844`, the shell editor originally overflowed its `358px` dialog: nested
+  grid content measured `403px`. Adding `min-w-0` to the editor form and its
+  document/inspector grid items reduced the content to `316px`; horizontal
+  overflow is gone. At `1280×900`, the editor fits a `1152px` dialog. Keyboard
+  tab navigation and visible focus ring were confirmed. Browser console errors:
+  **0**.
+- The first direct ESLint invocation used an incorrect config root; the project
+  `pnpm lint` script ran from the configured repository root and passed. Early
+  fixture requests to `/api/files` returned three `500`s before a file fixture
+  was installed; subsequent picker requests returned `200`, and this did not
+  involve a live API.
+
+Website scenario ledger after the new tests: **50/50 covered**, **49/50
+execution PASS**, **1 previously not-run scenario remains**. Separately, global
+shell publication fan-out and stale activation still lack disposable
+PostgreSQL/S3 acceptance; the global-shell TODO remains **7/9**. This scoped
+template result does not mean the system is ready at 100%. A fresh `df -h .`
+check on 7 December 2026 reported `13 GiB` available, still below the recorded
+`14 GiB` disposable Compose prerequisite; the live persistence gate remains
+unrun.
+
 ## Текущее изменение: snapshot lifecycle и библиотека шаблонов — 7 декабря 2026
 
 Проверка относится к текущему checkout ветки `dev_v2`, base `7a693c2`, и
@@ -58,6 +180,28 @@ page custom fields, независимую материализацию и opt-i
 Эти результаты подтверждают только объявленный snapshot/template scope и не
 обновляют оценки готовности остальных модулей или историческую полную
 приёмку. Готовность всей системы на 100% не заявляется.
+
+## Admin design editor: feature-owned tokens — 7 декабря 2026
+
+Дополнительные проверки относятся к рабочей копии `dev_v2`, HEAD `cc3e10e`.
+Редактор теперь показывает только токены из pinned feature manifests; legacy
+base-token ссылки превращаются в literals при подготовке новой редакции, а
+исторический snapshot остаётся неизменным. Feature может объявить отдельные
+токены для светлого и тёмного оформления. Детали поведения, входы и результаты
+команд — в [design-token evidence](../tests/qa/evidence/20261207-design-token-editor.md).
+
+- Целевые Admin unit tests — **7/7 PASS**; полная Admin test suite —
+  **325/325 в 70 файлах PASS**; ESLint изменённых design-system файлов — PASS.
+- TypeScript проверка E2E спеки — PASS; E2E сценарий обновлён, но live browser
+  проверка на disposable target не запускалась.
+- На первом design-token проходе общий Admin typecheck был заблокирован
+  ошибками типов в изменённом `PageTemplatesPage.tsx` (строки 386–399). В
+  последующем текущем рабочем дереве эти ошибки исправлены; свежие typecheck,
+  build и полный ESLint проходят. Полный Admin suite на текущем дереве —
+  326/326 в 71 файле; точный template follow-up описан в разделе выше.
+
+Эта проверка не обновляет готовность остальных модулей и не означает полной
+приёмки Website Engine.
 
 ## Изменение Core local storage — evidence от 5 декабря 2026
 

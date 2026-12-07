@@ -534,6 +534,23 @@
       "blocker": null
     },
     {
+      "id": "SITE-SHELL-STALE-001",
+      "source": "spec/engines/website/SPEC-site-document-shell.md §Revision and publication behavior; tests/ACCEPTANCE-MATRIX.md §Global document shell publication",
+      "level": "integration",
+      "preconditions": [
+        "A run-scoped disposable PostgreSQL/S3 stack has one configured route target with a previously active artifact and a published document shell revision."
+      ],
+      "input": "Start a route build pinned to shell revision N, then publish shell revision N+1 while the prerender is in flight.",
+      "action": "Run the production Coordinator build/activation path and inspect the route slot after the older activation reaches terminal state.",
+      "expected_result": "The old activation reports stale_build_input after re-reading the current published shell pointer; Router CAS does not replace the active artifact or increment its locale slot revision.",
+      "expected_state": "Only resources created for this run ID are used and cleaned; the newer shell pointer remains published.",
+      "test_file": "tests/go/main/cmd/zubrium/website_publication_fanout_acceptance_test.go",
+      "test_symbol": "TestWebsitePublicationFanoutAcceptance/WEB-021/SITE-SHELL-STALE-001",
+      "coverage_status": "covered",
+      "execution_status": "not_run",
+      "blocker": null
+    },
+    {
       "id": "WEB-022",
       "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; tests/ACCEPTANCE-MATRIX.md Page retirement criterion",
       "level": "integration",
@@ -750,6 +767,91 @@
       "expected_state": "Page metadata is an independent copy and does not change when the source template changes.",
       "test_file": "tests/go/engines/website/application/service_test.go",
       "test_symbol": "TestPageTemplatesCRUDAndApplyMaterializesExactRevision/WEB-044",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "TEMPLATE-SHELL-001",
+      "source": "spec/engines/website/SPEC-website-engine.md §Библиотека шаблонов страниц; SPEC-site-document-shell.md §Templates",
+      "level": "unit",
+      "preconditions": [
+        "A current template configuration uses schema version 3 and contains an independently editable shell snapshot."
+      ],
+      "input": "Validate a complete shell-bearing template and compare template digests where only one head entry differs.",
+      "action": "Canonicalize the v3 configuration and compute both template digests.",
+      "expected_result": "The complete shell is retained and a shell-only edit changes the public template digest.",
+      "expected_state": "The template records its own shell snapshot; no global shell state is involved in template validation or digest calculation.",
+      "test_file": "engines/website/application/page_template_shell_migration_test.go",
+      "test_symbol": "TestPageTemplateShellAcceptance/TEMPLATE-SHELL-001",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "TEMPLATE-SHELL-002",
+      "source": "spec/engines/website/SPEC-website-engine.md §Page template schema and migration",
+      "level": "unit",
+      "preconditions": [
+        "Stored legacy v1 and v2 templates exist with page configuration and custom fields."
+      ],
+      "input": "Explicitly migrate each template using the current shell draft revision and digest.",
+      "action": "Run the per-template shell migration and inspect the new revision.",
+      "expected_result": "The selected draft shell is copied, template revision and digest advance, and page configuration/custom fields remain intact; v1 retains its defined empty-field upcast.",
+      "expected_state": "Only the selected template record changes; no read or startup path performs migration.",
+      "test_file": "engines/website/application/page_template_shell_migration_test.go",
+      "test_symbol": "TestPageTemplateShellAcceptance/TEMPLATE-SHELL-002",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "TEMPLATE-SHELL-003",
+      "source": "spec/engines/website/SPEC-website-engine.md §Page template shell migration CAS",
+      "level": "unit",
+      "preconditions": [
+        "A legacy template and current global shell draft have known exact revisions and digests."
+      ],
+      "input": "Submit stale template revision, stale shell revision, and stale shell digest independently; race a competing template write against migration and retry with the refreshed template revision.",
+      "action": "Attempt migration with each mismatched pin, inject a competing Core record CAS update before migration persistence, inspect state, then retry with current pins.",
+      "expected_result": "Each stale/racing write returns conflict; a retry with refreshed template revision migrates the latest legacy revision successfully.",
+      "expected_state": "Migration never overwrites the competing template revision; only the explicit retry advances that revision and attaches the pinned shell.",
+      "test_file": "engines/website/application/page_template_shell_migration_test.go",
+      "test_symbol": "TestPageTemplateShellAcceptance/TEMPLATE-SHELL-003",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "TEMPLATE-SHELL-004",
+      "source": "spec/engines/website/SPEC-website-engine.md §Template application is page-scoped; SPEC-site-document-shell.md §Global publication",
+      "level": "unit",
+      "preconditions": [
+        "The global shell and a template shell contain different values; the template is current and has a valid page configuration."
+      ],
+      "input": "Create a page from the template and then apply that template as a child snapshot.",
+      "action": "Complete page materialization and structural application, then reread the global shell.",
+      "expected_result": "The page/snapshot is created from the template page structure while the configured global shell revision and digest remain unchanged.",
+      "expected_state": "Template-shell promotion to the global draft remains a separate explicit workflow.",
+      "test_file": "engines/website/application/page_template_shell_migration_test.go",
+      "test_symbol": "TestPageTemplateShellAcceptance/TEMPLATE-SHELL-004",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "TEMPLATE-SHELL-005",
+      "source": "spec/presentation/openapi/website.yaml §/api/admin/templates/{templateID}/shell-migrations",
+      "level": "contract",
+      "preconditions": [
+        "The Admin HTTP handler is connected to a test Website API and the built-in shell draft is at revision zero."
+      ],
+      "input": "POST a valid digest while omitting the zero revision, then repeat with expected_shell_draft_revision explicitly set to 0 and If-Match set to the template revision.",
+      "action": "Exercise the authenticated migration route and capture the forwarded request.",
+      "expected_result": "Omission returns 400 without invoking Website; explicit zero reaches Website with the exact template revision and shell pins, returns the migrated template, and advances ETag.",
+      "expected_state": "The HTTP contract cannot interpret an omitted required pin as a default value.",
+      "test_file": "tests/go/presentation/admin/sites/page_template_shell_migration_http_test.go",
+      "test_symbol": "TestPageTemplateShellMigrationHTTPAcceptance/TEMPLATE-SHELL-005",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null

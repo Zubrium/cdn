@@ -4,9 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"regexp"
 )
 
 var ErrInvalidPublicationRequest = errors.New("invalid publication fan-out request")
+
+var publicationDigestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 // ContentPublicationTriggerKey preserves previously accepted keys while
 // deriving a stable workflow key from shorter Content HTTP keys.
@@ -50,6 +53,82 @@ type PublicationPublishResponse struct {
 	WorkflowStarted bool                      `json:"workflow_started"`
 	State           string                    `json:"state"`
 	Targets         []PublicationTargetResult `json:"targets"`
+}
+
+type DocumentShellPublicationRequest struct {
+	Revision       int64  `json:"revision"`
+	Digest         string `json:"digest"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+type DocumentShellPublicationStatusRequest struct {
+	Revision int64  `json:"revision"`
+	Digest   string `json:"digest"`
+}
+
+type DocumentShellPublicationRetryRequest struct {
+	Revision       int64  `json:"revision"`
+	Digest         string `json:"digest"`
+	RunID          string `json:"run_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+type DocumentShellPublicationRun struct {
+	Revision        int64                     `json:"revision"`
+	Digest          string                    `json:"digest"`
+	Locale          string                    `json:"locale"`
+	RunID           string                    `json:"run_id"`
+	WorkflowStarted bool                      `json:"workflow_started"`
+	State           string                    `json:"state"`
+	ErrorCode       string                    `json:"error_code,omitempty"`
+	Targets         []PublicationTargetResult `json:"targets"`
+}
+
+type DocumentShellPublicationResponse struct {
+	Revision int64                         `json:"revision"`
+	Digest   string                        `json:"digest"`
+	Runs     []DocumentShellPublicationRun `json:"runs"`
+}
+
+type DocumentShellPublicationRunResponse struct {
+	Run DocumentShellPublicationRun `json:"run"`
+}
+
+func DocumentShellPublicationOperation() Operation[DocumentShellPublicationRequest, DocumentShellPublicationResponse] {
+	return Operation[DocumentShellPublicationRequest, DocumentShellPublicationResponse]{
+		Key: Key{ID: "main.publication.document-shell.publish", Version: 1},
+		Validate: func(request DocumentShellPublicationRequest) error {
+			if request.Revision < 1 || !publicationDigestPattern.MatchString(request.Digest) || len(request.IdempotencyKey) < 16 || len(request.IdempotencyKey) > 128 {
+				return ErrInvalidPublicationRequest
+			}
+			return nil
+		},
+	}
+}
+
+func DocumentShellPublicationStatusOperation() Operation[DocumentShellPublicationStatusRequest, DocumentShellPublicationResponse] {
+	return Operation[DocumentShellPublicationStatusRequest, DocumentShellPublicationResponse]{
+		Key: Key{ID: "main.publication.document-shell.status", Version: 1},
+		Validate: func(request DocumentShellPublicationStatusRequest) error {
+			if request.Revision < 1 || !publicationDigestPattern.MatchString(request.Digest) {
+				return ErrInvalidPublicationRequest
+			}
+			return nil
+		},
+	}
+}
+
+func DocumentShellPublicationRetryOperation() Operation[DocumentShellPublicationRetryRequest, DocumentShellPublicationRunResponse] {
+	return Operation[DocumentShellPublicationRetryRequest, DocumentShellPublicationRunResponse]{
+		Key: Key{ID: "main.publication.document-shell.retry", Version: 1},
+		Validate: func(request DocumentShellPublicationRetryRequest) error {
+			if request.Revision < 1 || !publicationDigestPattern.MatchString(request.Digest) || !ValidWorkflowID(request.RunID) ||
+				len(request.IdempotencyKey) < 16 || len(request.IdempotencyKey) > 128 {
+				return ErrInvalidPublicationRequest
+			}
+			return nil
+		},
+	}
 }
 
 func PublicationPublishOperation() Operation[PublicationPublishRequest, PublicationPublishResponse] {

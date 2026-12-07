@@ -31,6 +31,7 @@ type adminMountSources struct {
 	website                  contracts.AdminWebsiteAPI
 	retirement               sitesapi.PageRetirementAPI
 	snapshotFork             sitesapi.SnapshotForkWorkflowStarter
+	documentShellPublication sitesapi.DocumentShellPublicationAPI
 	content                  contracts.AdminContentAPI
 	contentSchemas           contentadmin.SchemaSnapshots
 	forms                    contracts.AdminFormsAPI
@@ -117,12 +118,13 @@ func (sources adminMountSources) handlerMounts(parent transport.HandlerContext) 
 			MaxJSONBytes: sources.config.MaxJSONBytes, DefaultPageSize: sources.config.DefaultPageSize,
 			MaxPageSize: sources.config.MaxPageSize, AllowedOrigins: append([]string(nil), sources.config.AllowedOrigins...),
 			Retirement: sources.retirement, SnapshotForkWorkflow: sources.snapshotFork,
+			DocumentShellPublication: sources.documentShellPublication,
 		})
 		if err != nil {
 			return nil, err
 		}
 		if err := add([]string{
-			"/api/admin/model", "/api/admin/model/", "/api/admin/pages", "/api/admin/pages/",
+			"/api/admin/model", "/api/admin/model/", "/api/admin/site/", "/api/admin/pages", "/api/admin/pages/",
 			"/api/admin/templates", "/api/admin/templates/", "/api/admin/snapshots", "/api/admin/snapshots/",
 			"/api/admin/builds", "/api/admin/builds/", "/api/admin/features", "/api/admin/features/",
 			"/api/admin/feature-imports", "/api/admin/feature-imports/", "/api/admin/media", "/api/admin/media/",

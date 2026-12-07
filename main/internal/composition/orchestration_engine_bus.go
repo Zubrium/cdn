@@ -33,7 +33,8 @@ func orchestrationEngineKeys(publicationEnabled, retirementEnabled, websiteBuild
 	}
 	if publicationEnabled {
 		keys = append(keys, contracts.PublicationInputOperation().Key, contracts.PublicationWebsiteBuildStartOperation().Key,
-			contracts.PublicationWebsiteBuildReadOperation().Key, contracts.PublicationRouteCASOperation().Key)
+			contracts.PublicationWebsiteBuildReadOperation().Key, contracts.PublicationRouteCASOperation().Key,
+			contracts.PublicationDocumentShellReadOperation().Key)
 	}
 	if retirementEnabled {
 		keys = append(keys, contracts.RetirementRouteDeleteOperation().Key, contracts.RetirementWebsiteReadOperation().Key,
@@ -52,6 +53,9 @@ func (engines orchestrationEngines) register(dispatcher *bus.Dispatcher, publica
 		}
 	}
 	if publicationEnabled {
+		if err := bus.Register(dispatcher, contracts.PublicationDocumentShellReadOperation(), engines.publicationDocumentShell); err != nil {
+			return err
+		}
 		if err := bus.Register(dispatcher, contracts.PublicationInputOperation(), engines.publicationInput); err != nil {
 			return err
 		}
@@ -82,6 +86,22 @@ func (engines orchestrationEngines) register(dispatcher *bus.Dispatcher, publica
 		}
 	}
 	return nil
+}
+
+func (engines orchestrationEngines) publicationDocumentShell(ctx context.Context, _ struct{}) (contracts.PublicationDocumentShellState, error) {
+	website, err := engines.websiteContext(ctx, publicationCaller, engines.publicationWebsiteSecret)
+	if err != nil {
+		return contracts.PublicationDocumentShellState{}, err
+	}
+	shell, err := engines.website.service.GetDocumentShell(website)
+	if err != nil {
+		return contracts.PublicationDocumentShellState{}, err
+	}
+	state := contracts.PublicationDocumentShellState{Revision: shell.PublishedRevision, Digest: shell.PublishedDigest}
+	if !state.Valid() {
+		return contracts.PublicationDocumentShellState{}, publication.ErrUnavailable
+	}
+	return state, nil
 }
 
 func (engines orchestrationEngines) websiteContext(ctx context.Context, owner, credential string) (context.Context, error) {
@@ -134,12 +154,14 @@ func (engines orchestrationEngines) publicationInput(ctx context.Context, reques
 	if request.RouteID == "" {
 		return contracts.PublicationInputResponse{}, publication.ErrInvalid
 	}
-	input, err := resolvePinnedBuildInput(engines.website.inputResolver, website, snapshot, request.RouteID, request.Locale, revision, request.ContentRevision)
+	input, err := resolvePinnedBuildInput(engines.website.inputResolver, website, snapshot, request.RouteID, request.Locale,
+		revision, request.ContentRevision, request.DocumentShellRevision)
 	if err != nil {
 		return contracts.PublicationInputResponse{}, err
 	}
 	if input.SnapshotID != request.SnapshotID || input.Locale != request.Locale ||
-		input.ContentPublicationRevision != request.ContentRevision {
+		input.ContentPublicationRevision != request.ContentRevision || input.DocumentShellRevision != request.DocumentShellRevision ||
+		input.DocumentShellDigest != request.DocumentShellDigest {
 		return contracts.PublicationInputResponse{}, publication.ErrStale
 	}
 	digest, err := prerendercontract.InputDigest(input)
@@ -147,24 +169,25 @@ func (engines orchestrationEngines) publicationInput(ctx context.Context, reques
 		return contracts.PublicationInputResponse{}, err
 	}
 	return contracts.PublicationInputResponse{
-		Digest: digest, SystemModelRevision: input.SystemModelRevision,
+		Digest: digest, ContentRevision: input.ContentPublicationRevision, SystemModelRevision: input.SystemModelRevision,
+		DocumentShellRevision: input.DocumentShellRevision, DocumentShellDigest: input.DocumentShellDigest,
 		RoutePath: input.RoutePath, RouteRevision: input.RouteRevision,
 	}, nil
 }
 
 func resolvePinnedBuildInput(resolver websiteapp.BuildInputResolver, ctx context.Context, snapshot websiteapi.Snapshot,
-	routeID, locale string, catalogRevision, contentRevision int64) (prerendercontract.TrustedInput, error) {
+	routeID, locale string, catalogRevision, contentRevision, documentShellRevision int64) (prerendercontract.TrustedInput, error) {
 	if contentRevision < 0 {
 		return prerendercontract.TrustedInput{}, publication.ErrInvalid
 	}
-	if contentRevision == 0 {
-		return resolver.ResolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision)
+	if documentShellRevision < 0 {
+		return prerendercontract.TrustedInput{}, publication.ErrInvalid
 	}
-	pinned, ok := resolver.(websiteapp.PinnedBuildInputResolver)
+	pinned, ok := resolver.(websiteapp.DocumentShellPinnedBuildInputResolver)
 	if !ok {
 		return prerendercontract.TrustedInput{}, publication.ErrUnavailable
 	}
-	return pinned.ResolveBuildInputPinned(ctx, snapshot, routeID, locale, catalogRevision, contentRevision)
+	return pinned.ResolveBuildInputPinnedWithDocumentShell(ctx, snapshot, routeID, locale, catalogRevision, contentRevision, &documentShellRevision)
 }
 
 func (engines orchestrationEngines) startBuild(ctx context.Context, request contracts.PublicationWebsiteBuildRequest) (contracts.AdminWebsiteBuildJob, error) {
@@ -178,7 +201,8 @@ func (engines orchestrationEngines) startBuild(ctx context.Context, request cont
 	}
 	return engines.website.service.BuildSnapshot(website, websiteapi.BuildSnapshotRequest{
 		SnapshotID: request.SnapshotID, ExpectedSnapshotRevision: snapshot.Revision, RouteID: request.RouteID, Locale: request.Locale,
-		ExpectedContentRevision: request.ContentRevision, IdempotencyKey: request.IdempotencyKey,
+		ExpectedContentRevision:       request.ContentRevision,
+		ExpectedDocumentShellRevision: &request.DocumentShellRevision, IdempotencyKey: request.IdempotencyKey,
 	})
 }
 

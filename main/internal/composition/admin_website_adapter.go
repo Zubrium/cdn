@@ -151,6 +151,57 @@ func (adapter *adminWebsiteAdapter) CreatePage(ctx context.Context, request cont
 	return response.Page, nil
 }
 
+func (adapter *adminWebsiteAdapter) GetDocumentShell(ctx context.Context) (contracts.AdminWebsiteDocumentShell, error) {
+	subject, err := adapter.subject(ctx)
+	if err != nil {
+		return contracts.AdminWebsiteDocumentShell{}, err
+	}
+	response, err := contracts.Call(ctx, adapter.dispatcher, contracts.AdminWebsiteGetDocumentShellOperation(), contracts.AdminWebsiteSubjectRequest{Subject: subject})
+	if err != nil {
+		return contracts.AdminWebsiteDocumentShell{}, err
+	}
+	return response.Shell, nil
+}
+
+func (adapter *adminWebsiteAdapter) SaveDocumentShell(ctx context.Context, request contracts.AdminWebsiteSaveDocumentShellRequest) (contracts.AdminWebsiteDocumentShell, error) {
+	message, err := adapter.message(ctx, request)
+	if err != nil {
+		return contracts.AdminWebsiteDocumentShell{}, err
+	}
+	message.IdempotencyKey = request.IdempotencyKey
+	response, err := contracts.Call(ctx, adapter.dispatcher, contracts.AdminWebsiteSaveDocumentShellOperation(), message)
+	if err != nil {
+		return contracts.AdminWebsiteDocumentShell{}, err
+	}
+	return response.Shell, nil
+}
+
+func (adapter *adminWebsiteAdapter) PublishDocumentShell(ctx context.Context, request contracts.AdminWebsitePublishDocumentShellRequest) (contracts.AdminWebsiteDocumentShell, error) {
+	message, err := adapter.message(ctx, request)
+	if err != nil {
+		return contracts.AdminWebsiteDocumentShell{}, err
+	}
+	message.IdempotencyKey = request.IdempotencyKey
+	response, err := contracts.Call(ctx, adapter.dispatcher, contracts.AdminWebsitePublishDocumentShellOperation(), message)
+	if err != nil {
+		return contracts.AdminWebsiteDocumentShell{}, err
+	}
+	return response.Shell, nil
+}
+
+func (adapter *adminWebsiteAdapter) AuthorizeDocumentShellRetry(ctx context.Context, publishedRevision, expectedDraftRevision int64) (contracts.AdminWebsiteDocumentShell, error) {
+	subject, err := adapter.subject(ctx)
+	if err != nil {
+		return contracts.AdminWebsiteDocumentShell{}, err
+	}
+	response, err := contracts.Call(ctx, adapter.dispatcher, contracts.AdminWebsiteAuthorizeDocumentShellRetryOperation(),
+		contracts.AdminWebsiteDocumentShellRetryRequest{Subject: subject, PublishedRevision: publishedRevision, ExpectedDraftRevision: expectedDraftRevision})
+	if err != nil {
+		return contracts.AdminWebsiteDocumentShell{}, err
+	}
+	return response.Shell, nil
+}
+
 func (adapter *adminWebsiteAdapter) ListPageTemplates(ctx context.Context, cursor string, limit int) (contracts.AdminWebsitePageTemplatePage, error) {
 	subject, err := adapter.subject(ctx)
 	if err != nil {
@@ -196,6 +247,20 @@ func (adapter *adminWebsiteAdapter) UpdatePageTemplate(ctx context.Context, requ
 	message.PathID = request.TemplateID
 	message.ExpectedRevision = request.ExpectedRevision
 	response, err := contracts.Call(ctx, adapter.dispatcher, contracts.AdminWebsiteUpdatePageTemplateOperation(), message)
+	if err != nil {
+		return contracts.AdminWebsitePageTemplate{}, err
+	}
+	return response.Template, nil
+}
+
+func (adapter *adminWebsiteAdapter) MigratePageTemplateShell(ctx context.Context, request contracts.AdminWebsiteMigratePageTemplateShellRequest) (contracts.AdminWebsitePageTemplate, error) {
+	message, err := adapter.message(ctx, request)
+	if err != nil {
+		return contracts.AdminWebsitePageTemplate{}, err
+	}
+	message.PathID = request.TemplateID
+	message.ExpectedRevision = request.ExpectedRevision
+	response, err := contracts.Call(ctx, adapter.dispatcher, contracts.AdminWebsiteMigratePageTemplateShellOperation(), message)
 	if err != nil {
 		return contracts.AdminWebsitePageTemplate{}, err
 	}

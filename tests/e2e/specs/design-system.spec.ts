@@ -5,63 +5,52 @@ import { pngFixtureBytes, uploadPNGFixture, woff2FixtureBytes } from "../helpers
 import { idempotencyKey, loadRunState, loginAdmin, publicURL } from "../helpers/target";
 
 interface SnapshotDesign {
-  designSystem: { baseTokens: Array<{ name: string }> };
+  snapshot: { id: string; page_id: string };
+  designSystem: {
+    groups: unknown[];
+    baseTokens: unknown[];
+    featureValues: Record<string, unknown>;
+    breakpoints: Array<{ baseValues: Record<string, unknown> }>;
+  };
+  featureTokens: Array<{
+    featureKey: string;
+    featureName: string;
+    definition: { key: string; label: string; kind: string };
+  }>;
 }
 
-test("E2E-DESIGN-001 edits a theme, protects drafts, and saves an immutable child", async ({ browser }) => {
+test("E2E-DESIGN-001 edits only feature-declared tokens and protects unsaved values", async ({ browser }) => {
   const { context, headers, page } = await loginAdmin(browser);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   try {
-    const unique = randomUUID();
-    const creation = await adminWrite<{ id: string; latest_snapshot_id: string }>(
-      context.request, headers, "POST", "/api/admin/pages", {
-        body: { name: `QA Design ${unique}` },
-        extraHeaders: { "Idempotency-Key": idempotencyKey(`design-${unique}`) },
-      },
-    );
-    expect(creation.status).toBe(201);
-    const { id: pageID, latest_snapshot_id: parentID } = creation.body;
-    const designPath = (snapshotID: string) =>
-      `/admin/site/design-system?${new URLSearchParams({ snapshot: snapshotID, page_id: pageID })}`;
-    const snapshotPath = (snapshotID: string) => `/api/admin/snapshots/${encodeURIComponent(snapshotID)}`;
-    await page.goto(designPath(parentID));
-    await expect(page.getByRole("heading", { name: "Дизайн-система" })).toBeVisible();
-    await page.getByText("Добавить группу или токен", { exact: true }).click();
+    const state = await loadRunState();
+    const snapshotPath = `/api/admin/snapshots/${encodeURIComponent(state.themeSnapshotID)}`;
+    const workspace = await adminGet<SnapshotDesign>(context.request, headers, `${snapshotPath}/design-system`);
+    expect(workspace.status).toBe(200);
+    expect(workspace.body.featureTokens.length).toBeGreaterThan(0);
+    const colorToken = workspace.body.featureTokens.find((token) => token.definition.kind === "color");
+    expect(colorToken, "fixture must declare a color token").toBeTruthy();
 
-    const group = page.getByRole("textbox", { name: "Название группы" }).first();
-    await group.fill("Typography");
-    await group.press("Tab");
-    await expect(page.getByRole("button", { name: "Группа", exact: true })).toBeFocused();
-    await page.keyboard.press("Enter");
-    await page.getByRole("textbox", { name: "Название токена", exact: true }).first().fill("Heading");
-    await page.getByRole("button", { name: "Токен", exact: true }).click();
+    const designPath = `/admin/site/design-system?${new URLSearchParams({ snapshot: state.themeSnapshotID, page_id: workspace.body.snapshot.page_id })}`;
+    await page.goto(designPath);
+    await expect(page.getByRole("heading", { name: "Дизайн-система" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Базовые токены", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Добавить группу или токен", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Название группы" })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Название токена" })).toHaveCount(0);
+    await page.getByRole("button", { name: colorToken!.featureName, exact: true }).click();
+    const tokenRow = page.getByRole("region", { name: "Токены фичи" }).locator(":scope > div").filter({ hasText: colorToken!.definition.label }).first();
+    const value = tokenRow.locator('input[type="color"]');
+    await expect(tokenRow.getByText(colorToken!.definition.label, { exact: true })).toBeVisible();
+    await expect(value).toBeVisible();
+    await value.fill("#765432");
 
     const siteNav = page.getByRole("navigation", { name: "Режим редактора сайта" });
     await siteNav.getByRole("link", { name: "Настройки", exact: true }).click();
     await expect(page.getByRole("alertdialog", { name: "Есть несохранённые изменения" })).toBeVisible();
     await page.getByRole("button", { name: "Остаться" }).click();
-    await expect(page.getByText("Heading", { exact: true })).toBeVisible();
-
-    const saved = page.waitForResponse((response) =>
-      response.request().method() === "POST" && response.url().endsWith(`${snapshotPath(parentID)}/design-system`));
-    await page.getByRole("button", { name: "Сохранить дизайн" }).click();
-    const accepted = await saved;
-    expect(accepted.status()).toBe(202);
-    const child = await accepted.json() as { id: string; parent_id: string; payload: SnapshotDesign };
-    expect(child.parent_id).toBe(parentID);
-    expect(child.payload.designSystem.baseTokens).toEqual([expect.objectContaining({ name: "Heading" })]);
-    const parent = await adminGet<SnapshotDesign>(context.request, headers, `${snapshotPath(parentID)}/design-system`);
-    expect(parent.status).toBe(200);
-    expect(parent.body.designSystem.baseTokens).toEqual([]);
-
-    await expect.poll(async () => {
-      const result = await adminGet<{ state: string }>(context.request, headers, snapshotPath(child.id));
-      return result.body.state;
-    }).toBe("ready");
-    await page.goto(designPath(child.id));
-    await expect(page.getByText("Heading", { exact: true })).toBeVisible();
-    await expect(page.getByText("Новый относительно родителя", { exact: true })).toBeVisible();
+    await expect(value).toHaveValue("#765432");
     for (const width of [360, 390, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       for (const colorScheme of ["light", "dark"] as const) {

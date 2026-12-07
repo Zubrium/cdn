@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	strictjson "github.com/Zubrium/cdn/pkg/json"
 	"io"
 	"mime"
@@ -21,19 +22,19 @@ import (
 )
 
 const (
-	BuildContractVersion  = 2
-	BuildPayloadVersion   = 3
-	WorkerContractVersion = 3
+	BuildContractVersion  = 3
+	BuildPayloadVersion   = 4
+	WorkerContractVersion = 4
 	WorkerOperationID     = "render-page"
 
 	// TrustedInputVersion pins the semantic meaning of every digest input.
-	TrustedInputVersion = "trusted-build-input/v2"
+	TrustedInputVersion = "trusted-build-input/v3"
 	// PlanVersion is the exact render-plan wire format accepted by this build.
-	PlanVersion = "render-plan/v5"
+	PlanVersion = "render-plan/v6"
 	// ResultFormat and ArtifactFormat pin the packaging contract.
 	ResultFormat      = "prerender-result/v1"
 	ArtifactFormat    = "prerender-artifact/v1"
-	BuildResultFormat = "website.build-result/v3"
+	BuildResultFormat = "website.build-result/v4"
 	// ArtifactMediaType is the only manifest media type accepted by Core.
 	ArtifactMediaType = "application/vnd.zubrium.website.prerender+json"
 	// HTMLMediaType is the rendered document media type.
@@ -64,6 +65,8 @@ type TrustedInput struct {
 	Locale                     string `json:"locale"`
 	LocaleCatalogRevision      int64  `json:"locale_catalog_revision"`
 	ContentPublicationRevision int64  `json:"content_publication_revision"`
+	DocumentShellRevision      int64  `json:"document_shell_revision"`
+	DocumentShellDigest        string `json:"document_shell_digest"`
 	LocaleSelectionDigest      string `json:"locale_selection_digest"`
 	ContentDataDigest          string `json:"content_data_digest"`
 	FeaturePackageDigest       string `json:"feature_package_digest"`
@@ -78,12 +81,13 @@ type TrustedInput struct {
 // PagePlan is the route-specific document input. Placement roots are rendered
 // by the pinned static-lifecycle feature runtime inside the prerender sandbox.
 type PagePlan struct {
-	Title       string            `json:"title"`
-	Description string            `json:"description,omitempty"`
-	Robots      string            `json:"robots,omitempty"`
-	OGMetadata  map[string]string `json:"og_metadata,omitempty"`
-	DesignCSS   string            `json:"design_css,omitempty"`
-	Placements  []PlacementPlan   `json:"placements"`
+	Title         string                      `json:"title"`
+	Description   string                      `json:"description,omitempty"`
+	Robots        string                      `json:"robots,omitempty"`
+	OGMetadata    map[string]string           `json:"og_metadata,omitempty"`
+	DesignCSS     string                      `json:"design_css,omitempty"`
+	DocumentShell documentshell.DocumentShell `json:"document_shell"`
+	Placements    []PlacementPlan             `json:"placements"`
 }
 
 // PlacementPlan is one ordered, independent feature lifecycle root. Context
@@ -300,7 +304,8 @@ func ValidateTrustedInput(input TrustedInput) error {
 	if input.Version != TrustedInputVersion || input.SnapshotID == "" || input.SnapshotRevision < 1 ||
 		!isDigest(input.SnapshotDigest) || input.SystemModelRevision < 1 || !isDigest(input.SystemModelDigest) ||
 		input.Locale == "" || strings.ContainsAny(input.Locale, "\x00\r\n") || input.LocaleCatalogRevision < 1 ||
-		input.ContentPublicationRevision < 0 || !isDigest(input.LocaleSelectionDigest) || !isDigest(input.ContentDataDigest) ||
+		input.ContentPublicationRevision < 0 || input.DocumentShellRevision < 0 || !isDigest(input.DocumentShellDigest) ||
+		!isDigest(input.LocaleSelectionDigest) || !isDigest(input.ContentDataDigest) ||
 		!isDigest(input.FeaturePackageDigest) || !isDigest(input.DependencyLockDigest) ||
 		input.RuntimeABI != RuntimeABI || input.RuntimeAPIVersion != RuntimeAPIVersion ||
 		!isCanonicalUUID(input.RouteID) || input.RouteRevision < 1 {
@@ -468,6 +473,15 @@ func ValidatePlan(plan Plan) error {
 	if len(plan.Assets) > 10000 {
 		return ErrInvalidPlan
 	}
+	shellDigest, shellErr := documentshell.Digest(plan.Page.DocumentShell)
+	if shellErr != nil || shellDigest != plan.Input.DocumentShellDigest {
+		return ErrInvalidPlan
+	}
+	shellRequirements, shellErr := documentshell.AssetUsages(plan.Page.DocumentShell)
+	if shellErr != nil {
+		return ErrInvalidPlan
+	}
+	shellAssets := make(map[string]InputAsset, len(shellRequirements))
 	for index, asset := range plan.Assets {
 		if !validRelativePath(asset.Path) || !isCanonicalUUID(asset.FileID) || !validInputMediaType(asset.MediaType) || !validInputMediaType(asset.ContentType) ||
 			!isDigest(asset.SHA256) || asset.Size <= 0 || asset.Size > 1<<30 || (index > 0 && plan.Assets[index-1].Path >= asset.Path) {
@@ -477,6 +491,18 @@ func ValidatePlan(plan Plan) error {
 			return ErrInvalidPlan
 		}
 		fileIDs[asset.FileID] = struct{}{}
+		if _, required := shellRequirements[asset.FileID]; required {
+			shellAssets[asset.FileID] = asset
+		}
+	}
+	if len(shellAssets) != len(shellRequirements) {
+		return ErrInvalidPlan
+	}
+	for fileID, requirements := range shellRequirements {
+		asset, exists := shellAssets[fileID]
+		if !exists || !validDocumentShellAssetType(asset.ContentType, requirements) {
+			return ErrInvalidPlan
+		}
 	}
 	assetPaths := make(map[string]struct{}, len(plan.Assets))
 	for _, asset := range plan.Assets {
@@ -489,6 +515,27 @@ func ValidatePlan(plan Plan) error {
 		}
 	}
 	return nil
+}
+
+func validDocumentShellAssetType(value string, requirements documentshell.AssetUsage) bool {
+	mediaType, _, err := mime.ParseMediaType(value)
+	if err != nil {
+		return false
+	}
+	if requirements.Stylesheet && mediaType != "text/css" {
+		return false
+	}
+	if requirements.Script && mediaType != "text/javascript" && mediaType != "application/javascript" {
+		return false
+	}
+	if requirements.Image {
+		switch mediaType {
+		case "image/jpeg", "image/png", "image/webp", "image/avif", "image/gif":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 type featureManifestProjection struct {

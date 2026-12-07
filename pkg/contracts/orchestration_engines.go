@@ -7,17 +7,33 @@ type OrchestrationObjectRequest struct {
 }
 
 type PublicationInputRequest struct {
-	SnapshotID      string `json:"snapshot_id"`
-	RouteID         string `json:"route_id"`
-	Locale          string `json:"locale"`
-	ContentRevision int64  `json:"content_revision"`
+	SnapshotID            string `json:"snapshot_id"`
+	RouteID               string `json:"route_id"`
+	Locale                string `json:"locale"`
+	ContentRevision       int64  `json:"content_revision"`
+	DocumentShellRevision int64  `json:"document_shell_revision"`
+	DocumentShellDigest   string `json:"document_shell_digest"`
 }
 
 type PublicationInputResponse struct {
-	Digest              string `json:"digest"`
-	SystemModelRevision int64  `json:"system_model_revision"`
-	RoutePath           string `json:"route_path"`
-	RouteRevision       int64  `json:"route_revision"`
+	Digest                string `json:"digest"`
+	ContentRevision       int64  `json:"content_revision"`
+	SystemModelRevision   int64  `json:"system_model_revision"`
+	DocumentShellRevision int64  `json:"document_shell_revision"`
+	DocumentShellDigest   string `json:"document_shell_digest"`
+	RoutePath             string `json:"route_path"`
+	RouteRevision         int64  `json:"route_revision"`
+}
+
+// PublicationDocumentShellState is the published shell pointer observed by
+// Coordinator immediately before activating a route artifact.
+type PublicationDocumentShellState struct {
+	Revision int64  `json:"revision"`
+	Digest   string `json:"digest"`
+}
+
+func (state PublicationDocumentShellState) Valid() bool {
+	return state.Revision >= 0 && publicationDigestPattern.MatchString(state.Digest)
 }
 
 type PublicationWebsiteBuildRequest struct {
@@ -58,15 +74,22 @@ type RetirementWebsiteTransitionRequest struct {
 }
 
 func PublicationInputOperation() Operation[PublicationInputRequest, PublicationInputResponse] {
-	return Operation[PublicationInputRequest, PublicationInputResponse]{Key: Key{ID: "website.publication.input", Version: 2}}
+	return Operation[PublicationInputRequest, PublicationInputResponse]{Key: Key{ID: "website.publication.input", Version: 3}}
+}
+
+func PublicationDocumentShellReadOperation() Operation[struct{}, PublicationDocumentShellState] {
+	return Operation[struct{}, PublicationDocumentShellState]{
+		Key:      Key{ID: "website.publication.document-shell.read", Version: 1},
+		Validate: func(_ struct{}) error { return nil },
+	}
 }
 
 func PublicationWebsiteBuildStartOperation() Operation[PublicationWebsiteBuildRequest, AdminWebsiteBuildJob] {
-	return Operation[PublicationWebsiteBuildRequest, AdminWebsiteBuildJob]{Key: Key{ID: "website.publication.build.start", Version: 2}}
+	return Operation[PublicationWebsiteBuildRequest, AdminWebsiteBuildJob]{Key: Key{ID: "website.publication.build.start", Version: 3}}
 }
 
 func PublicationWebsiteBuildReadOperation() Operation[OrchestrationObjectRequest, AdminWebsiteBuildJob] {
-	return Operation[OrchestrationObjectRequest, AdminWebsiteBuildJob]{Key: Key{ID: "website.publication.build.read", Version: 2}}
+	return Operation[OrchestrationObjectRequest, AdminWebsiteBuildJob]{Key: Key{ID: "website.publication.build.read", Version: 3}}
 }
 
 func OrchestrationRouteReadOperation() Operation[OrchestrationRouteRequest, OrchestrationRouteState] {

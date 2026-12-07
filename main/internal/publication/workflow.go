@@ -52,7 +52,8 @@ func (handler *PublishStartHandler) WorkerHandler(_ context.Context, task workfl
 			buildPayload, err := json.Marshal(workflow.PublicationBuildPayload{
 				Attempt: payload.Attempt, RunID: payload.RunID, RouteID: target.RouteID, PageSnapshotID: target.PageSnapshotID,
 				Locale: target.Locale, ContentPublicationRevision: payload.ContentPublicationRevision,
-				SystemModelRevision: payload.SystemModelRevision, IdempotencyKey: payload.IdempotencyKey,
+				SystemModelRevision: payload.SystemModelRevision, DocumentShellRevision: payload.DocumentShellRevision,
+				DocumentShellDigest: payload.DocumentShellDigest, IdempotencyKey: payload.IdempotencyKey,
 			})
 			if err != nil {
 				return workflow.OperationOutcome{}, err

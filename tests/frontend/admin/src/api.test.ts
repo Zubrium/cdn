@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, getSyntheticDataMode, subscribeSyntheticDataMode } from "../../../../frontend/admin/src/api";
-import type { FormFieldDefinition, SiteConfig } from "../../../../frontend/admin/src/types";
+import type { FormFieldDefinition, SiteConfig, SiteDocumentShell } from "../../../../frontend/admin/src/types";
 
 function stubAdminBrowser(fetchMock: ReturnType<typeof vi.fn>) {
   vi.stubGlobal("window", {
@@ -86,6 +86,188 @@ describe("Website pagination API", () => {
     await expect(api.website.pageTemplate(template.id)).resolves.toMatchObject({
       configuration: { schema_version: 2, custom_fields: template.configuration.custom_fields },
     });
+  });
+
+  it("requires a valid complete shell in schema v3 template responses", async () => {
+    const base = {
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "Landing",
+      description: "",
+      revision: 1,
+      digest: "a".repeat(64),
+      updated_at: "2026-12-07T10:00:00Z",
+      configuration: {
+        schema_version: 3,
+        payload: {
+          config: { format_version: 3, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
+          metadata: { formatVersion: 1, siteName: "Landing", pages: {} },
+        },
+        feature_pins: {},
+        placement_slots: [],
+        custom_fields: { schema: [], values: {} },
+      },
+    };
+    const shell: SiteDocumentShell = {
+      format_version: 1,
+      head: [{ kind: "seo" }],
+      body: [
+        { kind: "element", tag: "main", children: [{ kind: "main_placements" }] },
+        { kind: "outside_placements" },
+      ],
+    };
+    stubAdminBrowser(vi.fn(async () => new Response(JSON.stringify({
+      ...base, configuration: { ...base.configuration, document_shell: shell },
+    }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    await expect(api.website.pageTemplate(base.id)).resolves.toMatchObject({
+      configuration: { schema_version: 3, document_shell: shell },
+    });
+
+    stubAdminBrowser(vi.fn(async () => new Response(JSON.stringify(base), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    })));
+    await expect(api.website.pageTemplate(base.id)).rejects.toMatchObject({ status: 502, code: "invalid_response" });
+  });
+
+  it("migrates a legacy template with exact template and shell draft pins", async () => {
+    const shell: SiteDocumentShell = {
+      format_version: 1,
+      head: [{ kind: "seo" }],
+      body: [
+        { kind: "element", tag: "main", children: [{ kind: "main_placements" }] },
+        { kind: "outside_placements" },
+      ],
+    };
+    const migrated = {
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "Landing",
+      description: "",
+      revision: 2,
+      digest: "b".repeat(64),
+      updated_at: "2026-12-07T10:00:00Z",
+      configuration: {
+        schema_version: 3,
+        payload: {
+          config: { format_version: 3, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
+          metadata: { formatVersion: 1, siteName: "Landing", pages: {} },
+        },
+        feature_pins: {},
+        placement_slots: [],
+        custom_fields: { schema: [], values: {} },
+        document_shell: shell,
+      },
+    };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(migrated), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    }));
+    stubAdminBrowser(fetchMock);
+
+    await expect(api.website.migratePageTemplateShell(migrated.id, 1, 0, "a".repeat(64))).resolves.toMatchObject({ revision: 2 });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`/api/admin/templates/${migrated.id}/shell-migrations`);
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("If-Match")).toBe('"1"');
+    expect(JSON.parse(String(init.body))).toEqual({ expected_shell_draft_revision: 0, expected_shell_draft_digest: "a".repeat(64) });
+  });
+});
+
+describe("Website document shell API", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const shell: SiteDocumentShell = {
+    format_version: 1,
+    head: [{ kind: "seo" }],
+    body: [
+      { kind: "element", tag: "main", children: [{ kind: "main_placements" }] },
+      { kind: "outside_placements" },
+    ],
+  };
+
+  it("loads system-scoped shell state without snapshot or page parameters", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      draft_revision: 0,
+      draft_digest: "a".repeat(64),
+      published_revision: 0,
+      published_digest: "a".repeat(64),
+      configuration: shell,
+      updated_at: "0001-01-01T00:00:00Z",
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    stubAdminBrowser(fetchMock);
+
+    await api.website.documentShell();
+
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/admin/site/document-shell");
+    expect(url).not.toContain("snapshot");
+  });
+
+  it("saves the visual tree with both optimistic revision and idempotency headers", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      draft_revision: 1,
+      draft_digest: "b".repeat(64),
+      published_revision: 0,
+      published_digest: "a".repeat(64),
+      configuration: shell,
+      updated_at: "2026-12-07T10:00:00Z",
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    stubAdminBrowser(fetchMock);
+
+    await api.website.saveDocumentShell(0, shell, "document-shell-save:1234567890");
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/admin/site/document-shell");
+    expect(init.method).toBe("PUT");
+    expect(new Headers(init.headers).get("If-Match")).toBe('"0"');
+    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("document-shell-save:1234567890");
+    expect(JSON.parse(String(init.body))).toEqual({ configuration: shell });
+  });
+
+  it("publishes an exact shell revision with publication CAS and reads durable target outcomes", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/publications")) return new Response(JSON.stringify({
+        shell: { draft_revision: 1, draft_digest: "b".repeat(64), published_revision: 1, published_digest: "b".repeat(64), configuration: shell, updated_at: "2026-12-07T10:00:00Z" },
+        publication: { revision: 1, digest: "b".repeat(64), runs: [{
+          revision: 1, digest: "b".repeat(64), locale: "en-US", run_id: "11111111-1111-4111-8111-111111111111",
+          workflow_started: true, state: "running", targets: [{ route_id: "22222222-2222-4222-8222-222222222222", locale: "en-US", state: "pending" }],
+        }] },
+      }), { status: 202, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ revision: 1, digest: "b".repeat(64), runs: [] }), {
+        status: 200, headers: { "Content-Type": "application/json" },
+      });
+    });
+    stubAdminBrowser(fetchMock);
+
+    const accepted = await api.website.publishDocumentShell(1, 0, "document-shell-publish:1234567890");
+    const status = await api.website.documentShellPublication(1);
+
+    expect(accepted.publication.runs[0]?.run_id).toBe("11111111-1111-4111-8111-111111111111");
+    expect(status).toEqual({ revision: 1, digest: "b".repeat(64), runs: [] });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/admin/site/document-shell/publications");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("If-Match")).toBe('"1"');
+    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("document-shell-publish:1234567890");
+    expect(JSON.parse(String(init.body))).toEqual({ expected_published_revision: 0 });
+    expect(String((fetchMock.mock.calls[1] as unknown as [string])[0])).toBe("/api/admin/site/document-shell/publications/1");
+  });
+
+  it("retries a durable locale run with exact shell and draft revisions", async () => {
+    const run = {
+      revision: 1, digest: "b".repeat(64), locale: "en-US", run_id: "11111111-1111-4111-8111-111111111111",
+      workflow_started: true, state: "running",
+      targets: [{ route_id: "22222222-2222-4222-8222-222222222222", locale: "en-US", state: "running" }],
+    };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(run), { status: 200, headers: { "Content-Type": "application/json" } }));
+    stubAdminBrowser(fetchMock);
+
+    await expect(api.website.retryDocumentShellPublication(1, 2, run.run_id, "document-shell-retry:1234567890")).resolves.toMatchObject({ state: "running" });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`/api/admin/site/document-shell/publications/1/runs/${run.run_id}/retry`);
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("If-Match")).toBe('"2"');
+    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("document-shell-retry:1234567890");
   });
 });
 

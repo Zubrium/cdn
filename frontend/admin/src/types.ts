@@ -143,8 +143,7 @@ export interface WebsitePagePage {
   next_cursor?: string | null;
 }
 
-export interface WebsitePageTemplateConfiguration {
-  schema_version: 2;
+interface WebsitePageTemplateConfigurationFields {
   payload: {
     config: Omit<SiteConfig, "pages"> & { pages: [Omit<SitePage, "kind">] };
     metadata: SiteMetadata;
@@ -153,6 +152,18 @@ export interface WebsitePageTemplateConfiguration {
   placement_slots?: Array<{ id: string; label: string }>;
   custom_fields: PageCustomFields;
 }
+
+export interface WebsitePageTemplateConfiguration extends WebsitePageTemplateConfigurationFields {
+  schema_version: 3;
+  document_shell: SiteDocumentShell;
+}
+
+export interface WebsitePageTemplateLegacyConfiguration extends WebsitePageTemplateConfigurationFields {
+  schema_version: 2;
+  document_shell?: never;
+}
+
+export type WebsitePageTemplateStoredConfiguration = WebsitePageTemplateConfiguration | WebsitePageTemplateLegacyConfiguration;
 
 export type PageCustomFieldKind = "text" | "textarea" | "number" | "boolean" | "select" | "url";
 
@@ -180,7 +191,7 @@ export interface WebsitePageTemplate {
   description: string;
   revision: number;
   digest: string;
-  configuration: WebsitePageTemplateConfiguration;
+  configuration: WebsitePageTemplateStoredConfiguration;
   updated_at: string;
 }
 
@@ -202,6 +213,65 @@ export interface WebsiteBuild {
   error_code?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type SiteDocumentShellHeadNode =
+  | { kind: "seo" }
+  | { kind: "meta"; name?: string; property?: string; content: string }
+  | { kind: "stylesheet" | "script"; file_id: string }
+  | { kind: "icon"; file_id: string; alt: string };
+
+export type SiteDocumentShellBodyNode =
+  | { kind: "element"; tag: string; attributes?: Record<string, string>; children?: SiteDocumentShellBodyNode[] }
+  | { kind: "text"; text: string }
+  | { kind: "image"; file_id: string; alt: string; width?: number; height?: number }
+  | { kind: "main_placements" }
+  | { kind: "outside_placements" };
+
+export interface SiteDocumentShell {
+  format_version: 1;
+  head: SiteDocumentShellHeadNode[];
+  body: SiteDocumentShellBodyNode[];
+}
+
+export interface WebsiteDocumentShell {
+  draft_revision: number;
+  draft_digest: string;
+  published_revision: number;
+  published_digest: string;
+  configuration: SiteDocumentShell;
+  updated_at?: string;
+}
+
+export interface WebsiteDocumentShellPublicationTarget {
+  route_id: string;
+  locale: string;
+  state: "pending" | "running" | "built" | "success" | "failed";
+  build_id?: string;
+  artifact_manifest_file_id?: string;
+  error_code?: string;
+}
+
+export interface WebsiteDocumentShellPublicationRun {
+  run_id: string;
+  revision: number;
+  digest: string;
+  locale: string;
+  workflow_started: boolean;
+  state: "starting" | "pending" | "running" | "built" | "success" | "failed";
+  error_code?: string;
+  targets: WebsiteDocumentShellPublicationTarget[];
+}
+
+export interface WebsiteDocumentShellPublication {
+  revision: number;
+  digest: string;
+  runs: WebsiteDocumentShellPublicationRun[];
+}
+
+export interface WebsiteDocumentShellPublicationAccepted {
+  shell: WebsiteDocumentShell;
+  publication: WebsiteDocumentShellPublication;
 }
 
 export interface WebsiteMediaJob {

@@ -121,7 +121,12 @@ func allowedKeysForModule(moduleID string) []contracts.Key {
 		contracts.WorkflowGetOperation().Key,
 		contracts.WorkflowRetryOperation().Key,
 	}
-	publication := []contracts.Key{contracts.PublicationPublishOperation().Key}
+	publication := []contracts.Key{
+		contracts.PublicationPublishOperation().Key,
+		contracts.DocumentShellPublicationOperation().Key,
+		contracts.DocumentShellPublicationStatusOperation().Key,
+		contracts.DocumentShellPublicationRetryOperation().Key,
+	}
 	retirement := []contracts.Key{
 		contracts.RetirePageOperation().Key,
 		contracts.GetPageRetirementOperation().Key,
@@ -163,6 +168,7 @@ func allowedKeysForModule(moduleID string) []contracts.Key {
 			contracts.PublicationWebsiteBuildStartOperation().Key,
 			contracts.PublicationWebsiteBuildReadOperation().Key,
 			contracts.PublicationRouteCASOperation().Key,
+			contracts.PublicationDocumentShellReadOperation().Key,
 		})
 	case "composition.retirement":
 		return join(core, access, files, records, workflow, retirement, []contracts.Key{

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 )
 
 func mustReadyHTML(t *testing.T, value string) ReadyHTML {
@@ -22,6 +24,7 @@ func mustReadyHTML(t *testing.T, value string) ReadyHTML {
 func validView(t *testing.T) PageView {
 	t.Helper()
 	return PageView{
+		Shell:       documentshell.Standard(),
 		Title:       "Example page",
 		Description: "A public page",
 		Robots:      "index, follow",

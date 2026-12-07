@@ -32,7 +32,7 @@ function valueLabel(kind: TokenKind, value: TokenValue): string {
 
 function difference(current: ResolvedToken, previous?: ResolvedToken): ParentTokenDifference | undefined {
   if (!previous) return { kind: "new" };
-  if (current.kind === previous.kind && current.label === previous.label && current.source?.key === previous.source?.key) return undefined;
+  if (current.kind === previous.kind && current.label === previous.label) return undefined;
   return { kind: "changed", previous: previous.label, previousSource: previous.source?.label };
 }
 

@@ -15,11 +15,15 @@ type runRecord struct {
 	Attempt                    uint64                                `json:"attempt,omitempty"`
 	AttemptTargets             []contracts.PublicationWorkflowTarget `json:"attempt_targets,omitempty"`
 	Kind                       string                                `json:"kind"`
+	TriggerKind                string                                `json:"trigger_kind,omitempty"`
 	RunID                      string                                `json:"run_id"`
 	Locale                     string                                `json:"locale"`
 	ContentPublicationRevision int64                                 `json:"content_publication_revision"`
 	SystemModelRevision        int64                                 `json:"system_model_revision"`
+	DocumentShellRevision      int64                                 `json:"document_shell_revision"`
+	DocumentShellDigest        string                                `json:"document_shell_digest"`
 	IdempotencyKey             string                                `json:"idempotency_key"`
+	LastRetryKey               string                                `json:"last_retry_key,omitempty"`
 	State                      string                                `json:"state"`
 	ErrorCode                  string                                `json:"error_code,omitempty"`
 	TargetKeys                 []string                              `json:"target_keys"`
@@ -37,6 +41,8 @@ type targetRecord struct {
 	Locale                     string `json:"locale"`
 	ContentPublicationRevision int64  `json:"content_publication_revision"`
 	SystemModelRevision        int64  `json:"system_model_revision"`
+	DocumentShellRevision      int64  `json:"document_shell_revision"`
+	DocumentShellDigest        string `json:"document_shell_digest"`
 	State                      string `json:"state"`
 	Revision                   int64  `json:"revision"`
 	InputDigest                string `json:"input_digest,omitempty"`
@@ -75,6 +81,7 @@ func artifactDataKey(runID, routeID, locale string) contracts.RecordKey {
 func runIndex(run runRecord) []byte {
 	value, _ := json.Marshal(map[string]any{
 		"record_type": recordTypeRun, "run_id": run.RunID, "state": run.State, "locale": run.Locale,
+		"trigger_kind": run.TriggerKind, "document_shell_revision": run.DocumentShellRevision,
 	})
 	return value
 }
@@ -108,8 +115,18 @@ func (s *Service) loadRun(ctx context.Context, runID string) (contracts.RecordKe
 		return contracts.RecordKey{}, contracts.Record{}, runRecord{}, mapStoreError(err)
 	}
 	var run runRecord
-	if record.PayloadVersion != dataVersion || record.Revision < 1 || json.Unmarshal(record.Payload, &run) != nil ||
-		run.Kind != recordTypeRun || run.RunID != runID || len(run.TargetKeys) == 0 {
+	var index struct {
+		RecordType            string `json:"record_type"`
+		RunID                 string `json:"run_id"`
+		State                 string `json:"state"`
+		Locale                string `json:"locale"`
+		TriggerKind           string `json:"trigger_kind"`
+		DocumentShellRevision int64  `json:"document_shell_revision"`
+	}
+	if record.PayloadVersion != dataVersion || record.Revision < 1 || json.Unmarshal(record.Payload, &run) != nil || json.Unmarshal(record.IndexData, &index) != nil ||
+		run.Kind != recordTypeRun || run.RunID != runID || len(run.TargetKeys) == 0 ||
+		index.RecordType != run.Kind || index.RunID != run.RunID || index.State != run.State || index.Locale != run.Locale ||
+		run.TriggerKind != "" && (index.TriggerKind != run.TriggerKind || index.DocumentShellRevision != run.DocumentShellRevision) {
 		return contracts.RecordKey{}, contracts.Record{}, runRecord{}, fmt.Errorf("%w: invalid publication run record", ErrInvalid)
 	}
 	return key, record, run, nil

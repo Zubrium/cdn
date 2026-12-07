@@ -57,10 +57,15 @@ type AdminWebsiteEngine interface {
 	ListPages(context.Context, string, int) (contracts.AdminWebsitePagePage, error)
 	GetPage(context.Context, string) (contracts.AdminWebsitePage, error)
 	CreatePage(context.Context, contracts.AdminWebsiteCreatePageRequest) (contracts.AdminWebsitePage, error)
+	GetDocumentShell(context.Context) (contracts.AdminWebsiteDocumentShell, error)
+	SaveDocumentShell(context.Context, contracts.AdminWebsiteSaveDocumentShellRequest) (contracts.AdminWebsiteDocumentShell, error)
+	PublishDocumentShell(context.Context, contracts.AdminWebsitePublishDocumentShellRequest) (contracts.AdminWebsiteDocumentShell, error)
+	AuthorizeDocumentShellRetry(context.Context, int64, int64) (contracts.AdminWebsiteDocumentShell, error)
 	ListPageTemplates(context.Context, string, int) (contracts.AdminWebsitePageTemplatePage, error)
 	GetPageTemplate(context.Context, string) (contracts.AdminWebsitePageTemplate, error)
 	CreatePageTemplate(context.Context, contracts.AdminWebsiteCreatePageTemplateRequest) (contracts.AdminWebsitePageTemplate, error)
 	UpdatePageTemplate(context.Context, contracts.AdminWebsiteUpdatePageTemplateRequest) (contracts.AdminWebsitePageTemplate, error)
+	MigratePageTemplateShell(context.Context, contracts.AdminWebsiteMigratePageTemplateShellRequest) (contracts.AdminWebsitePageTemplate, error)
 	DeletePageTemplate(context.Context, contracts.AdminWebsiteDeletePageTemplateRequest) error
 	ApplyPageTemplate(context.Context, contracts.AdminWebsiteApplyPageTemplateRequest) (contracts.AdminWebsiteSnapshot, error)
 	GetContentModel(context.Context) (contracts.AdminWebsiteContentModel, error)
@@ -684,6 +689,56 @@ func registerAdminWebsiteEngine(dispatcher *Dispatcher, resolve func() AdminWebs
 	}); err != nil {
 		return err
 	}
+	if err := Register(dispatcher, contracts.AdminWebsiteGetDocumentShellOperation(), func(ctx context.Context, request contracts.AdminWebsiteSubjectRequest) (response contracts.AdminWebsiteDocumentShellResponse, err error) {
+		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
+			shell, callErr := service.GetDocumentShell(authCtx)
+			response.Shell = shell
+			return callErr
+		})
+		return response, err
+	}); err != nil {
+		return err
+	}
+	if err := Register(dispatcher, contracts.AdminWebsiteSaveDocumentShellOperation(), func(ctx context.Context, request contracts.AdminWebsiteMessageRequest) (response contracts.AdminWebsiteDocumentShellResponse, err error) {
+		var input contracts.AdminWebsiteSaveDocumentShellRequest
+		if decodeErr := decodeAdminEngineJSON(request.Request, &input); decodeErr != nil {
+			return response, decodeErr
+		}
+		input.IdempotencyKey = request.IdempotencyKey
+		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
+			shell, callErr := service.SaveDocumentShell(authCtx, input)
+			response.Shell = shell
+			return callErr
+		})
+		return response, err
+	}); err != nil {
+		return err
+	}
+	if err := Register(dispatcher, contracts.AdminWebsitePublishDocumentShellOperation(), func(ctx context.Context, request contracts.AdminWebsiteMessageRequest) (response contracts.AdminWebsiteDocumentShellResponse, err error) {
+		var input contracts.AdminWebsitePublishDocumentShellRequest
+		if decodeErr := decodeAdminEngineJSON(request.Request, &input); decodeErr != nil {
+			return response, decodeErr
+		}
+		input.IdempotencyKey = request.IdempotencyKey
+		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
+			shell, callErr := service.PublishDocumentShell(authCtx, input)
+			response.Shell = shell
+			return callErr
+		})
+		return response, err
+	}); err != nil {
+		return err
+	}
+	if err := Register(dispatcher, contracts.AdminWebsiteAuthorizeDocumentShellRetryOperation(), func(ctx context.Context, request contracts.AdminWebsiteDocumentShellRetryRequest) (response contracts.AdminWebsiteDocumentShellResponse, err error) {
+		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
+			shell, callErr := service.AuthorizeDocumentShellRetry(authCtx, request.PublishedRevision, request.ExpectedDraftRevision)
+			response.Shell = shell
+			return callErr
+		})
+		return response, err
+	}); err != nil {
+		return err
+	}
 	if err := Register(dispatcher, contracts.AdminWebsiteListPageTemplatesOperation(), func(ctx context.Context, request contracts.AdminWebsiteCursorRequest) (response contracts.AdminWebsiteTemplatePageResponse, err error) {
 		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
 			page, callErr := service.ListPageTemplates(authCtx, request.Cursor, request.Limit)
@@ -728,6 +783,31 @@ func registerAdminWebsiteEngine(dispatcher *Dispatcher, resolve func() AdminWebs
 		input.ExpectedRevision = request.ExpectedRevision
 		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
 			template, callErr := service.UpdatePageTemplate(authCtx, input)
+			response.Template = template
+			return callErr
+		})
+		return response, err
+	}); err != nil {
+		return err
+	}
+	if err := Register(dispatcher, contracts.AdminWebsiteMigratePageTemplateShellOperation(), func(ctx context.Context, request contracts.AdminWebsiteMessageRequest) (response contracts.AdminWebsiteTemplateResponse, err error) {
+		var body struct {
+			ExpectedShellDraftRevision *int64 `json:"expected_shell_draft_revision"`
+			ExpectedShellDraftDigest   string `json:"expected_shell_draft_digest"`
+		}
+		if decodeErr := decodeAdminEngineJSON(request.Request, &body); decodeErr != nil {
+			return response, decodeErr
+		}
+		if body.ExpectedShellDraftRevision == nil || *body.ExpectedShellDraftRevision < 0 {
+			return response, contracts.ErrAdminWebsiteInvalid
+		}
+		input := contracts.AdminWebsiteMigratePageTemplateShellRequest{
+			TemplateID: request.PathID, ExpectedRevision: request.ExpectedRevision,
+			ExpectedShellDraftRevision: *body.ExpectedShellDraftRevision,
+			ExpectedShellDraftDigest:   body.ExpectedShellDraftDigest,
+		}
+		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
+			template, callErr := service.MigratePageTemplateShell(authCtx, input)
 			response.Template = template
 			return callErr
 		})

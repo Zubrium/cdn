@@ -5,6 +5,7 @@ package repository
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	"strings"
 )
@@ -18,9 +19,26 @@ const (
 	MediaNamespace    = "website/media"
 	ImportNamespace   = "features/imports"
 	FeatureCatalogNS  = "features/catalog"
+	DocumentShellNS   = "website/document-shells"
 	ImportScopeID     = "import"
 	CatalogScopeID    = "global"
 )
+
+func DocumentShellCurrentKey() recorddata.RecordKey {
+	return recorddata.RecordKey{Namespace: DocumentShellNS, ScopeType: "global", ScopeID: "global", RecordKey: "current"}
+}
+
+func DocumentShellRevisionKey(revision int64) recorddata.RecordKey {
+	return recorddata.RecordKey{Namespace: DocumentShellNS, ScopeType: "global", ScopeID: "global", RecordKey: fmt.Sprintf("revision/%020d", revision)}
+}
+
+func DocumentShellReceiptKey(idempotencyKey string) recorddata.RecordKey {
+	return recorddata.RecordKey{Namespace: DocumentShellNS, ScopeType: "global", ScopeID: "global", RecordKey: "idempotency/" + digestKey(idempotencyKey)}
+}
+
+func DocumentShellPublishReceiptKey(idempotencyKey string) recorddata.RecordKey {
+	return recorddata.RecordKey{Namespace: DocumentShellNS, ScopeType: "global", ScopeID: "global", RecordKey: "publish-idempotency/" + digestKey(idempotencyKey)}
+}
 
 // BuildScopeID is shared by a job and its idempotency receipts so their
 // creation can be committed in one scoped Core batch.

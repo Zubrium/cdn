@@ -102,7 +102,7 @@ Observability даёт единую, безопасную для продакш�
 | `module.kind`        | string | одно из шести фиксированных значений раздела 1                              |
 | `module.id`          | string | зарегистрированный модуль, например `engine.forms`, `worker.media`           |
 | `component.id`       | string | зарегистрированный компонент, например `composition.retirement`             |
-| `operation.id`       | string | стабильный operation ID из static allowlist, например `engine.website/build-page/v1` |
+| `operation.id`       | string | стабильный operation ID из static allowlist, например `engine.website/build-page/v3` |
 | `trace_id`           | string | 32 hex-символа W3C trace ID                                                  |
 | `span_id`            | string | 16 hex-символов W3C span ID текущего span                                    |
 

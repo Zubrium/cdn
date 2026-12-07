@@ -71,10 +71,11 @@ Router слушает один настроенный публичный адр�
 Retirement переводит страницу в `retired` после успешного удаления всех
 зарегистрированных маршрутов.
 
-Production prerender получает `render-plan/v5` с закреплёнными snapshot,
-locale, Content revision, путём Router и файлами Core. Website хранит байты
-плана в версии 2 записи сборки. Coordinator запускает `build-page/v2`, который
-передаёт задачу `render-page/v3`. Worker читает файлы через scoped Core bus,
+Production prerender получает `render-plan/v6` с закреплёнными snapshot,
+locale, Content revision, ревизией и digest общей document shell, путём Router
+и файлами Core. Website хранит байты плана в версии 4 записи сборки.
+Coordinator запускает `build-page/v3`, который передаёт задачу
+`render-page/v4`. Worker читает файлы через scoped Core bus,
 запускает Chromium с sandbox и пишет проверенные immutable files. Manifest
 записывается после всех файлов. Router меняет цель отдельным CAS для пары
 route и locale.

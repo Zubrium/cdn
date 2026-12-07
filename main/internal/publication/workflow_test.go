@@ -12,12 +12,14 @@ import (
 )
 
 const (
-	testRunID      = "11111111-1111-4111-8111-111111111111"
-	testRouteA     = "22222222-2222-4222-8222-222222222222"
-	testRouteB     = "33333333-3333-4333-8333-333333333333"
-	testSnapshotID = "44444444-4444-4444-8444-444444444444"
-	testLocale     = "en-US"
-	testKey        = "publication-key-0123456789abcdef"
+	testRunID                 = "11111111-1111-4111-8111-111111111111"
+	testRouteA                = "22222222-2222-4222-8222-222222222222"
+	testRouteB                = "33333333-3333-4333-8333-333333333333"
+	testSnapshotID            = "44444444-4444-4444-8444-444444444444"
+	testLocale                = "en-US"
+	testKey                   = "publication-key-0123456789abcdef"
+	testDocumentShellRevision = 1
+	testDocumentShellDigest   = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
 func workflowTestPayload() contracts.PublicationWorkflowPayload {
@@ -26,6 +28,8 @@ func workflowTestPayload() contracts.PublicationWorkflowPayload {
 		Locale:                     testLocale,
 		ContentPublicationRevision: 4,
 		SystemModelRevision:        9,
+		DocumentShellRevision:      testDocumentShellRevision,
+		DocumentShellDigest:        testDocumentShellDigest,
 		IdempotencyKey:             testKey,
 		Targets: []contracts.PublicationWorkflowTarget{
 			{RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: testLocale},
@@ -165,7 +169,8 @@ func TestPublicationChildPayloadCannotSelectClassOrModule(t *testing.T) {
 }
 
 func TestPublicationWorkflowStartInputIsIdempotent(t *testing.T) {
-	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9, IdempotencyKey: testKey}
+	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey}
 	first := workflowStartInput(trigger, testLocale, testRunID, workflowTestPayload().Targets)
 	second := workflowStartInput(trigger, testLocale, testRunID, workflowTestPayload().Targets)
 	if strings.Contains(string(first.Payload), `"unexpected_field"`) {
@@ -194,7 +199,8 @@ func TestPublicationServiceRetryRestartsSameWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9, IdempotencyKey: testKey}
+	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey}
 	published, err := service.Publish(context.Background(), trigger)
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
@@ -309,7 +315,8 @@ func TestPublicationRetryOnlyFailedTargetsWithStableNewAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9, IdempotencyKey: testKey}
+	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey}
 	run, err := service.Publish(ctx, trigger)
 	if err != nil {
 		t.Fatal(err)

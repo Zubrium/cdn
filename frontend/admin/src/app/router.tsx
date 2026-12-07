@@ -24,6 +24,7 @@ const UsersPage = lazy(() => import("@/pages/access/UsersPage"));
 const SettingsPage = lazy(() => import("@/pages/settings/SettingsPage"));
 const PagesPage = lazy(() => import("@/pages/site/PagesPage"));
 const PageTemplatesPage = lazy(() => import("@/pages/site/PageTemplatesPage"));
+const SiteDocumentShellPage = lazy(() => import("@/pages/site/SiteDocumentShellPage"));
 const PageDetailPage = lazy(() => import("@/pages/site/PageDetailPage"));
 const FeatureEditorPage = lazy(() => import("@/pages/site/FeatureEditorPage"));
 const FeatureRegistryPage = lazy(() => import("@/pages/site/FeatureRegistryPage"));
@@ -170,6 +171,7 @@ export const router = createBrowserRouter(
                 { path: "site/data-model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
                 { path: "site/data-model/:model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
                 { path: "site/templates", element: <PageTemplatesPage /> },
+                { path: "site/document-shell", element: <SiteDocumentShellPage /> },
                 {
                   path: "site",
                   element: <SiteWorkspace />,

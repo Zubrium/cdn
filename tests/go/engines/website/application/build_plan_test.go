@@ -14,6 +14,7 @@ import (
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	prerender "github.com/Zubrium/cdn/pkg/contracts/prerender"
 )
@@ -72,12 +73,58 @@ func (files buildPlanTestFiles) StatFile(_ context.Context, _ platform.Session, 
 	return file, nil
 }
 
+func TestResolveDocumentShellBuildPinUsesPublishedPointerOrExactRevision(t *testing.T) {
+	store := &globalRevisionBuildStore{records: map[recorddata.RecordKey]recorddata.Record{}}
+	first := documentshell.Standard()
+	first.Head = []documentshell.HeadNode{{Kind: documentshell.HeadMeta, Name: "theme-color", Content: "#101010"}, {Kind: documentshell.HeadSEO}}
+	firstDigest, _ := documentshell.Digest(first)
+	second := documentshell.Standard()
+	second.Head = []documentshell.HeadNode{{Kind: documentshell.HeadMeta, Name: "theme-color", Content: "#202020"}, {Kind: documentshell.HeadSEO}}
+	secondDigest, _ := documentshell.Digest(second)
+	for revision, configuration := range map[int64]documentshell.DocumentShell{1: first, 2: second} {
+		digest := firstDigest
+		if revision == 2 {
+			digest = secondDigest
+		}
+		stored := documentShellRevision{RecordType: "document_shell_revision", Revision: revision, Digest: digest,
+			Configuration: configuration, CreatedAt: time.Unix(revision, 0).UTC()}
+		value, err := documentShellRevisionValue(stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.records[websiterepo.DocumentShellRevisionKey(revision)] = recorddata.Record{Payload: value.Payload, PayloadVersion: 1, IndexData: value.IndexData, Revision: revision + 10}
+	}
+	current := documentShellCurrent{RecordType: "document_shell_current", DraftRevision: 2, DraftDigest: secondDigest,
+		PublishedRevision: 1, PublishedDigest: firstDigest, UpdatedAt: time.Unix(3, 0).UTC()}
+	currentValue, err := documentShellCurrentValue(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.records[websiterepo.DocumentShellCurrentKey()] = recorddata.Record{Payload: currentValue.Payload, PayloadVersion: 1, IndexData: currentValue.IndexData, Revision: 20}
+
+	revision, digest, configuration, err := resolveDocumentShellBuildPin(context.Background(), store, nil)
+	if err != nil || revision != 1 || digest != firstDigest || configuration.Head[0].Content != "#101010" {
+		t.Fatalf("default build did not use the published immutable shell: revision=%d digest=%q shell=%+v err=%v", revision, digest, configuration, err)
+	}
+	exact := int64(2)
+	revision, digest, configuration, err = resolveDocumentShellBuildPin(context.Background(), store, &exact)
+	if err != nil || revision != 2 || digest != secondDigest || configuration.Head[0].Content != "#202020" {
+		t.Fatalf("explicit build did not use its exact draft revision: revision=%d digest=%q shell=%+v err=%v", revision, digest, configuration, err)
+	}
+	baseline := int64(0)
+	revision, digest, configuration, err = resolveDocumentShellBuildPin(context.Background(), store, &baseline)
+	baselineDigest, _ := documentshell.Digest(documentshell.Standard())
+	if err != nil || revision != 0 || digest != baselineDigest || len(configuration.Head) != 1 || configuration.Head[0].Kind != documentshell.HeadSEO {
+		t.Fatalf("explicit revision zero was not resolved to the built-in shell: revision=%d digest=%q shell=%+v err=%v", revision, digest, configuration, err)
+	}
+}
+
 func validBuildPlanForTest(input prerender.TrustedInput) prerender.Plan {
 	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	fileID := "33333333-3333-4333-8333-333333333333"
 	inputDigest, _ := prerender.InputDigest(input)
 	return prerender.Plan{Version: prerender.PlanVersion, InputDigest: inputDigest, Input: input,
-		Page: prerender.PagePlan{Title: "Catalog", Placements: []prerender.PlacementPlan{{ID: "placement-1", Slot: "main", Region: "main",
+		Page: prerender.PagePlan{Title: "Catalog", DocumentShell: documentshell.Standard(), Placements: []prerender.PlacementPlan{{ID: "placement-1", Slot: "main", Region: "main",
 			FeatureKey: "catalog-card", Version: "1.0.0", Context: prerender.FeatureContextPlan{
 				Arguments: map[string]any{}, Content: map[string]any{}, Route: prerender.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
 				SDK: []string{}, Locale: input.Locale,
@@ -105,6 +152,20 @@ func buildPlanFeatureDigests(manifest json.RawMessage, fileID string) (string, s
 func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *testing.T) {
 	ctx := context.WithValue(context.Background(), actorContextKey{}, actor{session: platform.Session{Credential: "build-plan-test"}})
 	store := &globalRevisionBuildStore{records: map[recorddata.RecordKey]recorddata.Record{}}
+	shellCSSID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	shellConfiguration := documentshell.Standard()
+	shellConfiguration.Head = []documentshell.HeadNode{{Kind: documentshell.HeadStylesheet, FileID: shellCSSID}, {Kind: documentshell.HeadSEO}}
+	shellDigest, err := documentshell.Digest(shellConfiguration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shellRevision := documentShellRevision{RecordType: "document_shell_revision", Revision: 1, Digest: shellDigest,
+		Configuration: shellConfiguration, CreatedAt: time.Unix(1, 0).UTC()}
+	shellValue, err := documentShellRevisionValue(shellRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.records[websiterepo.DocumentShellRevisionKey(1)] = recorddata.Record{Payload: shellValue.Payload, PayloadVersion: 1, IndexData: shellValue.IndexData, Revision: 7}
 	dataModel, _ := canonicalJSONObject(json.RawMessage(`{"formatVersion":1,"entities":[{"id":"88888888-8888-4888-8888-888888888888","key":"products","name":"Products","cardinality":"many","fields":[{"id":"99999999-9999-4999-8999-999999999999","key":"title","name":"Title","type":"text"},{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","key":"image","name":"Image","type":"media"}]}]}`))
 	model := websiteapi.ContentModel{Version: websiteapi.ContentProjectionVersion, ModelRevision: 1, DataModel: dataModel}
 	model.Digest, _ = contentModelDigest(model)
@@ -169,7 +230,7 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 	}
 	input := prerender.TrustedInput{Version: prerender.TrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
 		SnapshotRevision: 3, SnapshotDigest: strings.Repeat("b", 64), SystemModelRevision: 1, SystemModelDigest: model.Digest,
-		Locale: "en-US", LocaleCatalogRevision: 2, ContentPublicationRevision: 4, LocaleSelectionDigest: selectionDigest,
+		Locale: "en-US", LocaleCatalogRevision: 2, ContentPublicationRevision: 4, DocumentShellRevision: 1, DocumentShellDigest: shellDigest, LocaleSelectionDigest: selectionDigest,
 		ContentDataDigest: contentDigest, FeaturePackageDigest: packageDigest, DependencyLockDigest: lockDigest,
 		RuntimeABI: prerender.RuntimeABI, RuntimeAPIVersion: prerender.RuntimeAPIVersion,
 		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog", RouteRevision: 5}
@@ -196,6 +257,7 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 		largeOutputID: {ID: largeOutputID, ContentType: "image/webp", SHA256: strings.Repeat("3", 64), Size: 64},
 		logoID:        {ID: logoID, ContentType: "image/png", SHA256: strings.Repeat("4", 64), Size: 48},
 		fontID:        {ID: fontID, ContentType: "font/woff2", SHA256: strings.Repeat("5", 64), Size: 64},
+		shellCSSID:    {ID: shellCSSID, ContentType: "text/css", SHA256: strings.Repeat("6", 64), Size: 48},
 	}}
 	resolver, err := NewModuleBuildPlanResolver(store, content, fileStat, "processor-v1")
 	if err != nil {
@@ -217,6 +279,19 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 	}
 	if err := prerender.ValidatePlan(plan); err != nil {
 		t.Fatalf("resolved plan is invalid: %v", err)
+	}
+	if plan.Input.DocumentShellRevision != 1 || plan.Input.DocumentShellDigest != shellDigest ||
+		plan.Page.DocumentShell.Head[0].FileID != shellCSSID {
+		t.Fatalf("plan did not preserve the pinned shell revision and tree: input=%+v shell=%+v", plan.Input, plan.Page.DocumentShell)
+	}
+	foundShellAsset := false
+	for _, asset := range plan.Assets {
+		if asset.FileID == shellCSSID {
+			foundShellAsset = asset.Path == "assets/document-shell/"+strings.Repeat("6", 64)+".css" && asset.ContentType == "text/css"
+		}
+	}
+	if !foundShellAsset {
+		t.Fatal("custom shell CSS was not copied into the route artifact plan")
 	}
 	if len(plan.Features) != 1 || plan.Features[0].Files[0].FileID != fileID || plan.Content.Revision != 4 || plan.Content.Digest != contentDigest {
 		t.Fatalf("resolved feature or Content pins are incomplete: %+v", plan)

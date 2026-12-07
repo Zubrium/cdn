@@ -32,9 +32,8 @@ export function BrandAssetEditor({ theme, update }: Props) {
     const font = theme.fonts[index];
     if (!font) return;
     const values = [
-      ...theme.baseTokens.map((token) => token.value),
       ...Object.values(theme.featureValues),
-      ...theme.breakpoints.flatMap((breakpoint) => [...Object.values(breakpoint.baseValues), ...Object.values(breakpoint.featureValues)]),
+      ...theme.breakpoints.flatMap((breakpoint) => Object.values(breakpoint.featureValues)),
     ];
     if (values.some((value) => value.font === font.family) && theme.fonts.filter((item) => item.family === font.family).length === 1) {
       toast.error("Сначала выберите другой шрифт в использующих его токенах.");

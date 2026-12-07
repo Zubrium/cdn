@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 )
 
 var (
@@ -92,6 +93,27 @@ type AdminWebsiteContentModel struct {
 	ModelRevision int64           `json:"model_revision"`
 	Digest        string          `json:"digest"`
 	DataModel     json.RawMessage `json:"data_model"`
+}
+
+type AdminWebsiteDocumentShell struct {
+	DraftRevision     int64                       `json:"draft_revision"`
+	DraftDigest       string                      `json:"draft_digest"`
+	PublishedRevision int64                       `json:"published_revision"`
+	PublishedDigest   string                      `json:"published_digest"`
+	Configuration     documentshell.DocumentShell `json:"configuration"`
+	UpdatedAt         time.Time                   `json:"updated_at"`
+}
+
+type AdminWebsiteSaveDocumentShellRequest struct {
+	ExpectedRevision int64                       `json:"expected_revision"`
+	Configuration    documentshell.DocumentShell `json:"configuration"`
+	IdempotencyKey   string                      `json:"-"`
+}
+
+type AdminWebsitePublishDocumentShellRequest struct {
+	ExpectedDraftRevision     int64  `json:"expected_draft_revision"`
+	ExpectedPublishedRevision int64  `json:"expected_published_revision"`
+	IdempotencyKey            string `json:"-"`
 }
 
 func (schema AdminWebsiteContentModel) ComputeDigest() (string, error) {
@@ -216,6 +238,7 @@ type AdminWebsitePageTemplateConfiguration struct {
 	FeaturePins    map[string]string             `json:"feature_pins"`
 	PlacementSlots []AdminWebsitePlacementSlot   `json:"placement_slots,omitempty"`
 	CustomFields   *AdminWebsitePageCustomFields `json:"custom_fields,omitempty"`
+	DocumentShell  *documentshell.DocumentShell  `json:"document_shell,omitempty"`
 }
 
 type AdminWebsitePageCustomFields struct {
@@ -271,6 +294,13 @@ type AdminWebsiteUpdatePageTemplateRequest struct {
 	Configuration    AdminWebsitePageTemplateConfiguration `json:"configuration"`
 }
 
+type AdminWebsiteMigratePageTemplateShellRequest struct {
+	TemplateID                 string `json:"-"`
+	ExpectedRevision           int64  `json:"-"`
+	ExpectedShellDraftRevision int64  `json:"expected_shell_draft_revision"`
+	ExpectedShellDraftDigest   string `json:"expected_shell_draft_digest"`
+}
+
 type AdminWebsiteDeletePageTemplateRequest struct {
 	TemplateID       string `json:"-"`
 	ExpectedRevision int64  `json:"-"`
@@ -316,6 +346,10 @@ type AdminWebsiteBuildSnapshotRequest struct {
 	// ExpectedContentRevision is a composition-only pin for durable
 	// publication builds. HTTP callers cannot set it.
 	ExpectedContentRevision int64 `json:"-"`
+
+	// ExpectedDocumentShellRevision is a composition-only exact pin for a
+	// durable shell publication. A pointer distinguishes explicit revision 0.
+	ExpectedDocumentShellRevision *int64 `json:"-"`
 }
 
 type AdminWebsiteBuildJob struct {
@@ -367,10 +401,15 @@ type AdminWebsiteAPI interface {
 	ListPages(context.Context, string, int) (AdminWebsitePagePage, error)
 	GetPage(context.Context, string) (AdminWebsitePage, error)
 	CreatePage(context.Context, AdminWebsiteCreatePageRequest) (AdminWebsitePage, error)
+	GetDocumentShell(context.Context) (AdminWebsiteDocumentShell, error)
+	SaveDocumentShell(context.Context, AdminWebsiteSaveDocumentShellRequest) (AdminWebsiteDocumentShell, error)
+	PublishDocumentShell(context.Context, AdminWebsitePublishDocumentShellRequest) (AdminWebsiteDocumentShell, error)
+	AuthorizeDocumentShellRetry(context.Context, int64, int64) (AdminWebsiteDocumentShell, error)
 	ListPageTemplates(context.Context, string, int) (AdminWebsitePageTemplatePage, error)
 	GetPageTemplate(context.Context, string) (AdminWebsitePageTemplate, error)
 	CreatePageTemplate(context.Context, AdminWebsiteCreatePageTemplateRequest) (AdminWebsitePageTemplate, error)
 	UpdatePageTemplate(context.Context, AdminWebsiteUpdatePageTemplateRequest) (AdminWebsitePageTemplate, error)
+	MigratePageTemplateShell(context.Context, AdminWebsiteMigratePageTemplateShellRequest) (AdminWebsitePageTemplate, error)
 	DeletePageTemplate(context.Context, AdminWebsiteDeletePageTemplateRequest) error
 	ApplyPageTemplate(context.Context, AdminWebsiteApplyPageTemplateRequest) (AdminWebsiteSnapshot, error)
 	GetContentModel(context.Context) (AdminWebsiteContentModel, error)
@@ -389,6 +428,12 @@ type AdminWebsiteAPI interface {
 
 type AdminWebsiteSubjectRequest struct {
 	Subject AuthorizationSubject `json:"subject"`
+}
+
+type AdminWebsiteDocumentShellRetryRequest struct {
+	Subject               AuthorizationSubject `json:"subject"`
+	PublishedRevision     int64                `json:"published_revision"`
+	ExpectedDraftRevision int64                `json:"expected_draft_revision"`
 }
 
 type AdminWebsiteIDRequest struct {
@@ -466,6 +511,10 @@ type AdminWebsiteSnapshotPageResponse struct {
 
 type AdminWebsiteContentModelResponse struct {
 	Model AdminWebsiteContentModel `json:"model"`
+}
+
+type AdminWebsiteDocumentShellResponse struct {
+	Shell AdminWebsiteDocumentShell `json:"shell"`
 }
 
 type AdminWebsitePlacementResponse struct {
@@ -569,6 +618,32 @@ func AdminWebsiteCreatePageOperation() Operation[AdminWebsiteMessageRequest, Adm
 	return adminOperation[AdminWebsiteMessageRequest, AdminWebsitePageResponse]("admin.website.page.create", validAdminWebsiteMessage)
 }
 
+func AdminWebsiteGetDocumentShellOperation() Operation[AdminWebsiteSubjectRequest, AdminWebsiteDocumentShellResponse] {
+	return adminOperation[AdminWebsiteSubjectRequest, AdminWebsiteDocumentShellResponse]("admin.website.document-shell.get", func(request AdminWebsiteSubjectRequest) error {
+		if validAdminSubject(request.Subject) != nil {
+			return ErrAdminWebsiteInvalid
+		}
+		return nil
+	})
+}
+
+func AdminWebsiteSaveDocumentShellOperation() Operation[AdminWebsiteMessageRequest, AdminWebsiteDocumentShellResponse] {
+	return adminOperation[AdminWebsiteMessageRequest, AdminWebsiteDocumentShellResponse]("admin.website.document-shell.save", validAdminWebsiteMessage)
+}
+
+func AdminWebsitePublishDocumentShellOperation() Operation[AdminWebsiteMessageRequest, AdminWebsiteDocumentShellResponse] {
+	return adminOperation[AdminWebsiteMessageRequest, AdminWebsiteDocumentShellResponse]("admin.website.document-shell.publish", validAdminWebsiteMessage)
+}
+
+func AdminWebsiteAuthorizeDocumentShellRetryOperation() Operation[AdminWebsiteDocumentShellRetryRequest, AdminWebsiteDocumentShellResponse] {
+	return adminOperation[AdminWebsiteDocumentShellRetryRequest, AdminWebsiteDocumentShellResponse]("admin.website.document-shell.retry.authorize", func(request AdminWebsiteDocumentShellRetryRequest) error {
+		if validAdminSubject(request.Subject) != nil || request.ExpectedDraftRevision < 0 || request.PublishedRevision < 0 {
+			return ErrAdminWebsiteInvalid
+		}
+		return nil
+	})
+}
+
 func AdminWebsiteListPageTemplatesOperation() Operation[AdminWebsiteCursorRequest, AdminWebsiteTemplatePageResponse] {
 	return adminOperation[AdminWebsiteCursorRequest, AdminWebsiteTemplatePageResponse]("admin.website.templates.list", adminWebsiteValidCursor)
 }
@@ -583,6 +658,10 @@ func AdminWebsiteCreatePageTemplateOperation() Operation[AdminWebsiteMessageRequ
 
 func AdminWebsiteUpdatePageTemplateOperation() Operation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse] {
 	return adminOperation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse]("admin.website.template.update", validAdminWebsiteMessage)
+}
+
+func AdminWebsiteMigratePageTemplateShellOperation() Operation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse] {
+	return adminOperation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse]("admin.website.template.shell.migrate", validAdminWebsiteMessage)
 }
 
 func AdminWebsiteDeletePageTemplateOperation() Operation[AdminWebsiteMessageRequest, AdminEmptyResponse] {
@@ -675,10 +754,15 @@ func AdminWebsiteOperationKeys() []Key {
 		AdminWebsiteListPagesOperation().Key,
 		AdminWebsiteGetPageOperation().Key,
 		AdminWebsiteCreatePageOperation().Key,
+		AdminWebsiteGetDocumentShellOperation().Key,
+		AdminWebsiteSaveDocumentShellOperation().Key,
+		AdminWebsitePublishDocumentShellOperation().Key,
+		AdminWebsiteAuthorizeDocumentShellRetryOperation().Key,
 		AdminWebsiteListPageTemplatesOperation().Key,
 		AdminWebsiteGetPageTemplateOperation().Key,
 		AdminWebsiteCreatePageTemplateOperation().Key,
 		AdminWebsiteUpdatePageTemplateOperation().Key,
+		AdminWebsiteMigratePageTemplateShellOperation().Key,
 		AdminWebsiteDeletePageTemplateOperation().Key,
 		AdminWebsiteApplyPageTemplateOperation().Key,
 		AdminWebsiteGetContentModelOperation().Key,

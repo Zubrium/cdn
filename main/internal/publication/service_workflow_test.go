@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	workflow "github.com/Zubrium/cdn/pkg/contracts"
@@ -34,7 +35,8 @@ func TestPublicationActivationRevisionIsStableAcrossRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey})
+	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +56,48 @@ func TestPublicationActivationRevisionIsStableAcrossRetry(t *testing.T) {
 	}
 }
 
+func TestDocumentShellPublicationIsStableAndRetryIsPinnedAndIdempotent(t *testing.T) {
+	ctx := context.Background()
+	store := newMemoryRecordStore()
+	starter := &recordingWorkflowStarter{}
+	service, err := NewService(Config{Store: store, Starter: starter, MaxAttempts: 3, Targets: []Target{
+		{RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: testLocale},
+		{RouteID: testRouteB, PageSnapshotID: testSnapshotID, Locale: testLocale},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := service.PublishDocumentShell(ctx, testLocale, 4, 9, testDocumentShellRevision, testDocumentShellDigest, testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.PublishDocumentShell(ctx, testLocale, 11, 12, testDocumentShellRevision, testDocumentShellDigest, "other-publication-key-123456")
+	if err != nil || second.RunID != first.RunID || second.DocumentShellRevision != testDocumentShellRevision || second.DocumentShellDigest != testDocumentShellDigest || len(starter.inputs) != 1 {
+		t.Fatalf("shell publication replay changed the durable run: first=%+v second=%+v starts=%d err=%v", first, second, len(starter.inputs), err)
+	}
+	runs, err := service.ListDocumentShellPublications(ctx, testDocumentShellRevision, testDocumentShellDigest)
+	if err != nil || len(runs) != 1 || runs[0].RunID != first.RunID {
+		t.Fatalf("shell publication status = %+v, err=%v", runs, err)
+	}
+	if err := service.FailTarget(ctx, first.RunID, testRouteA, testLocale, 0, ErrStale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.FinalizeRun(ctx, first.RunID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RetryDocumentShell(ctx, first.RunID, testDocumentShellRevision, strings.Repeat("b", 64), "shell-retry-0000001"); !errors.Is(err, ErrStale) {
+		t.Fatalf("retry with different shell digest = %v, want stale", err)
+	}
+	retried, err := service.RetryDocumentShell(ctx, first.RunID, testDocumentShellRevision, testDocumentShellDigest, "shell-retry-0000001")
+	if err != nil || retried.State != stateRunning || len(starter.inputs) != 2 {
+		t.Fatalf("pinned shell retry = %+v, starts=%d err=%v", retried, len(starter.inputs), err)
+	}
+	replayed, err := service.RetryDocumentShell(ctx, first.RunID, testDocumentShellRevision, testDocumentShellDigest, "shell-retry-0000001")
+	if err != nil || replayed.RunID != retried.RunID || len(starter.inputs) != 2 {
+		t.Fatalf("retry idempotency replay = %+v, starts=%d err=%v", replayed, len(starter.inputs), err)
+	}
+}
+
 func TestBuiltArtifactFileIDReturnsServerIssuedFileInsteadOfRequestKey(t *testing.T) {
 	ctx := context.Background()
 	service, err := NewService(Config{Store: newMemoryRecordStore(), Starter: &recordingWorkflowStarter{}, MaxAttempts: 3,
@@ -61,7 +105,8 @@ func TestBuiltArtifactFileIDReturnsServerIssuedFileInsteadOfRequestKey(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey})
+	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +133,8 @@ func TestBuiltArtifactFileIDRejectsSlotWithoutCompletedBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey})
+	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +150,8 @@ func TestPublicationLateFailureDoesNotOverwriteSuccessfulTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey})
+	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +195,8 @@ func TestPublicationFailureCASDoesNotOverwriteConcurrentSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey})
+	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,11 +221,13 @@ func TestFinishBuildRejectsConflictingExistingArtifactWithoutChangingTarget(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey})
+	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey})
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := workflow.PublicationBuildPayload{RunID: run.RunID, RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey}
+	payload := workflow.PublicationBuildPayload{RunID: run.RunID, RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: testLocale,
+		ContentPublicationRevision: 4, DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey}
 	if err := service.BeginBuild(ctx, payload); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +271,8 @@ func TestPublishRecoversConcurrentIdenticalRunCreation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9, IdempotencyKey: testKey}
+	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey}
 	result, err := service.Publish(context.Background(), trigger)
 	if err != nil || result.RunID == "" || result.State != stateRunning || len(starter.inputs) != 1 {
 		t.Fatalf("concurrent replay = %+v, starts=%d, error=%v", result, len(starter.inputs), err)
@@ -237,7 +288,8 @@ func TestPublishLeavesNoRunWhenLocaleHasNoTrustedTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = service.Publish(context.Background(), Trigger{
-		Locale: testLocale, ContentPublicationRevision: 3, SystemModelRevision: 4, IdempotencyKey: "no-target-locale",
+		Locale: testLocale, ContentPublicationRevision: 3, SystemModelRevision: 4,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: "no-target-locale",
 	})
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("publish without locale target error = %v", err)
@@ -267,11 +319,13 @@ func TestFinishBuildLeavesTargetUnchangedWhenAtomicBatchFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey})
+	run, err := service.Publish(ctx, Trigger{Locale: testLocale, ContentPublicationRevision: 4,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey})
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := workflow.PublicationBuildPayload{RunID: run.RunID, RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey}
+	payload := workflow.PublicationBuildPayload{RunID: run.RunID, RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: testLocale,
+		ContentPublicationRevision: 4, DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey}
 	if err := service.BeginBuild(ctx, payload); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +374,8 @@ func TestPublishReportsCurrentStateWhenWorkflowCompletesDuringStart(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := service.Publish(context.Background(), Trigger{Locale: testLocale, ContentPublicationRevision: 4, IdempotencyKey: testKey})
+			result, err := service.Publish(context.Background(), Trigger{Locale: testLocale, ContentPublicationRevision: 4,
+				DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -345,14 +400,16 @@ func TestBuildAndActivationRejectSubstitutedServerOwnedValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9, IdempotencyKey: testKey}
+	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 4, SystemModelRevision: 9,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey}
 	result, err := service.Publish(context.Background(), trigger)
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
 	build := workflow.PublicationBuildPayload{
 		RunID: result.RunID, RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: testLocale,
-		ContentPublicationRevision: 4, SystemModelRevision: 9, IdempotencyKey: testKey,
+		ContentPublicationRevision: 4, SystemModelRevision: 9, DocumentShellRevision: testDocumentShellRevision,
+		DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey,
 	}
 	substituted := build
 	substituted.PageSnapshotID = "55555555-5555-4555-8555-555555555555"
@@ -418,7 +475,8 @@ func TestPublishReplayKeepsFinalizedFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 9, IdempotencyKey: testKey}
+	trigger := Trigger{Locale: testLocale, ContentPublicationRevision: 9,
+		DocumentShellRevision: testDocumentShellRevision, DocumentShellDigest: testDocumentShellDigest, IdempotencyKey: testKey}
 	run, err := service.Publish(ctx, trigger)
 	if err != nil {
 		t.Fatal(err)

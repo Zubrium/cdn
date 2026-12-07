@@ -43,11 +43,16 @@ type PageAPI interface {
 	ListPages(context.Context, string, int) (PagePage, error)
 	GetPage(context.Context, string) (Page, error)
 	CreatePage(context.Context, CreatePageRequest) (Page, error)
+	GetDocumentShell(context.Context) (DocumentShell, error)
+	SaveDocumentShell(context.Context, SaveDocumentShellRequest) (DocumentShell, error)
+	PublishDocumentShell(context.Context, PublishDocumentShellRequest) (DocumentShell, error)
+	AuthorizeDocumentShellRetry(context.Context, int64, int64) (DocumentShell, error)
 	RetirePage(context.Context, RetirePageRequest) (Page, error)
 	ListPageTemplates(context.Context, string, int) (PageTemplatePage, error)
 	GetPageTemplate(context.Context, string) (PageTemplate, error)
 	CreatePageTemplate(context.Context, CreatePageTemplateRequest) (PageTemplate, error)
 	UpdatePageTemplate(context.Context, UpdatePageTemplateRequest) (PageTemplate, error)
+	MigratePageTemplateShell(context.Context, MigratePageTemplateShellRequest) (PageTemplate, error)
 	DeletePageTemplate(context.Context, DeletePageTemplateRequest) error
 	ApplyPageTemplate(context.Context, ApplyPageTemplateRequest) (Snapshot, error)
 }
@@ -107,6 +112,9 @@ type SnapshotPage = contracts.AdminWebsiteSnapshotPage
 type Page = contracts.AdminWebsitePage
 type PagePage = contracts.AdminWebsitePagePage
 type CreatePageRequest = contracts.AdminWebsiteCreatePageRequest
+type DocumentShell = contracts.AdminWebsiteDocumentShell
+type SaveDocumentShellRequest = contracts.AdminWebsiteSaveDocumentShellRequest
+type PublishDocumentShellRequest = contracts.AdminWebsitePublishDocumentShellRequest
 type PageTemplateConfiguration = contracts.AdminWebsitePageTemplateConfiguration
 type PageCustomFields = contracts.AdminWebsitePageCustomFields
 type PageCustomField = contracts.AdminWebsiteCustomField
@@ -116,6 +124,7 @@ type PageTemplate = contracts.AdminWebsitePageTemplate
 type PageTemplatePage = contracts.AdminWebsitePageTemplatePage
 type CreatePageTemplateRequest = contracts.AdminWebsiteCreatePageTemplateRequest
 type UpdatePageTemplateRequest = contracts.AdminWebsiteUpdatePageTemplateRequest
+type MigratePageTemplateShellRequest = contracts.AdminWebsiteMigratePageTemplateShellRequest
 type DeletePageTemplateRequest = contracts.AdminWebsiteDeletePageTemplateRequest
 type ApplyPageTemplateRequest = contracts.AdminWebsiteApplyPageTemplateRequest
 type CreateSnapshotRequest = contracts.AdminWebsiteCreateSnapshotRequest

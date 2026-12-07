@@ -12,6 +12,7 @@ import (
 
 	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -22,6 +23,10 @@ func buildTask() contracts.OperationTask {
 
 func buildPayload(t *testing.T) json.RawMessage {
 	t.Helper()
+	shellDigest, err := documentshell.Digest(documentshell.Standard())
+	if err != nil {
+		t.Fatal(err)
+	}
 	records := []contracts.PublishedContentRecord{{ID: "record-1", TranslationID: "translation-1", Locale: "en-US", EntityID: "product", SortOrder: 1, Values: map[string]any{"title": "Published item"}}}
 	selections := []contracts.PublishedContentSelection{{PageID: "page-1", PlacementID: "placement-1", InputKey: "items", Mode: "ids", RecordIDs: []string{"record-1"}}}
 	contentDigest, err := contracts.ContentDataDigest(records, selections)
@@ -32,7 +37,8 @@ func buildPayload(t *testing.T) json.RawMessage {
 		Version: prerendercontract.TrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
 		SnapshotRevision: 3, SnapshotDigest: strings.Repeat("a", 64), SystemModelRevision: 1,
 		SystemModelDigest: strings.Repeat("c", 64), Locale: "en-US", LocaleCatalogRevision: 7,
-		ContentPublicationRevision: 2, LocaleSelectionDigest: strings.Repeat("d", 64), ContentDataDigest: contentDigest,
+		ContentPublicationRevision: 2, DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
+		LocaleSelectionDigest: strings.Repeat("d", 64), ContentDataDigest: contentDigest,
 		FeaturePackageDigest: strings.Repeat("e", 64), DependencyLockDigest: strings.Repeat("f", 64),
 		RuntimeABI: prerendercontract.RuntimeABI, RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
 		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog/item", RouteRevision: 4,
@@ -68,10 +74,10 @@ func buildPayload(t *testing.T) json.RawMessage {
 		t.Fatal(err)
 	}
 	payload, err := json.Marshal(websiteworkflow.Request{
-		Version: 3,
+		Version: prerendercontract.BuildPayloadVersion,
 		BuildID: uuid.MustParse("11111111-1111-4111-8111-111111111111"),
 		Input:   input,
-		Page: prerendercontract.PagePlan{Title: "Catalog", Placements: []prerendercontract.PlacementPlan{{
+		Page: prerendercontract.PagePlan{Title: "Catalog", DocumentShell: documentshell.Standard(), Placements: []prerendercontract.PlacementPlan{{
 			ID: "placement-1", Slot: "main", FeatureKey: feature.Key, Version: feature.Version,
 			Context: prerendercontract.FeatureContextPlan{
 				Arguments: map[string]any{}, Content: map[string]any{"title": "Published item"},

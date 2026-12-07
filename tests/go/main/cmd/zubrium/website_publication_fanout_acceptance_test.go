@@ -34,6 +34,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/composition"
 	publication "github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
 	workerprerender "github.com/Zubrium/cdn/workers/prerender"
@@ -253,6 +254,32 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("construct configured Website service: %v", err)
 		}
+		websiteCtx, err := websiteService.Authenticate(ctx, credential)
+		if err != nil {
+			t.Fatalf("authenticate Website document-shell service: %v", err)
+		}
+		initialShell, err := websiteService.GetDocumentShell(websiteCtx)
+		if err != nil {
+			t.Fatalf("read initial Website document shell: %v", err)
+		}
+		initialShellConfiguration := initialShell.Configuration
+		initialShellConfiguration.Head = append(initialShellConfiguration.Head, documentshell.HeadNode{
+			Kind: documentshell.HeadMeta, Name: "theme-color", Content: "#ffffff",
+		})
+		savedShell, err := websiteService.SaveDocumentShell(websiteCtx, websiteapi.SaveDocumentShellRequest{
+			ExpectedRevision: initialShell.DraftRevision, Configuration: initialShellConfiguration,
+			IdempotencyKey: scenarioID + "-shell-initial-save",
+		})
+		if err != nil {
+			t.Fatalf("save initial shell draft for publication acceptance: %v", err)
+		}
+		publishedShell, err := websiteService.PublishDocumentShell(websiteCtx, websiteapi.PublishDocumentShellRequest{
+			ExpectedDraftRevision: savedShell.DraftRevision, ExpectedPublishedRevision: initialShell.PublishedRevision,
+			IdempotencyKey: scenarioID + "-shell-initial-publish",
+		})
+		if err != nil || publishedShell.PublishedRevision != savedShell.DraftRevision {
+			t.Fatalf("publish initial shell revision for publication acceptance: %+v, %v", publishedShell, err)
+		}
 
 		names := make([]string, 0, targetCount)
 		seedManifests := make(map[string]string, targetCount)
@@ -328,7 +355,9 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		workflow.failSnapshots[targets[1].PageSnapshotID] = true
 		trackedRouter.casFail[targets[2].RouteID] = true
 		trigger := publication.Trigger{
-			Locale: web021Locale, ContentPublicationRevision: 4, SystemModelRevision: model.ModelRevision, IdempotencyKey: scenarioID,
+			Locale: web021Locale, ContentPublicationRevision: 4, SystemModelRevision: model.ModelRevision,
+			DocumentShellRevision: publishedShell.PublishedRevision, DocumentShellDigest: publishedShell.PublishedDigest,
+			IdempotencyKey: scenarioID,
 		}
 		publish := func() (publication.Result, error) { return publicationService.Publish(ctx, trigger) }
 		result := web021AwaitPublication(t, ctx, publish)
@@ -406,6 +435,61 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 			t.Fatalf("trusted input revision was not advanced: %d", catalog.revision.Load())
 		}
 
+		t.Run("SITE-SHELL-STALE-001", func(t *testing.T) {
+			// A second shell publication can supersede an artifact while its build
+			// is running. Activation re-reads the published pointer immediately
+			// before Router CAS and leaves the currently served target untouched.
+			shellStaleBefore, err := trackedRouter.GetRoute(routerCtx, targets[0].RouteID)
+			if err != nil {
+				t.Fatalf("read route before stale shell probe: %v", err)
+			}
+			shellStaleSlot, _ := shellStaleBefore.Target.LocaleTarget(web021Locale)
+			workflow.mu.Lock()
+			workflow.staleSnapshotID = targets[0].PageSnapshotID
+			workflow.staleAdvance = func() {
+				currentShell, readErr := websiteService.GetDocumentShell(websiteCtx)
+				if readErr != nil {
+					t.Errorf("read shell before concurrent publication: %v", readErr)
+					return
+				}
+				configuration := currentShell.Configuration
+				configuration.Head = append(configuration.Head, documentshell.HeadNode{
+					Kind: documentshell.HeadMeta, Name: "color-scheme", Content: "light dark",
+				})
+				draft, saveErr := websiteService.SaveDocumentShell(websiteCtx, websiteapi.SaveDocumentShellRequest{
+					ExpectedRevision: currentShell.DraftRevision, Configuration: configuration,
+					IdempotencyKey: scenarioID + "-shell-race-save",
+				})
+				if saveErr != nil {
+					t.Errorf("save newer shell during prerender: %v", saveErr)
+					return
+				}
+				published, publishErr := websiteService.PublishDocumentShell(websiteCtx, websiteapi.PublishDocumentShellRequest{
+					ExpectedDraftRevision: draft.DraftRevision, ExpectedPublishedRevision: currentShell.PublishedRevision,
+					IdempotencyKey: scenarioID + "-shell-race-publish",
+				})
+				if publishErr != nil || published.PublishedRevision != draft.DraftRevision {
+					t.Errorf("publish newer shell during prerender: state=%+v err=%v", published, publishErr)
+				}
+			}
+			workflow.mu.Unlock()
+			projection.publicationRevision.Store(4)
+			trigger.ContentPublicationRevision = 4
+			trigger.IdempotencyKey = scenarioID + "-stale-shell"
+			shellStale := web021AwaitPublication(t, ctx, publish)
+			if shellStale.Targets[0].State != "failed" || shellStale.Targets[0].ErrorCode != "stale_build_input" {
+				t.Fatalf("superseded shell build was not rejected: %+v", shellStale.Targets[0])
+			}
+			shellStaleAfter, err := trackedRouter.GetRoute(routerCtx, targets[0].RouteID)
+			if err != nil {
+				t.Fatalf("read route after stale shell probe: %v", err)
+			}
+			currentShellSlot, _ := shellStaleAfter.Target.LocaleTarget(web021Locale)
+			if currentShellSlot.Revision != shellStaleSlot.Revision || currentShellSlot.ArtifactManifestFileID != shellStaleSlot.ArtifactManifestFileID {
+				t.Fatalf("superseded shell changed the active Router target: %+v -> %+v", shellStaleSlot, currentShellSlot)
+			}
+		})
+
 		// WEB-033 binds two independently rendered paths to the same snapshot.
 		// During the first route's build, the old route is retired and a new path
 		// is registered with a competing artifact. The in-flight build must not
@@ -480,8 +564,13 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 			}
 			workflow.mu.Unlock()
 
+			currentShell, err := websiteService.GetDocumentShell(websiteCtx)
+			if err != nil {
+				t.Fatalf("read current shell before WEB-033 route race: %v", err)
+			}
 			raceTrigger := publication.Trigger{Locale: web021Locale, ContentPublicationRevision: 4,
-				SystemModelRevision: model.ModelRevision, IdempotencyKey: scenarioID + "-web033-route-race"}
+				SystemModelRevision: model.ModelRevision, DocumentShellRevision: currentShell.PublishedRevision,
+				DocumentShellDigest: currentShell.PublishedDigest, IdempotencyKey: scenarioID + "-web033-route-race"}
 			raceResult := web021AwaitPublication(t, ctx, func() (publication.Result, error) {
 				return racePublication.Publish(ctx, raceTrigger)
 			})
@@ -760,7 +849,7 @@ func (w *web021Workflow) GetTaskResult(_ context.Context, workflowID, taskID uui
 		return contracts.WorkflowTaskResult{}, errors.New("injected build failure")
 	}
 	return contracts.WorkflowTaskResult{TaskID: taskID, WorkflowID: workflowID, State: "succeeded",
-		Operation: &contracts.WorkflowOperationRef{ClassID: "worker.prerender", ID: "render-page", Version: 3},
+		Operation: &contracts.WorkflowOperationRef{ClassID: "worker.prerender", ID: "render-page", Version: prerendercontract.WorkerContractVersion},
 		Result:    w.results[taskID]}, nil
 }
 

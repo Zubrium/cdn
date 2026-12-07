@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { baseTokenIsReferenced, designNameErrors, effectiveBaseValue, effectiveFeatureValue } from "../../../../../../frontend/admin/src/domains/design-system/types";
+import { effectiveBaseValue, effectiveFeatureValue, featureOwnedDesign } from "../../../../../../frontend/admin/src/domains/design-system/types";
 import type { BaseToken, SnapshotFeatureToken, StructuredDesignSystem } from "../../../../../../frontend/admin/src/domains/design-system/types";
 
 it("displays the same largest matching inherited breakpoint as runtime CSS", () => {
@@ -13,23 +13,56 @@ it("displays the same largest matching inherited breakpoint as runtime CSS", () 
   expect(effectiveFeatureValue(theme, feature, "wide")).toEqual({ baseTokenId: "base" });
   expect(effectiveBaseValue(theme, base, "")).toEqual(base.value);
   expect(effectiveFeatureValue(theme, feature, "")).toEqual(feature.definition.default);
-  expect(baseTokenIsReferenced(theme, "base")).toBe(true);
-  expect(baseTokenIsReferenced(theme, "other")).toBe(false);
 });
 
-it("detects empty and duplicate names while allowing the same token name in different groups", () => {
+it("materializes legacy feature links and responsive values into feature-owned tokens", () => {
+  const legacy: StructuredDesignSystem = {
+    formatVersion: 2,
+    groups: [{ id: "old-group", name: "Colors" }],
+    baseTokens: [
+      { id: "surface", name: "Surface", groupId: "old-group", kind: "color", value: { color: { hex: "#112233", opacity: 100 } } },
+    ],
+    fonts: [{ family: "Brand", mediaId: "font-id", weight: "400", style: "normal" }],
+    brandLogoMediaId: "logo-id",
+    featureValues: {
+      "card/surface-light": { baseTokenId: "surface" },
+      "card/surface-dark": { color: { hex: "#101010", opacity: 90 } },
+      "removed/obsolete": { color: { hex: "#ffffff", opacity: 100 } },
+    },
+    breakpoints: [
+      { id: "narrow", name: "Narrow", minWidthPx: 480, baseValues: { surface: { color: { hex: "#223344", opacity: 100 } } }, featureValues: {} },
+      { id: "wide", name: "Wide", minWidthPx: 960, baseValues: {}, featureValues: { "card/surface-light": { baseTokenId: "surface" }, "card/surface-dark": { color: { hex: "#202020", opacity: 80 } } } },
+    ],
+  };
+  const tokens: SnapshotFeatureToken[] = [
+    { featureKey: "card", featureName: "Card", definition: { key: "surface-light", label: "Light surface", group: "Theme", kind: "color", default: { color: { hex: "#ffffff", opacity: 100 } } } },
+    { featureKey: "card", featureName: "Card", definition: { key: "surface-dark", label: "Dark surface", group: "Theme", kind: "color", default: { color: { hex: "#000000", opacity: 100 } } } },
+  ];
+  const original = JSON.parse(JSON.stringify(legacy)) as StructuredDesignSystem;
+
+  expect(featureOwnedDesign(legacy, tokens)).toEqual({
+    formatVersion: 2,
+    groups: [],
+    baseTokens: [],
+    fonts: legacy.fonts,
+    brandLogoMediaId: "logo-id",
+    featureValues: {
+      "card/surface-light": { color: { hex: "#112233", opacity: 100 } },
+      "card/surface-dark": { color: { hex: "#101010", opacity: 90 } },
+    },
+    breakpoints: [
+      { id: "narrow", name: "Narrow", minWidthPx: 480, baseValues: {}, featureValues: { "card/surface-light": { color: { hex: "#223344", opacity: 100 } } } },
+      { id: "wide", name: "Wide", minWidthPx: 960, baseValues: {}, featureValues: { "card/surface-light": { color: { hex: "#223344", opacity: 100 } }, "card/surface-dark": { color: { hex: "#202020", opacity: 80 } } } },
+    ],
+  });
+  expect(legacy).toEqual(original);
+});
+
+it("does not alter already feature-owned design values", () => {
   const theme: StructuredDesignSystem = {
     formatVersion: 2,
-    groups: [{ id: "a", name: "Цвета" }, { id: "b", name: " Размеры " }],
-    baseTokens: [
-      { id: "t1", groupId: "a", name: "Основной", kind: "number", value: { number: 1 } },
-      { id: "t2", groupId: "b", name: "Основной", kind: "number", value: { number: 2 } },
-    ],
-    fonts: [], featureValues: {}, breakpoints: [],
+    groups: [], baseTokens: [], fonts: [], featureValues: { "hero/space": { number: 8, unit: "px" } }, breakpoints: [],
   };
-  expect(designNameErrors(theme)).toEqual([]);
-  theme.groups.push({ id: "c", name: " цвета " });
-  theme.baseTokens.push({ id: "t3", groupId: "a", name: " основной ", kind: "number", value: { number: 3 } });
-  theme.baseTokens.push({ id: "t4", groupId: "a", name: " ", kind: "number", value: { number: 4 } });
-  expect(designNameErrors(theme)).toHaveLength(3);
+  const tokens: SnapshotFeatureToken[] = [{ featureKey: "hero", featureName: "Hero", definition: { key: "space", label: "Space", group: "Layout", kind: "length", default: { number: 2, unit: "px" } } }];
+  expect(featureOwnedDesign(theme, tokens)).toEqual(theme);
 });

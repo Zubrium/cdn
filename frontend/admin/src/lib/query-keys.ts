@@ -1,4 +1,8 @@
 export const queryKeys = {
+  website: {
+    documentShell: ["website", "document-shell"] as const,
+    documentShellPublication: (revision: number) => ["website", "document-shell", "publication", revision] as const,
+  },
   coordinator: {
     workflows: ["coordinator", "workflows"] as const,
     workflowList: (params: Record<string, unknown> = {}) => ["coordinator", "workflows", "list", params] as const,

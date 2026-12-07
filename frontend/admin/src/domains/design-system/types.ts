@@ -19,7 +19,6 @@ export interface StructuredDesignSystem {
   brandLogoMediaId?: string;
 }
 export interface SnapshotDesignWorkspace { snapshot: SiteSnapshot; designSystem: StructuredDesignSystem; featureTokens: SnapshotFeatureToken[] }
-export const kindNames: Record<TokenKind, string> = { color: "Цвет", length: "Размер или отступ", number: "Число", font: "Шрифт", shadow: "Тень" };
 export function initialTokenValue(kind: TokenKind): TokenValue {
   switch (kind) {
     case "color": return { color: { hex: "#000000", opacity: 100 } };
@@ -29,31 +28,6 @@ export function initialTokenValue(kind: TokenKind): TokenValue {
     case "shadow": return { shadow: { x: 0, y: 0, blur: 0, spread: 0, color: { hex: "#000000", opacity: 20 }, inset: false } };
   }
 }
-export function baseTokenIsReferenced(theme: StructuredDesignSystem, id: string): boolean {
-  return [theme.featureValues, ...theme.breakpoints.map((bp) => bp.featureValues)].some((values) => Object.values(values).some((value) => value.baseTokenId === id));
-}
-
-/** Names identify controls to people, so ambiguous or empty names are rejected. */
-export function designNameErrors(theme: StructuredDesignSystem): string[] {
-  const errors: string[] = [];
-  const groupNames = new Set<string>();
-  for (const group of theme.groups) {
-    const name = group.name.trim().toLowerCase();
-    if (!name || [...group.name].length > 160) errors.push("Название группы должно содержать от 1 до 160 символов.");
-    else if (groupNames.has(name)) errors.push(`Название группы «${group.name.trim()}» повторяется.`);
-    groupNames.add(name);
-  }
-  const tokenNames = new Set<string>();
-  for (const token of theme.baseTokens) {
-    const name = token.name.trim().toLowerCase();
-    const key = `${token.groupId}\u0000${name}`;
-    if (!name || [...token.name].length > 160) errors.push("Название токена должно содержать от 1 до 160 символов.");
-    else if (tokenNames.has(key)) errors.push(`Название настройки «${token.name.trim()}» повторяется внутри группы.`);
-    tokenNames.add(key);
-  }
-  return errors;
-}
-
 
 export function effectiveBaseValue(theme: StructuredDesignSystem, token: BaseToken, breakpointId: string): TokenValue {
   let value = token.value;
@@ -73,4 +47,62 @@ export function effectiveFeatureValue(theme: StructuredDesignSystem, token: Snap
     if (bp.minWidthPx <= selected.minWidthPx && bp.featureValues[key]) value = bp.featureValues[key]!;
   }
   return value;
+}
+
+/**
+ * Prepares a design for a new snapshot using only the tokens declared by its
+ * pinned features. Legacy base-token links are materialized as literals at
+ * each width where their effective value changes; the source snapshot stays
+ * untouched.
+ */
+export function featureOwnedDesign(theme: StructuredDesignSystem, tokens: SnapshotFeatureToken[]): StructuredDesignSystem {
+  const tokenByKey = new Map(tokens.map((token) => [`${token.featureKey}/${token.definition.key}`, token]));
+  const resolvedValue = (token: SnapshotFeatureToken, breakpointId: string): TokenValue | undefined => {
+    const value = effectiveFeatureValue(theme, token, breakpointId);
+    if (!value.baseTokenId) return value;
+    const base = theme.baseTokens.find((item) => item.id === value.baseTokenId);
+    return base ? effectiveBaseValue(theme, base, breakpointId) : undefined;
+  };
+  const breakpoints = [...theme.breakpoints].sort((a, b) => a.minWidthPx - b.minWidthPx);
+  const featureValues: Record<string, TokenValue> = {};
+  for (const [key] of Object.entries(theme.featureValues)) {
+    const token = tokenByKey.get(key);
+    const value = token && resolvedValue(token, "");
+    if (value) featureValues[key] = value;
+  }
+  const breakpointValues = new Map<string, Record<string, TokenValue>>(
+    theme.breakpoints.map((breakpoint) => [breakpoint.id, {}]),
+  );
+  for (const breakpoint of theme.breakpoints) {
+    for (const [key] of Object.entries(breakpoint.featureValues)) {
+      const token = tokenByKey.get(key);
+      const value = token && resolvedValue(token, breakpoint.id);
+      if (value) breakpointValues.get(breakpoint.id)![key] = value;
+    }
+  }
+
+  for (const token of tokens) {
+    const key = `${token.featureKey}/${token.definition.key}`;
+    const rootOverride = theme.featureValues[key];
+    const rootValue = rootOverride ? resolvedValue(token, "") : undefined;
+    let inherited = rootValue ?? token.definition.default;
+    for (const breakpoint of breakpoints) {
+      const value = resolvedValue(token, breakpoint.id);
+      if (value && JSON.stringify(value) !== JSON.stringify(inherited)) {
+        breakpointValues.get(breakpoint.id)![key] = value;
+      }
+      if (value) inherited = value;
+    }
+  }
+
+  return {
+    ...theme,
+    groups: [],
+    baseTokens: [],
+    featureValues,
+    breakpoints: theme.breakpoints.flatMap((breakpoint) => {
+      const featureValues = breakpointValues.get(breakpoint.id) ?? {};
+      return Object.keys(featureValues).length > 0 ? [{ ...breakpoint, baseValues: {}, featureValues }] : [];
+    }),
+  };
 }

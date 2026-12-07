@@ -159,7 +159,8 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		if current.record.SnapshotID != snapshot.ID || current.record.Locale != request.Locale ||
 			current.record.TrustedInput.RouteID != request.RouteID ||
 			current.record.TrustedInput.SnapshotRevision != request.ExpectedSnapshotRevision ||
-			current.record.ExpectedContentRevision != request.ExpectedContentRevision {
+			current.record.ExpectedContentRevision != request.ExpectedContentRevision ||
+			request.ExpectedDocumentShellRevision != nil && current.record.TrustedInput.DocumentShellRevision != *request.ExpectedDocumentShellRevision {
 			return websiteapi.BuildJob{}, websiteapi.ErrConflict
 		}
 		if current.record.State == buildStateQueued && current.record.WorkflowID == "" {
@@ -173,7 +174,14 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 	}
 	var trustedInput prerendercontract.TrustedInput
-	if request.ExpectedContentRevision > 0 {
+	if request.ExpectedDocumentShellRevision != nil {
+		pinned, ok := s.config.BuildInputResolver.(DocumentShellPinnedBuildInputResolver)
+		if !ok {
+			return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
+		}
+		trustedInput, err = pinned.ResolveBuildInputPinnedWithDocumentShell(ctx, snapshot, request.RouteID, request.Locale,
+			catalogRevision, request.ExpectedContentRevision, request.ExpectedDocumentShellRevision)
+	} else if request.ExpectedContentRevision > 0 {
 		pinned, ok := s.config.BuildInputResolver.(PinnedBuildInputResolver)
 		if !ok {
 			return websiteapi.BuildJob{}, websiteapi.ErrUnavailable

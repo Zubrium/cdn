@@ -16,10 +16,10 @@ const (
 	PublicationActivateOperationID = "publication.publish.activate"
 	PublicationFinalizeOperationID = "publication.publish.finalize"
 
-	PublicationStartContractVersion = 2
-	PublicationChildContractVersion = 2
+	PublicationStartContractVersion = 3
+	PublicationChildContractVersion = 3
 
-	PublicationWorkflowFormat       = "publication.publish/v1"
+	PublicationWorkflowFormat       = "publication.publish/v2"
 	PublicationBuildResultFormat    = "publication.publish.build/v2"
 	PublicationActivateResultFormat = "publication.publish.activate/v1"
 	PublicationFinalizeResultFormat = "publication.publish.finalize/v1"
@@ -30,6 +30,7 @@ var (
 	workflowUUIDPattern           = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	workflowLocalePattern         = regexp.MustCompile(`^[a-z]{2,8}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?(-[A-Za-z0-9]{1,8})*$`)
 	workflowKeyPattern            = regexp.MustCompile(`^[A-Za-z0-9._:-]{16,256}$`)
+	workflowDigestPattern         = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // ValidateWorkflowLocale checks a server-owned locale tag without importing an
@@ -66,6 +67,8 @@ type PublicationWorkflowPayload struct {
 	Locale                     string                      `json:"locale"`
 	ContentPublicationRevision int64                       `json:"content_publication_revision"`
 	SystemModelRevision        int64                       `json:"system_model_revision"`
+	DocumentShellRevision      int64                       `json:"document_shell_revision"`
+	DocumentShellDigest        string                      `json:"document_shell_digest"`
 	IdempotencyKey             string                      `json:"idempotency_key"`
 	Targets                    []PublicationWorkflowTarget `json:"targets"`
 }
@@ -78,6 +81,8 @@ type PublicationBuildPayload struct {
 	Locale                     string `json:"locale"`
 	ContentPublicationRevision int64  `json:"content_publication_revision"`
 	SystemModelRevision        int64  `json:"system_model_revision"`
+	DocumentShellRevision      int64  `json:"document_shell_revision"`
+	DocumentShellDigest        string `json:"document_shell_digest"`
 	IdempotencyKey             string `json:"idempotency_key"`
 }
 
@@ -133,7 +138,8 @@ type PublicationStartResult struct {
 
 func ValidatePublicationWorkflowPayload(payload PublicationWorkflowPayload) error {
 	if !workflowUUIDPattern.MatchString(payload.RunID) || ValidateWorkflowLocale(payload.Locale) != nil || payload.ContentPublicationRevision < 0 ||
-		payload.SystemModelRevision < 0 || !workflowKeyPattern.MatchString(payload.IdempotencyKey) ||
+		payload.SystemModelRevision < 0 || payload.DocumentShellRevision < 0 || !workflowDigestPattern.MatchString(payload.DocumentShellDigest) ||
+		!workflowKeyPattern.MatchString(payload.IdempotencyKey) ||
 		len(payload.Targets) == 0 || len(payload.Targets) > 256 {
 		return ErrInvalidPublicationWorkflow
 	}
@@ -156,7 +162,8 @@ func ValidatePublicationWorkflowPayload(payload PublicationWorkflowPayload) erro
 func ValidatePublicationBuildPayload(payload PublicationBuildPayload) error {
 	if !workflowUUIDPattern.MatchString(payload.RunID) || !workflowUUIDPattern.MatchString(payload.RouteID) ||
 		!workflowUUIDPattern.MatchString(payload.PageSnapshotID) || ValidateWorkflowLocale(payload.Locale) != nil ||
-		payload.ContentPublicationRevision < 0 || payload.SystemModelRevision < 0 ||
+		payload.ContentPublicationRevision < 0 || payload.SystemModelRevision < 0 || payload.DocumentShellRevision < 0 ||
+		!workflowDigestPattern.MatchString(payload.DocumentShellDigest) ||
 		!workflowKeyPattern.MatchString(payload.IdempotencyKey) {
 		return ErrInvalidPublicationWorkflow
 	}

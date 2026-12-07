@@ -11,6 +11,7 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -62,10 +63,15 @@ func TestAdvanceBuildUsesCoreIssuedRevisionBetweenTransitions(t *testing.T) {
 	buildID := "22222222-2222-4222-8222-222222222222"
 	key := websiterepo.BuildKey(buildID)
 	store := &globalRevisionBuildStore{records: map[recorddata.RecordKey]recorddata.Record{}, nextRevision: 20}
+	shellDigest, err := documentshell.Digest(documentshell.Standard())
+	if err != nil {
+		t.Fatal(err)
+	}
 	trusted := prerendercontract.TrustedInput{
 		Version: prerendercontract.TrustedInputVersion, SnapshotID: buildID, SnapshotRevision: 1,
 		SnapshotDigest: strings.Repeat("a", 64), SystemModelRevision: 1, SystemModelDigest: strings.Repeat("b", 64),
 		Locale: "en-US", LocaleCatalogRevision: 1, ContentPublicationRevision: 1,
+		DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
 		LocaleSelectionDigest: strings.Repeat("c", 64), ContentDataDigest: strings.Repeat("9", 64), FeaturePackageDigest: strings.Repeat("d", 64),
 		DependencyLockDigest: strings.Repeat("e", 64), RuntimeABI: prerendercontract.RuntimeABI,
 		RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion, RouteID: "11111111-1111-4111-8111-111111111111",
@@ -222,9 +228,13 @@ func (*recoverBuildWorkflow) ResolveTaskID(context.Context, uuid.UUID, string) (
 
 func TestQueuedBuildRecoversLostWorkflowAcknowledgement(t *testing.T) {
 	id := "22222222-2222-4222-8222-222222222222"
+	shellDigest, err := documentshell.Digest(documentshell.Standard())
+	if err != nil {
+		t.Fatal(err)
+	}
 	input := prerendercontract.TrustedInput{Version: prerendercontract.TrustedInputVersion, SnapshotID: id, SnapshotRevision: 1,
 		SnapshotDigest: strings.Repeat("a", 64), SystemModelRevision: 1, SystemModelDigest: strings.Repeat("b", 64),
-		Locale: "en-US", LocaleCatalogRevision: 1,
+		Locale: "en-US", LocaleCatalogRevision: 1, DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
 		RuntimeABI: prerendercontract.RuntimeABI, RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
 		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog/item", RouteRevision: 1}
 	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)

@@ -21,6 +21,29 @@ All five focused scenarios in the follow-up matrix have fresh evidence for this 
 
 The focused template follow-up is **3/3 independent scenarios PASS**. Browser confirmation used an in-memory Playwright API fixture; it is not evidence of live API/DB integration. Commands and exact outcomes are recorded in the [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) and [QA report](QA_REPORT.md).
 
+## Page templates v3: complete site-shell snapshot — current checkout
+
+- [x] Store the complete editable shell in each new/current template revision and include it in validation and the digest; keep stored v1/v2 readable without implicit migration.
+- [x] Add an explicit per-template v1/v2 migration that pins the template revision and current global-shell draft revision/digest, preserves page/custom-field state, and commits by CAS.
+- [x] Keep page-template materialization page-scoped; add a separate preview/CAS action to copy a template shell into the global draft and leave publication as a distinct explicit workflow.
+- [x] Align Website/application, scoped Core capability, static bus operation, HTTP adapter, OpenAPI, Admin runtime schema/types and the template editor tabs «Страница / Оболочка / Поля».
+- [x] Reuse the visual shell tree/head editor in templates; verify CSS media selection, picker cancellation, prior selection preservation, migration preview, promotion preview, unsaved-change protection, keyboard navigation and visible focus.
+- [x] Fix responsive min-width overflow in the template dialog and nested shell editor; verify at `390×844` dark and `1280×900` light.
+- [x] Run focused application/HTTP acceptance, test/vet/build for all five directly affected Go modules (`engines/website`, `pkg`, `presentation/admin/sites`, `workers/prerender`, `main`; plus `main -tags=full`), Admin typecheck/test/build/lint and isolated browser fixture flow; record denominator and evidence in [QA report](QA_REPORT.md), [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) and [evidence](../tests/qa/evidence/20261207-template-shell-v3.md).
+
+Template-shell follow-up: **6/6 independent scenarios PASS**. Browser API routes were in-memory fixtures; live HTTP/PostgreSQL/S3 publication acceptance is not claimed. Global-shell fan-out and stale-activation remain open below.
+
+## Global Website document shell — current checkout
+
+- [x] Add a system-wide typed visual tree for ordered `head` and semantic `body`; keep page SEO per-page and CSP/runtime/system markers system-owned; validate escaping, allowlists, marker placement, asset MIME/SRI and limits.
+- [x] Store shell draft/published revisions through Website's scoped Core capability with CAS, idempotency, exact digest pins, Admin permissions and HTTP/OpenAPI/TypeScript contracts.
+- [x] Pin shell revision, digest, tree and immutable asset references in build identity/plan; render route-scoped CSS/JS/media and hydratable feature markup; reject stale shell activation immediately before Router CAS.
+- [x] Add Admin visual editor, keyboard ordering, local preview, unsaved-change protection, explicit publication/status/retry, and the scoped media picker for CSS/verified scripts/icons/images.
+- [x] Run focused Go and Admin checks plus isolated mocked browser flows for editing, partial publication results, retry, CSRF, responsive layout, media cancellation, MIME filtering, injected lookup failure and preservation of the prior selection. See [shell QA evidence](../tests/qa/evidence/20261207-site-document-shell-publication.md).
+- [ ] Run disposable full-profile PostgreSQL/S3 acceptance for shell publication fan-out across configured routes and for a concurrent newer-shell publication racing an older activation; verify Router CAS and exact run-resource cleanup. The matching stale-race test compiles but has not been executed against disposable persistence.
+
+Current shell scope is **7/9 independent scenarios PASS**; the two unrun items are live disposable publication/fan-out and stale-activation scenarios. Do not mark the shell or Website release-ready until those pass. The latest host check on 7 December 2026 reported `13 GiB` free, below the recorded `14 GiB` disposable Compose prerequisite. Recheck capacity and isolate resources before attempting those scenarios.
+
 ## Core local storage
 
 - [x] Явный выбор PostgreSQL/SQLite и S3/FS; все четыре конфигурации разрешаются независимо.

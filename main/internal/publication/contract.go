@@ -29,16 +29,20 @@ const (
 	stateSuccess  = "success"
 	stateFailed   = "failed"
 
+	TriggerContent       = "content"
+	TriggerDocumentShell = "document_shell"
+
 	maxTargets = 256
 )
 
 var (
-	ErrUnavailable = errors.New("publication fan-out capability is unavailable")
-	ErrInvalid     = errors.New("invalid publication fan-out input")
-	ErrConflict    = errors.New("publication fan-out revision conflict")
-	ErrStale       = errors.New("stale publication build result")
-	runKeyPattern  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	keyPartPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{16,128}$`)
+	ErrUnavailable   = errors.New("publication fan-out capability is unavailable")
+	ErrInvalid       = errors.New("invalid publication fan-out input")
+	ErrConflict      = errors.New("publication fan-out revision conflict")
+	ErrStale         = errors.New("stale publication build result")
+	runKeyPattern    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	keyPartPattern   = regexp.MustCompile(`^[A-Za-z0-9._:-]{16,128}$`)
+	runDigestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Target is one trusted (route, page snapshot, locale) publication slot. It is
@@ -54,9 +58,12 @@ type Target struct {
 // supply only an idempotency key and authoritative revision values; route and
 // target selection remains in the trusted registry.
 type Trigger struct {
+	Kind                       string `json:"kind,omitempty"`
 	Locale                     string `json:"locale"`
 	ContentPublicationRevision int64  `json:"content_publication_revision"`
 	SystemModelRevision        int64  `json:"system_model_revision,omitempty"`
+	DocumentShellRevision      int64  `json:"document_shell_revision"`
+	DocumentShellDigest        string `json:"document_shell_digest"`
 	IdempotencyKey             string `json:"-"`
 }
 
@@ -73,10 +80,12 @@ func ModuleDataDescriptor() contracts.RecordDescriptor {
 			Name:       namespace,
 			ScopeTypes: []string{scopeType},
 			Fields: map[string]contracts.RecordSelectorField{
-				"record_type": {Type: contracts.RecordSelectorString},
-				"run_id":      {Type: contracts.RecordSelectorString},
-				"state":       {Type: contracts.RecordSelectorString},
-				"locale":      {Type: contracts.RecordSelectorString},
+				"record_type":             {Type: contracts.RecordSelectorString},
+				"run_id":                  {Type: contracts.RecordSelectorString},
+				"state":                   {Type: contracts.RecordSelectorString},
+				"locale":                  {Type: contracts.RecordSelectorString},
+				"trigger_kind":            {Type: contracts.RecordSelectorString},
+				"document_shell_revision": {Type: contracts.RecordSelectorNumber},
 			},
 		}},
 	}
@@ -101,10 +110,15 @@ type Config struct {
 
 // Result is the durable partial result of one publication run.
 type Result struct {
-	RunID           string         `json:"run_id"`
-	WorkflowStarted bool           `json:"workflow_started"`
-	State           string         `json:"state"`
-	Targets         []TargetResult `json:"targets"`
+	RunID                 string         `json:"run_id"`
+	Kind                  string         `json:"kind"`
+	Locale                string         `json:"locale"`
+	DocumentShellRevision int64          `json:"document_shell_revision"`
+	DocumentShellDigest   string         `json:"document_shell_digest"`
+	WorkflowStarted       bool           `json:"workflow_started"`
+	State                 string         `json:"state"`
+	ErrorCode             string         `json:"error_code,omitempty"`
+	Targets               []TargetResult `json:"targets"`
 }
 
 type TargetResult struct {
@@ -147,7 +161,9 @@ func NewService(config Config) (*Service, error) {
 func validateTrigger(trigger Trigger) (string, error) {
 	if contracts.ValidateWorkflowLocale(trigger.Locale) != nil ||
 		trigger.ContentPublicationRevision < 0 || trigger.SystemModelRevision < 0 ||
-		!keyPartPattern.MatchString(trigger.IdempotencyKey) {
+		trigger.DocumentShellRevision < 0 || !runDigestPattern.MatchString(trigger.DocumentShellDigest) ||
+		!keyPartPattern.MatchString(trigger.IdempotencyKey) ||
+		trigger.Kind != TriggerContent && trigger.Kind != TriggerDocumentShell {
 		return "", fmt.Errorf("%w: invalid publication trigger", ErrInvalid)
 	}
 	return trigger.Locale, nil

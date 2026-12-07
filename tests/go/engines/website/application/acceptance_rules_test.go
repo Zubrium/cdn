@@ -210,7 +210,7 @@ func TestWebsiteScenarioTemplateMaterialization(t *testing.T) {
 	t.Run("WEB-008", func(t *testing.T) {
 		store, service, ctx := newWebsiteScenarioService(t)
 		var configuration websiteapi.PageTemplateConfiguration
-		configurationJSON := json.RawMessage(`{"schema_version":2,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Template title","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Template title","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"eyebrow","label":"Надзаголовок","type":"text"},{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"eyebrow":"Лето","show_cta":false}}}`)
+		configurationJSON := json.RawMessage(`{"schema_version":3,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Template title","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Template title","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"eyebrow","label":"Надзаголовок","type":"text"},{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"eyebrow":"Лето","show_cta":false}},"document_shell":{"format_version":1,"head":[{"kind":"seo"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}}`)
 		if err := json.Unmarshal(configurationJSON, &configuration); err != nil {
 			t.Fatal(err)
 		}

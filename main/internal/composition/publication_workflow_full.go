@@ -104,12 +104,14 @@ func (handler publicationBuildHandler) build(ctx context.Context, payload contra
 	inputRequest := contracts.PublicationInputRequest{
 		SnapshotID: payload.PageSnapshotID, RouteID: payload.RouteID,
 		Locale: payload.Locale, ContentRevision: payload.ContentPublicationRevision,
+		DocumentShellRevision: payload.DocumentShellRevision, DocumentShellDigest: payload.DocumentShellDigest,
 	}
 	input, err := contracts.Call(ctx, dispatcher, contracts.PublicationInputOperation(), inputRequest)
 	if err != nil {
 		return result, err
 	}
-	if input.SystemModelRevision != payload.SystemModelRevision {
+	if input.SystemModelRevision != payload.SystemModelRevision || input.ContentRevision != payload.ContentPublicationRevision ||
+		input.DocumentShellRevision != payload.DocumentShellRevision || input.DocumentShellDigest != payload.DocumentShellDigest {
 		return result, publication.ErrStale
 	}
 	digest := input.Digest
@@ -338,12 +340,13 @@ func (handler publicationActivateHandler) activate(ctx context.Context, payload 
 	if err != nil {
 		return result, err
 	}
-	snapshotID, contentRevision, err := service.TargetContentRevision(ctx, payload.RunID, payload.RouteID, payload.Locale)
+	snapshotID, contentRevision, shellRevision, shellDigest, err := service.TargetContentRevision(ctx, payload.RunID, payload.RouteID, payload.Locale)
 	if err != nil {
 		return result, err
 	}
 	input, err := contracts.Call(ctx, dispatcher, contracts.PublicationInputOperation(), contracts.PublicationInputRequest{
 		SnapshotID: snapshotID, RouteID: payload.RouteID, Locale: payload.Locale, ContentRevision: contentRevision,
+		DocumentShellRevision: shellRevision, DocumentShellDigest: shellDigest,
 	})
 	if err != nil {
 		return result, err
@@ -369,6 +372,13 @@ func (handler publicationActivateHandler) activate(ctx context.Context, payload 
 	}
 	expectedRevision, err := service.ReserveActivationRevision(ctx, payload, slot.Revision)
 	if err != nil {
+		return result, err
+	}
+	currentShell, err := contracts.Call(ctx, dispatcher, contracts.PublicationDocumentShellReadOperation(), struct{}{})
+	if err != nil {
+		return result, fmt.Errorf("publication document shell read: %w", err)
+	}
+	if err := requirePublishedDocumentShellPin(shellRevision, shellDigest, currentShell); err != nil {
 		return result, err
 	}
 	updated, err := contracts.Call(ctx, dispatcher, contracts.PublicationRouteCASOperation(), contracts.PublicationRouteCASRequest{

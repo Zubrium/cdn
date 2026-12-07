@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	wire "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/Zubrium/cdn/pkg/featurehost"
 	"github.com/Zubrium/cdn/pkg/render"
@@ -54,10 +55,13 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 	base := strings.TrimSuffix(plan.Input.RoutePath, "/") + "/"
 	input := renderInput{TimeoutMS: sandbox.Timeout.Milliseconds(), MaxHTMLBytes: sandbox.MaxDocumentBytes}
 	view := render.PageView{
+		Shell:        plan.Page.DocumentShell,
+		ShellAssets:  make(map[string]render.DocumentAsset),
 		ArtifactBase: base, Locale: plan.Input.Locale, Title: plan.Page.Title, Description: plan.Page.Description,
 		Robots: plan.Page.Robots, OGMetadata: plan.Page.OGMetadata, StatusCode: 200, Identity: plan.InputDigest,
 	}
 	paths := map[string]bool{}
+	assetsByFileID := make(map[string]wire.InputAsset, len(plan.Assets))
 	add := func(path, mediaType string, body []byte) (renderFile, error) {
 		canonical, err := contracts.NormalizePath("/" + path)
 		publicPath, publicPathErr := contracts.NormalizePath(base + path)
@@ -79,6 +83,23 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 	for _, asset := range plan.Assets {
 		if _, err := add(asset.Path, asset.ContentType, inputs.Files[asset.FileID]); err != nil {
 			return renderInput{}, render.PageView{}, err
+		}
+		assetsByFileID[asset.FileID] = asset
+	}
+	shellReferences, err := documentshell.AssetReferences(plan.Page.DocumentShell)
+	if err != nil {
+		return renderInput{}, render.PageView{}, ErrInvalidPlan
+	}
+	for _, fileID := range shellReferences {
+		asset, exists := assetsByFileID[fileID]
+		body, bodyExists := inputs.Files[fileID]
+		if !exists || !bodyExists || len(body) == 0 || wire.HexDigest(body) != asset.SHA256 {
+			return renderInput{}, render.PageView{}, ErrInvalidPlan
+		}
+		sum := sha256.Sum256(body)
+		view.ShellAssets[fileID] = render.DocumentAsset{
+			Path: asset.Path, MediaType: asset.ContentType,
+			Integrity: "sha256-" + base64.StdEncoding.EncodeToString(sum[:]),
 		}
 	}
 	if image := view.OGMetadata["image"]; image != "" && paths[image] {

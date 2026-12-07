@@ -52,6 +52,11 @@ import type {
   WebsiteFeatureVersion,
   WebsiteFeatureVersionPage,
   WebsiteBuild,
+  WebsiteDocumentShell,
+  WebsiteDocumentShellPublication,
+  WebsiteDocumentShellPublicationAccepted,
+  WebsiteDocumentShellPublicationRun,
+  SiteDocumentShell,
   WebsiteMediaJob,
   WebsiteSnapshot,
   WebsiteSnapshotPage,
@@ -69,6 +74,13 @@ import { hasControlCharacters, isActiveFormContentType } from "@/domains/forms/s
 import { stripDomainMetadata } from "@/domains/site/metadata";
 import { hasValidPageCustomFieldsMetadata, isPageCustomFields } from "@/domains/site/page-custom-fields";
 import { designWorkspaceSchema } from "@/domains/design-system/schema";
+import {
+  documentShellSchema,
+  websiteDocumentShellPublicationAcceptedSchema,
+  websiteDocumentShellPublicationRunSchema,
+  websiteDocumentShellPublicationSchema,
+  websiteDocumentShellSchema,
+} from "@/domains/site/document-shell-schema";
 import type { SnapshotDesignWorkspace, StructuredDesignSystem } from "@/domains/design-system/types";
 
 export const UNAUTHORIZED_EVENT = "we:unauthorized";
@@ -1050,17 +1062,71 @@ function parseWebsitePageTemplate(value: unknown): WebsitePageTemplate {
   if (!isRecord(value) || typeof value.id !== "string" || !uuidValuePattern.test(value.id) ||
     typeof value.name !== "string" || typeof value.description !== "string" || !Number.isSafeInteger(value.revision) ||
     (value.revision as number) < 1 || typeof value.digest !== "string" || !/^[a-f0-9]{64}$/i.test(value.digest) ||
-    typeof value.updated_at !== "string" || !isRecord(value.configuration) || value.configuration.schema_version !== 2 ||
+    typeof value.updated_at !== "string" || !isRecord(value.configuration) || ![2, 3].includes(Number(value.configuration.schema_version)) ||
     !isRecord(value.configuration.payload) || !isRecord(value.configuration.payload.config) || !isRecord(value.configuration.payload.metadata) ||
     !isRecord(value.configuration.feature_pins) || !isPageCustomFields(value.configuration.custom_fields) ||
     (value.configuration.placement_slots !== undefined && !Array.isArray(value.configuration.placement_slots))) {
     throw new ApiError(502, "invalid_response", "Сервер вернул некорректный шаблон страницы");
+  }
+  if (value.configuration.schema_version === 2) {
+    if (value.configuration.document_shell !== undefined) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный legacy-шаблон страницы");
+  } else {
+    const shell = documentShellSchema.safeParse(value.configuration.document_shell);
+    if (!shell.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный снимок оболочки в шаблоне");
   }
   return value as unknown as WebsitePageTemplate;
 }
 
 export const api = {
   website: {
+    async documentShell(signal?: AbortSignal): Promise<WebsiteDocumentShell> {
+      const result = websiteDocumentShellSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell`, { signal }));
+      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректную оболочку сайта");
+      return result.data as WebsiteDocumentShell;
+    },
+    async saveDocumentShell(expectedRevision: number, configuration: SiteDocumentShell, idempotencyKey: string): Promise<WebsiteDocumentShell> {
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || !idempotencyKey.trim()) {
+        throw new ApiError(400, "invalid_request", "Для сохранения оболочки нужны ревизия и ключ идемпотентности");
+      }
+      const result = websiteDocumentShellSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell`, {
+        method: "PUT",
+        headers: { "If-Match": `"${expectedRevision}"`, "Idempotency-Key": idempotencyKey },
+        body: { configuration },
+      }));
+      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректную сохранённую оболочку сайта");
+      return result.data as WebsiteDocumentShell;
+    },
+    async publishDocumentShell(expectedDraftRevision: number, expectedPublishedRevision: number, idempotencyKey: string): Promise<WebsiteDocumentShellPublicationAccepted> {
+      if (!Number.isSafeInteger(expectedDraftRevision) || expectedDraftRevision < 1 ||
+        !Number.isSafeInteger(expectedPublishedRevision) || expectedPublishedRevision < 0 || !idempotencyKey.trim()) {
+        throw new ApiError(400, "invalid_request", "Для публикации оболочки нужны ревизии и ключ идемпотентности");
+      }
+      const result = websiteDocumentShellPublicationAcceptedSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell/publications`, {
+        method: "POST",
+        headers: { "If-Match": `"${expectedDraftRevision}"`, "Idempotency-Key": idempotencyKey },
+        body: { expected_published_revision: expectedPublishedRevision },
+      }));
+      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный результат публикации оболочки сайта");
+      return result.data as WebsiteDocumentShellPublicationAccepted;
+    },
+    async documentShellPublication(revision: number, signal?: AbortSignal): Promise<WebsiteDocumentShellPublication> {
+      if (!Number.isSafeInteger(revision) || revision < 1) throw new ApiError(400, "invalid_request", "Некорректная ревизия оболочки");
+      const result = websiteDocumentShellPublicationSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell/publications/${revision}`, { signal }));
+      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный статус публикации оболочки сайта");
+      return result.data as WebsiteDocumentShellPublication;
+    },
+    async retryDocumentShellPublication(revision: number, expectedDraftRevision: number, runID: string, idempotencyKey: string): Promise<WebsiteDocumentShellPublicationRun> {
+      if (!Number.isSafeInteger(revision) || revision < 1 || !Number.isSafeInteger(expectedDraftRevision) || expectedDraftRevision < 0 ||
+        !uuidValuePattern.test(runID) || !idempotencyKey.trim()) {
+        throw new ApiError(400, "invalid_request", "Для повтора публикации оболочки нужны ревизия, запуск и ключ идемпотентности");
+      }
+      const result = websiteDocumentShellPublicationRunSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell/publications/${revision}/runs/${encoded(runID)}/retry`, {
+        method: "POST",
+        headers: { "If-Match": `"${expectedDraftRevision}"`, "Idempotency-Key": idempotencyKey },
+      }));
+      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный результат повтора публикации оболочки сайта");
+      return result.data as WebsiteDocumentShellPublicationRun;
+    },
     async contentModel(signal?: AbortSignal): Promise<ContentModel> {
       return parseContentModel(await request<unknown>(`${ADMIN_ROOT}/model`, { signal }));
     },
@@ -1107,6 +1173,16 @@ export const api = {
     async updatePageTemplate(templateID: string, revision: number, input: { name: string; description: string; configuration: WebsitePageTemplateConfiguration }): Promise<WebsitePageTemplate> {
       return parseWebsitePageTemplate(await request<unknown>(`${ADMIN_ROOT}/templates/${encoded(templateID)}`, {
         method: "PUT", headers: { "If-Match": `"${revision}"` }, body: input,
+      }));
+    },
+    async migratePageTemplateShell(templateID: string, revision: number, shellDraftRevision: number, shellDraftDigest: string): Promise<WebsitePageTemplate> {
+      if (!Number.isSafeInteger(revision) || revision < 1 || !Number.isSafeInteger(shellDraftRevision) || shellDraftRevision < 0 || !/^[a-f0-9]{64}$/.test(shellDraftDigest)) {
+        throw new ApiError(400, "invalid_request", "Для миграции нужны актуальные ревизии и digest оболочки");
+      }
+      return parseWebsitePageTemplate(await request<unknown>(`${ADMIN_ROOT}/templates/${encoded(templateID)}/shell-migrations`, {
+        method: "POST",
+        headers: { "If-Match": `"${revision}"` },
+        body: { expected_shell_draft_revision: shellDraftRevision, expected_shell_draft_digest: shellDraftDigest },
       }));
     },
     deletePageTemplate(templateID: string, revision: number): Promise<void> {

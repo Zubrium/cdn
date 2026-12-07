@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   ListTodo,
   Route,
+  Code2,
 } from "lucide-react";
 import { useAuth } from "@/app/auth";
 import { useQueryClient } from "@tanstack/react-query";
@@ -81,6 +82,7 @@ const routerNav: NavItem[] = [
 const snapshotManagementNav: NavItem[] = [
   { to: "/site/pages", label: "Редактор страниц", icon: Layers, match: (p) => p.startsWith("/site/pages") },
   { to: "/site/templates", label: "Шаблоны страниц", icon: LayoutTemplate, match: (p) => p.startsWith("/site/templates") },
+  { to: "/site/document-shell", label: "Оболочка сайта", icon: Code2, match: (p) => p === "/site/document-shell" },
   { to: "/snapshots/registry", label: "Реестр фичей", icon: Blocks, match: (p) => p.startsWith("/snapshots/registry") },
   { to: "/snapshots/tree", label: "Дерево снапшотов", icon: History, match: (p) => p.startsWith("/snapshots/tree") },
 ];
@@ -88,6 +90,7 @@ const snapshotManagementNav: NavItem[] = [
 const siteReadNav: NavItem[] = [
   { to: "/site/pages", label: "Страницы", icon: Layers, match: (p) => p.startsWith("/site/pages") },
   { to: "/site/templates", label: "Шаблоны страниц", icon: LayoutTemplate, match: (p) => p.startsWith("/site/templates") },
+  { to: "/site/document-shell", label: "Оболочка сайта", icon: Code2, match: (p) => p === "/site/document-shell" },
 ];
 
 const accessNav: NavItem[] = [
@@ -154,13 +157,13 @@ function NavList({
             ? location.pathname === item.to
             : location.pathname.startsWith(item.to);
         const currentParams = new URLSearchParams(location.search);
-        const snapshotContext = !location.pathname.startsWith("/site/templates") && currentParams.has("snapshot")
+        const snapshotContext = !location.pathname.startsWith("/site/templates") && location.pathname !== "/site/document-shell" && currentParams.has("snapshot")
           ? new URLSearchParams({
             snapshot: currentParams.get("snapshot")!,
             ...(currentParams.get("page_id") ? { page_id: currentParams.get("page_id")! } : {}),
           })
           : null;
-        const target = item.to.startsWith("/site/") && !item.to.startsWith("/site/templates") && snapshotContext
+        const target = item.to.startsWith("/site/") && !item.to.startsWith("/site/templates") && item.to !== "/site/document-shell" && snapshotContext
           ? `${item.to}?${snapshotContext}`
           : item.to === "/content" && snapshotContext
             ? `${item.to}?${location.pathname.startsWith("/content") ? currentParams : snapshotContext}`
@@ -376,7 +379,7 @@ export function AppShell() {
     getSyntheticDataMode,
     getSyntheticDataMode,
   );
-  const routeCanvas = location.pathname.startsWith("/site/pages") || location.pathname.startsWith("/site/templates") || location.pathname === "/content/data-model" || location.pathname.startsWith("/content/data-model/");
+  const routeCanvas = location.pathname.startsWith("/site/pages") || location.pathname.startsWith("/site/templates") || location.pathname === "/site/document-shell" || location.pathname === "/content/data-model" || location.pathname.startsWith("/content/data-model/");
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return window.localStorage.getItem(SIDEBAR_KEY) === "true";

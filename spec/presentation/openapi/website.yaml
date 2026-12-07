@@ -123,6 +123,102 @@ paths:
         '413': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /api/admin/site/document-shell:
+    get:
+      operationId: getDocumentShell
+      description: Returns the Website-wide document shell draft and the active revision. Page SEO remains in each page's metadata.
+      responses:
+        '200': { description: Current typed visual shell draft and published revision., headers: { ETag: { schema: { type: string, pattern: '^"(0|[1-9][0-9]*)"$' } } }, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentShellState' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveDocumentShell
+      x-csrf-required-for-cookie-auth: true
+      parameters:
+        - { name: If-Match, in: header, required: true, description: Expected draft revision; 0 identifies the explicit built-in shell before the first save., schema: { type: string, pattern: '^"(0|[1-9][0-9]*)"$' } }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [configuration]
+              properties:
+                configuration: { $ref: '#/components/schemas/DocumentShellConfiguration' }
+      responses:
+        '200': { description: New immutable draft revision saved; active publication is unchanged., headers: { ETag: { schema: { type: string, pattern: '^"[1-9][0-9]*"$' } } }, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentShellState' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '412': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/admin/site/document-shell/publications:
+    post:
+      operationId: publishDocumentShell
+      description: CAS-publishes the current immutable draft, then starts durable per-locale workflows over configured route/snapshot targets. Each Router artifact switches independently after CAS; previous artifacts remain active until then.
+      x-csrf-required-for-cookie-auth: true
+      parameters:
+        - { name: If-Match, in: header, required: true, description: Expected draft revision to publish., schema: { type: string, pattern: '^"[1-9][0-9]*"$' } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_published_revision]
+              properties:
+                expected_published_revision: { type: integer, minimum: 0 }
+      responses:
+        '202': { description: Shell revision pointer committed; per-locale durable start and route outcomes included., content: { application/json: { schema: { $ref: '#/components/schemas/DocumentShellPublicationAccepted' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '412': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/admin/site/document-shell/publications/{revision}:
+    get:
+      operationId: getCurrentDocumentShellPublications
+      description: Returns durable locale and configured route outcomes for the current published shell revision.
+      parameters:
+        - { name: revision, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Durable publication and per-route CAS outcomes., content: { application/json: { schema: { $ref: '#/components/schemas/DocumentShellPublication' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/admin/site/document-shell/publications/{revision}/runs/{runID}/retry:
+    post:
+      operationId: retryDocumentShellPublication
+      description: Retries only failed targets in the durable locale run pinned to the current published shell revision. Successful route activations remain untouched.
+      x-csrf-required-for-cookie-auth: true
+      parameters:
+        - { name: revision, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: runID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, description: Current Website draft revision, used to reject a stale Admin action., schema: { type: string, pattern: '^"(0|[1-9][0-9]*)"$' } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' } }
+      responses:
+        '200': { description: Current durable state after retrying failed targets., content: { application/json: { schema: { $ref: '#/components/schemas/DocumentShellPublicationRun' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '412': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /api/admin/pages/{pageID}/snapshots/{snapshotID}/content-projection:
     get:
       operationId: getPagePlacementProjection
@@ -251,7 +347,7 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 120 }
                 description: { type: string, maxLength: 1000 }
-                configuration: { $ref: '#/components/schemas/PageTemplateConfiguration' }
+                configuration: { $ref: '#/components/schemas/PageTemplateConfigurationV3' }
       responses:
         '201': { description: User-owned page template created at revision 1., headers: { Location: { schema: { type: string } }, ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PageTemplate' } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -286,7 +382,7 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 120 }
                 description: { type: string, maxLength: 1000 }
-                configuration: { $ref: '#/components/schemas/PageTemplateConfiguration' }
+                configuration: { $ref: '#/components/schemas/PageTemplateConfigurationV3' }
       responses:
         '200': { description: New current template revision., headers: { ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PageTemplate' } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -308,6 +404,34 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '412': { $ref: '#/components/responses/Error' }
+  /api/admin/templates/{templateID}/shell-migrations:
+    post:
+      operationId: migratePageTemplateShell
+      x-csrf-required-for-cookie-auth: true
+      parameters:
+        - { name: templateID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string, pattern: '^"[1-9][0-9]*"$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_shell_draft_revision, expected_shell_draft_digest]
+              properties:
+                expected_shell_draft_revision: { type: integer, minimum: 0 }
+                expected_shell_draft_digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '200': { description: The pinned shell snapshot is added, page configuration is retained, and template revision/digest advance., headers: { ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PageTemplate' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: The template revision or global shell draft pin is stale, or the template is already migrated., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '413': { $ref: '#/components/responses/Error' }
+        '428': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /api/admin/pages/{pageID}/template-applications:
     post:
       operationId: applyPageTemplate
@@ -585,6 +709,130 @@ components:
         model_revision: { type: integer, minimum: 1 }
         digest: { type: string, pattern: '^[a-f0-9]{64}$' }
         data_model: { type: object, description: Canonical system-wide flat data model, shared across pages. }
+    DocumentShellState:
+      type: object
+      additionalProperties: false
+      required: [draft_revision, draft_digest, published_revision, published_digest, configuration]
+      properties:
+        draft_revision: { type: integer, minimum: 0 }
+        draft_digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        published_revision: { type: integer, minimum: 0 }
+        published_digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        configuration: { $ref: '#/components/schemas/DocumentShellConfiguration' }
+        updated_at: { type: string, format: date-time }
+    DocumentShellPublicationAccepted:
+      type: object
+      additionalProperties: false
+      required: [shell, publication]
+      properties:
+        shell: { $ref: '#/components/schemas/DocumentShellState' }
+        publication: { $ref: '#/components/schemas/DocumentShellPublication' }
+    DocumentShellPublication:
+      type: object
+      additionalProperties: false
+      required: [revision, digest, runs]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        runs: { type: array, maxItems: 256, items: { $ref: '#/components/schemas/DocumentShellPublicationRun' } }
+    DocumentShellPublicationRun:
+      type: object
+      additionalProperties: false
+      required: [revision, digest, locale, run_id, workflow_started, state, targets]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        locale: { type: string, minLength: 1, maxLength: 64 }
+        run_id:
+          anyOf:
+            - { type: string, format: uuid }
+            - { type: string, const: '' }
+        workflow_started: { type: boolean }
+        state: { type: string, enum: [starting, pending, running, built, success, failed] }
+        error_code: { type: string, pattern: '^[a-z0-9_]{1,64}$' }
+        targets: { type: array, maxItems: 256, items: { $ref: '#/components/schemas/DocumentShellPublicationTarget' } }
+    DocumentShellPublicationTarget:
+      type: object
+      additionalProperties: false
+      required: [route_id, locale, state]
+      properties:
+        route_id: { type: string, format: uuid }
+        locale: { type: string, minLength: 1, maxLength: 64 }
+        state: { type: string, enum: [pending, running, built, success, failed] }
+        build_id: { type: string, format: uuid }
+        artifact_manifest_file_id: { type: string, format: uuid }
+        error_code: { type: string, pattern: '^[a-z0-9_]{1,64}$' }
+    DocumentShellConfiguration:
+      type: object
+      additionalProperties: false
+      required: [format_version, head, body]
+      properties:
+        format_version: { type: integer, const: 1 }
+        head: { type: array, minItems: 1, maxItems: 64, items: { $ref: '#/components/schemas/DocumentShellHeadNode' } }
+        body: { type: array, minItems: 1, maxItems: 512, items: { $ref: '#/components/schemas/DocumentShellBodyNode' } }
+    DocumentShellHeadNode:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties: { kind: { const: seo } }
+        - type: object
+          additionalProperties: false
+          required: [kind, name, content]
+          properties:
+            kind: { const: meta }
+            name: { type: string, minLength: 1, maxLength: 64 }
+            content: { type: string, minLength: 1, maxLength: 2048 }
+        - type: object
+          additionalProperties: false
+          required: [kind, property, content]
+          properties:
+            kind: { const: meta }
+            property: { type: string, minLength: 1, maxLength: 128 }
+            content: { type: string, minLength: 1, maxLength: 2048 }
+        - type: object
+          additionalProperties: false
+          required: [kind, file_id]
+          properties: { kind: { const: stylesheet }, file_id: { type: string, format: uuid } }
+        - type: object
+          additionalProperties: false
+          required: [kind, file_id]
+          properties: { kind: { const: script }, file_id: { type: string, format: uuid } }
+        - type: object
+          additionalProperties: false
+          required: [kind, file_id, alt]
+          properties: { kind: { const: icon }, file_id: { type: string, format: uuid }, alt: { type: string, maxLength: 512 } }
+    DocumentShellBodyNode:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, text]
+          properties: { kind: { const: text }, text: { type: string, maxLength: 65536 } }
+        - type: object
+          additionalProperties: false
+          required: [kind, tag]
+          properties:
+            kind: { const: element }
+            tag: { type: string, enum: [a, abbr, address, article, aside, b, blockquote, br, caption, cite, code, dd, del, details, div, dl, dt, em, figcaption, figure, footer, header, h1, h2, h3, h4, h5, h6, hr, i, kbd, li, main, mark, nav, ol, p, pre, q, s, section, small, span, strong, sub, summary, sup, table, tbody, td, th, thead, time, tr, u, ul] }
+            attributes: { type: object, maxProperties: 24, additionalProperties: { type: string, maxLength: 2048 } }
+            children: { type: array, maxItems: 512, items: { $ref: '#/components/schemas/DocumentShellBodyNode' } }
+        - type: object
+          additionalProperties: false
+          required: [kind, file_id, alt]
+          properties:
+            kind: { const: image }
+            file_id: { type: string, format: uuid }
+            alt: { type: string, maxLength: 1024 }
+            width: { type: integer, minimum: 0, maximum: 10000 }
+            height: { type: integer, minimum: 0, maximum: 10000 }
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties: { kind: { const: main_placements } }
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties: { kind: { const: outside_placements } }
     PagePlacementProjection:
       type: object
       additionalProperties: false
@@ -681,17 +929,40 @@ components:
         configuration: { $ref: '#/components/schemas/PageTemplateConfiguration' }
         updated_at: { type: string, format: date-time }
     PageTemplateConfiguration:
+      oneOf:
+        - { $ref: '#/components/schemas/PageTemplateConfigurationV3' }
+        - { $ref: '#/components/schemas/PageTemplateConfigurationLegacyV2' }
+    PageTemplateConfigurationV3:
+      type: object
+      additionalProperties: false
+      required: [schema_version, payload, feature_pins, custom_fields, document_shell]
+      properties:
+        schema_version: { type: integer, const: 3, description: Schema v3 adds a full independent site-shell snapshot to the typed page configuration. }
+        payload: { $ref: '#/components/schemas/PageTemplatePayload' }
+        feature_pins: { type: object, additionalProperties: { type: string } }
+        custom_fields: { $ref: '#/components/schemas/PageCustomFields' }
+        document_shell: { $ref: '#/components/schemas/DocumentShellConfiguration' }
+        placement_slots:
+          type: array
+          description: Ordered insertion positions using the existing Website placement contract; these do not create HTML wrappers. Any available feature may be added to a valid position.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label]
+            properties:
+              id: { type: string, minLength: 1, maxLength: 128 }
+              label: { type: string, minLength: 1, maxLength: 120 }
+    PageTemplateConfigurationLegacyV2:
       type: object
       additionalProperties: false
       required: [schema_version, payload, feature_pins, custom_fields]
       properties:
-        schema_version: { type: integer, const: 2, description: Schema v2 adds typed page custom fields. Stored schema v1 records are explicitly upcast on read and are returned as v2. }
+        schema_version: { type: integer, const: 2, description: Legacy configuration without a shell snapshot. It requires explicit migration before creating or applying a page. }
         payload: { $ref: '#/components/schemas/PageTemplatePayload' }
         feature_pins: { type: object, additionalProperties: { type: string } }
         custom_fields: { $ref: '#/components/schemas/PageCustomFields' }
         placement_slots:
           type: array
-          description: Ordered insertion positions using the existing Website placement contract; these do not create HTML wrappers. Any available feature may be added to a valid position.
           items:
             type: object
             additionalProperties: false
@@ -816,7 +1087,7 @@ components:
         hex: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
         opacity: { type: number, minimum: 0, maximum: 100 }
     DesignTokenValue:
-      description: Exactly one kind-specific value. A length requires a unit. Only feature overrides may reference a same-kind base token.
+      description: Exactly one kind-specific value. A length requires a unit. `baseTokenId` remains available for historical snapshots; the Admin design editor materializes its effective value into literal feature overrides before submitting a new design revision.
       type: object
       additionalProperties: false
       properties:
@@ -837,12 +1108,14 @@ components:
             inset: { type: boolean }
         baseTokenId: { type: string, format: uuid }
     DesignSystem:
+      description: Format v2 preserves legacy site-owned token fields for immutable snapshot history. The Admin design editor exposes and writes only values declared by pinned feature manifests.
       type: object
       additionalProperties: false
       required: [formatVersion, groups, baseTokens, featureValues, breakpoints, fonts]
       properties:
         formatVersion: { type: integer, const: 2 }
         groups:
+          description: Historical site-owned groups. The Admin design editor submits an empty array for newly saved design revisions.
           type: array
           items:
             type: object
@@ -852,6 +1125,7 @@ components:
               id: { type: string, format: uuid }
               name: { type: string, minLength: 1, maxLength: 160 }
         baseTokens:
+          description: Historical site-owned tokens. The Admin design editor submits an empty array for newly saved design revisions.
           type: array
           items:
             type: object
@@ -877,6 +1151,7 @@ components:
               name: { type: string, minLength: 1, maxLength: 160 }
               minWidthPx: { type: integer, minimum: 0 }
               baseValues:
+                description: Historical responsive overrides for site-owned tokens. The Admin design editor submits an empty object.
                 type: object
                 additionalProperties: { $ref: '#/components/schemas/DesignTokenValue' }
               featureValues:

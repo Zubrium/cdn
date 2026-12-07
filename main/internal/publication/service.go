@@ -2,9 +2,12 @@ package publication
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
@@ -18,6 +21,9 @@ import (
 func (s *Service) Publish(ctx context.Context, trigger Trigger) (Result, error) {
 	if s == nil || ctx == nil {
 		return Result{}, ErrUnavailable
+	}
+	if trigger.Kind == "" {
+		trigger.Kind = TriggerContent
 	}
 	locale, err := validateTrigger(trigger)
 	if err != nil {
@@ -35,8 +41,9 @@ func (s *Service) Publish(ctx context.Context, trigger Trigger) (Result, error) 
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	run := runRecord{
-		Kind: recordTypeRun, RunID: runID, Locale: locale,
+		Kind: recordTypeRun, TriggerKind: trigger.Kind, RunID: runID, Locale: locale,
 		ContentPublicationRevision: trigger.ContentPublicationRevision, SystemModelRevision: trigger.SystemModelRevision,
+		DocumentShellRevision: trigger.DocumentShellRevision, DocumentShellDigest: trigger.DocumentShellDigest,
 		IdempotencyKey: trigger.IdempotencyKey, State: stateStarting, CreatedAt: now, UpdatedAt: now,
 	}
 	mutations := make([]workflow.RecordMutation, 0, maxTargets+1)
@@ -55,6 +62,7 @@ func (s *Service) Publish(ctx context.Context, trigger Trigger) (Result, error) 
 			Kind: recordTypeTarget, RunID: runID, RouteID: target.RouteID,
 			PageSnapshotID: target.PageSnapshotID, Locale: locale,
 			ContentPublicationRevision: trigger.ContentPublicationRevision, SystemModelRevision: trigger.SystemModelRevision,
+			DocumentShellRevision: trigger.DocumentShellRevision, DocumentShellDigest: trigger.DocumentShellDigest,
 			State: statePending, Revision: 1, CreatedAt: now, UpdatedAt: now,
 		}
 		value, err := encodeModuleData(record, targetIndex(record))
@@ -95,9 +103,66 @@ func (s *Service) Publish(ctx context.Context, trigger Trigger) (Result, error) 
 	return s.result(ctx, current)
 }
 
+func (s *Service) PublishDocumentShell(ctx context.Context, locale string, contentRevision, systemRevision, shellRevision int64, shellDigest, idempotencyKey string) (Result, error) {
+	if !keyPartPattern.MatchString(idempotencyKey) {
+		return Result{}, ErrInvalid
+	}
+	return s.Publish(ctx, Trigger{Kind: TriggerDocumentShell, Locale: locale,
+		ContentPublicationRevision: contentRevision, SystemModelRevision: systemRevision,
+		DocumentShellRevision: shellRevision, DocumentShellDigest: shellDigest,
+		IdempotencyKey: documentShellIdempotencyKey(idempotencyKey, locale)})
+}
+
+func (s *Service) ListDocumentShellPublications(ctx context.Context, revision int64, digest string) ([]Result, error) {
+	if s == nil || ctx == nil || revision < 1 || !runDigestPattern.MatchString(digest) {
+		return nil, ErrInvalid
+	}
+	locales := make(map[string]struct{})
+	for _, target := range s.target {
+		locales[target.Locale] = struct{}{}
+	}
+	ordered := make([]string, 0, len(locales))
+	for locale := range locales {
+		ordered = append(ordered, locale)
+	}
+	sort.Strings(ordered)
+	results := make([]Result, 0, len(ordered))
+	for _, locale := range ordered {
+		trigger := Trigger{Kind: TriggerDocumentShell, Locale: locale, DocumentShellRevision: revision,
+			DocumentShellDigest: digest, IdempotencyKey: documentShellIdempotencyKey(fmt.Sprintf("status:%d", revision), locale)}
+		runID, err := deterministicRunID(trigger, locale)
+		if err != nil {
+			return nil, err
+		}
+		_, _, run, err := s.loadRun(ctx, runID)
+		if errors.Is(err, workflow.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if run.TriggerKind != TriggerDocumentShell || run.DocumentShellRevision != revision || run.DocumentShellDigest != digest || run.Locale != locale {
+			return nil, ErrStale
+		}
+		result, err := s.result(ctx, run)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, result)
+	}
+	return results, nil
+}
+
+func documentShellIdempotencyKey(idempotencyKey, locale string) string {
+	digest := sha256.Sum256([]byte(idempotencyKey + "\x00" + locale))
+	return "document-shell-publish:" + hex.EncodeToString(digest[:])
+}
+
 func (s *Service) resumePublishedRun(ctx context.Context, run runRecord, trigger Trigger, locale string) (Result, error) {
-	if run.Locale != locale || run.ContentPublicationRevision != trigger.ContentPublicationRevision ||
-		run.SystemModelRevision != trigger.SystemModelRevision || run.IdempotencyKey != trigger.IdempotencyKey {
+	if run.Locale != locale || run.DocumentShellRevision != trigger.DocumentShellRevision ||
+		run.DocumentShellDigest != trigger.DocumentShellDigest || run.TriggerKind != trigger.Kind ||
+		trigger.Kind != TriggerDocumentShell && (run.ContentPublicationRevision != trigger.ContentPublicationRevision ||
+			run.SystemModelRevision != trigger.SystemModelRevision || run.IdempotencyKey != trigger.IdempotencyKey) {
 		return Result{}, ErrConflict
 	}
 	if run.State == stateStarting || (run.State == stateFailed && run.ErrorCode == "workflow_start_failed") {
@@ -109,6 +174,28 @@ func (s *Service) resumePublishedRun(ctx context.Context, run runRecord, trigger
 // Retry resumes an unconfirmed start or prepares a new attempt for failed
 // targets. The attempt and target resets are committed as one CAS batch.
 func (s *Service) Retry(ctx context.Context, runID string) (Result, error) {
+	return s.retry(ctx, runID, "")
+}
+
+func (s *Service) RetryDocumentShell(ctx context.Context, runID string, revision int64, digest, idempotencyKey string) (Result, error) {
+	if s == nil || ctx == nil || !runKeyPattern.MatchString(runID) || revision < 1 ||
+		!runDigestPattern.MatchString(digest) || !keyPartPattern.MatchString(idempotencyKey) {
+		return Result{}, ErrInvalid
+	}
+	_, _, run, err := s.loadRun(ctx, runID)
+	if err != nil {
+		return Result{}, err
+	}
+	if run.TriggerKind != TriggerDocumentShell || run.DocumentShellRevision != revision || run.DocumentShellDigest != digest {
+		return Result{}, ErrStale
+	}
+	if run.LastRetryKey == idempotencyKey || run.State != stateFailed {
+		return s.result(ctx, run)
+	}
+	return s.retry(ctx, runID, idempotencyKey)
+}
+
+func (s *Service) retry(ctx context.Context, runID, retryKey string) (Result, error) {
 	if s == nil || ctx == nil || !runKeyPattern.MatchString(runID) {
 		return Result{}, ErrInvalid
 	}
@@ -120,10 +207,13 @@ func (s *Service) Retry(ctx context.Context, runID string) (Result, error) {
 		if run.State == stateSuccess {
 			return s.result(ctx, run)
 		}
-		if run.State != stateFailed || run.ErrorCode == "workflow_start_failed" {
+		if run.State != stateFailed || (retryKey == "" && run.ErrorCode == "workflow_start_failed") {
 			return s.restart(ctx, run)
 		}
-		run, err = s.prepareRetry(ctx, key, record.Revision, run)
+		if retryKey != "" && run.LastRetryKey == retryKey {
+			return s.result(ctx, run)
+		}
+		run, err = s.prepareRetry(ctx, key, record.Revision, run, retryKey)
 		if !errors.Is(err, ErrConflict) {
 			if err != nil {
 				return Result{}, err
@@ -134,9 +224,10 @@ func (s *Service) Retry(ctx context.Context, runID string) (Result, error) {
 	return Result{}, ErrConflict
 }
 
-func (s *Service) prepareRetry(ctx context.Context, key workflow.RecordKey, revision int64, run runRecord) (runRecord, error) {
+func (s *Service) prepareRetry(ctx context.Context, key workflow.RecordKey, revision int64, run runRecord, retryKey string) (runRecord, error) {
 	run.Attempt++
 	run.AttemptTargets = nil
+	run.LastRetryKey = retryKey
 	run.State, run.ErrorCode = stateStarting, ""
 	run.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	mutations := make([]workflow.RecordMutation, 0, len(run.TargetKeys)+1)
@@ -200,7 +291,8 @@ func (s *Service) startWorkflow(ctx context.Context, run runRecord) error {
 		return ErrUnavailable
 	}
 	trigger := Trigger{Locale: run.Locale, ContentPublicationRevision: run.ContentPublicationRevision,
-		SystemModelRevision: run.SystemModelRevision, IdempotencyKey: run.IdempotencyKey}
+		SystemModelRevision: run.SystemModelRevision, DocumentShellRevision: run.DocumentShellRevision,
+		DocumentShellDigest: run.DocumentShellDigest, IdempotencyKey: run.IdempotencyKey}
 	targets := run.AttemptTargets
 	if run.Attempt == 0 {
 		targets = make([]workflow.PublicationWorkflowTarget, 0, len(run.TargetKeys))
@@ -265,6 +357,7 @@ func workflowStartInput(trigger Trigger, locale, runID string, targets []workflo
 	payload, _ := json.Marshal(workflow.PublicationWorkflowPayload{
 		RunID: runID, Locale: locale,
 		ContentPublicationRevision: trigger.ContentPublicationRevision, SystemModelRevision: trigger.SystemModelRevision,
+		DocumentShellRevision: trigger.DocumentShellRevision, DocumentShellDigest: trigger.DocumentShellDigest,
 		IdempotencyKey: trigger.IdempotencyKey, Targets: targets,
 	})
 	return workflow.WorkflowStartInput{
@@ -297,7 +390,8 @@ func (s *Service) BeginBuild(ctx context.Context, payload workflow.PublicationBu
 	}
 	if target.Attempt != payload.Attempt || target.PageSnapshotID != payload.PageSnapshotID || target.Locale != payload.Locale ||
 		target.ContentPublicationRevision != payload.ContentPublicationRevision ||
-		target.SystemModelRevision != payload.SystemModelRevision {
+		target.SystemModelRevision != payload.SystemModelRevision || target.DocumentShellRevision != payload.DocumentShellRevision ||
+		target.DocumentShellDigest != payload.DocumentShellDigest {
 		return fmt.Errorf("%w: build payload does not match durable target", ErrInvalid)
 	}
 	target.State = stateRunning
@@ -329,7 +423,8 @@ func (s *Service) FinishBuild(ctx context.Context, payload workflow.PublicationB
 		return err
 	}
 	if target.Attempt != payload.Attempt || target.PageSnapshotID != payload.PageSnapshotID || target.Locale != payload.Locale ||
-		target.ContentPublicationRevision != payload.ContentPublicationRevision || target.SystemModelRevision != payload.SystemModelRevision {
+		target.ContentPublicationRevision != payload.ContentPublicationRevision || target.SystemModelRevision != payload.SystemModelRevision ||
+		target.DocumentShellRevision != payload.DocumentShellRevision || target.DocumentShellDigest != payload.DocumentShellDigest {
 		return fmt.Errorf("%w: build payload does not match durable target", ErrInvalid)
 	}
 	if target.InputDigest != "" && target.InputDigest != result.InputDigest {
@@ -377,16 +472,16 @@ func (s *Service) FinishBuild(ctx context.Context, payload workflow.PublicationB
 // revision bound to one run slot. The Router activation adapter uses both only
 // to recompute the trusted input digest from the same publication the build
 // used.
-func (s *Service) TargetContentRevision(ctx context.Context, runID, routeID, locale string) (string, int64, error) {
+func (s *Service) TargetContentRevision(ctx context.Context, runID, routeID, locale string) (string, int64, int64, string, error) {
 	if !runKeyPattern.MatchString(runID) || !runKeyPattern.MatchString(routeID) || workflow.ValidateWorkflowLocale(locale) != nil {
-		return "", 0, ErrInvalid
+		return "", 0, 0, "", ErrInvalid
 	}
 	key := targetDataKey(runID, routeID, locale)
 	_, target, err := s.loadTarget(ctx, key, runID)
 	if err != nil {
-		return "", 0, err
+		return "", 0, 0, "", err
 	}
-	return target.PageSnapshotID, target.ContentPublicationRevision, nil
+	return target.PageSnapshotID, target.ContentPublicationRevision, target.DocumentShellRevision, target.DocumentShellDigest, nil
 }
 
 // BuiltArtifactFileID returns the Core-issued manifest file ID recorded by the
@@ -590,7 +685,9 @@ func (s *Service) FinalizeRun(ctx context.Context, runID string, attempt uint64)
 
 func (s *Service) result(ctx context.Context, run runRecord) (Result, error) {
 	result := Result{
-		RunID: run.RunID, State: run.State, Targets: make([]TargetResult, 0, len(run.TargetKeys)),
+		RunID: run.RunID, Kind: run.TriggerKind, Locale: run.Locale,
+		DocumentShellRevision: run.DocumentShellRevision, DocumentShellDigest: run.DocumentShellDigest,
+		State: run.State, ErrorCode: run.ErrorCode, Targets: make([]TargetResult, 0, len(run.TargetKeys)),
 		WorkflowStarted: run.State == stateRunning || run.State == stateSuccess || (run.State == stateFailed && run.ErrorCode == ""),
 	}
 	for _, recordKey := range run.TargetKeys {
@@ -608,12 +705,26 @@ func (s *Service) result(ctx context.Context, run runRecord) (Result, error) {
 }
 
 func deterministicRunID(trigger Trigger, locale string) (string, error) {
+	if trigger.Kind == TriggerDocumentShell {
+		encoded, err := json.Marshal(struct {
+			Kind        string `json:"kind"`
+			Locale      string `json:"locale"`
+			Shell       int64  `json:"document_shell_revision"`
+			ShellDigest string `json:"document_shell_digest"`
+		}{trigger.Kind, locale, trigger.DocumentShellRevision, trigger.DocumentShellDigest})
+		if err != nil {
+			return "", ErrInvalid
+		}
+		return uuid.NewSHA1(uuid.NameSpaceURL, encoded).String(), nil
+	}
 	encoded, err := json.Marshal(struct {
 		Locale      string `json:"locale"`
 		Content     int64  `json:"content_revision"`
 		System      int64  `json:"system_revision"`
+		Shell       int64  `json:"document_shell_revision"`
+		ShellDigest string `json:"document_shell_digest"`
 		Idempotency string `json:"idempotency_key"`
-	}{locale, trigger.ContentPublicationRevision, trigger.SystemModelRevision, trigger.IdempotencyKey})
+	}{locale, trigger.ContentPublicationRevision, trigger.SystemModelRevision, trigger.DocumentShellRevision, trigger.DocumentShellDigest, trigger.IdempotencyKey})
 	if err != nil {
 		return "", ErrInvalid
 	}

@@ -3,6 +3,7 @@ package application
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,25 +14,71 @@ import (
 
 func TestPageTemplateConfigurationAcceptsTypedCustomFields(t *testing.T) {
 	var configuration websiteapi.PageTemplateConfiguration
-	raw := json.RawMessage(`{"schema_version":2,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Landing","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Landing","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"eyebrow","label":"Надзаголовок","type":"text"},{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"eyebrow":"Лето","show_cta":false}}}`)
+	raw := json.RawMessage(`{"schema_version":3,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Landing","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Landing","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"eyebrow","label":"Надзаголовок","type":"text"},{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"eyebrow":"Лето","show_cta":false}},"document_shell":{"format_version":1,"head":[{"kind":"seo"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}}`)
 	if err := json.Unmarshal(raw, &configuration); err != nil {
 		t.Fatal(err)
 	}
 	canonical, err := validatePageTemplateConfiguration(configuration)
 	if err != nil {
-		t.Fatalf("valid schema v2 configuration: %v", err)
+		t.Fatalf("valid schema v3 configuration: %v", err)
 	}
-	if canonical.SchemaVersion != 2 {
-		t.Fatalf("canonical schema version = %d, want 2", canonical.SchemaVersion)
+	if canonical.SchemaVersion != 3 {
+		t.Fatalf("canonical schema version = %d, want 3", canonical.SchemaVersion)
 	}
 	if got := string(canonical.CustomFields.Values["show_cta"]); got != "false" {
 		t.Fatalf("false boolean value canonicalized to %q", got)
 	}
 }
 
+func TestPageTemplateConfigurationV3KeepsAnIndependentValidatedDocumentShell(t *testing.T) {
+	var configuration websiteapi.PageTemplateConfiguration
+	raw := json.RawMessage(`{"schema_version":3,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Landing","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Landing","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[],"values":{}},"document_shell":{"format_version":1,"head":[{"kind":"seo"},{"kind":"meta","name":"theme-color","content":"#fff"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}}`)
+	if err := json.Unmarshal(raw, &configuration); err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := validatePageTemplateConfiguration(configuration)
+	if err != nil {
+		t.Fatalf("valid schema v3 template with a full shell snapshot: %v", err)
+	}
+	encoded, err := json.Marshal(canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &result); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(result["document_shell"]); got != `{"format_version":1,"head":[{"kind":"seo"},{"kind":"meta","name":"theme-color","content":"#fff"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}` {
+		t.Fatalf("validated template shell = %s", got)
+	}
+}
+
+func TestPageTemplateDigestChangesWhenOnlyTheShellSnapshotChanges(t *testing.T) {
+	const base = `{"schema_version":3,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Landing","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Landing","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[],"values":{}},"document_shell":{"format_version":1,"head":[{"kind":"seo"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}}`
+	withMetadata := strings.Replace(base, `"head":[{"kind":"seo"}]`, `"head":[{"kind":"seo"},{"kind":"meta","name":"theme-color","content":"#fff"}]`, 1)
+	var first, second websiteapi.PageTemplateConfiguration
+	if err := json.Unmarshal([]byte(base), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(withMetadata), &second); err != nil {
+		t.Fatal(err)
+	}
+	firstDigest, err := pageTemplateDigest(websiteapi.PageTemplate{ID: "33333333-3333-4333-8333-333333333333", Name: "Landing", Revision: 1, Configuration: first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondDigest, err := pageTemplateDigest(websiteapi.PageTemplate{ID: "33333333-3333-4333-8333-333333333333", Name: "Landing", Revision: 1, Configuration: second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstDigest == secondDigest {
+		t.Fatalf("template digest %q did not change when the shell snapshot changed", firstDigest)
+	}
+}
+
 func TestMaterializeTemplateCopiesCustomFieldsIntoPageMetadata(t *testing.T) {
 	var configuration websiteapi.PageTemplateConfiguration
-	raw := json.RawMessage(`{"schema_version":2,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Landing","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Landing","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"show_cta":false}}}`)
+	raw := json.RawMessage(`{"schema_version":3,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Landing","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Landing","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"show_cta":false}},"document_shell":{"format_version":1,"head":[{"kind":"seo"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}}`)
 	if err := json.Unmarshal(raw, &configuration); err != nil {
 		t.Fatal(err)
 	}

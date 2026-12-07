@@ -29,4 +29,13 @@ describe("media picker filters", () => {
     expect(acceptsMedia(media("data.bin", "application/octet-stream"), "all")).toBe(true);
     expect(acceptsMedia(media("photo.jpg", "image/jpeg"), "none")).toBe(false);
   });
+
+  it("only accepts external stylesheet and script assets by their verified MIME type", () => {
+    expect(acceptsMedia(media("site.css", "text/css"), "stylesheet")).toBe(true);
+    expect(acceptsMedia(media("site.js", "text/javascript"), "script")).toBe(true);
+    expect(acceptsMedia(media("site.mjs", "application/javascript"), "script")).toBe(true);
+    expect(acceptsMedia(media("site.txt", "text/plain"), "stylesheet")).toBe(false);
+    expect(acceptsMedia(media("site.js", "application/octet-stream"), "script")).toBe(false);
+    expect(acceptsMedia(media("site.css", "text/css"), "script")).toBe(false);
+  });
 });

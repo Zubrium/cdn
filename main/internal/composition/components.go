@@ -726,6 +726,9 @@ func (c *fileAPIComponent) Start(ctx context.Context) error {
 	}
 	// The registered fork operation uses Website's Coordinator capability.
 	sources.snapshotFork = snapshotForkWorkflowStarter{dispatcher: bus.NewModuleDispatcher(c.dispatcher, "engine.website")}
+	if c.publicationEngine != nil {
+		sources.documentShellPublication = &documentShellPublicationAdapter{dispatcher: bus.NewModuleDispatcher(c.dispatcher, "admin.api")}
+	}
 	// Admin feature modules never receive an engine handle. All calls to
 	// Content, Forms, Website and Loader go through this dedicated DataBus;
 	// composition is the only place that resolves a provider to an engine.
@@ -928,7 +931,10 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	websiteBuildRouteSelected := websiteBuildRouteEnabledFor(selected, resolved)
 	keys = append(keys, orchestrationEngineKeys(publicationSelected, retirementSelected, websiteBuildRouteSelected)...)
 	if _, enabled := selected["engine.publication"]; enabled {
-		keys = append(keys, contracts.PublicationPublishOperation().Key, contracts.ListContentPublicationIntentsOperation().Key, contracts.AcknowledgeContentPublicationIntentOperation().Key)
+		keys = append(keys, contracts.PublicationPublishOperation().Key,
+			contracts.DocumentShellPublicationOperation().Key, contracts.DocumentShellPublicationStatusOperation().Key,
+			contracts.DocumentShellPublicationRetryOperation().Key,
+			contracts.ListContentPublicationIntentsOperation().Key, contracts.AcknowledgeContentPublicationIntentOperation().Key)
 	}
 	if _, enabled := selected["composition.retirement"]; enabled {
 		keys = append(keys, contracts.RetirePageOperation().Key, contracts.GetPageRetirementOperation().Key)
@@ -1221,6 +1227,15 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		}
 		if err := bus.Register(dispatcher, contracts.PublicationPublishOperation(), publicationEngine.publish); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("register publication operation: %w", err)
+		}
+		if err := bus.Register(dispatcher, contracts.DocumentShellPublicationOperation(), publicationEngine.publishDocumentShell); err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("register document shell publication operation: %w", err)
+		}
+		if err := bus.Register(dispatcher, contracts.DocumentShellPublicationStatusOperation(), publicationEngine.documentShellPublicationStatus); err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("register document shell publication status operation: %w", err)
+		}
+		if err := bus.Register(dispatcher, contracts.DocumentShellPublicationRetryOperation(), publicationEngine.retryDocumentShellPublication); err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("register document shell publication retry operation: %w", err)
 		}
 		fileAPI.publicationEngine = publicationEngine
 		if err := register(platform.RuntimeComponent{ID: "engine.publication", Requires: []string{"core", "engine.website", "engine.content", "engine.router"}, New: func(context.Context) (platform.ManagedComponent, error) {

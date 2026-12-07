@@ -7,11 +7,17 @@ import (
 	"testing"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	prerender "github.com/Zubrium/cdn/pkg/contracts/prerender"
 )
 
 func completePlan(t *testing.T) prerender.Plan {
 	t.Helper()
+	shell := documentshell.Standard()
+	shellDigest, err := documentshell.Digest(shell)
+	if err != nil {
+		t.Fatal(err)
+	}
 	records := []contracts.PublishedContentRecord{{ID: "record-1", TranslationID: "translation-1", Locale: "en-US", EntityID: "product", SortOrder: 1, Values: map[string]any{"title": "Published item"}}}
 	selections := []contracts.PublishedContentSelection{{PageID: "page-1", PlacementID: "placement-1", InputKey: "items", Mode: "ids", RecordIDs: []string{"record-1"}}}
 	contentDigest, err := contracts.ContentDataDigest(records, selections)
@@ -23,6 +29,7 @@ func completePlan(t *testing.T) prerender.Plan {
 		SnapshotRevision: 1, SnapshotDigest: strings.Repeat("a", 64),
 		SystemModelRevision: 1, SystemModelDigest: strings.Repeat("b", 64),
 		Locale: "en-US", LocaleCatalogRevision: 1, ContentPublicationRevision: 7,
+		DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
 		LocaleSelectionDigest: strings.Repeat("c", 64), ContentDataDigest: contentDigest, FeaturePackageDigest: strings.Repeat("d", 64),
 		DependencyLockDigest: strings.Repeat("e", 64), RuntimeABI: prerender.RuntimeABI,
 		RuntimeAPIVersion: prerender.RuntimeAPIVersion,
@@ -31,7 +38,7 @@ func completePlan(t *testing.T) prerender.Plan {
 	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	plan := prerender.Plan{
 		Version: prerender.PlanVersion, Input: input,
-		Page: prerender.PagePlan{Title: "Catalog", Description: "Items", Placements: []prerender.PlacementPlan{{
+		Page: prerender.PagePlan{Title: "Catalog", Description: "Items", DocumentShell: shell, Placements: []prerender.PlacementPlan{{
 			ID: "placement-1", Slot: "main", FeatureKey: "catalog-card", Version: "1.0.0",
 			Context: prerender.FeatureContextPlan{
 				Arguments: map[string]any{"layout": "compact"},
@@ -142,8 +149,11 @@ func TestValidatePlanRequiresCompletePinnedFeatureAndContentInputs(t *testing.T)
 		"feature package missing":              func(value *prerender.Plan) { value.Features = nil },
 		"feature file missing":                 func(value *prerender.Plan) { value.Features[0].Files = nil },
 		"content data changed without new pin": func(value *prerender.Plan) { value.Content.Records[0].Values["title"] = "Changed after publication" },
-		"placement context missing":            func(value *prerender.Plan) { value.Page.Placements[0].Context.Content = nil },
-		"old render plan version":              func(value *prerender.Plan) { value.Version = "render-plan/v3" },
+		"shell changed without new pin": func(value *prerender.Plan) {
+			value.Page.DocumentShell.Head = append(value.Page.DocumentShell.Head, documentshell.HeadNode{Kind: documentshell.HeadMeta, Name: "theme-color", Content: "#123456"})
+		},
+		"placement context missing": func(value *prerender.Plan) { value.Page.Placements[0].Context.Content = nil },
+		"old render plan version":   func(value *prerender.Plan) { value.Version = "render-plan/v3" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := completePlan(t)
@@ -152,6 +162,28 @@ func TestValidatePlanRequiresCompletePinnedFeatureAndContentInputs(t *testing.T)
 				t.Fatal("incomplete or old plan was accepted")
 			}
 		})
+	}
+}
+
+func TestPlanWirePinsDocumentShellRevisionDigestAndTree(t *testing.T) {
+	encoded, err := json.Marshal(completePlan(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct {
+		Input map[string]json.RawMessage `json:"input"`
+		Page  map[string]json.RawMessage `json:"page"`
+	}
+	if err := json.Unmarshal(encoded, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"document_shell_revision", "document_shell_digest"} {
+		if _, ok := envelope.Input[key]; !ok {
+			t.Errorf("trusted input does not pin %s", key)
+		}
+	}
+	if _, ok := envelope.Page["document_shell"]; !ok {
+		t.Fatal("render plan does not contain the exact document shell tree")
 	}
 }
 

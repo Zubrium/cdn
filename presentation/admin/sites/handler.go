@@ -17,6 +17,7 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	website "github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	httpjson "github.com/Zubrium/cdn/pkg/json"
 	adminhttpauth "github.com/Zubrium/cdn/presentation/httpauth"
@@ -37,21 +38,29 @@ type SnapshotForkWorkflowStarter interface {
 	Start(context.Context, contracts.WorkflowStartInput) (contracts.WorkflowStartReceipt, error)
 }
 
+type DocumentShellPublicationAPI interface {
+	Publish(context.Context, contracts.DocumentShellPublicationRequest) (contracts.DocumentShellPublicationResponse, error)
+	Status(context.Context, contracts.DocumentShellPublicationStatusRequest) (contracts.DocumentShellPublicationResponse, error)
+	Retry(context.Context, contracts.DocumentShellPublicationRetryRequest) (contracts.DocumentShellPublicationRun, error)
+}
+
 type Config struct {
-	MaxJSONBytes         int64
-	DefaultPageSize      int
-	MaxPageSize          int
-	AllowedOrigins       []string
-	Retirement           PageRetirementAPI
-	SnapshotForkWorkflow SnapshotForkWorkflowStarter
+	MaxJSONBytes             int64
+	DefaultPageSize          int
+	MaxPageSize              int
+	AllowedOrigins           []string
+	Retirement               PageRetirementAPI
+	SnapshotForkWorkflow     SnapshotForkWorkflowStarter
+	DocumentShellPublication DocumentShellPublicationAPI
 }
 
 type Handler struct {
-	website    website.AdminWebsiteAPI
-	retirement PageRetirementAPI
-	cfg        Config
-	auth       *adminhttpauth.Transport
-	mux        *http.ServeMux
+	website                  website.AdminWebsiteAPI
+	retirement               PageRetirementAPI
+	documentShellPublication DocumentShellPublicationAPI
+	cfg                      Config
+	auth                     *adminhttpauth.Transport
+	mux                      *http.ServeMux
 }
 
 func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
@@ -63,7 +72,7 @@ func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Handler{website: api, retirement: cfg.Retirement, cfg: cfg, auth: auth, mux: http.NewServeMux()}
+	h := &Handler{website: api, retirement: cfg.Retirement, documentShellPublication: cfg.DocumentShellPublication, cfg: cfg, auth: auth, mux: http.NewServeMux()}
 	h.mux.HandleFunc("POST "+importPath, h.beginImport)
 	h.mux.HandleFunc("GET "+importPath+"/{id}", h.getImport)
 	h.mux.HandleFunc("GET "+apiPrefix+"/features", h.listFeatureCatalog)
@@ -74,6 +83,11 @@ func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
 	h.mux.HandleFunc("GET "+apiPrefix+"/pages/{pageID}/snapshots/{snapshotID}/content-projection", h.getPagePlacementProjection)
 	h.mux.HandleFunc("GET "+apiPrefix+"/pages", h.listPages)
 	h.mux.HandleFunc("POST "+apiPrefix+"/pages", h.createPage)
+	h.mux.HandleFunc("GET "+apiPrefix+"/site/document-shell", h.getDocumentShell)
+	h.mux.HandleFunc("PUT "+apiPrefix+"/site/document-shell", h.saveDocumentShell)
+	h.mux.HandleFunc("POST "+apiPrefix+"/site/document-shell/publications", h.publishDocumentShell)
+	h.mux.HandleFunc("GET "+apiPrefix+"/site/document-shell/publications/{revision}", h.getDocumentShellPublication)
+	h.mux.HandleFunc("POST "+apiPrefix+"/site/document-shell/publications/{revision}/runs/{runID}/retry", h.retryDocumentShellPublication)
 	h.mux.HandleFunc("GET "+apiPrefix+"/pages/{pageID}", h.getPage)
 	h.mux.HandleFunc("DELETE "+apiPrefix+"/pages/{pageID}", h.retirePage)
 	h.mux.HandleFunc("GET "+apiPrefix+"/pages/{pageID}/retirement/{jobID}", h.getPageRetirement)
@@ -81,6 +95,7 @@ func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
 	h.mux.HandleFunc("POST "+apiPrefix+"/templates", h.createPageTemplate)
 	h.mux.HandleFunc("GET "+apiPrefix+"/templates/{templateID}", h.getPageTemplate)
 	h.mux.HandleFunc("PUT "+apiPrefix+"/templates/{templateID}", h.updatePageTemplate)
+	h.mux.HandleFunc("POST "+apiPrefix+"/templates/{templateID}/shell-migrations", h.migratePageTemplateShell)
 	h.mux.HandleFunc("DELETE "+apiPrefix+"/templates/{templateID}", h.deletePageTemplate)
 	h.mux.HandleFunc("POST "+apiPrefix+"/pages/{pageID}/template-applications", h.applyPageTemplate)
 	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots", h.listSnapshots)
@@ -587,6 +602,51 @@ func (h *Handler) updatePageTemplate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, value)
 }
 
+func (h *Handler) migratePageTemplateShell(w http.ResponseWriter, r *http.Request) {
+	ctx, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	templateID := r.PathValue("templateID")
+	if !validUUID(templateID) {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	revision, status := parseIfMatchRevision(r.Header.Values("If-Match"))
+	if status != 0 {
+		writeError(w, status, "invalid_revision")
+		return
+	}
+	var body struct {
+		ExpectedShellDraftRevision *int64 `json:"expected_shell_draft_revision"`
+		ExpectedShellDraftDigest   string `json:"expected_shell_draft_digest"`
+	}
+	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &body); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if body.ExpectedShellDraftRevision == nil || *body.ExpectedShellDraftRevision < 0 || !sha256Pattern.MatchString(body.ExpectedShellDraftDigest) {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	input := website.AdminWebsiteMigratePageTemplateShellRequest{
+		TemplateID: templateID, ExpectedRevision: revision,
+		ExpectedShellDraftRevision: *body.ExpectedShellDraftRevision,
+		ExpectedShellDraftDigest:   body.ExpectedShellDraftDigest,
+	}
+	value, err := h.website.MigratePageTemplateShell(ctx, input)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	if !validPageTemplate(value, templateID) || value.Revision != revision+1 || value.Configuration.SchemaVersion != 3 || value.Configuration.DocumentShell == nil {
+		writeError(w, http.StatusBadGateway, "unavailable")
+		return
+	}
+	setSnapshotETag(w, value.Revision)
+	writeJSON(w, http.StatusOK, value)
+}
+
 func (h *Handler) deletePageTemplate(w http.ResponseWriter, r *http.Request) {
 	ctx, ok := h.authenticate(w, r)
 	if !ok {
@@ -672,11 +732,25 @@ func (h *Handler) applyPageTemplate(w http.ResponseWriter, r *http.Request) {
 func validPageTemplate(value website.AdminWebsitePageTemplate, templateID string) bool {
 	return validUUID(value.ID) && value.ID == templateID && validSnapshotName(value.Name) &&
 		utf8.ValidString(value.Description) && len(value.Description) <= 1000 && value.Revision >= 1 &&
-		sha256Pattern.MatchString(value.Digest) && validPageTemplateConfiguration(value.Configuration)
+		sha256Pattern.MatchString(value.Digest) && validStoredPageTemplateConfiguration(value.Configuration)
 }
 
 func validPageTemplateConfiguration(value website.AdminWebsitePageTemplateConfiguration) bool {
-	if value.SchemaVersion != 1 || value.FeaturePins == nil || value.Payload.DesignSystem != nil || !validSnapshotPayload(value.Payload) {
+	if value.SchemaVersion != 3 || value.DocumentShell == nil || documentshell.Validate(*value.DocumentShell) != nil {
+		return false
+	}
+	return validPageTemplateConfigurationFields(value)
+}
+
+func validStoredPageTemplateConfiguration(value website.AdminWebsitePageTemplateConfiguration) bool {
+	if value.SchemaVersion == 2 {
+		return value.DocumentShell == nil && value.CustomFields != nil && validPageTemplateConfigurationFields(value)
+	}
+	return validPageTemplateConfiguration(value)
+}
+
+func validPageTemplateConfigurationFields(value website.AdminWebsitePageTemplateConfiguration) bool {
+	if value.FeaturePins == nil || value.CustomFields == nil || value.Payload.DesignSystem != nil || !validSnapshotPayload(value.Payload) {
 		return false
 	}
 	for key, version := range value.FeaturePins {

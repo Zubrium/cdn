@@ -18,12 +18,14 @@ import (
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 )
 
 const (
 	pageRecordVersion         = 1
 	pageTemplateRecordVersion = 1
-	pageTemplateConfigVersion = 2
+	pageTemplateConfigVersion = 3
+	pageTemplateLegacyVersion = 2
 	pageCursorVersion         = 1
 	maxPageNameRunes          = 120
 	maxTemplateDescription    = 1000
@@ -144,6 +146,9 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 			return websiteapi.Page{}, err
 		}
 		if value.Revision != request.TemplateRevision {
+			return websiteapi.Page{}, websiteapi.ErrConflict
+		}
+		if value.Configuration.SchemaVersion != pageTemplateConfigVersion {
 			return websiteapi.Page{}, websiteapi.ErrConflict
 		}
 		value.Configuration, err = s.validateTemplateConfiguration(ctx, value.Configuration)
@@ -491,6 +496,9 @@ func (s *Service) UpdatePageTemplate(ctx context.Context, request websiteapi.Upd
 	if err != nil {
 		return websiteapi.PageTemplate{}, err
 	}
+	if current.Configuration.SchemaVersion != pageTemplateConfigVersion {
+		return websiteapi.PageTemplate{}, websiteapi.ErrConflict
+	}
 	if current.Revision != request.ExpectedRevision {
 		return websiteapi.PageTemplate{}, websiteapi.ErrConflict
 	}
@@ -564,6 +572,9 @@ func (s *Service) ApplyPageTemplate(ctx context.Context, request websiteapi.Appl
 	if err != nil {
 		return websiteapi.Snapshot{}, err
 	}
+	if template.Configuration.SchemaVersion != pageTemplateConfigVersion {
+		return websiteapi.Snapshot{}, websiteapi.ErrConflict
+	}
 	if template.Revision != request.TemplateRevision {
 		return websiteapi.Snapshot{}, websiteapi.ErrConflict
 	}
@@ -635,14 +646,19 @@ func decodePageTemplate(key recorddata.RecordKey, record recorddata.Record) (web
 		if value.Configuration.CustomFields != nil {
 			return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 		}
-		value.Configuration.SchemaVersion = pageTemplateConfigVersion
+		value.Configuration.SchemaVersion = pageTemplateLegacyVersion
 		value.Configuration.CustomFields = emptyPageCustomFields()
 		value.Digest, err = pageTemplateDigest(value)
 		if err != nil {
 			return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 		}
 	}
-	canonical, err := validatePageTemplateConfiguration(value.Configuration)
+	var canonical websiteapi.PageTemplateConfiguration
+	if value.Configuration.SchemaVersion == pageTemplateLegacyVersion {
+		canonical, err = validateLegacyPageTemplateConfiguration(value.Configuration)
+	} else {
+		canonical, err = validatePageTemplateConfiguration(value.Configuration)
+	}
 	if err != nil {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 	}
@@ -666,6 +682,12 @@ func (s *Service) validateTemplateConfiguration(ctx context.Context, configurati
 	canonical, err := validatePageTemplateConfiguration(configuration)
 	if err != nil {
 		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
+	}
+	if canonical.DocumentShell == nil {
+		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
+	}
+	if err := s.validateDocumentShellAssets(ctx, *canonical.DocumentShell); err != nil {
+		return websiteapi.PageTemplateConfiguration{}, err
 	}
 	page, err := snapshotPageFromConfig(canonical.Payload.Config)
 	if err != nil {
@@ -701,7 +723,21 @@ func (s *Service) validateTemplateConfiguration(ctx context.Context, configurati
 }
 
 func validatePageTemplateConfiguration(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
-	if configuration.SchemaVersion != pageTemplateConfigVersion || configuration.CustomFields == nil || configuration.Payload.DesignSystem != nil || !validJSONObjectWithin(configuration.Payload.Config, maxSnapshotConfigBytes) ||
+	if configuration.SchemaVersion != pageTemplateConfigVersion || configuration.DocumentShell == nil || documentshell.Validate(*configuration.DocumentShell) != nil {
+		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
+	}
+	return canonicalPageTemplateFields(configuration)
+}
+
+func validateLegacyPageTemplateConfiguration(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
+	if configuration.SchemaVersion != pageTemplateLegacyVersion || configuration.DocumentShell != nil {
+		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
+	}
+	return canonicalPageTemplateFields(configuration)
+}
+
+func canonicalPageTemplateFields(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
+	if configuration.CustomFields == nil || configuration.Payload.DesignSystem != nil || !validJSONObjectWithin(configuration.Payload.Config, maxSnapshotConfigBytes) ||
 		!validDomainIndependentMetadata(configuration.Payload.Metadata) {
 		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
 	}
