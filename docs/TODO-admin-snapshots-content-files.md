@@ -40,9 +40,9 @@ Template-shell follow-up: **6/6 independent scenarios PASS**. Browser API routes
 - [x] Pin shell revision, digest, tree and immutable asset references in build identity/plan; render route-scoped CSS/JS/media and hydratable feature markup; reject stale shell activation immediately before Router CAS.
 - [x] Add Admin visual editor, keyboard ordering, local preview, unsaved-change protection, explicit publication/status/retry, and the scoped media picker for CSS/verified scripts/icons/images.
 - [x] Run focused Go and Admin checks plus isolated mocked browser flows for editing, partial publication results, retry, CSRF, responsive layout, media cancellation, MIME filtering, injected lookup failure and preservation of the prior selection. See [shell QA evidence](../tests/qa/evidence/20261207-site-document-shell-publication.md).
-- [ ] Run disposable full-profile PostgreSQL/S3 acceptance for shell publication fan-out across configured routes and for a concurrent newer-shell publication racing an older activation; verify Router CAS and exact run-resource cleanup. The matching stale-race test compiles but has not been executed against disposable persistence.
+- [x] Run disposable PostgreSQL/S3 acceptance with the `full,website_acceptance,website_orchestration_acceptance` build tags for shell publication fan-out across configured routes and for a newer-shell publication before an older activation; verify Router CAS and exact run-resource cleanup. See [integration evidence](../tests/qa/evidence/20261207-site-shell-integration.md).
 
-Current shell scope is **7/9 independent scenarios PASS**; the two unrun items are live disposable publication/fan-out and stale-activation scenarios. Do not mark the shell or Website release-ready until those pass. The latest host check on 7 December 2026 reported `13 GiB` free, below the recorded `14 GiB` disposable Compose prerequisite. Recheck capacity and isolate resources before attempting those scenarios.
+Current shell scope is **9/9 independent scenarios PASS**. This acceptance used a deterministic test build workflow with real disposable PostgreSQL/S3, Coordinator task handlers, Core artifact storage and Router CAS; it does not claim the separate Docker/mTLS worker lifecycle acceptance, which remains tracked in the worker operational section.
 
 ## Core local storage
 

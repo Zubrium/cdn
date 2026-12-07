@@ -1,12 +1,16 @@
 # QA report — Website Engine
 
-## Website global document shell — 7 December 2026
+## Website global document shell — current checkout, 7 December 2026
 
-Проверка относится к текущему checkout `dev_v2`, HEAD `5493dc9` плюс рабочее
-дерево. Scope — согласованная общая visual HTML shell для Website pages:
+Shell implementation and the first static/browser checks were run from dirty
+checkout `dev_v2` at base HEAD `5493dc9`; the tested tracked implementation was
+then committed as `f09c5dc` and is the current checkout. A later disposable
+integration run from that same tested source is recorded in
+[site-shell integration evidence](../tests/qa/evidence/20261207-site-shell-integration.md).
+Scope — согласованная общая visual HTML shell для Website pages:
 revisioned draft → явная публикация по настроенным targets; page SEO остаётся
 в настройках страницы; CSP/runtime/system markers управляются системой.
-Знаменатель — **9 независимых сценариев, 7/9 PASS, 2/9 NOT RUN**. Полный список
+Знаменатель — **9 независимых сценариев, 9/9 PASS**. Полный список
 входов, ожидаемых и фактических результатов находится в
 [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#website-global-document-shell--current-checkout).
 
@@ -35,8 +39,8 @@ revisioned draft → явная публикация по настроенным
   /tmp/website-admin-shell-build-20261207-final`, не переписывая
   `pkg/static/dist/index.html`.
 - `python3 tests/qa/scenario-ledger.py tests/qa/website-scenarios.json`:
-  **45/45 covered, 0 gaps, 0 blocked; 44 pass, 1 not_run**. Единственный
-  not-run — `SITE-SHELL-STALE-001`; компиляция acceptance не считается pass.
+  **50/50 covered, 0 gaps, 0 blocked; 50 pass, 0 not_run**. The command was
+  rerun after recording the disposable shell result.
 - Playwright UI использовал Admin Vite из этого checkout на
   `127.0.0.1:52947`, отдельные browser contexts и in-memory API fixtures.
   Shell editor flow подтвердил структуру, reorder, preview, unsaved guard,
@@ -60,11 +64,15 @@ revisioned draft → явная публикация по настроенным
   repository и environment `website`, настроенный на `main`, но не runnable;
   ни один из них не является доступной изолированной средой для текущего
   dirty checkout.
-- Disposable PostgreSQL/S3 publication fan-out и старый activation race
-  **NOT RUN**: свободное место составляло 725 MiB в начале и 655 MiB после
-  профильных проверок, что ниже требований
-  изолированной среды. Shell acceptance остаётся **7/9**, поэтому эти
-  проверки не подтверждают release readiness всей системы.
+- Follow-up run `site-shell-20261207-d6302134` executed shell publication
+  fan-out and stale pre-activation checks against disposable PostgreSQL/S3;
+  exact resource and cleanup evidence is linked above. It used the real Core
+  persistence, Coordinator, production publication handlers and Router CAS,
+  but injected a deterministic build workflow; it did not start the Docker/mTLS
+  prerender worker. At the time this report was updated, host free space was
+  `13 GiB`, below the `14 GiB` preflight threshold for another identical local
+  run, so no rerun was attempted. Wider Website release readiness is not
+  implied by shell's 9/9 result.
 
 ## Page template v2: typed custom fields and explicit bulk apply — 7 December 2026
 
@@ -144,14 +152,10 @@ page template остаётся page-only; перенос его оболочки
   was installed; subsequent picker requests returned `200`, and this did not
   involve a live API.
 
-Website scenario ledger after the new tests: **50/50 covered**, **49/50
-execution PASS**, **1 previously not-run scenario remains**. Separately, global
-shell publication fan-out and stale activation still lack disposable
-PostgreSQL/S3 acceptance; the global-shell TODO remains **7/9**. This scoped
-template result does not mean the system is ready at 100%. A fresh `df -h .`
-check on 7 December 2026 reported `13 GiB` available, still below the recorded
-`14 GiB` disposable Compose prerequisite; the live persistence gate remains
-unrun.
+Website scenario ledger after the shell integration evidence: **50/50 covered,
+50/50 execution PASS, 0 not_run**. Global shell acceptance is **9/9**; this
+scoped result does not mean the wider system is ready at 100%. The separate
+Docker/mTLS worker lifecycle acceptance remains outstanding.
 
 ## Текущее изменение: snapshot lifecycle и библиотека шаблонов — 7 декабря 2026
 

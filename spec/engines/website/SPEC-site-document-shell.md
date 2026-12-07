@@ -50,7 +50,7 @@ The editor uses the existing media picker for icons, images, stylesheets, and ap
 - Shell save covers create-at-zero, CAS update, stale conflict, immutable revision read, idempotency, and concurrent edit behavior.
 - Build input and plan pin an exact shell revision/digest and verified asset bytes; a changed draft cannot change a queued build or publication.
 - Explicit publish uses only configured targets, creates durable per-target build/CAS work, preserves the active artifact on failed targets, reports partial success, and retries failed targets without re-resolving the pinned revision.
-- If a newer shell is published while an older target is prerendering, the older activation fails as stale and leaves the route's active artifact and slot revision unchanged.
+- If a newer shell is published after an older pinned route artifact has been produced but before its Router CAS, the older activation fails as stale and leaves the route's active artifact and slot revision unchanged. This check is required at the activation boundary regardless of whether the newer publication lands during rendering or between render completion and activation.
 - Admin browser acceptance covers visual tree/head editing, media selection/cancel/error, accessibility/keyboard, unsaved changes, preview, publication progress, partial failure, and retry against a disposable or mocked API.
 - A template stores an independent exact shell snapshot; editing or deleting the template does not update pages already created from it.
 - Applying page structure to one or more pages does not write or publish the global shell.

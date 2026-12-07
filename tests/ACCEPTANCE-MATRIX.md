@@ -42,8 +42,8 @@ PASS; результаты и ограничения приведены в evide
 `TEMPLATE-SHELL-001..005` покрывают v3 digest, явную миграцию v1/v2, три вида
 stale pin, page-only materialization/application и обязательный нулевой shell
 revision в HTTP-контракте. После их запуска ledger содержит **50/50 покрытых
-сценариев, 49/50 execution PASS и 1 ранее существовавший not_run**; этот
-непройденный execution к шаблонам v3 не относится.
+сценариев, **50/50 execution PASS** после выполнения ранее зарегистрированного
+`SITE-SHELL-STALE-001`; актуальный integration evidence приведён ниже.
 
 | ID | Вход | Ожидаемый результат | Фактический результат |
 | --- | --- | --- | --- |
@@ -243,7 +243,7 @@ Admin-чтение требует Website group level 1, изменение — 
 
 Знаменатель — **9 независимых input/result сценариев**. Shell-specific
 приёмка отделена от исторического product baseline и от общего Website ledger;
-в знаменателе остаются незапущенные сценарии.
+статус каждого сценария подтверждён соответствующим evidence ниже.
 
 | Сценарий | Вход и ожидаемый результат | Фактический результат |
 | --- | --- | --- |
@@ -254,11 +254,13 @@ Admin-чтение требует Website group level 1, изменение — 
 | SITE-SHELL-005 | Durable publication сохраняет одну точную revision/digest для настроенных targets; повтор публикации и retry идемпотентны; чужой digest отклоняется. | PASS: `TestDocumentShellPublicationIsStableAndRetryIsPinnedAndIdempotent`; main default и full test/vet/build прошли. Это service-level тест, не live database acceptance. |
 | SITE-SHELL-006 | Оператор переставляет head/body keyboard controls, редактирует структуру и preview, отменяет уход без потери локальных изменений, публикует mock partial failure, видит per-route outcomes и повторяет failed run; cookie/CSRF write headers валидны. | PASS в отдельном Playwright context с перехватом API на Admin из текущего checkout. Mock partial failure/retry и unsaved confirmation проверены; live Admin API не вызывался. 390px screenshot сохранён в evidence. |
 | SITE-SHELL-007 | CSS picker отменяет изменение без замены прежнего файла; stylesheet/script показывают только совместимые MIME types; после выбора alternate CSS сетевой 503 виден оператору и не теряет прежний ID. | PASS в отдельном Playwright context: CSS cancellation, JS-only filtering, injected 503 error state и `previousSelectionPreserved=true`; browser `pageerror` — 0. Намеренные HTTP 503 отражаются в console/network log. |
-| SITE-SHELL-008 | На disposable PostgreSQL/S3 опубликовать shell для нескольких настроенных route/locale targets, принудительно отказать одному build/CAS, повторить только неуспешные цели и проверить сохранение старых artifacts. | NOT RUN: disposable persistence не поднималась. На момент проверки было около 725 MiB свободного места; live environment и чужие данные не затрагивались. |
-| SITE-SHELL-009 | Пока prerender старой shell revision выполняется, опубликовать более новую revision; старый activation обязан завершиться `stale_build_input`, сохранив Router artifact и slot revision. | NOT RUN against PostgreSQL/S3. `SITE-SHELL-STALE-001` добавлен в `website-scenarios.json` и в acceptance test, а full-profile integration selector только скомпилирован (`-run '^$'`); compile не считается исполнением сценария. |
+| SITE-SHELL-008 | На disposable PostgreSQL/S3 опубликовать shell для нескольких настроенных route/locale targets, принудительно отказать одному build/CAS, повторить только неуспешные цели и проверить сохранение старых artifacts. | PASS: run `site-shell-20261207-d6302134`, full build-tag selector, 3 route targets одной locale; один build и один Router CAS отказали, сохранив старые artifacts; retry завершил только две failed цели и не перестраивал успешную. Использованы disposable PostgreSQL/S3, Core persistence, production Coordinator/task handlers и Router CAS. В build boundary использован детерминированный acceptance workflow вместо Docker/mTLS worker. [Run evidence](qa/evidence/20261207-site-shell-integration.md). |
+| SITE-SHELL-009 | После создания route artifact, построенного по shell revision N, но до Router CAS опубликовать N+1; старый activation обязан завершиться `stale_build_input`, сохранив Router artifact и slot revision. | PASS: вложенный `SITE-SHELL-STALE-001` в том же disposable run публикует N+1 между материализацией старого результата и activation; production activation перечитывает pointer и отвергает N, Router artifact и slot revision не меняются. Точный предел теста — без отдельного процесса Docker/mTLS prerender worker. [Run evidence](qa/evidence/20261207-site-shell-integration.md). |
 
-**Current shell score: 7/9 PASS; 2/9 live persistence scenarios NOT RUN.** Подробные
-команды, mock endpoints, resource inventory и cleanup — в [shell evidence](qa/evidence/20261207-site-document-shell-publication.md).
+**Current shell score: 9/9 independent scenarios PASS.** Подробные команды,
+mock endpoints, disposable resource inventory, cleanup и пределы проверки — в
+[shell evidence](qa/evidence/20261207-site-document-shell-publication.md) и
+[integration follow-up](qa/evidence/20261207-site-shell-integration.md).
 
 ## Forms и Loader через публичный Router
 

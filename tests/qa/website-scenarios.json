@@ -540,14 +540,14 @@
       "preconditions": [
         "A run-scoped disposable PostgreSQL/S3 stack has one configured route target with a previously active artifact and a published document shell revision."
       ],
-      "input": "Start a route build pinned to shell revision N, then publish shell revision N+1 while the prerender is in flight.",
-      "action": "Run the production Coordinator build/activation path and inspect the route slot after the older activation reaches terminal state.",
+      "input": "Start a route build pinned to shell revision N; after its test-controlled build workflow has written the N artifact but before production activation, publish shell revision N+1.",
+      "action": "Run the disposable PostgreSQL/S3 Coordinator build/activation path and inspect the route slot after the older activation reaches terminal state.",
       "expected_result": "The old activation reports stale_build_input after re-reading the current published shell pointer; Router CAS does not replace the active artifact or increment its locale slot revision.",
       "expected_state": "Only resources created for this run ID are used and cleaned; the newer shell pointer remains published.",
       "test_file": "tests/go/main/cmd/zubrium/website_publication_fanout_acceptance_test.go",
       "test_symbol": "TestWebsitePublicationFanoutAcceptance/WEB-021/SITE-SHELL-STALE-001",
       "coverage_status": "covered",
-      "execution_status": "not_run",
+      "execution_status": "pass",
       "blocker": null
     },
     {

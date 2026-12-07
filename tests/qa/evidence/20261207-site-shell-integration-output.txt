@@ -1,0 +1,11 @@
+=== RUN   TestWebsitePublicationFanoutAcceptance
+=== RUN   TestWebsitePublicationFanoutAcceptance/WEB-021
+=== RUN   TestWebsitePublicationFanoutAcceptance/WEB-021/SITE-SHELL-STALE-001
+=== RUN   TestWebsitePublicationFanoutAcceptance/WEB-021/WEB-033
+--- PASS: TestWebsitePublicationFanoutAcceptance (2.29s)
+    --- PASS: TestWebsitePublicationFanoutAcceptance/WEB-021 (2.29s)
+        --- PASS: TestWebsitePublicationFanoutAcceptance/WEB-021/SITE-SHELL-STALE-001 (0.18s)
+        --- PASS: TestWebsitePublicationFanoutAcceptance/WEB-021/WEB-033 (0.16s)
+PASS
+ok  	github.com/Zubrium/cdn/main/cmd/zubrium	2.942s
+[exit_code=0]

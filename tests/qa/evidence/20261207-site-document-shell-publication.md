@@ -2,7 +2,11 @@
 
 Date: 7 December 2026
 Checkout: `/Users/docup/Projects/website engine`, branch `dev_v2`, HEAD `5493dc9` plus dirty worktree.
-Scope result: **7/9 independent shell scenarios PASS; 2/9 live persistence scenarios NOT RUN**.
+Initial scope result at this report's first run: **7/9 scenarios PASS**. The two
+then-unrun persistence scenarios subsequently passed in the linked
+[integration follow-up](20261207-site-shell-integration.md); the combined
+current shell result is **9/9**. The table below preserves what the initial
+browser/static run did and did not verify.
 
 ## Behavior and scenario results
 
@@ -22,8 +26,8 @@ succeeds. The Admin shows per-target results and retry controls.
 | SITE-SHELL-005 | Publish configured shell targets, replay publication with changed inputs, retry with matching/mismatching shell digest. | PASS: publication service unit test confirms stable durable run, pinned revision/digest, status listing, digest conflict, and idempotent retry. This is not a PostgreSQL/S3 run. |
 | SITE-SHELL-006 | In Admin, reorder and edit the visual tree, inspect preview, cancel navigation with unsaved edits, then show partial publication failure and retry. | PASS in Playwright with isolated in-memory API fixtures. Writes were intercepted; mocked write requests carried the 43-character CSRF header. Screenshot at 390px is `20261207-site-document-shell-mobile.png`. |
 | SITE-SHELL-007 | Cancel a CSS replacement, filter verified JavaScript from CSS/text, select alternate CSS, then inject a search 503. | PASS in a second isolated Playwright context: cancel preserved old ID `11111111`; script list contained only `verified.js`; after choosing `alternate.css`, injected 503 displayed the retryable error state and closing the picker preserved ID `22222222`. `pageerror` count was 0. Console/network 503 errors were intentional fixtures. |
-| SITE-SHELL-008 | On disposable PostgreSQL/S3, fan out a shell publication to multiple configured route/locale targets, fail one target, retry it, and verify previous artifact retention. | NOT RUN. No disposable persistence resources were started. |
-| SITE-SHELL-009 | Publish a newer shell while a build pinned to an older revision is running; old activation must fail as stale without changing Router artifact or slot revision. | NOT RUN against persistence. `SITE-SHELL-STALE-001` is present in the integration test and scenario ledger, but only compile-checked with `-run '^$'`. |
+| SITE-SHELL-008 | On disposable PostgreSQL/S3, fan out a shell publication to multiple configured route/locale targets, fail one target, retry it, and verify previous artifact retention. | NOT RUN in this initial report. The later disposable run is PASS in the [integration follow-up](20261207-site-shell-integration.md). |
+| SITE-SHELL-009 | Publish a newer shell while a build pinned to an older revision is running; old activation must fail as stale without changing Router artifact or slot revision. | NOT RUN against persistence in this initial report. It was later executed as `SITE-SHELL-STALE-001`; see the [integration follow-up](20261207-site-shell-integration.md). |
 
 ## Commands and verification
 
@@ -66,8 +70,9 @@ Admin from `frontend/`:
   removed by an exact-path cleanup and verified absent; the earlier
   `/tmp/website-admin-shell-build-20261207` remains from the previous check.
 - `python3 tests/qa/scenario-ledger.py tests/qa/website-scenarios.json` —
-  **45/45 covered, 0 gaps, 0 blocked; 44 pass, 1 not_run**. The not-run scenario
-  is `SITE-SHELL-STALE-001`.
+  at the initial evidence snapshot: **45/45 covered, 0 gaps, 0 blocked;
+  44 pass, 1 not_run**. The one then-unrun scenario was `SITE-SHELL-STALE-001`;
+  its later execution is recorded in the [integration follow-up](20261207-site-shell-integration.md).
 
 The screenshot was inspected at its native 390px width. The prior editor flow
 also checked the responsive viewport for horizontal overflow, keyboard
@@ -105,9 +110,7 @@ modified.
 
 ## Remaining acceptance
 
-Run SITE-SHELL-008 and SITE-SHELL-009 only after confirming a disposable
-PostgreSQL/S3 runtime and sufficient storage. Record its unique run ID, exact
-database/bucket/container/network/volume/path/port inventory, separate
-credentials, this checkout identity, and before/after cleanup evidence. Until
-then the global shell is **not fully accepted** and Website is **not 100%
-release-ready**.
+The initial report's persistence gate was closed by
+[site-shell integration run `site-shell-20261207-d6302134`](20261207-site-shell-integration.md).
+That evidence does not close the separate Docker/mTLS prerender-worker lifecycle
+acceptance or imply release readiness for the wider Website system.
