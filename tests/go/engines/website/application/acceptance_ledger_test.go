@@ -19,6 +19,12 @@ import (
 )
 
 var websiteScenarioIDs = map[string]struct{}{
+	"SITE-SHELL-STALE-001": {},
+	"TEMPLATE-SHELL-001":   {},
+	"TEMPLATE-SHELL-002":   {},
+	"TEMPLATE-SHELL-003":   {},
+	"TEMPLATE-SHELL-004":   {},
+	"TEMPLATE-SHELL-005":   {},
 	"WEB-001": {},
 	"WEB-002": {},
 	"WEB-003": {},
