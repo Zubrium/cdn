@@ -73,6 +73,32 @@ GiB`; перед integration run capacity нужно проверить повт
 > in this file refer to baseline `451df72` and are reusable only for unchanged code.
 > Contract: [SPEC-local-storage-target.md](../spec/core/SPEC-local-storage-target.md).
 
+## Feature providers — текущая dev_v2 интеграция
+
+Этот follow-up имеет отдельный знаменатель **10 независимых input/result
+сценариев, 10/10 PASS**: девять provider-сценариев на контрактном, snapshot,
+worker-plan, runtime-host и Admin уровнях плюс проверка совместимости provider
+lock с общей shell на объединённом `dev_v2`. Production Docker/mTLS prerender и
+Router/browser E2E в знаменатель не включены. Подробные команды и границы
+приведены в [provider evidence](qa/evidence/20261207-feature-providers.md).
+
+| ID | Вход | Ожидаемый результат | Фактический результат |
+| --- | --- | --- | --- |
+| PROVIDER-MANIFEST-001 | Принять v2 placement manifest и v3 placement/provider ZIP; подать неверный kind, экспорт, origin или dependency. | V2 однозначно остаётся page feature; v3 provider имеет ноль slots и не становится placement; неверные контракты и ZIP отклоняются до импорта. | PASS: `TestManifestV2RemainsExplicitlyPlacementOnly`, `TestManifestV3ProviderAndConsumerContracts`, `TestManifestV3RejectsInvalidProviderAndDependencyContracts`, `TestFeatureProviderFixturesAreValidPackages`; все 6 реальных fixture ZIP прошли `PreflightArchive`. |
+| PROVIDER-RESOLUTION-001 | Разрешить UI-kit и API provider с транзитивной зависимостью; повторить с циклом, недостающим range, конфликтом, export/API mismatch и изменившимся digest. | Детерминированный exact version/digest/API lock; совместимая родительская запись сохраняется; опасные графы закрываются отказом. | PASS: три `TestDependencyResolver...`; API provider и UI-kit одновременно входят в closure. |
+| PROVIDER-SNAPSHOT-001 | Создать snapshot страницы с UI-kit, API provider и транзитивным UI-core; добавить новый build и создать child; отдельно запросить отсутствующий provider. | Один отсортированный lock закрепляет оба типа provider и транзитивный пакет; совместимые версии не сдвигаются; unresolved provider отклоняется до записи child. | PASS: `TestSnapshotLocksProviderClosureAndRetainsCompatibleVersions`, `TestSnapshotRejectsUnresolvedProviderBeforeWritingSnapshot`. |
+| PROVIDER-PRERENDER-001 | Передать валидный pinned provider closure и затем по одному нарушить package kind, lock/digest/API/range/export, cycle или наличие пакета. | Render plan принимает только точный транзитивный closure и отвергает неполные/избыточные либо изменённые package inputs. | PASS: `TestValidatePlanAcceptsPinnedProviderClosureAndRejectsInvalidGraph` и `TestValidatePlanRequiresCompletePinnedFeatureAndContentInputs`. |
+| PROVIDER-WORKER-001 | Сформировать route render plan с API-provider, объявленным HTTPS origin и consumer placement. | Worker строит content-addressed provider entry, передаёт одинаковый registry в SSR/bootstrap hydration и включает только locked provider origin в CSP. | PASS: `TestPrepareRenderIncludesPinnedProvidersForSSRAndHydration`; production Docker execution отдельно не запускался. |
+| PROVIDER-UIKIT-001 | Два разных placement используют один fixture UI-kit: сначала render пустых roots, затем hydrate существующего markup; оба вызывают provider API и dispose. | Provider instance создаётся один раз; каждый placement получает независимый root; SSR markup сохраняется и гидратируется, undeclared exports/API metadata недоступны. | PASS: два lifecycle-host сценария, включая `renders and hydrates both fixture placements through the real shared UI-kit package`; `mountButton`/`hydrateButton` verified on both placements. |
+| PROVIDER-API-001 | Два placement consumers вызывают fixture public API provider на разрешённых URL; затем вызывают незаявленный origin. | Одна provider instance обслуживает оба consumers; запросы — HTTPS на exact origin, без credentials, с разрешёнными headers/method; чужой origin не выходит в сеть. | PASS: `uses the fixture public API package from placement hydration without credentials` и `scopes public API provider requests to anonymous HTTPS origins`; 2 allowed mocked calls, denied origin made no third call. |
+| PROVIDER-CANCEL-001 | Начать долгий public API request, отменить placement через dispose и разрешить ответ уже завершённому placement. | AbortSignal доходит до fetch; активный запрос отменяется, поздний результат не возвращается и не меняет DOM. | PASS: `forwards a placement AbortSignal to public API calls and aborts on disposal` и `does not return a late provider result after its placement was disposed`. |
+| PROVIDER-ADMIN-001 | Декодировать manifest v2/v3 и передать placement selector набор page feature + provider build. | Admin сохраняет типизированный API/dependency metadata, показывает роль provider в registry, а page selector предлагает только page placements. | PASS: `decodes v3 placement dependencies and provider packages while rejecting invalid runtime metadata`, `keeps provider libraries out of the page placement selector`; full Admin typecheck/test/build/ESLint passed. |
+| PROVIDER-SHELL-001 | Собрать render plan, где одновременно заданы shell revision/digest/tree и placement с exact UI-kit dependency lock; отдельно подать испорченный provider closure. | Plan сохраняет все shell pins и принимает только корректный provider closure; изменённая зависимость отклоняется без потери shell-контракта. | PASS на объединённом `dev_v2`: `TestPlanWirePinsDocumentShellRevisionDigestAndTree`, `TestValidatePlanAcceptsPinnedProviderClosureAndRejectsInvalidGraph`; текущие test/vet/build для пяти затронутых модулей и `main -tags=full` прошли 18/18. |
+
+Знаменатель 10/10 относится к проверяемым unit/contract input/result сценариям,
+не к полноте browser/runtime deployment. Изолированная Docker/mTLS приёмка и
+real Router artifact browser smoke остаются отдельным открытым сценарием.
+
 ## Core local-storage acceptance — checkout `b5da106` (5 December 2026)
 
 Знаменатель — **11 независимых input/result сценариев**. `LOCAL-STORE-001`

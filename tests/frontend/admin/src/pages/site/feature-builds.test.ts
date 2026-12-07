@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeatureBuild } from "@/types";
-import { compareSemVer, groupFeatureBuilds } from "../../../../../../frontend/admin/src/pages/site/feature-builds";
+import { availablePlacementBuilds, compareSemVer, groupFeatureBuilds } from "../../../../../../frontend/admin/src/pages/site/feature-builds";
 
 function build(key: string, version: string, createdAt = "2026-01-01T00:00:00.000Z"): FeatureBuild {
   return {
@@ -14,6 +14,8 @@ function build(key: string, version: string, createdAt = "2026-01-01T00:00:00.00
     artifactSize: 100,
     manifest: {
       formatVersion: 2,
+      kind: "placement",
+      dependencies: [],
       key,
       name: key,
       version,
@@ -27,6 +29,29 @@ function build(key: string, version: string, createdAt = "2026-01-01T00:00:00.00
 }
 
 describe("feature build groups", () => {
+  it("keeps provider libraries out of the page placement selector", () => {
+    const placement = build("button", "1.0.0");
+    const provider: FeatureBuild = {
+      ...build("ui-kit", "1.0.0"),
+      manifest: {
+        formatVersion: 3,
+        kind: "provider",
+        apiVersion: "1.0.0",
+        exports: ["mountButton"],
+        dependencies: [],
+        key: "ui-kit",
+        name: "ui-kit",
+        version: "1.0.0",
+        engineApi: "website-runtime-api/v2",
+        slots: [],
+        arguments: {},
+        dataInputs: [],
+      },
+    };
+
+    expect(availablePlacementBuilds([provider, placement], new Map()).map((item) => item.key)).toEqual(["button"]);
+  });
+
   it("sorts SemVer numerically and puts a stable release above prereleases", () => {
     expect(compareSemVer("1.10.0", "1.9.0")).toBeGreaterThan(0);
     expect(compareSemVer("2.0.0", "2.0.0-rc.1")).toBeGreaterThan(0);

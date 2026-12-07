@@ -12,7 +12,6 @@ import (
 	"github.com/Zubrium/cdn/engines/website/features/design"
 	featureruntime "github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
-	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
@@ -75,7 +74,7 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		return prerender.Plan{}, err
 	}
 	page.DocumentShell = shellConfiguration
-	features, featureTokens, featureManifests, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, input.FeaturePackageDigest, input.DependencyLockDigest)
+	features, featureTokens, featureManifests, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, snapshot.DependencyLock, input.FeaturePackageDigest, input.DependencyLockDigest)
 	if err != nil {
 		return prerender.Plan{}, err
 	}
@@ -280,41 +279,29 @@ func (resolver *ModuleBuildPlanResolver) resolveContentProjection(ctx context.Co
 	return projection, nil
 }
 
-func (resolver *ModuleBuildPlanResolver) resolveFeaturePackages(ctx context.Context, pins map[string]string, expectedPackageDigest, expectedLockDigest string) ([]prerender.FeaturePackage, []designtokens.FeatureToken, map[string]featureruntime.Manifest, error) {
+func (resolver *ModuleBuildPlanResolver) resolveFeaturePackages(ctx context.Context, pins map[string]string, dependencyLock []contracts.AdminWebsiteFeatureDependencyLockEntry, expectedPackageDigest, expectedLockDigest string) ([]prerender.FeaturePackage, []designtokens.FeatureToken, map[string]featureruntime.Manifest, error) {
 	if len(pins) == 0 {
 		return nil, nil, nil, websiteapi.ErrUnavailable
 	}
-	keys := make([]string, 0, len(pins))
-	for key := range pins {
+	pinned, err := loadSnapshotFeaturePackages(ctx, resolver.store, pins, dependencyLock)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	packageDigest, lockDigest, err := pinnedFeatureDigests(pinned)
+	if err != nil || packageDigest != expectedPackageDigest || lockDigest != expectedLockDigest {
+		return nil, nil, nil, websiteapi.ErrConflict
+	}
+	keys := make([]string, 0, len(pinned))
+	for key := range pinned {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	packages := make([]prerender.FeaturePackage, 0, len(keys))
+	packages := make([]prerender.FeaturePackage, 0, len(pinned))
 	tokens := make([]designtokens.FeatureToken, 0)
-	manifests := make(map[string]featureruntime.Manifest, len(keys))
-	packageDigests := make(map[string]string, len(keys))
-	lockDigests := make(map[string]string, len(keys))
+	manifests := make(map[string]featureruntime.Manifest, len(pinned))
 	for _, key := range keys {
-		version := pins[key]
-		if !identifierPattern.MatchString(key) || !featureVersionPattern.MatchString(version) {
-			return nil, nil, nil, websiteapi.ErrUnavailable
-		}
-		record, err := resolver.store.Get(ctx, websiterepo.FeatureVersionKey(key, version))
-		if err != nil {
-			return nil, nil, nil, mapCoreError(err)
-		}
-		build, err := decodeFeatureVersionRecord(record, key, version)
-		if err != nil {
-			return nil, nil, nil, websiteapi.ErrUnavailable
-		}
-		paths := make(map[string]struct{}, len(build.Files))
-		for filePath := range build.Files {
-			paths[filePath] = struct{}{}
-		}
-		manifest, err := featureruntime.ValidateManifest(build.Manifest, paths)
-		if err != nil {
-			return nil, nil, nil, websiteapi.ErrUnavailable
-		}
+		feature := pinned[key]
+		build, manifest := feature.Build, feature.Manifest
 		manifests[key] = manifest
 		filePaths := make([]string, 0, len(build.Files))
 		for filePath := range build.Files {
@@ -322,7 +309,6 @@ func (resolver *ModuleBuildPlanResolver) resolveFeaturePackages(ctx context.Cont
 		}
 		sort.Strings(filePaths)
 		files := make([]prerender.FeatureFile, 0, len(filePaths))
-		fileIDs := make([]string, 0, len(filePaths))
 		for _, filePath := range filePaths {
 			fileID := build.Files[filePath]
 			file, err := resolver.stat(ctx, fileID)
@@ -330,39 +316,12 @@ func (resolver *ModuleBuildPlanResolver) resolveFeaturePackages(ctx context.Cont
 				return nil, nil, nil, err
 			}
 			files = append(files, prerender.FeatureFile{Path: filePath, FileID: file.ID, MediaType: file.ContentType, SHA256: file.SHA256, Size: file.Size})
-			fileIDs = append(fileIDs, fileID)
 		}
-		packageDigest, err := prerender.FeatureManifestDigest(build.Manifest, fileIDs)
-		if err != nil {
-			return nil, nil, nil, websiteapi.ErrUnavailable
-		}
-		packageDigests[key] = packageDigest
-		lockPayload, err := json.Marshal(struct {
-			FeatureID string            `json:"feature_id"`
-			Version   string            `json:"version"`
-			Digest    string            `json:"digest"`
-			Files     map[string]string `json:"files"`
-		}{FeatureID: key, Version: version, Digest: build.Digest, Files: build.Files})
-		if err != nil {
-			return nil, nil, nil, websiteapi.ErrUnavailable
-		}
-		lockDigests[key] = prerender.HexDigest(lockPayload)
-		packages = append(packages, prerender.FeaturePackage{Key: key, Version: version, Digest: build.Digest,
+		packages = append(packages, prerender.FeaturePackage{Key: key, Version: build.Version, Digest: build.Digest,
 			Manifest: append(json.RawMessage(nil), build.Manifest...), Files: files})
 		for _, definition := range manifest.DesignTokens {
 			tokens = append(tokens, designtokens.FeatureToken{FeatureKey: key, FeatureName: manifest.Name, Definition: definition})
 		}
-	}
-	packageDigest, err := prerender.MergeInputDigests(packageDigests)
-	if err != nil {
-		return nil, nil, nil, websiteapi.ErrUnavailable
-	}
-	lockDigest, err := prerender.MergeInputDigests(lockDigests)
-	if err != nil {
-		return nil, nil, nil, websiteapi.ErrUnavailable
-	}
-	if packageDigest != expectedPackageDigest || lockDigest != expectedLockDigest {
-		return nil, nil, nil, websiteapi.ErrConflict
 	}
 	return packages, tokens, manifests, nil
 }

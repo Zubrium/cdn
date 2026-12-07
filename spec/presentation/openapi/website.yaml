@@ -693,7 +693,7 @@ components:
       properties:
         feature_id: { type: string }
         version: { type: string }
-        manifest: { type: string, contentEncoding: base64 }
+        manifest: { type: string, contentEncoding: base64, description: UTF-8 JSON package manifest. Format v2 is placement-only; format v3 distinguishes placement and provider packages and carries declared provider dependencies. See SPEC-feature-runtime.md for the strict ABI and package rules. }
         file_set_id: { type: string, format: uuid }
         files: { type: object, additionalProperties: { type: string, format: uuid } }
         digest: { type: string, pattern: '^[a-f0-9]{64}$' }
@@ -1017,9 +1017,18 @@ components:
         template_revision: { type: integer, minimum: 1 }
         page_id: { type: string, format: uuid }
         page_snapshot_id: { type: string, format: uuid }
+    FeatureDependencyLockEntry:
+      type: object
+      additionalProperties: false
+      required: [feature_id, version, digest, api_version]
+      properties:
+        feature_id: { type: string, pattern: '^[a-z][a-z0-9._-]{0,127}$' }
+        version: { type: string, pattern: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$' }
+        digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        api_version: { type: string, pattern: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$' }
     Snapshot:
       type: object
-      required: [id, page_id, name, sequence, revision, feature_pins, state]
+      required: [id, page_id, name, sequence, revision, feature_pins, dependency_lock, state]
       properties:
         id: { type: string, format: uuid }
         page_id: { type: string, format: uuid }
@@ -1033,6 +1042,7 @@ components:
         digest: { type: string }
         created_at: { type: string, format: date-time }
         feature_pins: { type: object, additionalProperties: { type: string } }
+        dependency_lock: { type: array, maxItems: 128, items: { $ref: '#/components/schemas/FeatureDependencyLockEntry' }, description: Exact transitive provider version, package digest and public API version selected for this immutable snapshot. }
         state: { type: string, enum: [provisioning, ready, failed] }
         payload: { $ref: '#/components/schemas/SnapshotPayload' }
     PageTemplatePayload:

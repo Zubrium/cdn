@@ -22,6 +22,7 @@ function snapshotResponse(id: string) {
     sequence: 2,
     revision: 1,
     feature_pins: {},
+    dependency_lock: [],
     state: "provisioning",
   }), { status: 202, headers: { "Content-Type": "application/json" } });
 }

@@ -18,11 +18,11 @@ describe("Website pagination API", () => {
   it("loads every snapshot page without repeating or guessing cursors", async () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(async () => new Response(JSON.stringify({
-        items: [{ id: "snapshot-1", page_id: "home", name: "One", sequence: 1, revision: 1, feature_pins: {}, state: "ready" }],
+        items: [{ id: "snapshot-1", page_id: "home", name: "One", sequence: 1, revision: 1, feature_pins: {}, dependency_lock: [], state: "ready" }],
         next_cursor: "cursor-2",
       }), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockImplementationOnce(async () => new Response(JSON.stringify({
-        items: [{ id: "snapshot-2", page_id: "home", name: "Two", sequence: 2, revision: 1, feature_pins: {}, state: "ready" }],
+        items: [{ id: "snapshot-2", page_id: "home", name: "Two", sequence: 2, revision: 1, feature_pins: {}, dependency_lock: [], state: "ready" }],
         next_cursor: null,
       }), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("window", {
@@ -569,6 +569,11 @@ describe("Website feature catalog API", () => {
     return btoa(Array.from(new TextEncoder().encode(manifest), (byte) => String.fromCharCode(byte)).join(""));
   }
 
+  function encodedManifestJSON(manifest: Record<string, unknown>) {
+    const text = JSON.stringify(manifest);
+    return btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""));
+  }
+
   it("loads every catalog page and decodes immutable manifest metadata", async () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(async () => new Response(JSON.stringify({
@@ -617,6 +622,41 @@ describe("Website feature catalog API", () => {
     expect(new Headers(firstInit.headers).get("Authorization")).toBeNull();
     expect(firstInit.credentials).toBe("same-origin");
     expect(new Headers(secondInit.headers).get("Authorization")).toBeNull();
+  });
+
+  it("decodes v3 placement dependencies and provider packages while rejecting invalid runtime metadata", async () => {
+    const runtime = { abi: "static-lifecycle", entry: "src/index.mjs", styles: [], sharedStyles: [], origins: [], sdk: [] };
+    const provider = {
+      formatVersion: 3, kind: "provider", key: "ui-kit", name: "UI Kit", version: "1.2.0",
+      engineApi: "website-runtime-api/v2", apiVersion: "1.0.0", exports: ["mountButton"], dependencies: [],
+      slots: [], arguments: {}, dataInputs: [], runtime,
+    };
+    const consumer = {
+      formatVersion: 3, kind: "placement", key: "catalog", name: "Catalog", version: "1.0.0",
+      engineApi: "website-runtime-api/v2", dependencies: [{
+        featureKey: "ui-kit", range: "^1.0.0", apiVersion: "1.0.0", exports: ["mountButton"],
+      }], slots: ["main"], arguments: {}, dataInputs: [], runtime,
+    };
+    const fetchCatalog = (manifest: Record<string, unknown>) => {
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify({ items: [{
+        feature_id: manifest.key, version: manifest.version, manifest: encodedManifestJSON(manifest),
+        file_set_id: "set-1", files: { "src/index.mjs": "file-1" }, digest: "a".repeat(64),
+        artifact_size: 12, created_at: "2026-12-07T10:00:00Z", state: "ready",
+      }], next_cursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+      stubBrowser(fetchMock);
+      return api.website.featureBuilds();
+    };
+
+    await expect(fetchCatalog(provider)).resolves.toMatchObject({ items: [{ manifest: { kind: "provider", apiVersion: "1.0.0", exports: ["mountButton"] } }] });
+    await expect(fetchCatalog(consumer)).resolves.toMatchObject({ items: [{ manifest: { kind: "placement", dependencies: [{ featureKey: "ui-kit" }] } }] });
+    await expect(fetchCatalog({ ...provider, runtime: { ...runtime, origins: ["https://*"] } }))
+      .rejects.toMatchObject({ code: "invalid_response" });
+    await expect(fetchCatalog({ ...provider, runtime: { ...runtime, origins: ["https://api.example.test:443"] } }))
+      .rejects.toMatchObject({ code: "invalid_response" });
+    await expect(fetchCatalog({ ...provider, slots: ["main"] }))
+      .rejects.toMatchObject({ code: "invalid_response" });
+    await expect(fetchCatalog({ ...consumer, dependencies: [{ ...consumer.dependencies[0], exports: ["bad-name"] }] }))
+      .rejects.toMatchObject({ code: "invalid_response" });
   });
 
   it("begins an import from a Core file ID with cookie CSRF and idempotency", async () => {
@@ -732,7 +772,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("lists Website snapshots through the typed, paginated API contract", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      items: [{ id: "22222222-2222-4222-8222-222222222222", page_id: "home", name: "Homepage", sequence: 1, revision: 3, feature_pins: {}, state: "ready" }],
+      items: [{ id: "22222222-2222-4222-8222-222222222222", page_id: "home", name: "Homepage", sequence: 1, revision: 3, feature_pins: {}, dependency_lock: [], state: "ready" }],
       next_cursor: "next-page",
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
     stubApi(fetchMock);
@@ -751,7 +791,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("preserves lifecycle state in the site editor snapshot choices", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      items: [{ id: "22222222-2222-4222-8222-222222222222", page_id: "home", name: "Child", sequence: 2, revision: 1, feature_pins: {}, state: "provisioning" }],
+      items: [{ id: "22222222-2222-4222-8222-222222222222", page_id: "home", name: "Child", sequence: 2, revision: 1, feature_pins: {}, dependency_lock: [], state: "provisioning" }],
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
     stubApi(fetchMock);
 
@@ -767,6 +807,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
       sequence: 1,
       revision: 1,
       feature_pins: {},
+      dependency_lock: [],
       state: "draft",
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
     stubApi(fetchMock);
@@ -780,7 +821,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(async () => new Response(JSON.stringify({
       id: snapshotID, page_id: "homepage", parent_id: "11111111-1111-4111-8111-111111111111",
-        name: "Child", sequence: 2, revision: 1, feature_pins: {}, state: "provisioning",
+        name: "Child", sequence: 2, revision: 1, feature_pins: {}, dependency_lock: [], state: "provisioning",
       }), { status: 202, headers: { "Content-Type": "application/json" } }))
       .mockImplementationOnce(async () => new Response(null, { status: 204 }));
     stubApi(fetchMock);
@@ -1161,7 +1202,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("resolves route arguments before creating a Website snapshot", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      id: "snapshot-1", page_id: "home", name: "Home", sequence: 1, revision: 1, feature_pins: {}, state: "ready",
+      id: "snapshot-1", page_id: "home", name: "Home", sequence: 1, revision: 1, feature_pins: {}, dependency_lock: [], state: "ready",
       payload: { config: {
         format_version: 3,
         pages: [{ id: "home", name: "Home", kind: "page", placements: [{

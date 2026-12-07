@@ -115,7 +115,15 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 		}
 		parent = &value
 	}
-	request.Payload.DesignSystem, err = s.prepareSnapshotDesign(ctx, request.Payload.DesignSystem, parent, featurePins)
+	previousDependencyLock := []recorddata.AdminWebsiteFeatureDependencyLockEntry(nil)
+	if parent != nil {
+		previousDependencyLock = parent.DependencyLock
+	}
+	dependencyLock, err := s.resolveSnapshotDependencyLock(ctx, featurePins, previousDependencyLock)
+	if err != nil {
+		return websiteapi.Snapshot{}, err
+	}
+	request.Payload.DesignSystem, err = s.prepareSnapshotDesign(ctx, request.Payload.DesignSystem, parent, featurePins, dependencyLock)
 	if err != nil {
 		return websiteapi.Snapshot{}, err
 	}
@@ -133,7 +141,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 	}
 	snapshot := websiteapi.Snapshot{
 		ID: snapshotID, PageID: request.PageID, ParentID: request.ParentID, Name: request.Name,
-		Sequence: registryState.LastSequence + 1, Revision: 1, FeaturePins: featurePins, State: state, CreatedAt: now,
+		Sequence: registryState.LastSequence + 1, Revision: 1, FeaturePins: featurePins, DependencyLock: dependencyLock, State: state, CreatedAt: now,
 		Payload: cloneSnapshotPayload(request.Payload),
 	}
 	if parent != nil {
@@ -358,6 +366,17 @@ func canonicalJSONObject(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func snapshotContentDigest(snapshot websiteapi.Snapshot) (string, error) {
+	if snapshot.DependencyLock == nil {
+		snapshot.DependencyLock = []recorddata.AdminWebsiteFeatureDependencyLockEntry{}
+	}
+	return snapshotContentDigestVersion(snapshot, true)
+}
+
+func snapshotContentDigestLegacy(snapshot websiteapi.Snapshot) (string, error) {
+	return snapshotContentDigestVersion(snapshot, false)
+}
+
+func snapshotContentDigestVersion(snapshot websiteapi.Snapshot, includeDependencyLock bool) (string, error) {
 	if snapshot.Payload == nil {
 		return "", websiteapi.ErrInvalid
 	}
@@ -369,7 +388,7 @@ func snapshotContentDigest(snapshot websiteapi.Snapshot) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	encoded, err := json.Marshal(struct {
+	base := struct {
 		ID             string            `json:"id"`
 		PageID         string            `json:"page_id"`
 		ParentID       string            `json:"parent_id,omitempty"`
@@ -392,7 +411,38 @@ func snapshotContentDigest(snapshot websiteapi.Snapshot) (string, error) {
 			Metadata     json.RawMessage     `json:"metadata"`
 			DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
 		}{Config: config, Metadata: metadata, DesignSystem: snapshot.Payload.DesignSystem},
-	})
+	}
+	var encoded []byte
+	if includeDependencyLock {
+		value := struct {
+			ID             string                                              `json:"id"`
+			PageID         string                                              `json:"page_id"`
+			ParentID       string                                              `json:"parent_id,omitempty"`
+			ParentName     string                                              `json:"parent_name,omitempty"`
+			ParentSequence int64                                               `json:"parent_sequence,omitempty"`
+			Name           string                                              `json:"name"`
+			Sequence       int64                                               `json:"sequence"`
+			FeaturePins    map[string]string                                   `json:"feature_pins"`
+			DependencyLock []recorddata.AdminWebsiteFeatureDependencyLockEntry `json:"dependency_lock"`
+			Payload        struct {
+				Config       json.RawMessage     `json:"config"`
+				Metadata     json.RawMessage     `json:"metadata"`
+				DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
+			} `json:"payload"`
+		}{
+			ID: base.ID, PageID: base.PageID, ParentID: base.ParentID, ParentName: base.ParentName,
+			ParentSequence: base.ParentSequence, Name: base.Name, Sequence: base.Sequence,
+			FeaturePins: base.FeaturePins, DependencyLock: snapshot.DependencyLock,
+			Payload: struct {
+				Config       json.RawMessage     `json:"config"`
+				Metadata     json.RawMessage     `json:"metadata"`
+				DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
+			}{Config: config, Metadata: metadata, DesignSystem: snapshot.Payload.DesignSystem},
+		}
+		encoded, err = json.Marshal(value)
+	} else {
+		encoded, err = json.Marshal(base)
+	}
 	if err != nil {
 		return "", err
 	}

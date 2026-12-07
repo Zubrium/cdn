@@ -44,6 +44,20 @@ Template-shell follow-up: **6/6 independent scenarios PASS**. Browser API routes
 
 Current shell scope is **9/9 independent scenarios PASS**. This acceptance used a deterministic test build workflow with real disposable PostgreSQL/S3, Coordinator task handlers, Core artifact storage and Router CAS; it does not claim the separate Docker/mTLS worker lifecycle acceptance, which remains tracked in the worker operational section.
 
+## Feature providers — UI-kit and public API packages
+
+- [x] Add strict manifest v3 `placement`/`provider` roles while keeping v2 placement-only; reject provider placement and undeclared dependency exports.
+- [x] Resolve transitive provider version/API/export constraints deterministically; preserve compatible prior locks and reject cycles, missing builds and digest drift.
+- [x] Pin both shared UI-kit and public API providers in snapshot dependency locks; include the closure and lock in build identity and verify exact packages again before prerender.
+- [x] Pass locked provider descriptors to SSR and browser hydration; keep providers out of page placements, share one provider instance per artifact and expose each consumer's declared exports only.
+- [x] Bound anonymous provider requests to exact manifest HTTPS origins, omit credentials, restrict methods/headers and propagate placement cancellation; keep prerender network-isolated.
+- [x] Show provider role/API/dependencies in Admin and exclude provider packages from page placement choices.
+- [x] Add real ZIP fixtures for a UI-kit shared by two placements and a public API package shared by two placements; preflight them and exercise SSR/hydration, origin restrictions and cancellation.
+- [x] Synchronize feature-runtime spec, OpenAPI snapshot lock, Admin contracts and independent acceptance scenarios.
+- [ ] Run the worker in a run-scoped Docker/mTLS sandbox and verify the assembled immutable Router artifact in a real browser. No run-scoped executor/image settings were available in this QA session; unit/contract evidence is not a substitute.
+
+Focused provider unit/contract acceptance is **9/9 independent scenarios PASS**. The production sandbox/browser item remains open. See [provider evidence](../tests/qa/evidence/20261207-feature-providers.md), [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md), and [QA report](QA_REPORT.md).
+
 ## Core local storage
 
 - [x] Явный выбор PostgreSQL/SQLite и S3/FS; все четыре конфигурации разрешаются независимо.

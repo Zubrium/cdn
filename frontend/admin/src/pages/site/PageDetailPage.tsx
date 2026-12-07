@@ -10,7 +10,7 @@ import { Input, Label } from "@/components/ui/input";
 import { SortableItem, SortableList } from "@/components/ui/sortable-list";
 import { MediaPickerDialog } from "@/domains/media/MediaPickerDialog";
 import type { PageCustomFields, SiteMetadataOverride, SitePage, SitePlacement } from "@/types";
-import { groupFeatureBuilds } from "./feature-builds";
+import { availablePlacementBuilds, groupFeatureBuilds } from "./feature-builds";
 import { selectedFeatures } from "./feature-selection";
 import { useSiteWorkspace } from "./SiteWorkspace";
 import { siteContextQuery } from "./site-query";
@@ -34,7 +34,7 @@ export default function PageDetailPage() {
   const [newBuildId, setNewBuildId] = useState("");
   const buildsQuery = useQuery({ queryKey: ["site", "feature-builds"], queryFn: ({ signal }) => api.website.featureBuilds(signal) });
   const selected = selectedFeatures(config);
-  const availableBuilds = (buildsQuery.data?.items ?? []).filter((build) => !selected.has(build.key) || selected.get(build.key) === build.version);
+  const availableBuilds = availablePlacementBuilds(buildsQuery.data?.items ?? [], selected);
   const buildGroups = groupFeatureBuilds(availableBuilds);
 
   useEffect(() => {
@@ -78,7 +78,7 @@ export default function PageDetailPage() {
   });
   const addFeature = () => {
     const build = availableBuilds.find((item) => item.id === newBuildId);
-    if (!build) {
+    if (!build || build.manifest.kind !== "placement") {
       toast.error("Выберите фичу из реестра.");
       return;
     }

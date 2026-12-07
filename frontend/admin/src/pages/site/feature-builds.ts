@@ -91,3 +91,9 @@ export function groupFeatureBuilds(builds: FeatureBuild[]): FeatureBuildGroup[] 
   }
   return groups.sort((left, right) => left.key.localeCompare(right.key, "en"));
 }
+
+/** Page placements may reference only placement packages, never library providers. */
+export function availablePlacementBuilds(builds: FeatureBuild[], selected: ReadonlyMap<string, string>): FeatureBuild[] {
+  return builds.filter((build) => build.manifest.kind === "placement" &&
+    (!selected.has(build.key) || selected.get(build.key) === build.version));
+}

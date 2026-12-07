@@ -1,5 +1,35 @@
 # QA report — Website Engine
 
+## Feature providers — UI-kit and public API — `dev_v2`, 8 December 2026
+
+Провайдеры интегрированы в `dev_v2` поверх версии с shell/template snapshot.
+Первичная focused-приёмка дала **9/9** независимых input/result сценариев для
+manifest/ZIP, graph resolver, snapshot lock, prerender, runtime host, cancellation
+и Admin selector. После интеграции отдельно проверена совместимость exact
+provider lock с revision/digest/tree общей shell: **1/1**. Production
+Docker/mTLS + Router/browser E2E не запускался и в эти знаменатели не входит.
+Подробности: [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и
+[provider evidence](../tests/qa/evidence/20261207-feature-providers.md).
+
+- Для `engines/website`, `pkg/contracts`, `presentation/admin/sites`,
+  `workers/prerender` и `main` отдельно выполнены `go test`, `go vet` и
+  `go build ./...` с acceptance overlay
+  `/tmp/website-engine-feature-providers-20261207-red/overlay.json` — **15/15
+  PASS**. Для `main` те же команды с `-tags=full` — дополнительно **3/3 PASS**;
+  всего **18/18 Go-команд PASS**.
+- Из `frontend/`: Admin typecheck, test (**350/350 тестов, 73/73 файла**),
+  production build и ESLint — **4/4 PASS**. Vitest выводил существующие
+  React server-renderer `useLayoutEffect` warnings; suite завершилась успешно.
+  Vite обновил tracked `pkg/static/dist/index.html`; оба asset URL проверены
+  на наличие созданных сборкой файлов.
+- `node --check pkg/featurehost/runtime.mjs` и
+  `node --check workers/prerender/runner.mjs` прошли.
+- В этом merge-проходе disposable PostgreSQL/S3, Docker resources, Router
+  listener и внешний API не использовались. Поэтому production sandbox
+  execution и собранный immutable artifact через Router CAS в реальном браузере
+  остаются открытой проверкой. Полная готовность системы из этих результатов
+  не выводится.
+
 ## Website global document shell — current checkout, 7 December 2026
 
 Shell implementation and the first static/browser checks were run from dirty

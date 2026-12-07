@@ -183,8 +183,12 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrInvalid
 	}
+	dependencyLock, err := s.resolveSnapshotDependencyLock(ctx, pins, nil)
+	if err != nil {
+		return websiteapi.Page{}, err
+	}
 	root := websiteapi.Snapshot{ID: rootID, PageID: pageID, Name: request.Name,
-		Sequence: 1, Revision: 1, FeaturePins: pins, State: "ready", CreatedAt: time.Now().UTC(), Payload: cloneSnapshotPayload(payload)}
+		Sequence: 1, Revision: 1, FeaturePins: pins, DependencyLock: dependencyLock, State: "ready", CreatedAt: time.Now().UTC(), Payload: cloneSnapshotPayload(payload)}
 	root.Digest, err = snapshotContentDigest(root)
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrUnavailable

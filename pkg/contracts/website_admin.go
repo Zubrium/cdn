@@ -60,20 +60,30 @@ type AdminWebsiteFeatureVersionPage struct {
 }
 
 type AdminWebsiteSnapshot struct {
-	ID              string                       `json:"id"`
-	PageID          string                       `json:"page_id"`
-	ParentID        string                       `json:"parent_id,omitempty"`
-	ParentName      string                       `json:"parent_name,omitempty"`
-	ParentSequence  int64                        `json:"parent_sequence,omitempty"`
-	Name            string                       `json:"name"`
-	Sequence        int64                        `json:"sequence"`
-	Revision        int64                        `json:"revision"`
-	ContentRevision int64                        `json:"content_revision,omitempty"`
-	Digest          string                       `json:"digest,omitempty"`
-	CreatedAt       time.Time                    `json:"created_at,omitempty"`
-	FeaturePins     map[string]string            `json:"feature_pins"`
-	State           string                       `json:"state"`
-	Payload         *AdminWebsiteSnapshotPayload `json:"payload,omitempty"`
+	ID              string                                   `json:"id"`
+	PageID          string                                   `json:"page_id"`
+	ParentID        string                                   `json:"parent_id,omitempty"`
+	ParentName      string                                   `json:"parent_name,omitempty"`
+	ParentSequence  int64                                    `json:"parent_sequence,omitempty"`
+	Name            string                                   `json:"name"`
+	Sequence        int64                                    `json:"sequence"`
+	Revision        int64                                    `json:"revision"`
+	ContentRevision int64                                    `json:"content_revision,omitempty"`
+	Digest          string                                   `json:"digest,omitempty"`
+	CreatedAt       time.Time                                `json:"created_at,omitempty"`
+	FeaturePins     map[string]string                        `json:"feature_pins"`
+	DependencyLock  []AdminWebsiteFeatureDependencyLockEntry `json:"dependency_lock"`
+	State           string                                   `json:"state"`
+	Payload         *AdminWebsiteSnapshotPayload             `json:"payload,omitempty"`
+}
+
+// AdminWebsiteFeatureDependencyLockEntry fixes one transitive feature provider
+// package and its public runtime API for a ready page snapshot.
+type AdminWebsiteFeatureDependencyLockEntry struct {
+	FeatureID  string `json:"feature_id"`
+	Version    string `json:"version"`
+	Digest     string `json:"digest"`
+	APIVersion string `json:"api_version"`
 }
 
 type AdminWebsiteSnapshotPayload struct {

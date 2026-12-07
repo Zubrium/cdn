@@ -26,11 +26,29 @@ export type MediaSDK = Readonly<{
     variant(primaryUrl: string, name: string): string | undefined;
 }>;
 
+export type ProviderCallContext = Readonly<{ signal: AbortSignal }>;
+export type ProviderExports = Readonly<Record<string, (
+    call: ProviderCallContext,
+    ...args: readonly unknown[]
+) => unknown | Promise<unknown>>>;
+
 export type FeatureModule = {
-    render(root: HTMLElement, context: FeatureContext): void | Promise<void>;
-    hydrate(root: HTMLElement, context: FeatureContext): void | Promise<void>;
-    update(root: HTMLElement, context: FeatureContext): void | Promise<void>;
+    render(root: HTMLElement, context: FeatureContext, providers: Readonly<Record<string, ProviderExports>>): void | Promise<void>;
+    hydrate(root: HTMLElement, context: FeatureContext, providers: Readonly<Record<string, ProviderExports>>): void | Promise<void>;
+    update(root: HTMLElement, context: FeatureContext, providers: Readonly<Record<string, ProviderExports>>): void | Promise<void>;
     dispose(root: HTMLElement): void | Promise<void>;
+};
+
+export type FeatureProvider = {
+    createProvider(context: Readonly<{
+        dependencies: Readonly<Record<string, ProviderExports>>;
+        publicFetch(url: string, options: Readonly<{
+            method?: 'GET' | 'POST';
+            headers?: Readonly<{ accept?: string; 'content-type'?: string }>;
+            body?: string;
+            signal: AbortSignal;
+        }>): Promise<Response>;
+    }>): ProviderExports | Promise<ProviderExports>;
 };
 ```
 
@@ -44,13 +62,23 @@ Context содержит только публичные проекции выб
 
 Единый аргумент-маршрут для контента, форм и внешних бэкендов объявляется в manifest как обычный строковый аргумент с `format: "route"`; backend-валидация форматов аргументов не отвергает это значение. Admin разрешает выбранный маршрут в итоговую строку до публикации snapshot, а runtime получает только эту строку: объект binding во внешний контракт фичи не передаётся.
 
-Feature dependencies разрешаются Website по manifest SemVer ranges до готовности page snapshot. Dependency graph конечен, не содержит циклов и конфликтующих диапазонов; точные provider version, package digest и требуемая версия public runtime API фиксируются в immutable lock. Feature импортирует только exports объявленного versioned public API.
+## Placement и provider packages
 
-Feature manifest объявляет сетевые возможности: точные `https` origins и типизированные контракты запросов/ответов. Runtime строит browser `connect-src` только из same-origin и exact origins manifest-ов закреплённых feature builds в dependency lock; wildcard, credentials и произвольные origins запрещены. Значение path может поступать из опубликованной модели Content только как относительный путь под одним из объявленных origins; вводимые значения не могут менять origin.
+Есть два вида feature package. `placement` по-прежнему добавляется в slot страницы и имеет lifecycle root. `provider` в slot не добавляется и собственного lifecycle root не получает; это библиотека или capability, доступная только feature packages, которые объявили зависимость от неё. Provider попадает в build только как транзитивная зависимость placements этой страницы.
+
+Manifest v2 — строго placement-only и upcast-ится к `kind: placement` с пустым dependency list. Provider metadata в v2 запрещена. Manifest v3 задаёт `kind`, обязательный `dependencies` (массив, в том числе пустой) и `engineApi: website-runtime-api/v2`. Для placement обязательны slots; у него нет `apiVersion`/`exports`, а runtime origins пусты. Provider обязан иметь пустые slots, непустые уникальные JS `exports`, SemVer `apiVersion` и `runtime.origins`; provider entry экспортирует только `createProvider`.
+
+Каждый dependency задаёт `featureKey`, stable SemVer `range`, точный `apiVersion` и список импортируемых `exports`. Разрешённые range формы: точная версия, `^x.y.z`, `~x.y.z`, `>=x.y.z`, `<x.y.z`; wildcard и prerelease ranges не принимаются. Website проверяет provider kind, диапазон, API version, каждый export, циклы, конфликтующие ограничения и предел 128 пакетов. Перед ready snapshot он фиксирует отсортированный dependency lock с точными provider `feature_id`, version, package digest и API version. Изменение каталога после этого не меняет готовый snapshot; новая версия выбирается только при создании следующего child snapshot, сохраняя всё ещё совместимые записи родительского lock.
+
+Во время prerender Worker получает только root placements и точный package closure из snapshot lock. Runtime импортирует пакет по feature key из этого immutable registry, один раз создаёт provider instance и передаёт placement только exports из его собственного dependency declaration. Provider-to-provider вызовы разрешены лишь по provider dependency declaration. Provider exports и package entries не становятся placements и не открывают произвольный доступ к package registry. Во время browser hydration используется тот же package registry, closure и сигнатуры.
+
+UI kit реализуется как обычный provider: его методы создают/подключают DOM для каждого переданного placement root и не делят DOM между consumers. Public API provider использует только выданный runtime `publicFetch`; функция разрешает анонимные HTTPS GET/POST на exact origins своего manifest, допускает только Accept/Content-Type headers и строковое тело POST, всегда выставляет `credentials: omit`, `redirect: error`, `no-referrer`, CORS и `no-store`. Каждый вызов получает `AbortSignal` вызывающего placement. Отмена update/dispose распространяется на активный запрос.
+
+Provider manifest объявляет сетевые возможности: точные `https` origins и типизированные контракты запросов/ответов. Runtime строит browser `connect-src` из same-origin и exact origins только закреплённых provider builds. Wildcard, credentials и произвольные origins запрещены. Значение path может поступать из опубликованной модели Content только как относительный путь под одним из объявленных origins; вводимые значения не могут менять origin.
 
 Запросы и декодирование ответов выполняются browser-кодом фичи. Они могут использовать объявленные typed inputs, включая значения опубликованных Content records; feature code отвечает за сериализацию, проверку ответа и UI-состояния. `/content` редактирует значения записей; `/site` связывает поля модели с объявленными `dataInputs`, но не регистрирует origins и не настраивает path/query/body/header bindings. Manifest описывает контракт запроса и его модель данных; код фичи выполняет его.
 
-Фича может получать сетевые функции через versioned exports явно объявленной provider-фичи, например `api`; обращения к произвольным фичам, их внутренним файлам, ambient globals или незафиксированному общему store запрещены. Provider может инкапсулировать запросы и framework-specific state, но runtime не требует Pinia, Vue или общего mutable store. Публичные методы provider принимают `AbortSignal` вызывающего placement и не возвращают результаты после отмены.
+Фича может получать сетевые функции через versioned exports явно объявленной provider-фичи, например `api`; обращения к произвольным фичам, их внутренним файлам, ambient globals или незафиксированному общему store запрещены. Provider может инкапсулировать запросы и framework-specific state, но runtime не требует Pinia, Vue или общего mutable store. Публичные методы provider принимают `AbortSignal` вызывающего placement первым аргументом `ProviderCallContext` и не возвращают результаты после отмены.
 
 В manifest, аргументах и опубликованном Content запрещены secrets и credentials. Внешний вызов выполняется напрямую из браузера, зависит от CORS backend и не проходит через Website. Публичный runtime и prerender worker никогда не получают credentials. `context.signal` распространяется на запросы placement и вызванные им provider methods; отменённый запрос не должен менять DOM/state или блокировать соседние placements. При невалидном ответе feature показывает контролируемое состояние; внешний ответ не сохраняется как редакционный Content.
 

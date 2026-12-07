@@ -142,8 +142,9 @@ func buildPlanFeatureDigests(manifest json.RawMessage, fileID string) (string, s
 		FeatureID string            `json:"feature_id"`
 		Version   string            `json:"version"`
 		Digest    string            `json:"digest"`
+		Kind      string            `json:"kind"`
 		Files     map[string]string `json:"files"`
-	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Files: files})
+	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Kind: "placement", Files: files})
 	packages, _ := prerender.MergeInputDigests(map[string]string{"catalog-card": packageHash})
 	locks, _ := prerender.MergeInputDigests(map[string]string{"catalog-card": prerender.HexDigest(lockPayload)})
 	return packages, locks
@@ -224,7 +225,7 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 	content := buildPlanTestContent{projection: ContentBuildProjection{PublicationRevision: 4, SelectionDigest: selectionDigest,
 		ContentDigest: contentDigest, Records: contentRecords, Selections: contentSelections}}
 	inputResolver := &ModuleBuildInputResolver{store: store}
-	packageDigest, lockDigest, err := inputResolver.resolveFeaturePins(ctx, map[string]string{featureID: featureVersion})
+	packageDigest, lockDigest, err := inputResolver.resolveFeaturePins(ctx, map[string]string{featureID: featureVersion}, []recorddata.AdminWebsiteFeatureDependencyLockEntry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +246,7 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 		t.Fatalf("compile valid v2 theme fixture: %v", err)
 	}
 	snapshot := websiteapi.Snapshot{ID: input.SnapshotID, PageID: "77777777-7777-4777-8777-777777777777", Revision: input.SnapshotRevision,
-		Digest: input.SnapshotDigest, State: "ready", FeaturePins: map[string]string{featureID: featureVersion},
+		Digest: input.SnapshotDigest, State: "ready", FeaturePins: map[string]string{featureID: featureVersion}, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{},
 		Payload: &websiteapi.SnapshotPayload{
 			Config:   json.RawMessage(`{"format_version":3,"page":{"id":"77777777-7777-4777-8777-777777777777","name":"Catalog","placements":[{"id":"placement-1","slot":"main","build":{"featureKey":"catalog-card","version":"1.0.0"},"arguments":{"hero":{"image":"` + sourceID + `"}},"dataBindings":[{"inputKey":"items","entityId":"88888888-8888-4888-8888-888888888888","fields":[{"inputPath":"/title","fieldId":"99999999-9999-4999-8999-999999999999"},{"inputPath":"/image","fieldId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}]}]}]}}`),
 			Metadata: json.RawMessage(`{"formatVersion":1,"siteName":"Catalog"}`), DesignSystem: &theme,
@@ -266,7 +267,7 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 	if _, err := resolver.resolveContentProjection(ctx, snapshot.ID, input.Locale, input); err != nil {
 		t.Fatalf("content fixture: %v", err)
 	}
-	if _, _, _, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, input.FeaturePackageDigest, input.DependencyLockDigest); err != nil {
+	if _, _, _, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, snapshot.DependencyLock, input.FeaturePackageDigest, input.DependencyLockDigest); err != nil {
 		t.Fatalf("feature fixture: %v", err)
 	}
 	loadedModel, err := decodeContentModelRecord(store.records[contentModelKey()])

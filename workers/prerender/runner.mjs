@@ -24,51 +24,59 @@ async function proof(browser) {
 
 async function render(browser, input) {
   const assets = new Map(input.files.map(file => [origin + file.url, file]));
-  const fragments = [];
-  let size = 0;
-  for (const placement of input.placements) {
-    const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false, locale: placement.context.locale });
-    try {
-      const documentURL = origin + placement.context.route.path;
-      const policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'";
-      await context.route('**/*', async route => {
-        const request = route.request();
-        const url = request.url();
-        if (request.method() !== 'GET') return route.abort();
-        if (url === documentURL && request.isNavigationRequest()) {
-          return route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': policy },
-            body: '<!doctype html><meta charset="utf-8"><div id="root"></div>' });
-        }
-        const file = assets.get(url);
-        if (!file) return route.abort();
-        return route.fulfill({ path: '/input/' + file.name, contentType: file.media_type });
-      });
-      const page = await context.newPage();
-      await page.goto(documentURL);
-      const html = await page.evaluate(async ({ host, placement, timeout, styles }) => {
-        await Promise.all(styles.map(href => new Promise((resolve, reject) => {
-          const link = document.createElement('link');
-          link.rel = 'stylesheet';
-          link.href = href;
-          link.onload = resolve;
-          link.onerror = () => reject(new Error('style_unavailable'));
-          document.head.append(link);
-        })));
-        const { createFeatureHost } = await import(host);
-        const root = document.getElementById('root');
-        const renderer = createFeatureHost(entry => import(entry), { timeout });
-        const result = await renderer.render(placement.context.placementId, placement.entry, root, placement.context);
-        if (!result.ok || !root.isConnected) throw new Error('render_failed');
-        return root.innerHTML;
-      }, { host: input.host, placement, timeout: input.timeout_ms, styles: input.styles ?? [] });
-      size += Buffer.byteLength(html);
+  if (!Array.isArray(input.placements) || input.placements.length === 0) throw new Error('placements_required');
+  const documentURL = origin + input.placements[0].context.route.path;
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'";
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false, locale: input.placements[0].context.locale });
+  try {
+    await context.route('**/*', async route => {
+      const request = route.request();
+      const url = request.url();
+      if (request.method() !== 'GET') return route.abort();
+      if (url === documentURL && request.isNavigationRequest()) {
+        return route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': policy },
+          body: '<!doctype html><meta charset="utf-8"><main id="root"></main>' });
+      }
+      const file = assets.get(url);
+      if (!file) return route.abort();
+      return route.fulfill({ path: '/input/' + file.name, contentType: file.media_type });
+    });
+    const page = await context.newPage();
+    await page.goto(documentURL);
+    const fragments = await page.evaluate(async ({ host, placements, timeout, styles, packages }) => {
+      await Promise.all(styles.map(href => new Promise((resolve, reject) => {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = href;
+        link.onload = resolve;
+        link.onerror = () => reject(new Error('style_unavailable'));
+        document.head.append(link);
+      })));
+      const { createFeatureHost } = await import(host);
+      const renderer = createFeatureHost(entry => import(entry), { timeout, packages });
+      const documentRoot = document.getElementById('root');
+      const result = [];
+      for (let index = 0; index < placements.length; index += 1) {
+        const placement = placements[index];
+        const root = document.createElement('div');
+        root.id = 'placement-root-' + index;
+        documentRoot.append(root);
+        const id = placement.context.placementId;
+        const rendered = await renderer.render(id, placement.feature_key, root, placement.context);
+        if (!rendered.ok || !root.isConnected) throw new Error('render_failed');
+        result.push(root.innerHTML);
+      }
+      return result;
+    }, { host: input.host, placements: input.placements, timeout: input.timeout_ms, styles: input.styles ?? [], packages: input.packages });
+    let size = 0;
+    for (const fragment of fragments) {
+      size += Buffer.byteLength(fragment);
       if (size > input.max_html_bytes) throw new Error('document_limit');
-      fragments.push(html);
-    } finally {
-      await context.close();
     }
+    return fragments;
+  } finally {
+    await context.close();
   }
-  return fragments;
 }
 
 const browser = await chromium.launch({ chromiumSandbox: true, headless: true });

@@ -292,8 +292,9 @@ func TestModuleBuildInputResolverUsesPageSnapshotIDForContentProjection(t *testi
 	}
 	snapshot := websiteapi.Snapshot{
 		ID: snapshotA, PageID: pageA, Revision: 1, Digest: buildSnapshotDigest, State: "ready",
-		FeaturePins: map[string]string{"feature": "1.0.0"},
-		Payload:     &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"formatVersion":1}`), Metadata: json.RawMessage(`{}`)},
+		FeaturePins:    map[string]string{"feature": "1.0.0"},
+		DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{},
+		Payload:        &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"formatVersion":1}`), Metadata: json.RawMessage(`{}`)},
 	}
 	input, err := resolver.ResolveBuildInput(ctx, snapshot, routeID, buildLocale, 1)
 	if err != nil {

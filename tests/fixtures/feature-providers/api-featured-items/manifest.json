@@ -1,0 +1,25 @@
+{
+  "formatVersion": 3,
+  "kind": "placement",
+  "key": "qa-api-featured-items",
+  "name": "QA API Featured Items",
+  "version": "1.0.0",
+  "engineApi": "website-runtime-api/v2",
+  "dependencies": [{
+    "featureKey": "qa-public-api",
+    "range": "^1.0.0",
+    "apiVersion": "1.0.0",
+    "exports": ["getJSON"]
+  }],
+  "slots": ["main"],
+  "arguments": {"endpoint": {"type": "string", "default": "https://api.example.test/v1/featured"}},
+  "dataInputs": [],
+  "runtime": {
+    "abi": "static-lifecycle",
+    "entry": "src/feature.mjs",
+    "styles": [],
+    "sharedStyles": [],
+    "origins": [],
+    "sdk": []
+  }
+}

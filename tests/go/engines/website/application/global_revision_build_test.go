@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
@@ -167,15 +168,21 @@ func TestModuleBuildInputResolverRejectsStalePinnedContentRevision(t *testing.T)
 	}
 	store.records[contentModelKey()] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: index, Revision: 21}
 
-	featurePayload, err := json.Marshal(map[string]any{
-		"record_type": "feature_version", "manifest": []byte(`{}`),
-		"files":  map[string]string{"index.html": strings.Repeat("a", 64)},
-		"digest": strings.Repeat("b", 64), "state": "ready",
-	})
+	featureID, featureVersion := "feature", "1.0.0"
+	featureFileID := "55555555-5555-4555-8555-555555555555"
+	featureManifest := []byte(`{"formatVersion":2,"key":"feature","name":"Feature","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	feature := featureVersionRecord{RecordType: "feature_version", FeatureID: featureID, Version: featureVersion,
+		Manifest: featureManifest, FileSetID: "66666666-6666-4666-8666-666666666666", Files: map[string]string{"entry.mjs": featureFileID},
+		Digest: strings.Repeat("b", 64), ArtifactSize: int64(len(featureManifest)), State: importStateReady, CreatedAt: time.Unix(1, 0).UTC()}
+	featurePayload, err := json.Marshal(feature)
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.records[websiterepo.FeatureVersionKey("feature", "1.0.0")] = recorddata.Record{Payload: featurePayload, PayloadVersion: 1, Revision: 22}
+	featureIndex, err := json.Marshal(map[string]any{"record_type": "feature_version", "feature_id": featureID, "version": featureVersion, "state": importStateReady})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.records[websiterepo.FeatureVersionKey(featureID, featureVersion)] = recorddata.Record{Payload: featurePayload, PayloadVersion: 1, IndexData: featureIndex, Revision: 22}
 
 	routeID := "44444444-4444-4444-8444-444444444444"
 	routes := fixedBuildRouteProjection{route: BuildRouteProjection{ID: routeID, Path: "/catalog/item", Revision: 7, State: "active"}}
@@ -186,8 +193,9 @@ func TestModuleBuildInputResolverRejectsStalePinnedContentRevision(t *testing.T)
 	snapshot := websiteapi.Snapshot{
 		ID: "33333333-3333-4333-8333-333333333333", PageID: "11111111-1111-4111-8111-111111111111",
 		Revision: 1, Digest: strings.Repeat("e", 64), State: "ready",
-		FeaturePins: map[string]string{"feature": "1.0.0"},
-		Payload:     &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"formatVersion":1}`), Metadata: json.RawMessage(`{}`)},
+		FeaturePins:    map[string]string{featureID: featureVersion},
+		DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{},
+		Payload:        &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"formatVersion":1}`), Metadata: json.RawMessage(`{}`)},
 	}
 	if _, err := resolver.ResolveBuildInputPinned(context.Background(), snapshot, routeID, "en-US", 1, 2); err == nil {
 		t.Fatal("build input accepted a Content projection from revision 1 while revision 2 was pinned")
@@ -259,7 +267,7 @@ func TestQueuedBuildRecoversLostWorkflowAcknowledgement(t *testing.T) {
 	store := &globalRevisionBuildStore{records: map[recorddata.RecordKey]recorddata.Record{key: {Payload: payload, IndexData: index, PayloadVersion: 1, Revision: 7}}, nextRevision: 20}
 	workflow := &recoverBuildWorkflow{fail: true}
 	service := &Service{store: store, config: Config{BuildWorkflow: workflow, BuildOperationID: "build", BuildContractVersion: 1}}
-	snapshot := websiteapi.Snapshot{ID: id, State: "ready", Digest: input.SnapshotDigest, Revision: 1, Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"id":"page-1","name":"Catalog","placements":[]}}`)}}
+	snapshot := websiteapi.Snapshot{ID: id, State: "ready", Digest: input.SnapshotDigest, Revision: 1, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"id":"page-1","name":"Catalog","placements":[]}}`)}}
 	state, err := service.loadBuildState(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)

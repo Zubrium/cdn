@@ -53,11 +53,13 @@ func validPlanBytes(t *testing.T) []byte {
 	}
 	fileMap := map[string]string{feature.Files[0].Path: feature.Files[0].FileID}
 	lockPayload, err := json.Marshal(struct {
-		FeatureID string            `json:"feature_id"`
-		Version   string            `json:"version"`
-		Digest    string            `json:"digest"`
-		Files     map[string]string `json:"files"`
-	}{feature.Key, feature.Version, feature.Digest, fileMap})
+		FeatureID  string            `json:"feature_id"`
+		Version    string            `json:"version"`
+		Digest     string            `json:"digest"`
+		Kind       string            `json:"kind"`
+		APIVersion string            `json:"api_version,omitempty"`
+		Files      map[string]string `json:"files"`
+	}{feature.Key, feature.Version, feature.Digest, "placement", "", fileMap})
 	if err != nil {
 		t.Fatal(err)
 	}

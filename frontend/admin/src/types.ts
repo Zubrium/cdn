@@ -95,8 +95,16 @@ export interface WebsiteSnapshot {
   creation_summary?: SnapshotCreationSummary;
   revision: number;
   feature_pins: Record<string, string>;
+  dependency_lock: FeatureDependencyLockEntry[];
   state: WebsiteSnapshotState;
   payload?: WebsiteSnapshotPayload;
+}
+
+export interface FeatureDependencyLockEntry {
+  feature_id: string;
+  version: string;
+  digest: string;
+  api_version: string;
 }
 
 export interface WebsiteSnapshotPayload {
@@ -540,7 +548,11 @@ export type MediaSort = "new" | "old" | "name" | "size_desc" | "size_asc";
 
 export interface FeatureManifest {
   designTokens?: FeatureTokenDefinition[];
-  formatVersion: 2;
+  formatVersion: 2 | 3;
+  kind: "placement" | "provider";
+  apiVersion?: string;
+  exports?: string[];
+  dependencies: FeatureProviderDependency[];
   key: string;
   name: string;
   version: string;
@@ -549,6 +561,13 @@ export interface FeatureManifest {
   slots: string[];
   arguments: JsonObject;
   dataInputs: DataInputPort[];
+}
+
+export interface FeatureProviderDependency {
+  featureKey: string;
+  range: string;
+  apiVersion: string;
+  exports: string[];
 }
 
 export type DataModelFieldType = "text" | "longText" | "integer" | "number" | "boolean" | "date" | "dateTime" | "url" | "email" | "enum" | "media";

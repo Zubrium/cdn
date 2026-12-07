@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
@@ -19,32 +21,42 @@ import (
 const ABI = "static-lifecycle"
 
 const (
-	ManifestFormatVersion = 2
-	maxManifestBytes      = 1 << 20
-	maxOrigins            = 32
-	maxDataInputs         = 64
-	maxSlots              = 32
+	ManifestFormatVersion       = 3
+	LegacyManifestFormatVersion = 2
+	EngineAPIWithProviders      = "website-runtime-api/v2"
+	maxManifestBytes            = 1 << 20
+	maxOrigins                  = 32
+	maxDependencies             = 128
+	maxDataInputs               = 64
+	maxSlots                    = 32
 )
 
 var (
-	ErrABI        = errors.New("unsupported feature ABI")
-	ErrManifest   = errors.New("invalid feature manifest")
-	ErrAsset      = errors.New("invalid feature asset")
-	ErrOrigin     = errors.New("invalid feature origin")
-	ErrSecret     = errors.New("secret-like value in public feature contract")
-	semverPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
-	originPattern = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
-	secretKeyPart = regexp.MustCompile(`(?i)(password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|authorization|cookie)`)
+	ErrABI               = errors.New("unsupported feature ABI")
+	ErrManifest          = errors.New("invalid feature manifest")
+	ErrAsset             = errors.New("invalid feature asset")
+	ErrOrigin            = errors.New("invalid feature origin")
+	ErrSecret            = errors.New("secret-like value in public feature contract")
+	semverPattern        = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	stableVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+	originPattern        = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+	providerKeyPattern   = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,127}$`)
+	exportNamePattern    = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+	secretKeyPart        = regexp.MustCompile(`(?i)(password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|authorization|cookie)`)
 )
 
 // Manifest is the trusted, versioned description of one feature build. Unknown
 // JSON fields are rejected so a new field cannot silently change semantics.
 type Manifest struct {
 	FormatVersion int                      `json:"formatVersion"`
+	Kind          string                   `json:"kind,omitempty"`
 	Key           string                   `json:"key"`
 	Name          string                   `json:"name"`
 	Version       string                   `json:"version"`
 	EngineAPI     string                   `json:"engineApi"`
+	APIVersion    string                   `json:"apiVersion,omitempty"`
+	Exports       []string                 `json:"exports,omitempty"`
+	Dependencies  []Dependency             `json:"dependencies,omitempty"`
 	Slots         []string                 `json:"slots"`
 	Arguments     map[string]any           `json:"arguments"`
 	DataInputs    []json.RawMessage        `json:"dataInputs"`
@@ -54,6 +66,11 @@ type Manifest struct {
 	Requests      json.RawMessage          `json:"requests"`
 	DesignTokens  designtokens.Definitions `json:"designTokens,omitempty"`
 }
+
+const (
+	ManifestKindPlacement = "placement"
+	ManifestKindProvider  = "provider"
+)
 
 // RuntimeSpec pins the ESM entry, its styles and the browser network surface.
 type RuntimeSpec struct {
@@ -83,21 +100,57 @@ func ValidateManifest(data []byte, files map[string]struct{}) (Manifest, error) 
 	if err := ensureNoTrailingJSON(decoder); err != nil {
 		return Manifest{}, fmt.Errorf("%w: %v", ErrManifest, err)
 	}
+	if manifest.FormatVersion == LegacyManifestFormatVersion {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(data, &fields) != nil {
+			return Manifest{}, fmt.Errorf("%w: legacy manifest", ErrManifest)
+		}
+		for _, field := range []string{"kind", "apiVersion", "exports", "dependencies"} {
+			if _, present := fields[field]; present {
+				return Manifest{}, fmt.Errorf("%w: %s requires format version %d", ErrManifest, field, ManifestFormatVersion)
+			}
+		}
+		manifest.Kind = ManifestKindPlacement
+	}
 	if err := validateManifestFields(manifest, files); err != nil {
 		return Manifest{}, err
 	}
 	return manifest, nil
 }
 
+func ValidProviderKey(value string) bool { return providerKeyPattern.MatchString(value) }
+
+func ValidSemVerVersion(value string) bool { return semverPattern.MatchString(value) }
+
 func validateManifestFields(manifest Manifest, files map[string]struct{}) error {
-	if manifest.FormatVersion != ManifestFormatVersion ||
+	if (manifest.FormatVersion != LegacyManifestFormatVersion && manifest.FormatVersion != ManifestFormatVersion) ||
 		manifest.Key == "" || strings.TrimSpace(manifest.Key) != manifest.Key ||
 		manifest.Name == "" || strings.TrimSpace(manifest.Name) != manifest.Name ||
 		manifest.Version == "" || !semverPattern.MatchString(manifest.Version) ||
 		manifest.EngineAPI == "" || strings.TrimSpace(manifest.EngineAPI) != manifest.EngineAPI {
 		return fmt.Errorf("%w: mandatory metadata", ErrManifest)
 	}
-	if manifest.Slots == nil || len(manifest.Slots) == 0 || len(manifest.Slots) > maxSlots {
+	if manifest.FormatVersion == LegacyManifestFormatVersion {
+		if manifest.APIVersion != "" || manifest.Exports != nil || manifest.Dependencies != nil {
+			return fmt.Errorf("%w: provider metadata requires format version %d", ErrManifest, ManifestFormatVersion)
+		}
+	} else {
+		if manifest.EngineAPI != EngineAPIWithProviders || manifest.Dependencies == nil {
+			return fmt.Errorf("%w: provider runtime contract", ErrManifest)
+		}
+		if err := validateManifestKind(manifest); err != nil {
+			return err
+		}
+		if err := validateDependencies(manifest.Dependencies, manifest.Key); err != nil {
+			return err
+		}
+		if manifest.Kind == ManifestKindPlacement && len(manifest.Runtime.Origins) != 0 {
+			return fmt.Errorf("%w: network origins belong to provider packages", ErrManifest)
+		}
+	}
+	if manifest.Slots == nil || len(manifest.Slots) > maxSlots ||
+		(manifest.Kind == ManifestKindPlacement && len(manifest.Slots) == 0) ||
+		(manifest.Kind == ManifestKindProvider && len(manifest.Slots) != 0) {
 		return fmt.Errorf("%w: slots", ErrManifest)
 	}
 	for _, slot := range manifest.Slots {
@@ -195,6 +248,9 @@ func validateManifestFields(manifest Manifest, files map[string]struct{}) error 
 		}
 	}
 	if len(manifest.Requests) > 0 && string(manifest.Requests) != "null" {
+		if manifest.FormatVersion == ManifestFormatVersion && manifest.Kind != ManifestKindProvider {
+			return fmt.Errorf("%w: request contracts belong to provider packages", ErrManifest)
+		}
 		var requests []json.RawMessage
 		if json.Unmarshal(manifest.Requests, &requests) != nil {
 			return fmt.Errorf("%w: requests", ErrManifest)
@@ -213,10 +269,70 @@ func validateManifestFields(manifest Manifest, files map[string]struct{}) error 
 			if err := validateOrigin(request.Origin); err != nil {
 				return err
 			}
+			if manifest.FormatVersion == ManifestFormatVersion && !slices.Contains(manifest.Runtime.Origins, request.Origin) {
+				return fmt.Errorf("%w: request origin is not declared by provider", ErrOrigin)
+			}
 		}
 	}
 	if err := validateRuntimeSpec(manifest.Runtime, files); err != nil {
 		return err
+	}
+	return nil
+}
+
+func validateManifestKind(manifest Manifest) error {
+	switch manifest.Kind {
+	case ManifestKindPlacement:
+		if manifest.APIVersion != "" || manifest.Exports != nil {
+			return fmt.Errorf("%w: placement packages cannot export provider APIs", ErrManifest)
+		}
+	case ManifestKindProvider:
+		if !semverPattern.MatchString(manifest.APIVersion) || len(manifest.Exports) == 0 {
+			return fmt.Errorf("%w: provider api version and exports", ErrManifest)
+		}
+		seen := make(map[string]struct{}, len(manifest.Exports))
+		for _, name := range manifest.Exports {
+			if !exportNamePattern.MatchString(name) {
+				return fmt.Errorf("%w: provider export name", ErrManifest)
+			}
+			if _, exists := seen[name]; exists {
+				return fmt.Errorf("%w: duplicate provider export", ErrManifest)
+			}
+			seen[name] = struct{}{}
+		}
+	default:
+		return fmt.Errorf("%w: package kind", ErrManifest)
+	}
+	return nil
+}
+
+func validateDependencies(dependencies []Dependency, owner string) error {
+	if len(dependencies) > maxDependencies {
+		return fmt.Errorf("%w: too many provider dependencies", ErrManifest)
+	}
+	seen := make(map[string]struct{}, len(dependencies))
+	for _, dependency := range dependencies {
+		if !providerKeyPattern.MatchString(dependency.FeatureID) || dependency.FeatureID == owner ||
+			!semverPattern.MatchString(dependency.APIVersion) || len(dependency.Exports) == 0 {
+			return fmt.Errorf("%w: provider dependency", ErrManifest)
+		}
+		if _, err := parseSemverRange(dependency.Range); err != nil {
+			return fmt.Errorf("%w: provider range", ErrManifest)
+		}
+		if _, exists := seen[dependency.FeatureID]; exists {
+			return fmt.Errorf("%w: duplicate provider dependency", ErrManifest)
+		}
+		seen[dependency.FeatureID] = struct{}{}
+		exports := make(map[string]struct{}, len(dependency.Exports))
+		for _, name := range dependency.Exports {
+			if !exportNamePattern.MatchString(name) {
+				return fmt.Errorf("%w: imported provider export", ErrManifest)
+			}
+			if _, exists := exports[name]; exists {
+				return fmt.Errorf("%w: duplicate imported provider export", ErrManifest)
+			}
+			exports[name] = struct{}{}
+		}
 	}
 	return nil
 }
@@ -267,8 +383,14 @@ func validateOrigin(value string) error {
 		return fmt.Errorf("%w: %q", ErrOrigin, value)
 	}
 	parsed, err := url.Parse(value)
-	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Host != strings.ToLower(parsed.Host) {
 		return fmt.Errorf("%w: %q", ErrOrigin, value)
+	}
+	if port := parsed.Port(); port != "" {
+		number, err := strconv.Atoi(port)
+		if err != nil || number < 1 || number > 65535 || strconv.Itoa(number) != port || number == 443 {
+			return fmt.Errorf("%w: %q", ErrOrigin, value)
+		}
 	}
 	if host := parsed.Hostname(); host == "localhost" || netIPLiteral(host) {
 		return fmt.Errorf("%w: %q", ErrOrigin, value)

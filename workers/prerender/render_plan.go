@@ -29,21 +29,27 @@ type renderFile struct {
 }
 
 type renderPlacement struct {
-	Entry   string         `json:"entry"`
-	Context map[string]any `json:"context"`
+	FeatureKey string         `json:"feature_key"`
+	Context    map[string]any `json:"context"`
 }
 
 type renderInput struct {
-	Host         string            `json:"host"`
-	Files        []renderFile      `json:"files"`
-	Styles       []string          `json:"styles"`
-	Placements   []renderPlacement `json:"placements"`
-	TimeoutMS    int64             `json:"timeout_ms"`
-	MaxHTMLBytes int64             `json:"max_html_bytes"`
+	Host         string                    `json:"host"`
+	Packages     map[string]runtimePackage `json:"packages"`
+	Files        []renderFile              `json:"files"`
+	Styles       []string                  `json:"styles"`
+	Placements   []renderPlacement         `json:"placements"`
+	TimeoutMS    int64                     `json:"timeout_ms"`
+	MaxHTMLBytes int64                     `json:"max_html_bytes"`
 }
 
 type runtimeManifest struct {
-	Runtime struct {
+	FormatVersion int                 `json:"formatVersion"`
+	Kind          string              `json:"kind"`
+	APIVersion    string              `json:"apiVersion"`
+	Exports       []string            `json:"exports"`
+	Dependencies  []runtimeDependency `json:"dependencies"`
+	Runtime       struct {
 		Entry        string   `json:"entry"`
 		Styles       []string `json:"styles"`
 		SharedStyles []string `json:"sharedStyles"`
@@ -51,9 +57,26 @@ type runtimeManifest struct {
 	} `json:"runtime"`
 }
 
+type runtimeDependency struct {
+	FeatureKey string   `json:"featureKey"`
+	Range      string   `json:"range"`
+	APIVersion string   `json:"apiVersion"`
+	Exports    []string `json:"exports"`
+}
+
+type runtimePackage struct {
+	Kind         string              `json:"kind"`
+	Entry        string              `json:"entry"`
+	APIVersion   string              `json:"apiVersion,omitempty"`
+	Exports      []string            `json:"exports,omitempty"`
+	Dependencies []runtimeDependency `json:"dependencies"`
+	Origins      []string            `json:"origins"`
+}
+
 func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSandboxConfig) (renderInput, render.PageView, error) {
 	base := strings.TrimSuffix(plan.Input.RoutePath, "/") + "/"
-	input := renderInput{TimeoutMS: sandbox.Timeout.Milliseconds(), MaxHTMLBytes: sandbox.MaxDocumentBytes}
+	input := renderInput{TimeoutMS: sandbox.Timeout.Milliseconds(), MaxHTMLBytes: sandbox.MaxDocumentBytes,
+		Packages: make(map[string]runtimePackage, len(plan.Features))}
 	view := render.PageView{
 		Shell:        plan.Page.DocumentShell,
 		ShellAssets:  make(map[string]render.DocumentAsset),
@@ -124,11 +147,17 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 		return renderInput{}, render.PageView{}, err
 	}
 	input.Host = host.URL
-	entries := make(map[string]string, len(plan.Features))
 	origins := make(map[string]bool)
 	for _, feature := range plan.Features {
 		var manifest runtimeManifest
 		if err := json.Unmarshal(feature.Manifest, &manifest); err != nil {
+			return renderInput{}, render.PageView{}, ErrInvalidPlan
+		}
+		if manifest.FormatVersion == 2 {
+			manifest.Kind = "placement"
+			manifest.Dependencies = []runtimeDependency{}
+		}
+		if manifest.Kind != "placement" && manifest.Kind != "provider" || manifest.Dependencies == nil {
 			return renderInput{}, render.PageView{}, ErrInvalidPlan
 		}
 		for _, raw := range manifest.Runtime.Origins {
@@ -151,7 +180,14 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 			}
 			files[ref.Path] = file
 		}
-		entries[feature.Key] = files[manifest.Runtime.Entry].URL
+		entry, exists := files[manifest.Runtime.Entry]
+		if !exists {
+			return renderInput{}, render.PageView{}, ErrInvalidPlan
+		}
+		input.Packages[feature.Key] = runtimePackage{
+			Kind: manifest.Kind, Entry: entry.URL, APIVersion: manifest.APIVersion,
+			Exports: manifest.Exports, Dependencies: manifest.Dependencies, Origins: manifest.Runtime.Origins,
+		}
 		styles := append(manifest.Runtime.SharedStyles, manifest.Runtime.Styles...)
 		seenStyles := map[string]bool{}
 		for _, style := range styles {
@@ -194,13 +230,13 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 		if detail := placement.Context.DetailLink; detail != nil {
 			context["detailLink"] = map[string]string{"routeId": detail.RouteID, "field": detail.Field, "pathTemplate": detail.PathTemplate}
 		}
-		input.Placements = append(input.Placements, renderPlacement{Entry: entries[placement.FeatureKey], Context: context})
+		input.Placements = append(input.Placements, renderPlacement{FeatureKey: placement.FeatureKey, Context: context})
 		view.Placements = append(view.Placements, render.PlacementView{ID: placement.ID, Slot: placement.Slot,
 			Region:    render.PlacementRegion(placement.Region),
 			Lifecycle: render.LifecycleAttrs{Operation: render.LifecycleHydrate, FeatureKey: placement.FeatureKey}})
 	}
 	// The initial client call receives the same pinned context as render.
-	view.Bootstrap = map[string]any{"placements": input.Placements, "timeout": input.TimeoutMS}
+	view.Bootstrap = map[string]any{"placements": input.Placements, "packages": input.Packages, "timeout": input.TimeoutMS}
 	hydrateSource := fmt.Sprintf("import { createFeatureHost } from %q;\n", "./"+strings.TrimPrefix(host.path, "assets/")) + hydrationModule
 	bootstrap, err := addGenerated("assets/hydrate.", ".mjs", "text/javascript", hydrateSource)
 	if err != nil {
@@ -230,11 +266,11 @@ func (f renderFile) asset(kind render.AssetKind) render.Asset {
 
 const hydrationModule = `
 const bootstrap = JSON.parse(document.getElementById('website-bootstrap').textContent);
-const host = createFeatureHost(entry => import(entry), { timeout: bootstrap.timeout });
+const host = createFeatureHost(entry => import(entry), { timeout: bootstrap.timeout, packages: bootstrap.packages });
 for (const placement of bootstrap.placements) {
   const id = placement.context.placementId;
   const root = document.getElementById('placement-' + id);
-  if (root) void host.hydrate(id, placement.entry, root, placement.context);
+  if (root) void host.hydrate(id, placement.feature_key, root, placement.context);
 }
 `
 

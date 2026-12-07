@@ -14,11 +14,15 @@ var (
 	ErrLock       = errors.New("feature dependency lock mismatch")
 )
 
+const MaxDependencyLockEntries = 128
+
 // Dependency is one manifest-declared provider requirement. The range is a
 // bounded SemVer expression; clients cannot pin a package digest directly.
 type Dependency struct {
-	FeatureID string
-	Range     string
+	FeatureID  string   `json:"featureKey"`
+	Range      string   `json:"range"`
+	APIVersion string   `json:"apiVersion"`
+	Exports    []string `json:"exports"`
 }
 
 // Candidate is one catalog entry. Digest and public API version are immutable.
@@ -27,6 +31,8 @@ type Candidate struct {
 	Version    string
 	Digest     string
 	APIVersion string
+	Kind       string
+	Exports    []string
 	Depends    []Dependency
 }
 
@@ -48,8 +54,21 @@ func NewResolver(catalog []Candidate) (*Resolver, error) {
 	index := make(map[string][]Candidate, len(catalog))
 	for _, candidate := range catalog {
 		if candidate.FeatureID == "" || !semverPattern.MatchString(candidate.Version) ||
-			candidate.Digest == "" || candidate.APIVersion == "" {
+			candidate.Digest == "" || !semverPattern.MatchString(candidate.APIVersion) ||
+			candidate.Kind != ManifestKindProvider || len(candidate.Exports) == 0 {
 			return nil, fmt.Errorf("%w: catalog candidate", ErrDependency)
+		}
+		if !uniqueExports(candidate.Exports) {
+			return nil, fmt.Errorf("%w: provider exports", ErrDependency)
+		}
+		for _, dependency := range candidate.Depends {
+			if dependency.FeatureID == "" || dependency.FeatureID == candidate.FeatureID ||
+				!semverPattern.MatchString(dependency.APIVersion) || len(dependency.Exports) == 0 {
+				return nil, fmt.Errorf("%w: provider dependency", ErrDependency)
+			}
+			if _, err := parseSemverRange(dependency.Range); err != nil || !uniqueExports(dependency.Exports) {
+				return nil, fmt.Errorf("%w: provider dependency", ErrDependency)
+			}
 		}
 		index[candidate.FeatureID] = append(index[candidate.FeatureID], candidate)
 	}
@@ -74,16 +93,11 @@ func NewResolver(catalog []Candidate) (*Resolver, error) {
 // satisfies all current constraints it is preserved; otherwise the highest
 // compatible catalog version is selected.
 func (r *Resolver) Resolve(requirements []Dependency, previous []LockEntry) ([]LockEntry, error) {
-	constraints := make(map[string][]semverRange)
+	state := resolverState{constraints: map[string][]semverRange{}, requirements: map[string][]Dependency{}, selected: map[string]Candidate{}}
 	for _, requirement := range requirements {
-		if requirement.FeatureID == "" {
-			return nil, fmt.Errorf("%w: empty feature id", ErrDependency)
-		}
-		parsed, err := parseSemverRange(requirement.Range)
-		if err != nil {
+		if err := state.addRequirement(requirement); err != nil {
 			return nil, err
 		}
-		constraints[requirement.FeatureID] = append(constraints[requirement.FeatureID], parsed)
 	}
 	locked := make(map[string]LockEntry, len(previous))
 	for _, entry := range previous {
@@ -107,101 +121,203 @@ func (r *Resolver) Resolve(requirements []Dependency, previous []LockEntry) ([]L
 		locked[entry.FeatureID] = entry
 	}
 
-	resolved := make(map[string]LockEntry)
-	visiting := make(map[string]bool)
-	var visit func(Dependency) error
-	visit = func(requirement Dependency) error {
-		if visiting[requirement.FeatureID] {
-			return fmt.Errorf("%w: %s", ErrCycle, requirement.FeatureID)
-		}
-		if _, done := resolved[requirement.FeatureID]; done {
-			return nil
-		}
-		ranges := constraints[requirement.FeatureID]
-		if len(ranges) == 0 {
-			parsed, err := parseSemverRange(requirement.Range)
-			if err != nil {
-				return err
-			}
-			ranges = []semverRange{parsed}
-		}
-		candidates := r.catalog[requirement.FeatureID]
-		if len(candidates) == 0 {
-			return fmt.Errorf("%w: unknown provider %s", ErrDependency, requirement.FeatureID)
-		}
-		chosen, err := chooseCandidate(candidates, ranges, locked[requirement.FeatureID])
-		if err != nil {
-			return err
-		}
-		visiting[requirement.FeatureID] = true
-		for _, nested := range chosen.Depends {
-			parsed, err := parseSemverRange(nested.Range)
-			if err != nil {
-				visiting[requirement.FeatureID] = false
-				return err
-			}
-			constraints[nested.FeatureID] = append(constraints[nested.FeatureID], parsed)
-			if err := visit(nested); err != nil {
-				visiting[requirement.FeatureID] = false
-				return err
-			}
-		}
-		delete(visiting, requirement.FeatureID)
-		resolved[requirement.FeatureID] = LockEntry{
-			FeatureID: chosen.FeatureID, Version: chosen.Version,
-			Digest: chosen.Digest, APIVersion: chosen.APIVersion,
-		}
-		return nil
+	resolved, err := r.solve(state, locked)
+	if err != nil {
+		return nil, err
 	}
-	for _, requirement := range requirements {
-		if err := visit(requirement); err != nil {
-			return nil, err
-		}
+	if cycle := dependencyCycle(resolved); cycle != "" {
+		return nil, fmt.Errorf("%w: %s", ErrCycle, cycle)
 	}
-
+	if len(resolved) > MaxDependencyLockEntries {
+		return nil, fmt.Errorf("%w: dependency lock exceeds %d providers", ErrDependency, MaxDependencyLockEntries)
+	}
 	entries := make([]LockEntry, 0, len(resolved))
-	for _, entry := range resolved {
+	for featureID, candidate := range resolved {
+		entry := LockEntry{FeatureID: featureID, Version: candidate.Version, Digest: candidate.Digest, APIVersion: candidate.APIVersion}
 		entries = append(entries, entry)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].FeatureID < entries[j].FeatureID })
 	return entries, nil
 }
 
-func chooseCandidate(candidates []Candidate, ranges []semverRange, locked LockEntry) (Candidate, error) {
-	satisfiesAll := func(candidate Candidate) bool {
-		version, err := parseVersion(candidate.Version)
-		if err != nil {
+type resolverState struct {
+	constraints  map[string][]semverRange
+	requirements map[string][]Dependency
+	selected     map[string]Candidate
+}
+
+func (state resolverState) clone() resolverState {
+	copy := resolverState{constraints: make(map[string][]semverRange, len(state.constraints)),
+		requirements: make(map[string][]Dependency, len(state.requirements)), selected: make(map[string]Candidate, len(state.selected))}
+	for key, value := range state.constraints {
+		copy.constraints[key] = append([]semverRange(nil), value...)
+	}
+	for key, value := range state.requirements {
+		copy.requirements[key] = append([]Dependency(nil), value...)
+	}
+	for key, value := range state.selected {
+		copy.selected[key] = value
+	}
+	return copy
+}
+
+func (state *resolverState) addRequirement(requirement Dependency) error {
+	if requirement.FeatureID == "" || !providerKeyPattern.MatchString(requirement.FeatureID) ||
+		!semverPattern.MatchString(requirement.APIVersion) || len(requirement.Exports) == 0 || !uniqueExports(requirement.Exports) {
+		return fmt.Errorf("%w: provider requirement", ErrDependency)
+	}
+	parsed, err := parseSemverRange(requirement.Range)
+	if err != nil {
+		return err
+	}
+	requirement.Exports = append([]string(nil), requirement.Exports...)
+	state.constraints[requirement.FeatureID] = append(state.constraints[requirement.FeatureID], parsed)
+	state.requirements[requirement.FeatureID] = append(state.requirements[requirement.FeatureID], requirement)
+	return nil
+}
+
+func (r *Resolver) solve(state resolverState, locked map[string]LockEntry) (map[string]Candidate, error) {
+	ids := make([]string, 0, len(state.constraints))
+	for id := range state.constraints {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if current, ok := state.selected[id]; ok && !satisfiesRequirements(current, state.constraints[id], state.requirements[id]) {
+			return nil, fmt.Errorf("%w: incompatible requirements for %s", ErrDependency, id)
+		}
+	}
+	var unresolved string
+	for _, id := range ids {
+		if _, ok := state.selected[id]; !ok {
+			unresolved = id
+			break
+		}
+	}
+	if unresolved == "" {
+		return state.selected, nil
+	}
+	candidates := append([]Candidate(nil), r.catalog[unresolved]...)
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("%w: unknown provider %s", ErrDependency, unresolved)
+	}
+	sort.Slice(candidates, func(i, j int) bool { return compareVersion(candidates[i].Version, candidates[j].Version) > 0 })
+	lockedEntry := locked[unresolved]
+	if lockedEntry.Version != "" {
+		for index, candidate := range candidates {
+			if candidate.Version == lockedEntry.Version && candidate.Digest == lockedEntry.Digest && candidate.APIVersion == lockedEntry.APIVersion {
+				candidates = append([]Candidate{candidate}, append(candidates[:index], candidates[index+1:]...)...)
+				break
+			}
+		}
+	}
+	var lastErr error
+	for _, candidate := range candidates {
+		lastErr = nil
+		if !satisfiesRequirements(candidate, state.constraints[unresolved], state.requirements[unresolved]) {
+			continue
+		}
+		branch := state.clone()
+		branch.selected[unresolved] = candidate
+		for _, dependency := range candidate.Depends {
+			if err := branch.addRequirement(dependency); err != nil {
+				lastErr = err
+				break
+			}
+		}
+		if lastErr != nil {
+			continue
+		}
+		resolved, err := r.solve(branch, locked)
+		if err == nil {
+			return resolved, nil
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("%w: no compatible provider version for %s", ErrDependency, unresolved)
+}
+
+func satisfiesRequirements(candidate Candidate, ranges []semverRange, requirements []Dependency) bool {
+	version, err := parseVersion(candidate.Version)
+	if err != nil || strings.Contains(strings.SplitN(candidate.Version, "+", 2)[0], "-") ||
+		candidate.Kind != ManifestKindProvider || len(requirements) == 0 {
+		return false
+	}
+	for _, constraint := range ranges {
+		if !constraint.allows(version) {
 			return false
 		}
-		for _, constraint := range ranges {
-			if !constraint.allows(version) {
+	}
+	available := make(map[string]struct{}, len(candidate.Exports))
+	for _, name := range candidate.Exports {
+		available[name] = struct{}{}
+	}
+	for _, requirement := range requirements {
+		if candidate.APIVersion != requirement.APIVersion {
+			return false
+		}
+		for _, name := range requirement.Exports {
+			if _, ok := available[name]; !ok {
 				return false
 			}
 		}
-		return true
 	}
-	if locked.Version != "" {
-		for _, candidate := range candidates {
-			if candidate.Version == locked.Version && candidate.Digest == locked.Digest &&
-				candidate.APIVersion == locked.APIVersion && satisfiesAll(candidate) {
-				return candidate, nil
+	return true
+}
+
+func dependencyCycle(selected map[string]Candidate) string {
+	state := make(map[string]uint8, len(selected))
+	var visit func(string) string
+	visit = func(id string) string {
+		if state[id] == 1 {
+			return id
+		}
+		if state[id] == 2 {
+			return ""
+		}
+		state[id] = 1
+		for _, dependency := range selected[id].Depends {
+			if _, included := selected[dependency.FeatureID]; !included {
+				continue
+			}
+			if cycle := visit(dependency.FeatureID); cycle != "" {
+				return cycle
 			}
 		}
+		state[id] = 2
+		return ""
 	}
-	var best *Candidate
-	for i := range candidates {
-		candidate := candidates[i]
-		if !satisfiesAll(candidate) {
-			continue
+	ids := make([]string, 0, len(selected))
+	for id := range selected {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if cycle := visit(id); cycle != "" {
+			return cycle
 		}
-		if best == nil || compareVersion(candidate.Version, best.Version) > 0 {
-			best = &candidate
+	}
+	return ""
+}
+
+func uniqueExports(names []string) bool {
+	if len(names) == 0 {
+		return false
+	}
+	seen := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		if !exportNamePattern.MatchString(name) {
+			return false
 		}
+		if _, exists := seen[name]; exists {
+			return false
+		}
+		seen[name] = struct{}{}
 	}
-	if best == nil {
-		return Candidate{}, fmt.Errorf("%w: no compatible version", ErrDependency)
-	}
-	return *best, nil
+	return true
 }
 
 type semverRange struct {
@@ -231,6 +347,9 @@ func parseSemverRange(expression string) (semverRange, error) {
 		return semverRange{}, fmt.Errorf("%w: empty range", ErrDependency)
 	}
 	parse := func(text string) ([3]int, error) {
+		if !stableVersionPattern.MatchString(text) {
+			return [3]int{}, fmt.Errorf("%w: stable semver range required", ErrDependency)
+		}
 		parts := strings.Split(text, ".")
 		if len(parts) != 3 {
 			return [3]int{}, fmt.Errorf("%w: version", ErrDependency)
@@ -248,7 +367,7 @@ func parseSemverRange(expression string) (semverRange, error) {
 	switch {
 	case strings.HasPrefix(value, "^"):
 		min, err := parse(strings.TrimPrefix(value, "^"))
-		if err != nil || min[0] == 0 && (min[1] != 0 || min[2] != 0) {
+		if err != nil {
 			return semverRange{}, fmt.Errorf("%w: caret range", ErrDependency)
 		}
 		max := min

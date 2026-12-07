@@ -1,0 +1,22 @@
+{
+  "formatVersion": 3,
+  "kind": "provider",
+  "key": "qa-public-api",
+  "name": "QA Public API",
+  "version": "1.0.0",
+  "engineApi": "website-runtime-api/v2",
+  "apiVersion": "1.0.0",
+  "exports": ["getJSON"],
+  "dependencies": [],
+  "slots": [],
+  "arguments": {},
+  "dataInputs": [],
+  "runtime": {
+    "abi": "static-lifecycle",
+    "entry": "src/provider.mjs",
+    "styles": [],
+    "sharedStyles": [],
+    "origins": ["https://api.example.test"],
+    "sdk": []
+  }
+}

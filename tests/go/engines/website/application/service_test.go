@@ -480,7 +480,7 @@ func TestPagePlacementProjectionIsScopedToExactPage(t *testing.T) {
 	if _, err := service.SaveContentModel(ctx, websiteapi.SaveContentModelRequest{DataModel: model}); err != nil {
 		t.Fatal(err)
 	}
-	snapshot := websiteapi.Snapshot{ID: snapshotA, PageID: pageA, Name: "Home", Sequence: 1, FeaturePins: map[string]string{"hero": "1.2.0"}, State: "ready",
+	snapshot := websiteapi.Snapshot{ID: snapshotA, PageID: pageA, Name: "Home", Sequence: 1, FeaturePins: map[string]string{"hero": "1.2.0"}, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, State: "ready",
 		Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Home","placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"},"dataBindings":[{"inputKey":"items","entityId":"66666666-6666-4666-8666-666666666666","fields":[{"inputPath":"/title","fieldId":"77777777-7777-4777-8777-777777777777"}]}]}]}}`), Metadata: json.RawMessage(`{}`)}}
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
@@ -1034,7 +1034,7 @@ func createSnapshotRequest(name, idempotencyKey string) websiteapi.CreateSnapsho
 	return websiteapi.CreateSnapshotRequest{
 		PageID: pageA, Name: name, IdempotencyKey: idempotencyKey,
 		Payload: websiteapi.SnapshotPayload{
-			Config:   json.RawMessage(`{"format_version":3,"features":[{"featureKey":"stale","version":"9.9.9"}],"page":{"placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"}},{"id":"placement-2","build":{"featureKey":"hero","version":"1.2.0"}}]}}`),
+			Config:   json.RawMessage(`{"format_version":3,"page":{"placements":[]}}`),
 			Metadata: json.RawMessage(`{}`),
 		},
 	}
@@ -1183,7 +1183,7 @@ func putSnapshotForPageWithState(t *testing.T, store *memoryStore, pageID, id st
 	t.Helper()
 	now := time.Now().UTC()
 	snapshot := websiteapi.Snapshot{
-		ID: id, PageID: pageID, Name: "Home", Sequence: 7, FeaturePins: map[string]string{}, State: state, CreatedAt: now,
+		ID: id, PageID: pageID, Name: "Home", Sequence: 7, FeaturePins: map[string]string{}, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, State: state, CreatedAt: now,
 		Payload: &websiteapi.SnapshotPayload{Config: mustJSON(map[string]any{"format_version": 3, "page": map[string]any{"id": pageID, "name": "Home", "placements": []any{}}}), Metadata: json.RawMessage(`{}`)},
 	}
 	payload, err := json.Marshal(snapshot)

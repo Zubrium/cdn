@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
-	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"sort"
@@ -164,7 +163,7 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 	if err != nil {
 		return prerendercontract.TrustedInput{}, err
 	}
-	featureDigest, lockDigest, err := r.resolveFeaturePins(ctx, snapshot.FeaturePins)
+	featureDigest, lockDigest, err := r.resolveFeaturePins(ctx, snapshot.FeaturePins, snapshot.DependencyLock)
 	if err != nil {
 		return prerendercontract.TrustedInput{}, err
 	}
@@ -196,58 +195,12 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 	return input, nil
 }
 
-func (r *ModuleBuildInputResolver) resolveFeaturePins(ctx context.Context, pins map[string]string) (string, string, error) {
-	if len(pins) == 0 {
-		return "", "", websiteapi.ErrUnavailable
-	}
-	packageDigests := make(map[string]string, len(pins))
-	lockDigests := make(map[string]string, len(pins))
-	names := make([]string, 0, len(pins))
-	for name := range pins {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		if !identifierPattern.MatchString(name) || !featureVersionPattern.MatchString(pins[name]) {
-			return "", "", websiteapi.ErrUnavailable
-		}
-		record, err := r.store.Get(ctx, websiterepo.FeatureVersionKey(name, pins[name]))
-		if err != nil {
-			return "", "", mapCoreError(err)
-		}
-		var stored struct {
-			RecordType string            `json:"record_type"`
-			Manifest   []byte            `json:"manifest"`
-			Files      map[string]string `json:"files"`
-			Digest     string            `json:"digest"`
-			State      string            `json:"state"`
-		}
-		if record.PayloadVersion != 1 || json.Unmarshal(record.Payload, &stored) != nil || stored.RecordType != "feature_version" ||
-			stored.State != "ready" || !sha256HexPattern.MatchString(stored.Digest) || len(stored.Manifest) == 0 ||
-			len(stored.Files) == 0 {
-			return "", "", websiteapi.ErrUnavailable
-		}
-		packageDigest, err := prerendercontract.FeatureManifestDigest(stored.Manifest, sortedValues(stored.Files))
-		if err != nil {
-			return "", "", websiteapi.ErrUnavailable
-		}
-		packageDigests[name] = packageDigest
-		lockBytes, err := json.Marshal(struct {
-			FeatureID string            `json:"feature_id"`
-			Version   string            `json:"version"`
-			Digest    string            `json:"digest"`
-			Files     map[string]string `json:"files"`
-		}{name, pins[name], stored.Digest, stored.Files})
-		if err != nil {
-			return "", "", websiteapi.ErrUnavailable
-		}
-		lockDigests[name] = prerendercontract.HexDigest(lockBytes)
-	}
-	packageDigest, err := prerendercontract.MergeInputDigests(packageDigests)
+func (r *ModuleBuildInputResolver) resolveFeaturePins(ctx context.Context, pins map[string]string, dependencyLock []recorddata.AdminWebsiteFeatureDependencyLockEntry) (string, string, error) {
+	packages, err := loadSnapshotFeaturePackages(ctx, r.store, pins, dependencyLock)
 	if err != nil {
-		return "", "", websiteapi.ErrUnavailable
+		return "", "", err
 	}
-	lockDigest, err := prerendercontract.MergeInputDigests(lockDigests)
+	packageDigest, lockDigest, err := pinnedFeatureDigests(packages)
 	if err != nil {
 		return "", "", websiteapi.ErrUnavailable
 	}

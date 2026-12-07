@@ -1,6 +1,8 @@
 package contracts_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -70,11 +72,13 @@ func completePlan(t *testing.T) prerender.Plan {
 			t.Fatal(err)
 		}
 		lockPayload, err := json.Marshal(struct {
-			FeatureID string            `json:"feature_id"`
-			Version   string            `json:"version"`
-			Digest    string            `json:"digest"`
-			Files     map[string]string `json:"files"`
-		}{feature.Key, feature.Version, feature.Digest, fileMap})
+			FeatureID  string            `json:"feature_id"`
+			Version    string            `json:"version"`
+			Digest     string            `json:"digest"`
+			Kind       string            `json:"kind"`
+			APIVersion string            `json:"api_version,omitempty"`
+			Files      map[string]string `json:"files"`
+		}{feature.Key, feature.Version, feature.Digest, "placement", "", fileMap})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,6 +95,75 @@ func completePlan(t *testing.T) prerender.Plan {
 	return plan
 }
 
+func completeProviderPlan(t *testing.T) prerender.Plan {
+	t.Helper()
+	plan := completePlan(t)
+	plan.Features[0].Manifest = json.RawMessage(`{"formatVersion":3,"kind":"placement","key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	providerEntry := []byte("export function createProvider() { return { mountButton() {} }; }\n")
+	providerSum := sha256.Sum256(providerEntry)
+	plan.Features = append(plan.Features, prerender.FeaturePackage{
+		Key: "ui-kit", Version: "1.2.0", Digest: strings.Repeat("9", 64),
+		Manifest: json.RawMessage(`{"formatVersion":3,"kind":"provider","key":"ui-kit","name":"UI kit","version":"1.2.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"provider.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`),
+		Files:    []prerender.FeatureFile{{Path: "provider.mjs", FileID: "55555555-5555-4555-8555-555555555555", MediaType: "text/javascript", SHA256: hex.EncodeToString(providerSum[:]), Size: int64(len(providerEntry))}},
+	})
+	refreshPlanDigests(t, &plan)
+	return plan
+}
+
+func refreshPlanDigests(t *testing.T, plan *prerender.Plan) {
+	t.Helper()
+	featureValues := make(map[string]string, len(plan.Features))
+	lockValues := make(map[string]string, len(plan.Features))
+	for _, feature := range plan.Features {
+		fileIDs := make([]string, 0, len(feature.Files))
+		fileMap := make(map[string]string, len(feature.Files))
+		for _, file := range feature.Files {
+			fileIDs = append(fileIDs, file.FileID)
+			fileMap[file.Path] = file.FileID
+		}
+		packageDigest, err := prerender.FeatureManifestDigest(feature.Manifest, fileIDs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		featureValues[feature.Key] = packageDigest
+		var metadata struct {
+			FormatVersion int    `json:"formatVersion"`
+			Kind          string `json:"kind"`
+			APIVersion    string `json:"apiVersion"`
+		}
+		if err := json.Unmarshal(feature.Manifest, &metadata); err != nil {
+			t.Fatal(err)
+		}
+		if metadata.FormatVersion == 2 {
+			metadata.Kind = "placement"
+		}
+		lockPayload, err := json.Marshal(struct {
+			FeatureID  string            `json:"feature_id"`
+			Version    string            `json:"version"`
+			Digest     string            `json:"digest"`
+			Kind       string            `json:"kind"`
+			APIVersion string            `json:"api_version,omitempty"`
+			Files      map[string]string `json:"files"`
+		}{feature.Key, feature.Version, feature.Digest, metadata.Kind, metadata.APIVersion, fileMap})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lockValues[feature.Key] = prerender.HexDigest(lockPayload)
+	}
+	var err error
+	plan.Input.FeaturePackageDigest, err = prerender.MergeInputDigests(featureValues)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Input.DependencyLockDigest, err = prerender.MergeInputDigests(lockValues)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.InputDigest, err = prerender.InputDigest(plan.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 func TestVerifyManifestRequiresRouterCompatibleDocumentAndAssets(t *testing.T) {
 	valid := prerender.Manifest{
 		Format: prerender.ArtifactFormat, InputDigest: strings.Repeat("a", 64), Locale: "en-US",
@@ -187,6 +260,54 @@ func TestPlanWirePinsDocumentShellRevisionDigestAndTree(t *testing.T) {
 	}
 }
 
+func TestValidatePlanAcceptsPinnedProviderClosureAndRejectsInvalidGraph(t *testing.T) {
+	valid := completeProviderPlan(t)
+	if err := prerender.ValidatePlan(valid); err != nil {
+		t.Fatalf("complete provider graph rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*prerender.Plan){
+		"missing provider": func(value *prerender.Plan) { value.Features = value.Features[:1]; refreshPlanDigests(t, value) },
+		"provider used as placement": func(value *prerender.Plan) {
+			value.Page.Placements[0].FeatureKey = "ui-kit"
+			value.Page.Placements[0].Version = "1.2.0"
+			refreshPlanDigests(t, value)
+		},
+		"undeclared export": func(value *prerender.Plan) {
+			value.Features[0].Manifest = json.RawMessage(strings.Replace(string(value.Features[0].Manifest), "mountButton", "missingMethod", 1))
+			refreshPlanDigests(t, value)
+		},
+		"api version mismatch": func(value *prerender.Plan) {
+			value.Features[0].Manifest = json.RawMessage(strings.Replace(string(value.Features[0].Manifest), `"apiVersion":"1.0.0"`, `"apiVersion":"2.0.0"`, 1))
+			refreshPlanDigests(t, value)
+		},
+		"invalid provider origin": func(value *prerender.Plan) {
+			value.Features[1].Manifest = json.RawMessage(strings.Replace(string(value.Features[1].Manifest), `"origins":[]`, `"origins":["https://*"]`, 1))
+			refreshPlanDigests(t, value)
+		},
+		"version outside declared range": func(value *prerender.Plan) {
+			value.Features[1].Version = "2.0.0"
+			value.Features[1].Manifest = json.RawMessage(strings.Replace(string(value.Features[1].Manifest), `"version":"1.2.0"`, `"version":"2.0.0"`, 1))
+			refreshPlanDigests(t, value)
+		},
+		"extra provider package": func(value *prerender.Plan) {
+			extra := value.Features[1]
+			extra.Key = "unused-kit"
+			extra.Manifest = json.RawMessage(strings.Replace(string(extra.Manifest), "ui-kit", "unused-kit", 1))
+			extra.Files = append([]prerender.FeatureFile(nil), extra.Files...)
+			extra.Files[0].FileID = "66666666-6666-4666-8666-666666666666"
+			value.Features = append(value.Features, extra)
+			refreshPlanDigests(t, value)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate := completeProviderPlan(t)
+			mutate(&candidate)
+			if !errors.Is(prerender.ValidatePlan(candidate), prerender.ErrInvalidPlan) {
+				t.Fatal("invalid provider graph was accepted")
+			}
+		})
+	}
+}
 func TestPlanKeepsFeaturePinAcrossJSONEncoding(t *testing.T) {
 	plan := completePlan(t)
 	plan.Features[0].Manifest = append([]byte("\n  "), plan.Features[0].Manifest...)

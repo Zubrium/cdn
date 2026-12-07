@@ -222,16 +222,24 @@ export default function FeatureBuildRegistryPage() {
                       <details className="rounded-md border border-border p-3" key={build.id}>
                         <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                           <span className="text-sm font-medium">v{build.version}{build.version === group.latest.version ? " · последняя по SemVer" : ""}</span>
-                          <span className="text-xs text-muted-foreground">{build.manifest.dataInputs?.length ? `Входов данных: ${build.manifest.dataInputs.length}` : "Без модельных данных"}</span>
+                          <span className="text-xs text-muted-foreground">{build.manifest.kind === "provider"
+                            ? `Provider API ${build.manifest.apiVersion}`
+                            : build.manifest.dataInputs?.length ? `Входов данных: ${build.manifest.dataInputs.length}` : "Без модельных данных"}</span>
                         </summary>
                         <div className="mt-3 grid gap-4 border-t border-border pt-3 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,.8fr)]">
                           <div className="space-y-3 text-sm">
                             <div className="flex items-center gap-2 font-medium"><FileCode2 className="size-4" />Манифест сборки</div>
                             <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
                               <dt className="text-muted-foreground">Название версии</dt><dd>{build.name}</dd>
+                              <dt className="text-muted-foreground">Роль пакета</dt><dd>{build.manifest.kind === "provider" ? "Provider — пакет API для других фич" : "Фича страницы"}</dd>
                               <dt className="text-muted-foreground">Входы модели</dt><dd>{build.manifest.dataInputs?.map((input) => `${input.key} (${input.kind})`).join(", ") || "Нет"}</dd>
                               <dt className="text-muted-foreground">Совместимость</dt><dd>{build.manifest.engineApi}</dd>
                               <dt className="text-muted-foreground">Точки размещения</dt><dd>{build.manifest.slots.join(", ")}</dd>
+                              {build.manifest.kind === "provider" && <>
+                                <dt className="text-muted-foreground">Версия публичного API</dt><dd>{build.manifest.apiVersion}</dd>
+                                <dt className="text-muted-foreground">Публичные exports</dt><dd>{build.manifest.exports?.join(", ") || "Нет"}</dd>
+                              </>}
+                              <dt className="text-muted-foreground">Provider-зависимости</dt><dd>{build.manifest.dependencies.map((dependency) => `${dependency.featureKey} ${dependency.range} · API ${dependency.apiVersion} · ${dependency.exports.join(", ")}`).join("; ") || "Нет"}</dd>
                               <dt className="text-muted-foreground">Аргументы</dt><dd>{Object.keys((build.manifest.arguments.properties as Record<string, unknown> | undefined) ?? {}).join(", ") || "Нет"}</dd>
                               <dt className="text-muted-foreground">Загружена</dt><dd>{formatDate(build.createdAt)}</dd>
                               <dt className="text-muted-foreground">Размер</dt><dd>{build.artifactSize.toLocaleString("ru-RU")} байт</dd>

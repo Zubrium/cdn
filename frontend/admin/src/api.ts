@@ -451,12 +451,20 @@ function siteSnapshotFromWebsite(snapshot: WebsiteSnapshot): SiteSnapshot {
 }
 
 function validateWebsiteSnapshot(value: unknown): WebsiteSnapshot {
+  const dependencyLock = isRecord(value) && Array.isArray(value.dependency_lock) ? value.dependency_lock : null;
   if (!isRecord(value) || typeof value.id !== "string" || !value.id ||
     typeof value.page_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.page_id) ||
     typeof value.name !== "string" || !value.name || typeof value.sequence !== "number" || !Number.isSafeInteger(value.sequence) || value.sequence < 1 ||
     typeof value.revision !== "number" || !Number.isSafeInteger(value.revision) || value.revision < 1 ||
     (value.state !== "provisioning" && value.state !== "ready" && value.state !== "failed") ||
     !isRecord(value.feature_pins) || !Object.values(value.feature_pins).every((version) => typeof version === "string") ||
+    !dependencyLock || dependencyLock.length > 128 || dependencyLock.some((entry, index) =>
+      !isRecord(entry) || typeof entry.feature_id !== "string" || !entry.feature_id ||
+      typeof entry.version !== "string" || !entry.version ||
+      typeof entry.digest !== "string" || !/^[a-f0-9]{64}$/i.test(entry.digest) ||
+      typeof entry.api_version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(entry.api_version) ||
+      (index > 0 && isRecord(dependencyLock[index - 1]) &&
+        String(dependencyLock[index - 1].feature_id) >= entry.feature_id)) ||
     (value.parent_id !== undefined && typeof value.parent_id !== "string") ||
     (value.parent_name !== undefined && typeof value.parent_name !== "string") ||
     (value.parent_sequence !== undefined && (typeof value.parent_sequence !== "number" || !Number.isSafeInteger(value.parent_sequence) || value.parent_sequence < 1)) ||
@@ -533,13 +541,62 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
     const binary = atob(encoded);
     const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!isRecord(value) || value.formatVersion !== 2 ||
+    if (!isRecord(value) || (value.formatVersion !== 2 && value.formatVersion !== 3) ||
       typeof value.key !== "string" || !value.key ||
       typeof value.name !== "string" ||
       typeof value.version !== "string" ||
       typeof value.engineApi !== "string" ||
       !Array.isArray(value.slots) || !value.slots.every((slot) => typeof slot === "string") ||
       !isRecord(value.arguments) || !Array.isArray(value.dataInputs)) {
+      throw invalidFeatureCatalog();
+    }
+    if (value.formatVersion === 2) {
+      if (Object.hasOwn(value, "kind") || Object.hasOwn(value, "apiVersion") ||
+        Object.hasOwn(value, "exports") || Object.hasOwn(value, "dependencies")) {
+        throw invalidFeatureCatalog();
+      }
+      return { ...value, kind: "placement", dependencies: [] } as unknown as FeatureManifest;
+    }
+    const runtime = isRecord(value.runtime) ? value.runtime : null;
+    const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+    const stableRange = /^(?:\^|~|>=|<)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+    const providerKey = /^[a-z][a-z0-9._-]{0,127}$/;
+    const exportName = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+    const validExports = (exports: unknown): exports is string[] => Array.isArray(exports) && exports.length > 0 &&
+      exports.every((name) => typeof name === "string" && exportName.test(name)) && new Set(exports).size === exports.length;
+    const validOrigin = (origin: unknown) => {
+      if (typeof origin !== "string") return false;
+      try {
+        const parsed = new URL(origin);
+        return parsed.protocol === "https:" && parsed.origin === origin && parsed.username === "" && parsed.password === "" &&
+          parsed.pathname === "/" && parsed.search === "" && parsed.hash === "" &&
+          /^[A-Za-z0-9.-]+$/.test(parsed.hostname) && parsed.hostname.toLowerCase() !== "localhost" &&
+          !/^\d+(?:\.\d+){3}$/.test(parsed.hostname);
+      } catch {
+        return false;
+      }
+    };
+    const runtimeOrigins = runtime && Array.isArray(runtime.origins) ? runtime.origins : [];
+    const validRuntime = runtime !== null && runtime.abi === "static-lifecycle" && typeof runtime.entry === "string" &&
+      Array.isArray(runtime.styles) && runtime.styles.every((item) => typeof item === "string") &&
+      Array.isArray(runtime.sharedStyles) && runtime.sharedStyles.every((item) => typeof item === "string") &&
+      Array.isArray(runtimeOrigins) && runtimeOrigins.every(validOrigin) && new Set(runtimeOrigins).size === runtimeOrigins.length &&
+      Array.isArray(runtime.sdk) && runtime.sdk.every((item) => typeof item === "string");
+    const dependencyKeys = new Set<string>();
+    const validDependencies = Array.isArray(value.dependencies) && value.dependencies.length <= 128 && value.dependencies.every((dependency) => {
+      if (!isRecord(dependency) || typeof dependency.featureKey !== "string" || !providerKey.test(dependency.featureKey) ||
+        dependency.featureKey === value.key || typeof dependency.range !== "string" || !stableRange.test(dependency.range) ||
+        typeof dependency.apiVersion !== "string" || !semver.test(dependency.apiVersion) || !validExports(dependency.exports) ||
+        dependencyKeys.has(dependency.featureKey)) return false;
+      dependencyKeys.add(dependency.featureKey);
+      return true;
+    });
+    if (value.engineApi !== "website-runtime-api/v2" ||
+      (value.kind !== "placement" && value.kind !== "provider") || !validDependencies || !validRuntime ||
+      (value.kind === "provider" && (typeof value.apiVersion !== "string" || !semver.test(value.apiVersion) ||
+        !validExports(value.exports) || value.slots.length !== 0 || runtimeOrigins.length > 32)) ||
+      (value.kind === "placement" && (Object.hasOwn(value, "apiVersion") || Object.hasOwn(value, "exports") ||
+        value.slots.length === 0 || runtimeOrigins.length !== 0))) {
       throw invalidFeatureCatalog();
     }
     return value as unknown as FeatureManifest;
