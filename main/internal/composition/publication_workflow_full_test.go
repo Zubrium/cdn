@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,17 @@ func TestPublicationActivatedRevisionChecksExactLocaleCASResult(t *testing.T) {
 				t.Fatalf("unexpected result: %v", err)
 			}
 		})
+	}
+}
+
+func TestPublicationInputFailurePreservesCauseAndStage(t *testing.T) {
+	cause := publication.ErrUnavailable
+	err := publicationInputFailure("locale catalog", cause)
+	if !errors.Is(err, cause) {
+		t.Fatalf("publication input failure lost its cause: %v", err)
+	}
+	if !strings.Contains(err.Error(), "locale catalog") {
+		t.Fatalf("publication input failure omitted its stage: %v", err)
 	}
 }
 

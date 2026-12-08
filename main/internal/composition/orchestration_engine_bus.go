@@ -2,6 +2,7 @@ package composition
 
 import (
 	"context"
+	"fmt"
 
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
@@ -135,44 +136,54 @@ func (engines orchestrationEngines) routerContext(ctx context.Context) (context.
 func (engines orchestrationEngines) publicationInput(ctx context.Context, request contracts.PublicationInputRequest) (contracts.PublicationInputResponse, error) {
 	website, err := engines.websiteContext(ctx, publicationCaller, engines.publicationWebsiteSecret)
 	if err != nil {
-		return contracts.PublicationInputResponse{}, err
+		return contracts.PublicationInputResponse{}, publicationInputFailure("authenticate Website capability", err)
 	}
 	if engines.website.localeCatalog == nil || engines.website.inputResolver == nil {
-		return contracts.PublicationInputResponse{}, publication.ErrUnavailable
+		return contracts.PublicationInputResponse{}, publicationInputFailure("Website build capabilities", publication.ErrUnavailable)
 	}
 	snapshot, err := engines.website.service.GetSnapshot(website, request.SnapshotID)
 	if err != nil {
-		return contracts.PublicationInputResponse{}, err
+		return contracts.PublicationInputResponse{}, publicationInputFailure("load page snapshot", err)
 	}
 	if snapshot.ID != request.SnapshotID || snapshot.State != "ready" {
-		return contracts.PublicationInputResponse{}, publication.ErrInvalid
+		return contracts.PublicationInputResponse{}, publicationInputFailure("validate ready page snapshot", publication.ErrInvalid)
 	}
 	revision, err := engines.website.localeCatalog.LocaleCatalogRevision(website, request.Locale)
-	if err != nil || revision < 1 {
-		return contracts.PublicationInputResponse{}, publication.ErrUnavailable
+	if err != nil {
+		return contracts.PublicationInputResponse{}, publicationInputFailure("read Content locale catalog", err)
+	}
+	if revision < 1 {
+		return contracts.PublicationInputResponse{}, publicationInputFailure("Content locale catalog revision", publication.ErrUnavailable)
 	}
 	if request.RouteID == "" {
-		return contracts.PublicationInputResponse{}, publication.ErrInvalid
+		return contracts.PublicationInputResponse{}, publicationInputFailure("validate route identity", publication.ErrInvalid)
 	}
 	input, err := resolvePinnedBuildInput(engines.website.inputResolver, website, snapshot, request.RouteID, request.Locale,
 		revision, request.ContentRevision, request.DocumentShellRevision)
 	if err != nil {
-		return contracts.PublicationInputResponse{}, err
+		return contracts.PublicationInputResponse{}, publicationInputFailure("resolve pinned build inputs", err)
 	}
 	if input.SnapshotID != request.SnapshotID || input.Locale != request.Locale ||
 		input.ContentPublicationRevision != request.ContentRevision || input.DocumentShellRevision != request.DocumentShellRevision ||
 		input.DocumentShellDigest != request.DocumentShellDigest {
-		return contracts.PublicationInputResponse{}, publication.ErrStale
+		return contracts.PublicationInputResponse{}, publicationInputFailure("verify pinned build inputs", publication.ErrStale)
 	}
 	digest, err := prerendercontract.InputDigest(input)
 	if err != nil {
-		return contracts.PublicationInputResponse{}, err
+		return contracts.PublicationInputResponse{}, publicationInputFailure("digest pinned build inputs", err)
 	}
 	return contracts.PublicationInputResponse{
 		Digest: digest, ContentRevision: input.ContentPublicationRevision, SystemModelRevision: input.SystemModelRevision,
 		DocumentShellRevision: input.DocumentShellRevision, DocumentShellDigest: input.DocumentShellDigest,
 		RoutePath: input.RoutePath, RouteRevision: input.RouteRevision,
 	}, nil
+}
+
+func publicationInputFailure(stage string, cause error) error {
+	if cause == nil {
+		cause = publication.ErrUnavailable
+	}
+	return fmt.Errorf("publication input %s: %w", stage, cause)
 }
 
 func resolvePinnedBuildInput(resolver websiteapp.BuildInputResolver, ctx context.Context, snapshot websiteapi.Snapshot,
