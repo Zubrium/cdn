@@ -97,7 +97,7 @@ func GetCoordinatorWorkflowDetail(ctx context.Context, pool sqlstore.Pool, owner
 	}
 	rows, err := tx.Query(ctx, `SELECT task.task_id,task.workflow_id,task.task_kind,task.task_class_id,task.operation_id,task.contract_version,
 		task.parent_task_id,COALESCE(task.emission_key,''),
-		COALESCE((SELECT array_agg(dependency.depends_on ORDER BY dependency.depends_on) FROM coordination.dependencies dependency
+		COALESCE((SELECT array_agg(dependency.depends_on::text ORDER BY dependency.depends_on) FROM coordination.dependencies dependency
 			WHERE dependency.workflow_id=task.workflow_id AND dependency.task_id=task.task_id),ARRAY[]::text[]),
 		task.state,task.attempts,task.max_attempts,task.available_at,task.lease_until,task.error_code,task.created_at,task.updated_at
 		FROM coordination.tasks task WHERE task.workflow_id=$1

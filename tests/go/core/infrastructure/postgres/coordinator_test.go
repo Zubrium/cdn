@@ -409,6 +409,13 @@ func TestDisposableWorkflowJoinWaitsForEveryDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	detail, err := store.GetWorkflowDetail(ctx, owner, epoch, workflow.ID, 100, nil)
+	if err != nil {
+		t.Fatalf("read root task with no dependencies: %v", err)
+	}
+	if len(detail.TaskPage.Items) != 1 || detail.TaskPage.Items[0].ID != workflow.RootTaskID || len(detail.TaskPage.Items[0].DependsOn) != 0 {
+		t.Fatalf("root task detail = %+v, want one task with an empty dependency list", detail.TaskPage.Items)
+	}
 	root, err := claimWorkflowRoot(ctx, pool, owner, epoch)
 	if err != nil {
 		t.Fatal(err)
@@ -437,7 +444,7 @@ func TestDisposableWorkflowJoinWaitsForEveryDependency(t *testing.T) {
 		corecoord.TaskOutcome{Result: json.RawMessage(`{"done":true}`)}); err != nil {
 		t.Fatal(err)
 	}
-	detail, err := store.GetWorkflowDetail(ctx, owner, epoch, workflow.ID, 100, nil)
+	detail, err = store.GetWorkflowDetail(ctx, owner, epoch, workflow.ID, 100, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
