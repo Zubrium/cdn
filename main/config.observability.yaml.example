@@ -31,7 +31,8 @@ core:
     router_routes: 2
     coordinator_jobs: 2
   min_connections: 0
-  max_connections: 32
+  # Budget: 1 + 2 * loader commits + 2 * sum(worker limits) + storage read_reserve.
+  max_connections: 40
   connect_timeout: 10s
   max_lifetime: 1h
   max_idle_time: 10m
@@ -198,7 +199,9 @@ worker:
   publication:
     concurrency:
       enabled: true
-      limit: 2
+      # Website build tasks wait for nested Content bridge roots on the same
+      # worker class. Keep one slot free beyond the two-target QA fan-out.
+      limit: 6
       poll_interval: 1s
       task_timeout: 30m
       lease_duration: 30s

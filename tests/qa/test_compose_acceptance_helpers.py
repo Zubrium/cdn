@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,20 @@ SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_observability_profile_reserves_publication_bridge_capacity(self):
+        config = (RUNNER.parents[2] / "main/config.observability.yaml.example").read_text(encoding="utf-8")
+        match = re.search(
+            r"(?m)^  publication:\n    concurrency:\n      enabled: true\n(?:      #[^\n]*\n)*      limit: (\d+)$",
+            config,
+        )
+
+        self.assertIsNotNone(match, "observability profile must configure the publication worker pool")
+        self.assertGreaterEqual(
+            int(match.group(1)),
+            3,
+            "two route builds need a free Website worker slot for nested Content bridge roots",
+        )
+
     def test_compose_commands_use_the_explicit_serial_parallel_limit(self):
         acceptance = COMPOSE_ACCEPTANCE.ComposeAcceptance.__new__(COMPOSE_ACCEPTANCE.ComposeAcceptance)
         acceptance.project = "website-qa-r255-12345-1"
