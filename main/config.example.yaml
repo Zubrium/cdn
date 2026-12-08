@@ -277,8 +277,9 @@ content_api:
   locale: en-US
 
 website_api:
-  # This ordinary Core user needs write access to the features group for
-  # Website-owned snapshot, media, and feature-import lifecycle workflows.
+  # This ordinary Core user needs write access to the features group and, when
+  # Website starts durable import/media/build workflows, the configured
+  # coordinator.workflow_access_group.
   service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL
 
 # Optional durable page retirement. Every page/route binding is server-owned;

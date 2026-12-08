@@ -29,6 +29,17 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
             "two route builds need a free Website worker slot for nested Content bridge roots",
         )
 
+    def test_compose_website_service_identity_can_start_durable_builds(self):
+        setup = (RUNNER.parents[2] / "tests/e2e/setup.mjs").read_text(encoding="utf-8")
+        match = re.search(r'\{ key: "website",[^\n]*group_access: \{([^}]*)\} \}', setup)
+
+        self.assertIsNotNone(match, "Compose E2E must provision the Website service identity")
+        self.assertRegex(
+            match.group(1).strip(),
+            r"(?:^|,)\s*coordinator_jobs:\s*2(?:\s*,|$)",
+            "Website publication builds require write access to the configured Coordinator group",
+        )
+
     def test_compose_commands_use_the_explicit_serial_parallel_limit(self):
         acceptance = COMPOSE_ACCEPTANCE.ComposeAcceptance.__new__(COMPOSE_ACCEPTANCE.ComposeAcceptance)
         acceptance.project = "website-qa-r255-12345-1"
