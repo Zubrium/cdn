@@ -10,6 +10,7 @@ absolute staging path as the application container.
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import os
 from pathlib import Path
@@ -87,6 +88,16 @@ CONTENT_LOCALE = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
 
 class AcceptanceError(RuntimeError):
     pass
+
+
+def loopback_port_is_listening(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        try:
+            result = probe.connect_ex(("127.0.0.1", port))
+        except OSError:
+            return True
+    return result != errno.ECONNREFUSED
 
 
 def inject_provider_config(
@@ -1529,12 +1540,11 @@ volumes:
             outcomes.append("private_task_root_created=no")
 
         for port, label in PORTS.items():
-            try:
-                self.ensure_port_free(port)
-                outcomes.append(f"port_{port}_{label}=free")
-            except Exception as error:
-                outcomes.append(f"port_{port}_{label}=occupied: {error}")
-                self.cleanup_errors.append(f"loopback port {port} remains occupied")
+            if loopback_port_is_listening(port):
+                outcomes.append(f"port_{port}_{label}=listener-active")
+                self.cleanup_errors.append(f"loopback port {port} still has an active listener")
+            else:
+                outcomes.append(f"port_{port}_{label}=no-listener")
 
         status = "PASS" if not self.cleanup_errors else "FAIL"
         gate_pass = self.failure is None and status == "PASS"

@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,18 @@ class ComposeAcceptanceHelperTests(unittest.TestCase):
         args, _ = acceptance.compose("up", "-d", "obs-minio")
 
         self.assertEqual(args[0:4], ["docker", "compose", "--parallel", "1"])
+
+    def test_cleanup_port_check_detects_active_listener_and_closed_port(self):
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        try:
+            self.assertTrue(COMPOSE_ACCEPTANCE.loopback_port_is_listening(port))
+        finally:
+            listener.close()
+
+        self.assertFalse(COMPOSE_ACCEPTANCE.loopback_port_is_listening(port))
 
     def test_feature_provider_config_is_run_scoped_complete_and_inserted_once(self):
         source = "service:\n  name: test\n\nhttp:\n  listen_address: 127.0.0.1:8080\n"
