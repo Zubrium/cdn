@@ -388,9 +388,6 @@ class ComposeAcceptance:
         self.provider_browser_passed = False
         self.cleanup_errors: list[str] = []
         self.env = os.environ.copy()
-        # Public registries enforce shared anonymous pull limits. Serializing
-        # Compose pulls avoids a simultaneous burst from a fresh hosted runner.
-        self.env["COMPOSE_PARALLEL_LIMIT"] = "1"
 
     def redact(self, text: str) -> str:
         for secret in sorted(self.secrets, key=len, reverse=True):
@@ -449,6 +446,8 @@ class ComposeAcceptance:
             [
                 "docker",
                 "compose",
+                "--parallel",
+                "1",
                 "--project-name",
                 self.project,
                 "--project-directory",

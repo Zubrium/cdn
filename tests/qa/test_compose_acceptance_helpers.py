@@ -14,6 +14,18 @@ SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_compose_commands_use_the_explicit_serial_parallel_limit(self):
+        acceptance = COMPOSE_ACCEPTANCE.ComposeAcceptance.__new__(COMPOSE_ACCEPTANCE.ComposeAcceptance)
+        acceptance.project = "website-qa-r255-12345-1"
+        acceptance.workspace = Path("/checkout")
+        acceptance.env_file = Path("/tmp/run/compose.env")
+        acceptance.override_file = Path("/tmp/run/compose.override.yaml")
+        acceptance.command = lambda args, **kwargs: (args, kwargs)
+
+        args, _ = acceptance.compose("up", "-d", "obs-minio")
+
+        self.assertEqual(args[0:4], ["docker", "compose", "--parallel", "1"])
+
     def test_feature_provider_config_is_run_scoped_complete_and_inserted_once(self):
         source = "service:\n  name: test\n\nhttp:\n  listen_address: 127.0.0.1:8080\n"
         bindings = [
