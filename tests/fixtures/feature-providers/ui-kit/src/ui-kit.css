@@ -1,0 +1,9 @@
+[data-shared-ui-kit="true"] {
+  box-sizing: border-box;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding-inline: 16px;
+  padding-block: 10px;
+  font: inherit;
+  cursor: pointer;
+}

@@ -15,7 +15,7 @@
     "abi": "static-lifecycle",
     "entry": "src/provider.mjs",
     "styles": [],
-    "sharedStyles": [],
+    "sharedStyles": ["src/ui-kit.css"],
     "origins": [],
     "sdk": []
   }

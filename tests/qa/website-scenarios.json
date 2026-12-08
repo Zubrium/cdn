@@ -864,10 +864,10 @@
         "A fresh full-profile disposable Compose system has PostgreSQL/S3, the mTLS Prerender executor and the run-scoped feature-import staging directory.",
         "The fixture ZIPs contain one provider package and two placement packages that both declare the provider API dependency."
       ],
-      "input": "Import the shared UI-kit provider plus primary/secondary button consumers; create two pages with both placements; publish each page to its configured exact path and locale target.",
+      "input": "Import the shared UI-kit provider plus primary/secondary button consumers; create two pages with both placements; publish each page at its path through a prefix route and locale target.",
       "action": "Verify snapshot provider locks, production prerender and Router activation; inspect server-rendered and hydrated markup in Chromium, click both buttons, and run Lighthouse on both published routes.",
       "expected_result": "Each snapshot pins exactly qa-ui-kit@1.0.0 outside page placements; each artifact renders two consumers through one provider instance; both hydrate without errors and activate their own placement; both routes meet the declared Lighthouse thresholds.",
-      "expected_state": "Both exact Router targets point to immutable artifacts built from the current checkout; cleanup removes only the unique Compose project, context, images, volumes, staging tree, credentials and run directory.",
+      "expected_state": "Both prefix Router targets point to immutable artifacts built from the current checkout; each route serves its document and only its scoped assets; cleanup removes only the unique Compose project, context, images, volumes, staging tree, credentials and run directory.",
       "test_file": "tests/qa/run-feature-provider-e2e.sh",
       "test_symbol": "Script/E2E-FEATURE-PROVIDER-001",
       "coverage_status": "covered",

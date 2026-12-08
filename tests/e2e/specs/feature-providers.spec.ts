@@ -111,6 +111,7 @@ test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shar
       chromePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || browser.browserType().executablePath(),
       chromeFlags: ["--headless"],
     });
+    const lighthouseThresholdFailures: string[] = [];
     for (const pageState of state.providerPages) {
       const url = `${publicURL}${pageState.path}`;
       const result = await lighthouse(url, {
@@ -137,23 +138,30 @@ test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shar
           const failures = (category?.auditRefs ?? [])
             .map(({ id }) => result.lhr.audits[id])
             .filter((audit) => audit && audit.score !== null && audit.score !== 1)
-            .map((audit) => ({ id: audit.id, score: audit.score, title: audit.title }));
+            .map((audit) => ({
+              id: audit.id,
+              score: audit.score,
+              title: audit.title,
+              displayValue: audit.displayValue ?? "",
+              details: audit.details?.items?.slice(0, 20) ?? [],
+            }));
           return [categoryID, failures];
         }),
       );
+      const displayedPath = new URL(result.lhr.finalDisplayedUrl).pathname;
       lighthouseReports.push({
-        path: new URL(result.lhr.finalDisplayedUrl).pathname,
+        path: displayedPath,
         lighthouseVersion: result.lhr.lighthouseVersion,
         scores,
         failedAudits,
       });
       await persistLighthouseReports();
-      expect(scores.performance!, JSON.stringify(failedAudits.performance)).toBeGreaterThanOrEqual(0.8);
-      expect(scores.accessibility!).toBe(1);
-      expect(scores.bestPractices!, JSON.stringify(failedAudits["best-practices"])).toBeGreaterThanOrEqual(0.9);
-      expect(scores.seo!, JSON.stringify(failedAudits.seo)).toBeGreaterThanOrEqual(0.9);
-      expect(new URL(result.lhr.finalDisplayedUrl).pathname).toBe(pageState.path);
+      if (scores.performance! < 0.8 || scores.accessibility !== 1 ||
+          scores.bestPractices! < 0.9 || scores.seo! < 0.9 || displayedPath !== pageState.path) {
+        lighthouseThresholdFailures.push(`${pageState.path}: ${JSON.stringify({ displayedPath, scores, failedAudits })}`);
+      }
     }
+    expect(lighthouseThresholdFailures, JSON.stringify(lighthouseReports, null, 2)).toEqual([]);
   } finally {
     await chrome?.kill();
     await serverContext.close();

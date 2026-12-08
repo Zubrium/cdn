@@ -1174,10 +1174,14 @@ if (mode === "provider-fixtures") {
     const manifestBytes = await readFile(join(directory, "manifest.json"));
     const manifest = JSON.parse(manifestBytes.toString("utf8"));
     const entryBytes = await readFile(join(directory, manifest.runtime.entry));
-    const archive = makeZip([
+    const archiveFiles = [
       ["manifest.json", manifestBytes],
       [manifest.runtime.entry, entryBytes],
-    ]);
+    ];
+    for (const stylePath of [...manifest.runtime.styles, ...manifest.runtime.sharedStyles]) {
+      archiveFiles.push([stylePath, await readFile(join(directory, stylePath))]);
+    }
+    const archive = makeZip(archiveFiles);
     const uploaded = await uploadFile(client, archive, {
       name: `provider-${featureKey}-${runId}.zip`,
     });
