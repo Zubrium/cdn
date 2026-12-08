@@ -11,6 +11,7 @@ import (
 	content "github.com/Zubrium/cdn/engines/content/presentation"
 	forms "github.com/Zubrium/cdn/engines/forms/presentation"
 	website "github.com/Zubrium/cdn/engines/website/presentation"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 )
 
 type fakeCore struct{ access map[string]core.AccessLevel }
@@ -59,6 +60,15 @@ func TestFixtureReadsRequireCurrentDirectGroupAccess(t *testing.T) {
 	page, err := fixtures.Website.ListSnapshots(ctx, syntheticPageID, "", 20)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != syntheticSnapshotID || page.Items[0].PageID != syntheticPageID {
 		t.Fatalf("read fixture page snapshots: page=%+v err=%v", page, err)
+	}
+	shell, err := fixtures.Website.GetDocumentShell(ctx)
+	if err != nil {
+		t.Fatalf("read fixture document shell: %v", err)
+	}
+	shellDigest, err := documentshell.Digest(documentshell.Standard())
+	if err != nil || documentshell.Validate(shell.Configuration) != nil || shell.DraftRevision != 0 ||
+		shell.PublishedRevision != 0 || shell.DraftDigest != shellDigest || shell.PublishedDigest != shellDigest {
+		t.Fatalf("document shell fixture is not the validated revision-zero standard: shell=%+v err=%v", shell, err)
 	}
 	model, err := fixtures.Website.GetContentModel(ctx)
 	if err != nil || !model.VerifyDigest() {
@@ -153,6 +163,21 @@ func TestFixtureWritesNeverClaimPersistence(t *testing.T) {
 	}
 	if _, err := fixtures.Website.CreateSnapshot(websiteContext, website.CreateSnapshotRequest{PageID: syntheticPageID, Name: "request body"}); !errors.Is(err, website.ErrUnavailable) {
 		t.Fatalf("Website fixture reported a successful write: %v", err)
+	}
+	if _, err := fixtures.Website.AuthorizeDocumentShellRetry(websiteContext, 0, 0); err != nil {
+		t.Fatalf("current shell retry revision pair was rejected: %v", err)
+	}
+	if _, err := fixtures.Website.AuthorizeDocumentShellRetry(websiteContext, 1, 0); !errors.Is(err, website.ErrConflict) {
+		t.Fatalf("stale shell retry revision was accepted: %v", err)
+	}
+	if _, err := fixtures.Website.SaveDocumentShell(websiteContext, website.SaveDocumentShellRequest{Configuration: documentshell.Standard()}); !errors.Is(err, website.ErrUnavailable) {
+		t.Fatalf("Website fixture reported a successful shell save: %v", err)
+	}
+	if _, err := fixtures.Website.PublishDocumentShell(websiteContext, website.PublishDocumentShellRequest{}); !errors.Is(err, website.ErrUnavailable) {
+		t.Fatalf("Website fixture reported a successful shell publication: %v", err)
+	}
+	if _, err := fixtures.Website.MigratePageTemplateShell(websiteContext, website.MigratePageTemplateShellRequest{}); !errors.Is(err, website.ErrUnavailable) {
+		t.Fatalf("Website fixture reported a successful template migration: %v", err)
 	}
 	contentContext, err := fixtures.Content.Authenticate(context.Background(), "valid")
 	if err != nil {

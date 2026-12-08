@@ -17,6 +17,7 @@ import (
 	website "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 )
 
 const (
@@ -198,8 +199,40 @@ func (a *Website) UpdatePageTemplate(ctx context.Context, _ website.UpdatePageTe
 func (a *Website) DeletePageTemplate(ctx context.Context, _ website.DeletePageTemplateRequest) error {
 	return a.writeUnavailable(ctx)
 }
+func (a *Website) MigratePageTemplateShell(ctx context.Context, _ website.MigratePageTemplateShellRequest) (website.PageTemplate, error) {
+	return website.PageTemplate{}, a.writeUnavailable(ctx)
+}
 func (a *Website) ApplyPageTemplate(ctx context.Context, _ website.ApplyPageTemplateRequest) (website.Snapshot, error) {
 	return website.Snapshot{}, a.writeUnavailable(ctx)
+}
+
+func (a *Website) GetDocumentShell(ctx context.Context) (website.DocumentShell, error) {
+	if err := a.require(ctx, core.AccessLevelRead); err != nil {
+		return website.DocumentShell{}, err
+	}
+	return demoDocumentShell()
+}
+
+func (a *Website) SaveDocumentShell(ctx context.Context, _ website.SaveDocumentShellRequest) (website.DocumentShell, error) {
+	return website.DocumentShell{}, a.writeUnavailable(ctx)
+}
+
+func (a *Website) PublishDocumentShell(ctx context.Context, _ website.PublishDocumentShellRequest) (website.DocumentShell, error) {
+	return website.DocumentShell{}, a.writeUnavailable(ctx)
+}
+
+func (a *Website) AuthorizeDocumentShellRetry(ctx context.Context, publishedRevision, expectedDraftRevision int64) (website.DocumentShell, error) {
+	if err := a.require(ctx, core.AccessLevelWrite); err != nil {
+		return website.DocumentShell{}, err
+	}
+	shell, err := demoDocumentShell()
+	if err != nil {
+		return website.DocumentShell{}, err
+	}
+	if publishedRevision != shell.PublishedRevision || expectedDraftRevision != shell.DraftRevision {
+		return website.DocumentShell{}, website.ErrConflict
+	}
+	return shell, nil
 }
 
 func (a *Website) ListFeatureCatalog(ctx context.Context, _ string, _ int) (website.FeatureVersionPage, error) {
@@ -504,6 +537,18 @@ var demoTime = time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
 func demoPage() website.Page {
 	return website.Page{ID: syntheticPageID, Name: "Synthetic demo", Revision: 1, LifecycleState: "active",
 		LatestSnapshotID: syntheticSnapshotID, LatestSnapshotState: "ready", CreatedAt: demoTime}
+}
+
+func demoDocumentShell() (website.DocumentShell, error) {
+	configuration := documentshell.Standard()
+	digest, err := documentshell.Digest(configuration)
+	if err != nil {
+		return website.DocumentShell{}, website.ErrUnavailable
+	}
+	return website.DocumentShell{
+		DraftRevision: 0, DraftDigest: digest, PublishedRevision: 0, PublishedDigest: digest,
+		Configuration: configuration, UpdatedAt: demoTime,
+	}, nil
 }
 
 func demoSnapshot() website.Snapshot {
