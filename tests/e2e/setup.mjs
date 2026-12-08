@@ -1257,13 +1257,16 @@ if (mode === "provider-fixtures") {
     const path = `/qa-feature-provider-${runId}-${suffix}`;
     const route = await client.json("POST", "/api/admin/router/routes", {
       path,
-      match: "exact",
+      match: "prefix",
       target: {
         kind: "static-site-artifact",
         default_locale: "en-US",
         locale_targets: [{ locale: "en-US", artifact_manifest_file_id: placeholderManifestID }],
       },
     }, { "Idempotency-Key": key(`provider-route-${suffix}`) });
+    if (route.match !== "prefix") {
+      throw new Error(`provider artifact route ${path} must use prefix matching so route-scoped assets can be delivered`);
+    }
     providerPages.push({
       pageID: page.id,
       snapshotID: snapshot.id,
