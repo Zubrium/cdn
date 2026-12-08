@@ -63,6 +63,12 @@ class DockerContextBoundaryTests(unittest.TestCase):
             env_file = root / f"website-qa-{run_id}.env"
             config_dir.mkdir(mode=0o700)
             (config_dir / "config.json").write_text('{"auths":{}}', encoding="utf-8")
+            sandbox_tls = config_dir / "sandbox-tls"
+            sandbox_tls.mkdir(mode=0o700)
+            for name in ("ca.pem", "client.pem", "client-key.pem"):
+                tls_file = sandbox_tls / name
+                tls_file.write_text("disposable TLS fixture\n", encoding="utf-8")
+                tls_file.chmod(0o600)
             docker_wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             docker_wrapper.chmod(0o700)
             wrapper.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
