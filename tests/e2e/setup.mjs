@@ -330,6 +330,28 @@ async function buildArtifact(client, snapshotID, locale) {
   return ready.artifact_manifest_file_id;
 }
 
+async function providerBuildDiagnostic(client, page) {
+  try {
+    const snapshot = await client.json("GET", `/api/admin/snapshots/${encodeURIComponent(page.snapshotID)}`);
+    const job = await client.json("POST", "/api/admin/builds", {
+      snapshot_id: page.snapshotID,
+      expected_snapshot_revision: snapshot.revision,
+      route_id: page.routeID,
+      locale: "en-US",
+    }, { "Idempotency-Key": key(`provider-diagnostic-build-${page.routeID}`) });
+    const result = await client.poll(
+      `/api/admin/builds/${encodeURIComponent(job.id)}`,
+      (value) => value.state === "ready" || value.state === "failed",
+      `provider diagnostic build ${page.path}`,
+      600_000,
+    );
+    return { route_id: page.routeID, snapshot_id: page.snapshotID, build_id: job.id,
+      state: result.state, error_code: result.error_code, artifact_manifest_file_id: result.artifact_manifest_file_id };
+  } catch (error) {
+    return { route_id: page.routeID, snapshot_id: page.snapshotID, error: String(error).slice(0, 800) };
+  }
+}
+
 const client = await new AdminClient().login();
 
 function multipartFixture() {
@@ -1308,7 +1330,8 @@ if (mode === "provider-baseline") {
     const manifestID = localeManifestFileID(route, "en-US");
     if (!manifestID || manifestID === page.placeholderManifestID) {
       const diagnostics = await publicationWorkflowDiagnostics(client);
-      throw new Error(`provider publication did not activate a new artifact on ${page.path}; route=${JSON.stringify(route).slice(0, 2000)}; workflows=${JSON.stringify(workflows)}; diagnostics=${JSON.stringify(diagnostics).slice(0, 5000)}`);
+      const builds = await Promise.all(state.providerPages.map((candidate) => providerBuildDiagnostic(client, candidate)));
+      throw new Error(`provider publication did not activate a new artifact on ${page.path}; route=${JSON.stringify(route).slice(0, 2000)}; workflows=${JSON.stringify(workflows)}; diagnostics=${JSON.stringify(diagnostics).slice(0, 5000)}; route_builds=${JSON.stringify(builds)}`);
     }
     const response = await fetch(publicURL + page.path);
     const html = await response.text();
