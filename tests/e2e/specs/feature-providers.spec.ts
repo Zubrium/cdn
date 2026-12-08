@@ -108,7 +108,7 @@ test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shar
     }
 
     chrome = await chromeLauncher.launch({
-      chromePath: browser.browserType().executablePath(),
+      chromePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || browser.browserType().executablePath(),
       chromeFlags: ["--headless"],
     });
     for (const pageState of state.providerPages) {
