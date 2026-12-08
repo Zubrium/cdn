@@ -1123,6 +1123,10 @@ if (mode === "provider-prepare") {
       !Array.isArray(contentModel.data_model.entities) || contentModel.data_model.entities.length !== 0) {
     throw new Error(`provider QA did not initialize its empty system-wide Content model: ${JSON.stringify(contentModel)}`);
   }
+  const workspace = await client.json("GET", "/api/admin/content/workspace?locale=en-US");
+  if (workspace.locale !== "en-US" || workspace.revision !== 0 || !Array.isArray(workspace.records) || workspace.records.length !== 0) {
+    throw new Error(`provider QA did not initialize the empty system-wide Content workspace: ${JSON.stringify(workspace)}`);
+  }
   const fileSet = await client.json("POST", "/api/files/sets", {
     namespace: "e2e",
     name: `feature-provider-${runId}`,
@@ -1258,6 +1262,15 @@ if (mode === "provider-fixtures") {
 if (mode === "provider-publish") {
   const state = await readState();
   if (state.runId !== runId || state.providerPages?.length !== 2) throw new Error("provider publication targets are incomplete");
+  const contentModel = await client.json("GET", "/api/admin/model");
+  if (contentModel.model_revision !== 1 || contentModel.data_model?.formatVersion !== 1 ||
+      !Array.isArray(contentModel.data_model.entities) || contentModel.data_model.entities.length !== 0) {
+    throw new Error(`provider publication cannot read its system-wide Content model after restart: ${JSON.stringify(contentModel)}`);
+  }
+  const localeConfig = await client.json("GET", "/api/admin/content/locales");
+  if (!localeConfig.locales?.includes("en-US")) {
+    throw new Error(`provider publication cannot read its configured Content locale after restart: ${JSON.stringify(localeConfig)}`);
+  }
   const workspace = await client.json("GET", "/api/admin/content/workspace?locale=en-US");
   await client.json("POST", "/api/admin/content/workspace/publish?locale=en-US", {
     expected_revision: workspace.revision,
