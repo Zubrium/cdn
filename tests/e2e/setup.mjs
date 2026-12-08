@@ -1271,34 +1271,44 @@ if (mode === "provider-publish") {
   if (!localeConfig.locales?.includes("en-US")) {
     throw new Error(`provider publication cannot read its configured Content locale after restart: ${JSON.stringify(localeConfig)}`);
   }
+  const workflowPage = await client.json("GET", "/api/coordinator/workflows?limit=100");
+  const priorPublicationWorkflowIDs = (workflowPage.items ?? [])
+    .filter((workflow) => workflow.owner_engine_id === "engine.publication")
+    .map((workflow) => workflow.id);
   const workspace = await client.json("GET", "/api/admin/content/workspace?locale=en-US");
   await client.json("POST", "/api/admin/content/workspace/publish?locale=en-US", {
     expected_revision: workspace.revision,
   }, { "Idempotency-Key": key("provider-publication") });
+  await writeState({ ...state, priorPublicationWorkflowIDs });
   process.stdout.write("Provider pages submitted to configured durable publication fan-out\n");
 }
 
 if (mode === "provider-baseline") {
   const state = await readState();
   if (state.runId !== runId || state.providerPages?.length !== 2) throw new Error("provider publication state is incomplete");
+  const priorWorkflowIDs = new Set(state.priorPublicationWorkflowIDs ?? []);
   const workflowPage = await client.poll(
     "/api/coordinator/workflows?limit=100",
     (page) => {
-      const workflows = (page?.items ?? []).filter((workflow) => workflow.owner_engine_id === "engine.publication");
+      const workflows = (page?.items ?? []).filter((workflow) =>
+        workflow.owner_engine_id === "engine.publication" && !priorWorkflowIDs.has(workflow.id));
       return workflows.length >= 1 && workflows.every((workflow) => ["succeeded", "failed", "cancelled"].includes(workflow.state));
     },
-    "provider publication workflows",
+    "new provider publication workflow",
     600_000,
   );
-  const workflows = (workflowPage.items ?? []).filter((workflow) => workflow.owner_engine_id === "engine.publication");
+  const workflows = (workflowPage.items ?? []).filter((workflow) =>
+    workflow.owner_engine_id === "engine.publication" && !priorWorkflowIDs.has(workflow.id));
   if (workflows.length !== 1 || workflows.some((workflow) => workflow.state !== "succeeded")) {
-    throw new Error(`expected exactly one successful locale publication workflow, got: ${JSON.stringify(workflows).slice(0, 1200)}`);
+    const diagnostics = await publicationWorkflowDiagnostics(client);
+    throw new Error(`expected exactly one new successful locale publication workflow, got: ${JSON.stringify(workflows).slice(0, 1200)}; diagnostics=${JSON.stringify(diagnostics).slice(0, 5000)}`);
   }
   for (const page of state.providerPages) {
     const route = await client.json("GET", `/api/admin/router/routes/${encodeURIComponent(page.routeID)}`);
     const manifestID = localeManifestFileID(route, "en-US");
     if (!manifestID || manifestID === page.placeholderManifestID) {
-      throw new Error(`provider publication did not activate a new artifact on ${page.path}`);
+      const diagnostics = await publicationWorkflowDiagnostics(client);
+      throw new Error(`provider publication did not activate a new artifact on ${page.path}; route=${JSON.stringify(route).slice(0, 2000)}; workflows=${JSON.stringify(workflows)}; diagnostics=${JSON.stringify(diagnostics).slice(0, 5000)}`);
     }
     const response = await fetch(publicURL + page.path);
     const html = await response.text();
