@@ -388,6 +388,9 @@ class ComposeAcceptance:
         self.provider_browser_passed = False
         self.cleanup_errors: list[str] = []
         self.env = os.environ.copy()
+        # Public registries enforce shared anonymous pull limits. Serializing
+        # Compose pulls avoids a simultaneous burst from a fresh hosted runner.
+        self.env["COMPOSE_PARALLEL_LIMIT"] = "1"
 
     def redact(self, text: str) -> str:
         for secret in sorted(self.secrets, key=len, reverse=True):
@@ -499,6 +502,7 @@ class ComposeAcceptance:
                 f"client_tls_files={self.client_tls / 'ca.pem'},{self.client_tls / 'client.pem'},{self.client_tls / 'client-key.pem'}",
                 f"docker_context={self.context}",
                 f"compose_project={self.project}",
+                "compose_parallel_limit=1",
                 f"compose_file={self.workspace / 'compose.yaml'} plus {self.override_file}",
                 f"compose_containers={','.join(self.project + '-' + service + '-1' for service in ('obs-postgres','obs-minio','obs-minio-init','openobserve','otel-collector','zubrium-obs','sandbox-executor'))}",
                 f"compose_config_check_container={self.project}-config-check (one-off, --rm)",
