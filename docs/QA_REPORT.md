@@ -3,11 +3,15 @@
 ## Feature providers — UI-kit and public API — `dev_v2`, 8 December 2026
 
 Провайдеры интегрированы в `dev_v2` поверх версии с shell/template snapshot.
-Первичная focused-приёмка дала **9/9** независимых input/result сценариев для
+Focused-приёмка дала **9/9** независимых input/result сценариев для
 manifest/ZIP, graph resolver, snapshot lock, prerender, runtime host, cancellation
 и Admin selector. После интеграции отдельно проверена совместимость exact
-provider lock с revision/digest/tree общей shell: **1/1**. Production
-Docker/mTLS + Router/browser E2E не запускался и в эти знаменатели не входит.
+provider lock с revision/digest/tree общей shell: **1/1**. Затем production
+Compose/mTLS + Router/browser E2E прошёл **1/1 независимый сценарий на 2/2
+страницах и 2/2 Lighthouse routes**. Source SHA hosted run —
+`3ed67899ed1f276161398d5bb85e8235df21c263`; текущий HEAD `fe41d61` отличается
+только тестовым TLS fixture в QA helper, feature runtime и production E2E код
+не менялись. Подробности, команды и ограничения: [Compose/browser evidence](../tests/qa/evidence/20261208-feature-provider-compose.md).
 Подробности: [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и
 [provider evidence](../tests/qa/evidence/20261207-feature-providers.md).
 
@@ -24,11 +28,19 @@ Docker/mTLS + Router/browser E2E не запускался и в эти знам
   на наличие созданных сборкой файлов.
 - `node --check pkg/featurehost/runtime.mjs` и
   `node --check workers/prerender/runner.mjs` прошли.
-- В этом merge-проходе disposable PostgreSQL/S3, Docker resources, Router
-  listener и внешний API не использовались. Поэтому production sandbox
-  execution и собранный immutable artifact через Router CAS в реальном браузере
-  остаются открытой проверкой. Полная готовность системы из этих результатов
-  не выводится.
+- Hosted disposable Compose run 47966512776 собрал full-profile product и
+  Prerender images из tested checkout, прошёл configuration/preflight,
+  sandbox mTLS, readiness, path-only Router smoke, публикацию immutable
+  artifacts и browser/Lighthouse assertions. Созданные данным run Docker
+  context/project, контейнеры, network, volumes, images, staging tree и все
+  loopback listeners удалены; cleanup evidence подтверждает нулевые остатки.
+- Lighthouse 12.8.2 для обеих страниц: performance **1.00**, accessibility
+  **1.00**, best practices **0.96**, SEO **1.00**. Порог E2E — performance
+  `>=0.80`, accessibility `1.00`, best practices/SEO `>=0.90`. Обе страницы
+  прошли. Единственная score-affecting находка — не настроенный запрос браузера
+  `/favicon.ico` (404), который Lighthouse относит к `errors-in-console`; он
+  снижает best-practices до 0.96, но не связан с provider lifecycle. Прогон
+  подтверждает feature-provider сценарий, не полную готовность системы.
 
 ## Website global document shell — current checkout, 7 December 2026
 
@@ -182,10 +194,12 @@ page template остаётся page-only; перенос его оболочки
   was installed; subsequent picker requests returned `200`, and this did not
   involve a live API.
 
-Website scenario ledger after the shell integration evidence: **50/50 covered,
-50/50 execution PASS, 0 not_run**. Global shell acceptance is **9/9**; this
-scoped result does not mean the wider system is ready at 100%. The separate
-Docker/mTLS worker lifecycle acceptance remains outstanding.
+Website scenario ledger after the feature-provider Compose run:
+**51/51 covered, 51/51 execution PASS, 0 not_run**. Global shell acceptance is
+**9/9**; feature-provider production acceptance is **1/1 scenario** over two
+pages/routes. These scoped results do not mean the wider system is ready at
+100%; remaining module checks and deployment scenarios are tracked in the
+sections below.
 
 ## Текущее изменение: snapshot lifecycle и библиотека шаблонов — 7 декабря 2026
 

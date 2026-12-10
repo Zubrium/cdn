@@ -1418,8 +1418,8 @@ volumes:
             "feature-provider-scenario.txt",
             "scenario=E2E-FEATURE-PROVIDER-001\n"
             "input=two newly imported placement ZIPs depend on one immutable ui-kit provider ZIP; each of two new pages has both placement packages; each path is bound to one exact publication target\n"
-            "expected=both snapshots lock the same provider version/digest/API; both route artifacts render two buttons, share one provider instance per artifact, hydrate without browser errors, and activate their exact placement; each route meets Lighthouse acceptance thresholds\n"
-            "actual=Feature Import succeeded for all three packages; publication switched both Router locale targets from placeholders; browser SSR, runtime dependency, hydration, click and Lighthouse assertions passed\n"
+            "expected=both snapshots lock the same provider version/digest/API; both route artifacts render two buttons, share one provider instance per artifact, hydrate with zero JavaScript pageerror events, and activate their exact placement; each route meets Lighthouse acceptance thresholds\n"
+            "actual=Feature Import succeeded for all three packages; publication switched both Router locale targets from placeholders; SSR, runtime dependency, hydration, click and Lighthouse threshold assertions passed; Lighthouse audit findings are retained in the report\n"
             "result=PASS\ndenominator=2/2 published pages; Lighthouse=2/2 routes\n",
         )
 

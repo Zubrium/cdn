@@ -78,9 +78,10 @@ GiB`; перед integration run capacity нужно проверить повт
 Этот follow-up имеет отдельный знаменатель **10 независимых input/result
 сценариев, 10/10 PASS**: девять provider-сценариев на контрактном, snapshot,
 worker-plan, runtime-host и Admin уровнях плюс проверка совместимости provider
-lock с общей shell на объединённом `dev_v2`. Production Docker/mTLS prerender и
-Router/browser E2E в знаменатель не включены. Подробные команды и границы
-приведены в [provider evidence](qa/evidence/20261207-feature-providers.md).
+lock с общей shell на объединённом `dev_v2`. Отдельный production E2E прошёл
+**1/1 сценарий на 2 страницах и 2 Lighthouse routes** в disposable Compose с
+mTLS executor. Результаты и ограничения: [provider evidence](qa/evidence/20261207-feature-providers.md)
+и [Compose/browser evidence](qa/evidence/20261208-feature-provider-compose.md).
 
 | ID | Вход | Ожидаемый результат | Фактический результат |
 | --- | --- | --- | --- |
@@ -94,11 +95,11 @@ Router/browser E2E в знаменатель не включены. Подроб
 | PROVIDER-CANCEL-001 | Начать долгий public API request, отменить placement через dispose и разрешить ответ уже завершённому placement. | AbortSignal доходит до fetch; активный запрос отменяется, поздний результат не возвращается и не меняет DOM. | PASS: `forwards a placement AbortSignal to public API calls and aborts on disposal` и `does not return a late provider result after its placement was disposed`. |
 | PROVIDER-ADMIN-001 | Декодировать manifest v2/v3 и передать placement selector набор page feature + provider build. | Admin сохраняет типизированный API/dependency metadata, показывает роль provider в registry, а page selector предлагает только page placements. | PASS: `decodes v3 placement dependencies and provider packages while rejecting invalid runtime metadata`, `keeps provider libraries out of the page placement selector`; full Admin typecheck/test/build/ESLint passed. |
 | PROVIDER-SHELL-001 | Собрать render plan, где одновременно заданы shell revision/digest/tree и placement с exact UI-kit dependency lock; отдельно подать испорченный provider closure. | Plan сохраняет все shell pins и принимает только корректный provider closure; изменённая зависимость отклоняется без потери shell-контракта. | PASS на объединённом `dev_v2`: `TestPlanWirePinsDocumentShellRevisionDigestAndTree`, `TestValidatePlanAcceptsPinnedProviderClosureAndRejectsInvalidGraph`; текущие test/vet/build для пяти затронутых модулей и `main -tags=full` прошли 18/18. |
-| E2E-FEATURE-PROVIDER-001 | На свежем full-profile Compose импортировать `qa-ui-kit` и два consumer ZIP; создать две страницы, каждая с primary + secondary placement; назначить каждой странице prefix route и `(route, snapshot, en-US)` publication target. | На обеих страницах snapshot lock содержит ровно один provider вне placements; immutable Router artifact отдаёт документ по path и scoped assets по prefix, отображает обе кнопки с одним provider instance на артефакт, гидратирует их без ошибок и связывает click с правильным placement; Lighthouse проходит на обоих routes. | Ещё не запущен на текущем checkout; отдельный исполняемый сценарий с знаменателем **2 страницы / 2 Lighthouse routes**: [website scenario ledger](qa/website-scenarios.json). |
+| E2E-FEATURE-PROVIDER-001 | На свежем full-profile Compose импортировать `qa-ui-kit` и два consumer ZIP; создать две страницы, каждая с primary + secondary placement; назначить каждой странице prefix route и `(route, snapshot, en-US)` publication target. | На обеих страницах snapshot lock содержит ровно один provider вне placements; immutable Router artifact отдаёт документ по path и scoped assets по prefix, отображает обе кнопки с одним provider instance на артефакт, гидратирует без JS `pageerror`, связывает click с правильным placement; Lighthouse thresholds: performance `>=0.80`, accessibility `1.00`, best practices/SEO `>=0.90`. | PASS, **1/1 E2E scenario; 2/2 snapshots/pages; 2/2 Lighthouse routes**. Source commit `3ed67899`; Lighthouse 12.8.2: обе страницы performance/accessibility/SEO `1.00`, best practices `0.96`. Отдельный audit finding: не настроенный `/favicon.ico` отвечает 404 (`errors-in-console`); см. [Compose/browser evidence](qa/evidence/20261208-feature-provider-compose.md). |
 
-Знаменатель 10/10 относится к проверяемым unit/contract input/result сценариям,
-не к полноте browser/runtime deployment. Изолированная Docker/mTLS приёмка и
-real Router artifact browser smoke остаются отдельным открытым сценарием.
+Знаменатели разделены: **10/10 unit/contract input/result сценариев** и
+**1/1 production E2E сценарий** на двух опубликованных страницах. Это
+подтверждает данный provider workflow, но не полноту всей системы.
 
 ## Core local-storage acceptance — checkout `b5da106` (5 December 2026)
 

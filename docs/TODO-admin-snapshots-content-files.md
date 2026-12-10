@@ -54,9 +54,9 @@ Current shell scope is **9/9 independent scenarios PASS**. This acceptance used 
 - [x] Show provider role/API/dependencies in Admin and exclude provider packages from page placement choices.
 - [x] Add real ZIP fixtures for a UI-kit shared by two placements and a public API package shared by two placements; preflight them and exercise SSR/hydration, origin restrictions and cancellation.
 - [x] Synchronize feature-runtime spec, OpenAPI snapshot lock, Admin contracts and independent acceptance scenarios.
-- [ ] Run the worker in a run-scoped Docker/mTLS sandbox and verify the assembled immutable Router artifact in a real browser. No run-scoped executor/image settings were available in this QA session; unit/contract evidence is not a substitute.
+- [x] Run the worker in a run-scoped Docker/mTLS sandbox and verify the assembled immutable Router artifact in a real browser. Hosted disposable Compose run 47966512776 passed for 2/2 pages and 2/2 Lighthouse routes; exact source SHA, resource cleanup and findings: [provider Compose/browser evidence](../tests/qa/evidence/20261208-feature-provider-compose.md).
 
-Focused provider unit/contract acceptance is **9/9 independent scenarios PASS**. The production sandbox/browser item remains open. See [provider evidence](../tests/qa/evidence/20261207-feature-providers.md), [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md), and [QA report](QA_REPORT.md).
+Focused provider unit/contract acceptance is **9/9 independent scenarios PASS**, with shell compatibility **1/1**. Production sandbox/browser acceptance is **1/1 scenario PASS** across two pages/routes. See [provider evidence](../tests/qa/evidence/20261207-feature-providers.md), [Compose/browser evidence](../tests/qa/evidence/20261208-feature-provider-compose.md), [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md), and [QA report](QA_REPORT.md).
 
 ## Core local storage
 
