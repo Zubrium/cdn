@@ -38,6 +38,14 @@ resource was created. The run-specific directory
 `/tmp/website-tree-qa-jmVpBSfB` was removed and its absence verified.
 The browser script removes its own generated report directory in a finally block.
 
+`TestFixturePagesPinSharedButtonLibrary` additionally creates a template and two
+inherited pages using the five fixture manifests and verifies the pinned button
+library in both saved snapshots. Its Core store is in memory. It does not import ZIPs.
+
+GitHub Actions run 49849489209 passed the browser job and focused Go checks.
+The full composition step failed on a stale test referencing the removed template
+adapter. The test was updated to check snapshot CAS fields in the next commit.
+
 The [hosted workflow](../../../.github/workflows/feature-tree-qa.yml) repeats
 the focused Go and Admin checks and browser fixture. Its result is recorded
 separately by GitHub Actions.

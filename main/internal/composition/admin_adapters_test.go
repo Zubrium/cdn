@@ -85,7 +85,6 @@ func (engine *adminTestFormsEngine) SetSubmissionStatus(_ context.Context, reque
 
 type adminTestWebsiteEngine struct {
 	bus.AdminWebsiteEngine
-	deleteTemplate contracts.AdminWebsiteDeletePageTemplateRequest
 	createSnapshot contracts.AdminWebsiteCreateSnapshotRequest
 }
 
@@ -101,11 +100,6 @@ func (engine *adminTestWebsiteEngine) AuthenticateSession(_ context.Context, tok
 		return nil, contracts.ErrAdminWebsiteUnauthorized
 	}
 	return context.Background(), nil
-}
-
-func (engine *adminTestWebsiteEngine) DeletePageTemplate(_ context.Context, request contracts.AdminWebsiteDeletePageTemplateRequest) error {
-	engine.deleteTemplate = request
-	return nil
 }
 
 func (engine *adminTestWebsiteEngine) CreateSnapshot(_ context.Context, request contracts.AdminWebsiteCreateSnapshotRequest) (contracts.AdminWebsiteSnapshot, error) {
@@ -220,20 +214,12 @@ func TestAdminAdaptersCarryServerOnlyFields(t *testing.T) {
 	if forms.status.SubmissionID != "submission-1" || forms.status.ExpectedRevision != 9 {
 		t.Fatalf("forms CAS fields were lost: %+v", forms.status)
 	}
-	if err := (&adminWebsiteAdapter{dispatcher: dispatcher}).DeletePageTemplate(ctx, contracts.AdminWebsiteDeletePageTemplateRequest{
-		TemplateID: "template-1", ExpectedRevision: 12,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if website.deleteTemplate.TemplateID != "template-1" || website.deleteTemplate.ExpectedRevision != 12 {
-		t.Fatalf("website template CAS fields were lost: %+v", website.deleteTemplate)
-	}
 	if _, err := (&adminWebsiteAdapter{dispatcher: dispatcher}).CreateSnapshot(ctx, contracts.AdminWebsiteCreateSnapshotRequest{
-		PageID: "page-1", Name: "v1", IdempotencyKey: "idem-snapshot-1234",
+		PageID: "page-1", ParentID: "parent-1", ExpectedRevision: 12, Name: "v1", IdempotencyKey: "idem-snapshot-1234",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if website.createSnapshot.IdempotencyKey != "idem-snapshot-1234" {
+	if website.createSnapshot.IdempotencyKey != "idem-snapshot-1234" || website.createSnapshot.ParentID != "parent-1" || website.createSnapshot.ExpectedRevision != 12 {
 		t.Fatalf("snapshot idempotency key was lost: %+v", website.createSnapshot)
 	}
 }
