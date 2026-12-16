@@ -1224,7 +1224,12 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		if err := bus.Register(dispatcher, contracts.PublicationPublishOperation(), publicationEngine.publish); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("register publication operation: %w", err)
 		}
-
+		fileAPI.publicationEngine = publicationEngine
+		if err := register(platform.RuntimeComponent{ID: "engine.publication", Requires: []string{"core", "engine.website", "engine.content", "engine.router"}, New: func(context.Context) (platform.ManagedComponent, error) {
+			return publicationEngine, nil
+		}}); err != nil {
+			return nil, nil, nil, nil, err
+		}
 	}
 	if _, enabled := selected["composition.retirement"]; enabled {
 		if websiteEngine == nil || routerEngine == nil {
