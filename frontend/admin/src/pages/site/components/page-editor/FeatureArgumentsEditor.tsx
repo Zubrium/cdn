@@ -354,7 +354,7 @@ export function ArgumentField({ schema, argumentKey, binding, captures, required
   </div>;
 }
 
-function ArgumentValueEditor({ schema, value, label, required, argumentPath, preparation, onChange }: {
+export function ArgumentValueEditor({ schema, value, label, required, argumentPath, preparation, onChange }: {
   schema: SchemaField;
   value: JsonValue | undefined;
   label: string;

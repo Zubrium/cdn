@@ -23,10 +23,7 @@ const AccessLayout = lazy(() => import("@/pages/access/AccessLayout"));
 const UsersPage = lazy(() => import("@/pages/access/UsersPage"));
 const SettingsPage = lazy(() => import("@/pages/settings/SettingsPage"));
 const PagesPage = lazy(() => import("@/pages/site/PagesPage"));
-const PageTemplatesPage = lazy(() => import("@/pages/site/PageTemplatesPage"));
-const SiteDocumentShellPage = lazy(() => import("@/pages/site/SiteDocumentShellPage"));
-const PageDetailPage = lazy(() => import("@/pages/site/PageDetailPage"));
-const FeatureEditorPage = lazy(() => import("@/pages/site/FeatureEditorPage"));
+const FeatureTreePage = lazy(() => import("@/pages/site/FeatureTreePage"));
 const FeatureRegistryPage = lazy(() => import("@/pages/site/FeatureRegistryPage"));
 const DataModelPage = lazy(() => import("@/pages/site/DataModelPage"));
 const DataModelWorkspace = lazy(() => import("@/pages/site/DataModelWorkspace"));
@@ -170,17 +167,14 @@ export const router = createBrowserRouter(
               children: [
                 { path: "site/data-model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
                 { path: "site/data-model/:model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
-                { path: "site/templates", element: <PageTemplatesPage /> },
-                { path: "site/document-shell", element: <SiteDocumentShellPage /> },
+                { path: "site/pages", element: <PagesPage /> },
+                { path: "site/pages/:pageId", element: <RequireSiteManager><FeatureTreePage /></RequireSiteManager> },
                 {
                   path: "site",
                   element: <SiteWorkspace />,
                   children: [
                   { index: true, element: <Navigate to="pages" replace /> },
-                  { path: "pages", element: <PagesPage /> },
                   { path: "features", element: <RequireSiteManager><FeatureRegistryPage /></RequireSiteManager> },
-                  { path: "pages/:pageId", element: <RequireSiteManager><PageDetailPage /></RequireSiteManager> },
-                  { path: "pages/:pageId/features/:placementId", element: <RequireSiteManager><FeatureEditorPage /></RequireSiteManager> },
                   { path: "settings", element: <RequireSiteManager><SiteMetadataPage /></RequireSiteManager> },
                   { path: "design-system", element: <RequireSiteManager><DesignSystemPage /></RequireSiteManager> },
                   ],

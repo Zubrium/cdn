@@ -50,4 +50,28 @@ describe("feature lifecycle host", () => {
       ["/catalog/media/other.webp", undefined, undefined, "function"],
     ]);
   });
+
+  it("loads only the pinned exports declared for the placement", async () => {
+    const calls: string[] = [];
+    const button = () => "button";
+    const feature = {
+      render: async (_root: unknown, context: Record<string, any>) => {
+        const library = await context.libraries.load("button");
+        expect(Object.keys(library)).toEqual(["makeButton"]);
+        expect(library.makeButton()).toBe("button");
+        await expect(context.libraries.load("other")).rejects.toThrow("undeclared library");
+        expect(await context.libraries.load("button")).toBe(library);
+      },
+      hydrate: async () => {}, update: async () => {}, dispose: async () => {},
+    };
+    const host = createFeatureHost(async (entry: string) => {
+      calls.push(entry);
+      return entry === "feature" ? feature : { makeButton: button, privateHelper: () => {} };
+    });
+    const result = await host.render("article", "feature", {}, {
+      placementId: "article", libraryModules: { button: { entry: "button-module", exports: ["makeButton"] } },
+    });
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual(["feature", "button-module"]);
+  });
 });

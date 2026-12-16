@@ -11,6 +11,7 @@ import type {
   GroupLevel,
   IssuedCredential,
   FeatureBuild,
+  FeaturePageConfig,
   FeatureManifest,
   FeatureArgumentRouteBinding,
   FormSchema,
@@ -547,6 +548,9 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
         slot.accepts.every((key) => typeof key === "string") && Number.isSafeInteger(slot.min) && Number.isSafeInteger(slot.max)) ||
       !Array.isArray(value.composition.exports) || !value.composition.exports.every((name) => typeof name === "string") ||
       (value.composition.library_api !== undefined && typeof value.composition.library_api !== "string") ||
+      (value.composition.dependencies !== undefined && (!Array.isArray(value.composition.dependencies) ||
+        !value.composition.dependencies.every((dep) => isRecord(dep) && typeof dep.key === "string" &&
+          typeof dep.range === "string" && typeof dep.api_version === "string"))) ||
       !isRecord(value.arguments) || !Array.isArray(value.dataInputs)) {
       throw invalidFeatureCatalog();
     }
@@ -1150,13 +1154,39 @@ export const api = {
       const page = await requestList<WebsitePage>(`${ADMIN_ROOT}/pages`, { signal, query: { cursor, limit } });
       return { ...page, items: page.items.map((item) => parseWebsitePage(item)) };
     },
-    async page(pageID: string): Promise<WebsitePage> {
-      return parseWebsitePage(await request<unknown>(`${ADMIN_ROOT}/pages/${encoded(pageID)}`));
+    async page(pageID: string, signal?: AbortSignal): Promise<WebsitePage> {
+      return parseWebsitePage(await request<unknown>(`${ADMIN_ROOT}/pages/${encoded(pageID)}`, { signal }));
     },
-    async createPage(input: { name: string; template_id?: string; template_revision?: number }, idempotencyKey: string): Promise<WebsitePage> {
+    async createPage(input: { name: string; template_enabled?: boolean; feature_config?: FeaturePageConfig; template_id?: string; template_revision?: number }, idempotencyKey: string): Promise<WebsitePage> {
       return parseWebsitePage(await request<unknown>(`${ADMIN_ROOT}/pages`, {
         method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: input,
       }));
+    },
+    featureTreeSnapshot(id: string, signal?: AbortSignal): Promise<{ snapshot: WebsiteSnapshot; config: FeaturePageConfig; metadata: SiteMetadata; designSystem?: StructuredDesignSystem }> {
+      return request<unknown>(`${ADMIN_ROOT}/snapshots/${encoded(id)}`, { signal }).then((value) => {
+        const snapshot = validateWebsiteSnapshot(value);
+        const payload = snapshot.payload;
+        const config: unknown = payload?.config;
+        if (snapshot.id !== id || !payload || !isRecord(config) || config.format_version !== 4 ||
+          !isRecord(config.page) || config.page.id !== snapshot.page_id || typeof config.page.name !== "string" ||
+          !isRecord(config.tree) || !Array.isArray(config.tree.placements) || !config.tree.placements.length ||
+          !config.tree.placements.every((p: unknown) => isRecord(p) && typeof p.id === "string" &&
+            typeof p.parent_id === "string" && typeof p.slot === "string" && isRecord(p.feature) &&
+            typeof p.feature.key === "string" && typeof p.feature.version === "string" &&
+            typeof p.feature.digest === "string" && /^[a-f0-9]{64}$/.test(p.feature.digest) &&
+            (p.mode === "prerender" || p.mode === "client") && isRecord(p.arguments) &&
+            isRecord(p.bindings) && isRecord(p.policy) &&
+            [p.policy.insert_slots, p.policy.argument_paths, p.policy.binding_paths].every((v) =>
+              Array.isArray(v) && v.every((item) => typeof item === "string")))) {
+          throw new ApiError(502, "invalid_response", "Сервер вернул некорректное дерево фич");
+        }
+        return { snapshot, config: config as unknown as FeaturePageConfig, metadata: payload.metadata, designSystem: payload.designSystem };
+      });
+    },
+    createFeatureTreeSnapshot(input: { page_id: string; parent_id: string; name: string; expected_revision: number; detach_from_template?: boolean; template_enabled?: boolean; payload: { config: FeaturePageConfig; metadata: SiteMetadata; designSystem?: StructuredDesignSystem } }, key: string): Promise<WebsiteSnapshot> {
+      return request<unknown>(`${ADMIN_ROOT}/snapshots`, {
+        method: "POST", headers: { "Idempotency-Key": key }, body: input,
+      }).then(validateWebsiteSnapshot);
     },
     async retirePage(pageID: string, ifMatch: string, idempotencyKey: string): Promise<WebsitePageRetirement> {
       return request<WebsitePageRetirement>(`${ADMIN_ROOT}/pages/${encoded(pageID)}`, {

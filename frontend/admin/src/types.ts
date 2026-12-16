@@ -117,12 +117,38 @@ export type WebsitePageRetirementRouteState = "pending" | "removed" | "retryable
 export interface WebsitePage {
   id: string;
   name: string;
+  template_enabled: boolean;
   revision: number;
   lifecycle_state: WebsitePageLifecycleState;
   retirement_job_id?: string;
   latest_snapshot_id: string;
   latest_snapshot_state: WebsiteSnapshotState;
   created_at: string;
+}
+
+export interface FeatureTreePlacement {
+  id: string;
+  parent_id: string;
+  slot: string;
+  feature: { key: string; version: string; digest: string };
+  mode: FeatureRenderMode;
+  arguments: JsonObject;
+  bindings: JsonObject;
+  policy: { insert_slots: string[]; argument_paths: string[]; binding_paths: string[] };
+}
+
+export interface FeaturePageConfig {
+  format_version: 4;
+  page: { id: string; name: string };
+  tree: { placements: FeatureTreePlacement[] };
+  dependency_lock?: Array<{ key: string; version: string; digest: string; api_version: string }>;
+  inheritance?: {
+    parent: { page_id: string; snapshot_id: string; revision: number };
+    edits: {
+      inserts: Array<{ placement: FeatureTreePlacement; before_id?: string }>;
+      overrides: Array<{ placement_id: string; area: "arguments" | "bindings"; path: string; value: JsonValue }>;
+    };
+  };
 }
 
 export interface WebsitePageRetirementRoute {
@@ -547,6 +573,7 @@ export interface FeatureComposition {
   slots: Array<{ id: string; accepts: string[]; min: number; max: number }>;
   library_api?: string;
   exports: string[];
+  dependencies?: Array<{ key: string; range: string; api_version: string }>;
 }
 
 export interface FeatureManifest {
