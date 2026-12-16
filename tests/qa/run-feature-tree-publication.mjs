@@ -19,8 +19,13 @@ assert.equal(health.headers.get('x-zubrium-build-identity'), process.env.E2E_EXP
 const deadline = Date.now() + 720_000;
 let workflow;
 while (Date.now() < deadline) {
-  const result = await get('/api/coordinator/workflows?limit=200');
-  workflow = result.items.find(item => item.owner_engine_id.includes('publication'));
+  let cursor = '';
+  do {
+    const query = cursor ? '?before=' + encodeURIComponent(cursor) : '';
+    const result = await get('/api/coordinator/workflows' + query);
+    workflow = result.items.find(item => item.owner_engine_id === 'engine.publication');
+    cursor = result.next_cursor || '';
+  } while (!workflow && cursor);
   if (workflow && ['succeeded', 'failed', 'cancelled'].includes(workflow.state)) break;
   await new Promise(resolve => setTimeout(resolve, 2000));
 }
