@@ -8,6 +8,8 @@ import importlib.util
 import os
 from pathlib import Path
 import sys
+import json
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("compose_acceptance", ROOT / "tests/qa/run-compose-acceptance.py")
@@ -18,8 +20,66 @@ spec.loader.exec_module(module)
 
 
 class FeatureTreeAcceptance(module.ComposeAcceptance):
+    def enable_tree_import(self) -> None:
+        # Provision a dedicated FileSet and worker principal on this disposable stack.
+        def create(path, body):
+            req = urllib.request.Request("http://127.0.0.1:18080" + path, data=json.dumps(body).encode(),
+                headers={"Authorization": "Bearer " + self.values["OBS_BOOTSTRAP_SECRET"], "Content-Type": "application/json"},
+                method="POST")
+            with urllib.request.urlopen(req, timeout=60) as response:
+                return json.load(response)
+
+        self.append("preflight-manifest.txt",
+                    f"tree_import_fileset=website-tree-{self.run_id} (new disposable FileSet)\n"
+                    f"tree_import_principal=Website tree archive {self.run_id} (new disposable principal)\n"
+                    f"tree_import_staging={module.STAGING_ROOT / 'feature-import-staging'} (0700, run-owned)\n")
+        file_set = create("/api/files/sets", {"namespace": "tree-qa", "name": "website-tree-" + self.run_id,
+                                             "managementGroup": "features"})
+        principal = create("/api/admin/principals", {"name": "Website tree archive " + self.run_id,
+                            "can_manage_administrators": False, "group_access": {"features": 2}})
+        import uuid
+        uuid.UUID(file_set["id"])
+        credential = principal["credential"]
+        if not isinstance(credential, str) or not 32 <= len(credential) <= 512 or any(c in credential for c in "\r\n\x00"):
+            raise module.AcceptanceError("Invalid disposable archive credential")
+        self.secrets.append(credential)
+        self.values["OBS_TREE_ARCHIVE_CREDENTIAL"] = credential
+        self.env_file.write_text("".join(f"{key}={value}\n" for key, value in self.values.items()), encoding="utf-8")
+        self.env_file.chmod(0o600)
+        staging = module.STAGING_ROOT / "feature-import-staging"
+        self.command(["sudo", "install", "-d", "-o", "1000", "-g", "1000", "-m", "0700", str(staging)])
+        config = f"""
+feature_import:
+  target_file_set_id: "{file_set['id']}"
+  output_groups: [features]
+  staging_directory: "{staging}"
+  service_credential_env: ZUBRIUM_FEATURE_IMPORT_SERVICE_CREDENTIAL
+  max_archive_bytes: 1048576
+  max_entries: 16
+  max_entry_bytes: 65536
+  max_expanded_bytes: 262144
+  max_compression_ratio: 100
+"""
+        append = "import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.open('a').write(sys.argv[2])"
+        self.command(["sudo", "python3", "-c", append, str(self.config_file), config])
+        override = self.override_file.read_text(encoding="utf-8")
+        marker = "      ZUBRIUM_BUILD_IDENTITY:"
+        if override.count(marker) != 1:
+            raise module.AcceptanceError("Unexpected disposable Compose override")
+        self.override_file.write_text(override.replace(marker,
+            "      ZUBRIUM_FEATURE_IMPORT_SERVICE_CREDENTIAL: ${OBS_TREE_ARCHIVE_CREDENTIAL:?set disposable archive credential}\n" + marker),
+            encoding="utf-8")
+        self.compose("config", "--quiet", timeout=60, evidence_name="tree-import-config-check.txt")
+        self.compose("up", "-d", "--force-recreate", "zubrium-obs", timeout=300, evidence_name="tree-import-start.txt")
+        self.wait_service("zubrium-obs", "running", timeout=60)
+        health, identity = self.wait_http("/healthz")
+        ready, _ = self.wait_http("/readyz")
+        module.validate_health_readiness(health, identity, ready, self.values["WEBSITE_QA_BUILD_IDENTITY"], "tree import")
+        self.append("tree-import-start.txt", f"fileset={file_set['id']} principal={principal['id']} readiness=204\n")
+
     def run_smoke(self, executor_id: str) -> None:
         super().run_smoke(executor_id)
+        self.enable_tree_import()
         zips = self.run_root / "feature-tree-zips"
         self.append("preflight-manifest.txt",
                     f"tree_product_zips={zips} (run-owned)\n"
