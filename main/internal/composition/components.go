@@ -1114,6 +1114,12 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 			return nil, nil, nil, nil, err
 		}
 	}
+	if _, enabled := selected["admin.shop"]; enabled {
+		adminShop := &readyComponent{id: "admin.shop"}
+		if err := register(platform.RuntimeComponent{ID: "admin.shop", Requires: []string{"core", "engine.shop", "admin.files"}, New: func(context.Context) (platform.ManagedComponent, error) { return adminShop, nil }}); err != nil {
+			return nil, nil, nil, nil, err
+		}
+	}
 	var contentEngine *contentEngineComponent
 	if _, enabled := selected["engine.content"]; enabled && !fileAPI.developmentFixtures {
 		if websiteEngine == nil {

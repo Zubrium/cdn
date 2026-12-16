@@ -19,6 +19,10 @@ import (
 
 const namespace = "shop/catalog"
 
+type repositoryOwner struct {
+	SourceID string `json:"source_id"`
+}
+
 type Service struct {
 	store  contracts.RecordDataStore
 	access contracts.CoreAccess
@@ -247,15 +251,15 @@ func (s *Service) RecordCatalog(ctx context.Context, id string, expected int64, 
 			return shop.ErrConflict
 		}
 		rk := key("repository", fmt.Sprint(c.Source.RepositoryID))
-		owner, _, err := read[string](ctx, s, rk)
-		if err == nil && owner != id {
+		owner, _, err := read[repositoryOwner](ctx, s, rk)
+		if err == nil && owner.SourceID != id {
 			return shop.ErrConflict
 		}
 		if err != nil && !errors.Is(err, shop.ErrNotFound) {
 			return err
 		}
 		if errors.Is(err, shop.ErrNotFound) {
-			v, _ := value("repository", id, id)
+			v, _ := value("repository", id, repositoryOwner{SourceID: id})
 			if _, err = put(ctx, s, rk, v, 0); err != nil {
 				return err
 			}

@@ -17,6 +17,7 @@ import (
 	shop "github.com/Zubrium/cdn/pkg/contracts/shop"
 	"github.com/Zubrium/cdn/pkg/contracts/shopmanifest"
 	githubworker "github.com/Zubrium/cdn/workers/github"
+	"github.com/google/uuid"
 )
 
 type shopTaskHandler struct{ core *coreComponent }
@@ -295,7 +296,7 @@ func (h shopTaskHandler) importFeature(ctx context.Context, d contracts.Dispatch
 		return contracts.OperationOutcome{}, e
 	}
 	if item.State == "queued" {
-		result, e := contracts.Call(ctx, d, shop.FetchOperation(), shop.FetchRequest{Source: src.GitHub, ReleaseID: p.ReleaseID, Feature: f, RequestKey: "shop-" + id})
+		result, e := contracts.Call(ctx, d, shop.FetchOperation(), shop.FetchRequest{Source: src.GitHub, ReleaseID: p.ReleaseID, Feature: f, RequestKey: shopFileRequestKey(id)})
 		if e != nil {
 			if errors.Is(e, githubworker.ErrIntegrity) || errors.Is(e, githubworker.ErrInvalid) {
 				item.State = "failed"
@@ -330,6 +331,13 @@ func (h shopTaskHandler) importFeature(ctx context.Context, d contracts.Dispatch
 	}
 	return h.pollChild(item, 0, p.Preview)
 }
+
+// Core file creation requires a canonical UUID. The same import must reuse it
+// after a lost response or a Coordinator retry.
+func shopFileRequestKey(importID string) string {
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("website-shop/import-file/"+importID)).String()
+}
+
 func (h shopTaskHandler) pollChild(item shop.ImportItem, n int, preview bool) (contracts.OperationOutcome, error) {
 	if n >= h.core.config.Shop.MaxImportPolls {
 		return contracts.OperationOutcome{}, fmt.Errorf("website import %s still pending", item.WebsiteJobID)

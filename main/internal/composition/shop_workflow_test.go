@@ -15,7 +15,16 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	shop "github.com/Zubrium/cdn/pkg/contracts/shop"
 	"github.com/Zubrium/cdn/pkg/contracts/shopmanifest"
+	"github.com/google/uuid"
 )
+
+func TestShopFileRequestKeyIsStableUUID(t *testing.T) {
+	first := shopFileRequestKey("import-a")
+	id, err := uuid.Parse(first)
+	if err != nil || id.Version() != 5 || id == uuid.Nil || first != shopFileRequestKey("import-a") || first == shopFileRequestKey("import-b") {
+		t.Fatalf("invalid or unstable file request key: %s %v", first, err)
+	}
+}
 
 func TestShopBusHasScopedHandlers(t *testing.T) {
 	core := &coreComponent{}

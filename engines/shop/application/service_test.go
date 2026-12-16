@@ -28,6 +28,10 @@ func (m *memoryStore) Get(_ context.Context, k contracts.RecordKey) (contracts.R
 	return r, nil
 }
 func (m *memoryStore) Put(_ context.Context, k contracts.RecordKey, v contracts.RecordValue, rev int64) (contracts.Record, error) {
+	var object map[string]json.RawMessage
+	if json.Unmarshal(v.Payload, &object) != nil || object == nil {
+		return contracts.Record{}, contracts.ErrRecordInvalid
+	}
 	old, ok := m.records[k]
 	if (ok && old.Revision != rev) || (!ok && rev != 0) {
 		return contracts.Record{}, contracts.ErrRecordConflict
