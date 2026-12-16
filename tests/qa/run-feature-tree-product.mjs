@@ -226,7 +226,7 @@ try {
     assert.notEqual(secondAfter.latest_snapshot_id, secondBefore.latest_snapshot_id);
     await editor.getByLabel('Название', { exact: true }).fill('Unsaved name');
     await editor.getByRole('link', { name: 'Все страницы' }).click();
-    await editor.getByRole('dialog').getByText('Есть несохранённые изменения').waitFor();
+    await editor.getByRole('alertdialog').getByText('Есть несохранённые изменения').waitFor();
     await editor.getByRole('button', { name: 'Остаться' }).click();
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ scenario: 'admin-preview-update-conflict-unsaved-guard', result: 'PASS', denominator: '2/2 pages, 1/1 conflict' }));
