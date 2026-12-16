@@ -161,9 +161,9 @@ func NewService(config Config) (*Service, error) {
 func validateTrigger(trigger Trigger) (string, error) {
 	if contracts.ValidateWorkflowLocale(trigger.Locale) != nil ||
 		trigger.ContentPublicationRevision < 0 || trigger.SystemModelRevision < 0 ||
-		trigger.DocumentShellRevision < 0 || !runDigestPattern.MatchString(trigger.DocumentShellDigest) ||
+		trigger.DocumentShellRevision < 0 ||
 		!keyPartPattern.MatchString(trigger.IdempotencyKey) ||
-		trigger.Kind != TriggerContent && trigger.Kind != TriggerDocumentShell {
+		trigger.Kind != TriggerContent || trigger.DocumentShellRevision != 0 || trigger.DocumentShellDigest != "" {
 		return "", fmt.Errorf("%w: invalid publication trigger", ErrInvalid)
 	}
 	return trigger.Locale, nil

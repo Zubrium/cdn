@@ -14,15 +14,13 @@ const snapshot: SiteSnapshot = {
   createdAt: "2026-11-20T10:00:00Z",
 };
 
-function render(canCreate: boolean) {
+function render() {
   return renderToStaticMarkup(
     <MemoryRouter>
       <ul>
         <SnapshotTreeItem
           snapshot={snapshot}
-          canCreate={canCreate}
           busy={false}
-          onCreateChild={vi.fn()}
           onDelete={vi.fn()}
         />
       </ul>
@@ -32,15 +30,14 @@ function render(canCreate: boolean) {
 
 describe("snapshot tree item actions", () => {
   it("marks deletion as destructive", () => {
-    const markup = render(true);
+    const markup = render();
 
     expect(markup).toContain("text-destructive hover:text-destructive");
   });
 
-  it("explains why a child snapshot cannot be created yet", () => {
-    const markup = render(false);
-
-    expect(markup).toContain('title="Введите название дочернего снапшота"');
-    expect(markup).toContain("disabled=\"\"");
+  it("opens the owning page for structural changes", () => {
+    const markup = render();
+    expect(markup).toContain('href="/site/pages/page-7"');
+    expect(markup).not.toContain("Создать потомка");
   });
 });

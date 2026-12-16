@@ -56,45 +56,11 @@ func TestPublicationActivationRevisionIsStableAcrossRetry(t *testing.T) {
 	}
 }
 
-func TestDocumentShellPublicationIsStableAndRetryIsPinnedAndIdempotent(t *testing.T) {
-	ctx := context.Background()
-	store := newMemoryRecordStore()
-	starter := &recordingWorkflowStarter{}
-	service, err := NewService(Config{Store: store, Starter: starter, MaxAttempts: 3, Targets: []Target{
-		{RouteID: testRouteA, PageSnapshotID: testSnapshotID, Locale: testLocale},
-		{RouteID: testRouteB, PageSnapshotID: testSnapshotID, Locale: testLocale},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := service.PublishDocumentShell(ctx, testLocale, 4, 9, testDocumentShellRevision, testDocumentShellDigest, testKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := service.PublishDocumentShell(ctx, testLocale, 11, 12, testDocumentShellRevision, testDocumentShellDigest, "other-publication-key-123456")
-	if err != nil || second.RunID != first.RunID || second.DocumentShellRevision != testDocumentShellRevision || second.DocumentShellDigest != testDocumentShellDigest || len(starter.inputs) != 1 {
-		t.Fatalf("shell publication replay changed the durable run: first=%+v second=%+v starts=%d err=%v", first, second, len(starter.inputs), err)
-	}
-	runs, err := service.ListDocumentShellPublications(ctx, testDocumentShellRevision, testDocumentShellDigest)
-	if err != nil || len(runs) != 1 || runs[0].RunID != first.RunID {
-		t.Fatalf("shell publication status = %+v, err=%v", runs, err)
-	}
-	if err := service.FailTarget(ctx, first.RunID, testRouteA, testLocale, 0, ErrStale); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.FinalizeRun(ctx, first.RunID, 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.RetryDocumentShell(ctx, first.RunID, testDocumentShellRevision, strings.Repeat("b", 64), "shell-retry-0000001"); !errors.Is(err, ErrStale) {
-		t.Fatalf("retry with different shell digest = %v, want stale", err)
-	}
-	retried, err := service.RetryDocumentShell(ctx, first.RunID, testDocumentShellRevision, testDocumentShellDigest, "shell-retry-0000001")
-	if err != nil || retried.State != stateRunning || len(starter.inputs) != 2 {
-		t.Fatalf("pinned shell retry = %+v, starts=%d err=%v", retried, len(starter.inputs), err)
-	}
-	replayed, err := service.RetryDocumentShell(ctx, first.RunID, testDocumentShellRevision, testDocumentShellDigest, "shell-retry-0000001")
-	if err != nil || replayed.RunID != retried.RunID || len(starter.inputs) != 2 {
-		t.Fatalf("retry idempotency replay = %+v, starts=%d err=%v", replayed, len(starter.inputs), err)
+func TestPublicationRejectsDocumentShellTrigger(t *testing.T) {
+	_, err := validateTrigger(Trigger{Kind: TriggerDocumentShell, Locale: testLocale,
+		DocumentShellRevision: 1, DocumentShellDigest: strings.Repeat("a", 64), IdempotencyKey: testKey})
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("legacy shell trigger: %v", err)
 	}
 }
 

@@ -23,17 +23,14 @@ const AccessLayout = lazy(() => import("@/pages/access/AccessLayout"));
 const UsersPage = lazy(() => import("@/pages/access/UsersPage"));
 const SettingsPage = lazy(() => import("@/pages/settings/SettingsPage"));
 const PagesPage = lazy(() => import("@/pages/site/PagesPage"));
+const PageDesignPage = lazy(() => import("@/pages/site/PageDesignPage"));
 const FeatureTreePage = lazy(() => import("@/pages/site/FeatureTreePage"));
-const FeatureRegistryPage = lazy(() => import("@/pages/site/FeatureRegistryPage"));
 const DataModelPage = lazy(() => import("@/pages/site/DataModelPage"));
 const DataModelWorkspace = lazy(() => import("@/pages/site/DataModelWorkspace"));
-const DesignSystemPage = lazy(() => import("@/pages/site/DesignSystemPage"));
 const DataModelEntityPage = lazy(() => import("@/pages/site/DataModelEntityPage"));
 const SnapshotManagementLayout = lazy(() => import("@/pages/site/SnapshotManagementLayout"));
 const FeatureBuildRegistryPage = lazy(() => import("@/pages/site/FeatureBuildRegistryPage"));
 const SnapshotsPage = lazy(() => import("@/pages/site/SnapshotsPage"));
-const SiteWorkspace = lazy(() => import("@/pages/site/SiteWorkspace").then((module) => ({ default: module.SiteWorkspace })));
-const SiteMetadataPage = lazy(() => import("@/pages/content/SiteMetadataPage"));
 const CoordinatorWorkflowsPage = lazy(() => import("@/pages/coordinator/CoordinatorWorkflowsPage"));
 const RouterRoutesPage = lazy(() => import("@/pages/router/RouterRoutesPage"));
 
@@ -169,16 +166,8 @@ export const router = createBrowserRouter(
                 { path: "site/data-model/:model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
                 { path: "site/pages", element: <PagesPage /> },
                 { path: "site/pages/:pageId", element: <RequireSiteManager><FeatureTreePage /></RequireSiteManager> },
-                {
-                  path: "site",
-                  element: <SiteWorkspace />,
-                  children: [
-                  { index: true, element: <Navigate to="pages" replace /> },
-                  { path: "features", element: <RequireSiteManager><FeatureRegistryPage /></RequireSiteManager> },
-                  { path: "settings", element: <RequireSiteManager><SiteMetadataPage /></RequireSiteManager> },
-                  { path: "design-system", element: <RequireSiteManager><DesignSystemPage /></RequireSiteManager> },
-                  ],
-                },
+                { path: "site", element: <Navigate to="/site/pages" replace /> },
+                { path: "site/pages/:pageId/design", element: <RequireSiteManager><PageDesignPage /></RequireSiteManager> },
               ],
             },
             {

@@ -17,7 +17,6 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	website "github.com/Zubrium/cdn/pkg/contracts"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	httpjson "github.com/Zubrium/cdn/pkg/json"
@@ -39,29 +38,21 @@ type SnapshotForkWorkflowStarter interface {
 	Start(context.Context, contracts.WorkflowStartInput) (contracts.WorkflowStartReceipt, error)
 }
 
-type DocumentShellPublicationAPI interface {
-	Publish(context.Context, contracts.DocumentShellPublicationRequest) (contracts.DocumentShellPublicationResponse, error)
-	Status(context.Context, contracts.DocumentShellPublicationStatusRequest) (contracts.DocumentShellPublicationResponse, error)
-	Retry(context.Context, contracts.DocumentShellPublicationRetryRequest) (contracts.DocumentShellPublicationRun, error)
-}
-
 type Config struct {
-	MaxJSONBytes             int64
-	DefaultPageSize          int
-	MaxPageSize              int
-	AllowedOrigins           []string
-	Retirement               PageRetirementAPI
-	SnapshotForkWorkflow     SnapshotForkWorkflowStarter
-	DocumentShellPublication DocumentShellPublicationAPI
+	MaxJSONBytes         int64
+	DefaultPageSize      int
+	MaxPageSize          int
+	AllowedOrigins       []string
+	Retirement           PageRetirementAPI
+	SnapshotForkWorkflow SnapshotForkWorkflowStarter
 }
 
 type Handler struct {
-	website                  website.AdminWebsiteAPI
-	retirement               PageRetirementAPI
-	documentShellPublication DocumentShellPublicationAPI
-	cfg                      Config
-	auth                     *adminhttpauth.Transport
-	mux                      *http.ServeMux
+	website    website.AdminWebsiteAPI
+	retirement PageRetirementAPI
+	cfg        Config
+	auth       *adminhttpauth.Transport
+	mux        *http.ServeMux
 }
 
 func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
@@ -73,7 +64,7 @@ func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Handler{website: api, retirement: cfg.Retirement, documentShellPublication: cfg.DocumentShellPublication, cfg: cfg, auth: auth, mux: http.NewServeMux()}
+	h := &Handler{website: api, retirement: cfg.Retirement, cfg: cfg, auth: auth, mux: http.NewServeMux()}
 	h.mux.HandleFunc("POST "+importPath, h.beginImport)
 	h.mux.HandleFunc("GET "+importPath+"/{id}", h.getImport)
 	h.mux.HandleFunc("GET "+apiPrefix+"/features", h.listFeatureCatalog)
@@ -84,21 +75,9 @@ func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
 	h.mux.HandleFunc("GET "+apiPrefix+"/pages/{pageID}/snapshots/{snapshotID}/content-projection", h.getPagePlacementProjection)
 	h.mux.HandleFunc("GET "+apiPrefix+"/pages", h.listPages)
 	h.mux.HandleFunc("POST "+apiPrefix+"/pages", h.createPage)
-	h.mux.HandleFunc("GET "+apiPrefix+"/site/document-shell", h.getDocumentShell)
-	h.mux.HandleFunc("PUT "+apiPrefix+"/site/document-shell", h.saveDocumentShell)
-	h.mux.HandleFunc("POST "+apiPrefix+"/site/document-shell/publications", h.publishDocumentShell)
-	h.mux.HandleFunc("GET "+apiPrefix+"/site/document-shell/publications/{revision}", h.getDocumentShellPublication)
-	h.mux.HandleFunc("POST "+apiPrefix+"/site/document-shell/publications/{revision}/runs/{runID}/retry", h.retryDocumentShellPublication)
 	h.mux.HandleFunc("GET "+apiPrefix+"/pages/{pageID}", h.getPage)
 	h.mux.HandleFunc("DELETE "+apiPrefix+"/pages/{pageID}", h.retirePage)
 	h.mux.HandleFunc("GET "+apiPrefix+"/pages/{pageID}/retirement/{jobID}", h.getPageRetirement)
-	h.mux.HandleFunc("GET "+apiPrefix+"/templates", h.listPageTemplates)
-	h.mux.HandleFunc("POST "+apiPrefix+"/templates", h.createPageTemplate)
-	h.mux.HandleFunc("GET "+apiPrefix+"/templates/{templateID}", h.getPageTemplate)
-	h.mux.HandleFunc("PUT "+apiPrefix+"/templates/{templateID}", h.updatePageTemplate)
-	h.mux.HandleFunc("POST "+apiPrefix+"/templates/{templateID}/shell-migrations", h.migratePageTemplateShell)
-	h.mux.HandleFunc("DELETE "+apiPrefix+"/templates/{templateID}", h.deletePageTemplate)
-	h.mux.HandleFunc("POST "+apiPrefix+"/pages/{pageID}/template-applications", h.applyPageTemplate)
 	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots", h.listSnapshots)
 	h.mux.HandleFunc("POST "+apiPrefix+"/snapshots", h.createSnapshot)
 	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots/{snapshotID}", h.getSnapshot)
@@ -306,24 +285,20 @@ func (h *Handler) createPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Name             string                  `json:"name"`
-		TemplateEnabled  bool                    `json:"template_enabled"`
-		FeatureConfig    *featuretree.PageConfig `json:"feature_config,omitempty"`
-		TemplateID       string                  `json:"template_id,omitempty"`
-		TemplateRevision int64                   `json:"template_revision,omitempty"`
+		Name            string                  `json:"name"`
+		TemplateEnabled *bool                   `json:"template_enabled"`
+		FeatureConfig   *featuretree.PageConfig `json:"feature_config"`
 	}
 	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
-	if !validSnapshotName(input.Name) || (input.TemplateID == "" && input.TemplateRevision != 0) ||
-		(input.TemplateID != "" && (!validUUID(input.TemplateID) || input.TemplateRevision < 1)) {
+	if !validSnapshotName(input.Name) || input.FeatureConfig == nil || input.TemplateEnabled == nil {
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
 	value, err := h.website.CreatePage(ctx, website.AdminWebsiteCreatePageRequest{
-		Name: input.Name, TemplateID: input.TemplateID, TemplateEnabled: input.TemplateEnabled, FeatureConfig: input.FeatureConfig,
-		TemplateRevision: input.TemplateRevision, IdempotencyKey: key,
+		Name: input.Name, TemplateEnabled: *input.TemplateEnabled, FeatureConfig: input.FeatureConfig, IdempotencyKey: key,
 	})
 	if err != nil {
 		writeEngineError(w, err)
@@ -463,310 +438,6 @@ func writeRetirementError(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 	}
-}
-
-func (h *Handler) listPageTemplates(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	query, valid := readQuery(r, "cursor", "limit")
-	if !valid || len(query["cursor"]) > 1024 {
-		writeError(w, http.StatusBadRequest, "invalid_query")
-		return
-	}
-	limit, valid := parseLimit(query["limit"], h.cfg)
-	if !valid {
-		writeError(w, http.StatusBadRequest, "invalid_query")
-		return
-	}
-	page, err := h.website.ListPageTemplates(ctx, query["cursor"], limit)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if len(page.Items) > limit || len(page.NextCursor) > 1024 {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	for _, value := range page.Items {
-		if !validPageTemplate(value, value.ID) {
-			writeError(w, http.StatusBadGateway, "unavailable")
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, page)
-}
-
-func (h *Handler) getPageTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	templateID := r.PathValue("templateID")
-	if !validUUID(templateID) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	value, err := h.website.GetPageTemplate(ctx, templateID)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if !validPageTemplate(value, templateID) {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	setSnapshotETag(w, value.Revision)
-	writeJSON(w, http.StatusOK, value)
-}
-
-func (h *Handler) createPageTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	key, valid := readIdempotencyKey(r)
-	if !valid {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	var input struct {
-		Name          string                                        `json:"name"`
-		Description   string                                        `json:"description"`
-		Configuration website.AdminWebsitePageTemplateConfiguration `json:"configuration"`
-	}
-	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
-		writeDecodeError(w, err)
-		return
-	}
-	if !validSnapshotName(input.Name) || len(input.Description) > 1000 || !validPageTemplateConfiguration(input.Configuration) {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	value, err := h.website.CreatePageTemplate(ctx, website.AdminWebsiteCreatePageTemplateRequest{
-		Name: input.Name, Description: input.Description,
-		Configuration: input.Configuration, IdempotencyKey: key,
-	})
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if !validPageTemplate(value, value.ID) || value.Revision != 1 {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	w.Header().Set("Location", apiPrefix+"/templates/"+value.ID)
-	setSnapshotETag(w, value.Revision)
-	writeJSON(w, http.StatusCreated, value)
-}
-
-func (h *Handler) updatePageTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	templateID := r.PathValue("templateID")
-	if !validUUID(templateID) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	revision, status := parseIfMatchRevision(r.Header.Values("If-Match"))
-	if status != 0 {
-		writeError(w, status, "invalid_revision")
-		return
-	}
-	var input struct {
-		Name          string                                        `json:"name"`
-		Description   string                                        `json:"description"`
-		Configuration website.AdminWebsitePageTemplateConfiguration `json:"configuration"`
-	}
-	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
-		writeDecodeError(w, err)
-		return
-	}
-	if !validSnapshotName(input.Name) || len(input.Description) > 1000 || !validPageTemplateConfiguration(input.Configuration) {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	value, err := h.website.UpdatePageTemplate(ctx, website.AdminWebsiteUpdatePageTemplateRequest{
-		TemplateID: templateID, ExpectedRevision: revision,
-		Name: input.Name, Description: input.Description, Configuration: input.Configuration,
-	})
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if !validPageTemplate(value, templateID) || value.Revision <= revision {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	setSnapshotETag(w, value.Revision)
-	writeJSON(w, http.StatusOK, value)
-}
-
-func (h *Handler) migratePageTemplateShell(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	templateID := r.PathValue("templateID")
-	if !validUUID(templateID) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	revision, status := parseIfMatchRevision(r.Header.Values("If-Match"))
-	if status != 0 {
-		writeError(w, status, "invalid_revision")
-		return
-	}
-	var body struct {
-		ExpectedShellDraftRevision *int64 `json:"expected_shell_draft_revision"`
-		ExpectedShellDraftDigest   string `json:"expected_shell_draft_digest"`
-	}
-	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &body); err != nil {
-		writeDecodeError(w, err)
-		return
-	}
-	if body.ExpectedShellDraftRevision == nil || *body.ExpectedShellDraftRevision < 0 || !sha256Pattern.MatchString(body.ExpectedShellDraftDigest) {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	input := website.AdminWebsiteMigratePageTemplateShellRequest{
-		TemplateID: templateID, ExpectedRevision: revision,
-		ExpectedShellDraftRevision: *body.ExpectedShellDraftRevision,
-		ExpectedShellDraftDigest:   body.ExpectedShellDraftDigest,
-	}
-	value, err := h.website.MigratePageTemplateShell(ctx, input)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if !validPageTemplate(value, templateID) || value.Revision != revision+1 || value.Configuration.SchemaVersion != 3 || value.Configuration.DocumentShell == nil {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	setSnapshotETag(w, value.Revision)
-	writeJSON(w, http.StatusOK, value)
-}
-
-func (h *Handler) deletePageTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	templateID := r.PathValue("templateID")
-	if !validUUID(templateID) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	revision, status := parseIfMatchRevision(r.Header.Values("If-Match"))
-	if status != 0 {
-		writeError(w, status, "invalid_revision")
-		return
-	}
-	if err := h.website.DeletePageTemplate(ctx, website.AdminWebsiteDeletePageTemplateRequest{TemplateID: templateID, ExpectedRevision: revision}); err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *Handler) applyPageTemplate(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	key, valid := readIdempotencyKey(r)
-	if !valid {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	pageID := r.PathValue("pageID")
-	if !validUUID(pageID) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	var input website.AdminWebsiteApplyPageTemplateRequest
-	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
-		writeDecodeError(w, err)
-		return
-	}
-	if !validUUID(input.TemplateID) || input.TemplateRevision < 1 || !validUUID(input.ExpectedSnapshotID) ||
-		input.ExpectedSnapshotRevision < 1 || !input.Confirmed {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	input.PageID, input.IdempotencyKey = pageID, key
-	snapshot, err := h.website.ApplyPageTemplate(ctx, input)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if snapshot.PageID != pageID || !validUUID(snapshot.ID) || snapshot.ParentID != input.ExpectedSnapshotID || snapshot.Revision < 1 || snapshot.State != "provisioning" || snapshot.Payload == nil || !validSnapshotPayload(*snapshot.Payload) {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	if nilInterface(h.cfg.SnapshotForkWorkflow) {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
-		return
-	}
-	payload, marshalErr := json.Marshal(website.AdminWebsiteSnapshotForkWorkflowPayload{
-		SourceSnapshotID: input.ExpectedSnapshotID, TargetSnapshotID: snapshot.ID,
-		TargetSnapshotRevision: snapshot.Revision,
-	})
-	if marshalErr != nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
-		return
-	}
-	_, err = h.cfg.SnapshotForkWorkflow.Start(r.Context(), contracts.WorkflowStartInput{
-		OperationID: "snapshot.fork.start", ContractVersion: 1,
-		IdempotencyKey: "snapshot-template-apply:" + digestText(key), Payload: payload,
-	})
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
-		return
-	}
-	w.Header().Set("Location", apiPrefix+"/snapshots/"+snapshot.ID)
-	setSnapshotETag(w, snapshot.Revision)
-	writeJSON(w, http.StatusAccepted, snapshot)
-}
-
-func validPageTemplate(value website.AdminWebsitePageTemplate, templateID string) bool {
-	return validUUID(value.ID) && value.ID == templateID && validSnapshotName(value.Name) &&
-		utf8.ValidString(value.Description) && len(value.Description) <= 1000 && value.Revision >= 1 &&
-		sha256Pattern.MatchString(value.Digest) && validStoredPageTemplateConfiguration(value.Configuration)
-}
-
-func validPageTemplateConfiguration(value website.AdminWebsitePageTemplateConfiguration) bool {
-	if value.SchemaVersion != 3 || value.DocumentShell == nil || documentshell.Validate(*value.DocumentShell) != nil {
-		return false
-	}
-	return validPageTemplateConfigurationFields(value)
-}
-
-func validStoredPageTemplateConfiguration(value website.AdminWebsitePageTemplateConfiguration) bool {
-	if value.SchemaVersion == 2 {
-		return value.DocumentShell == nil && value.CustomFields != nil && validPageTemplateConfigurationFields(value)
-	}
-	return validPageTemplateConfiguration(value)
-}
-
-func validPageTemplateConfigurationFields(value website.AdminWebsitePageTemplateConfiguration) bool {
-	if value.FeaturePins == nil || value.CustomFields == nil || value.Payload.DesignSystem != nil || !validSnapshotPayload(value.Payload) {
-		return false
-	}
-	for key, version := range value.FeaturePins {
-		if !validID(key) || !validVersion(version) {
-			return false
-		}
-	}
-	for _, slot := range value.PlacementSlots {
-		if !validText(slot.ID, 128) || !validText(slot.Label, 120) {
-			return false
-		}
-	}
-	return true
 }
 
 func validText(value string, max int) bool {

@@ -277,20 +277,12 @@ func TestPageTemplateShellAcceptance(t *testing.T) {
 			t.Fatalf("template did not retain its independent shell snapshot: %#v", template.Configuration.DocumentShell)
 		}
 
-		page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{
+		_, err = service.CreatePage(ctx, websiteapi.CreatePageRequest{
 			Name: "Materialized", TemplateID: template.ID, TemplateRevision: template.Revision,
 			IdempotencyKey: "template-shell-page-create-0001",
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = service.ApplyPageTemplate(ctx, websiteapi.ApplyPageTemplateRequest{
-			PageID: page.ID, TemplateID: template.ID, TemplateRevision: template.Revision,
-			ExpectedSnapshotID: page.LatestSnapshotID, ExpectedSnapshotRevision: 1,
-			Confirmed: true, IdempotencyKey: "template-shell-page-apply-0001",
-		})
-		if err != nil {
-			t.Fatal(err)
+		if !errors.Is(err, websiteapi.ErrInvalid) {
+			t.Fatalf("legacy template creation must be rejected, got %v", err)
 		}
 		globalAfter, err := service.GetDocumentShell(ctx)
 		if err != nil {

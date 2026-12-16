@@ -231,8 +231,8 @@ type AdminWebsiteCreatePageRequest struct {
 	Name             string                  `json:"name"`
 	TemplateEnabled  bool                    `json:"template_enabled"`
 	FeatureConfig    *featuretree.PageConfig `json:"feature_config,omitempty"`
-	TemplateID       string                  `json:"template_id,omitempty"`
-	TemplateRevision int64                   `json:"template_revision,omitempty"`
+	TemplateID       string                  `json:"-"`
+	TemplateRevision int64                   `json:"-"`
 	IdempotencyKey   string                  `json:"-"`
 }
 
@@ -407,17 +407,6 @@ type AdminWebsiteAPI interface {
 	ListPages(context.Context, string, int) (AdminWebsitePagePage, error)
 	GetPage(context.Context, string) (AdminWebsitePage, error)
 	CreatePage(context.Context, AdminWebsiteCreatePageRequest) (AdminWebsitePage, error)
-	GetDocumentShell(context.Context) (AdminWebsiteDocumentShell, error)
-	SaveDocumentShell(context.Context, AdminWebsiteSaveDocumentShellRequest) (AdminWebsiteDocumentShell, error)
-	PublishDocumentShell(context.Context, AdminWebsitePublishDocumentShellRequest) (AdminWebsiteDocumentShell, error)
-	AuthorizeDocumentShellRetry(context.Context, int64, int64) (AdminWebsiteDocumentShell, error)
-	ListPageTemplates(context.Context, string, int) (AdminWebsitePageTemplatePage, error)
-	GetPageTemplate(context.Context, string) (AdminWebsitePageTemplate, error)
-	CreatePageTemplate(context.Context, AdminWebsiteCreatePageTemplateRequest) (AdminWebsitePageTemplate, error)
-	UpdatePageTemplate(context.Context, AdminWebsiteUpdatePageTemplateRequest) (AdminWebsitePageTemplate, error)
-	MigratePageTemplateShell(context.Context, AdminWebsiteMigratePageTemplateShellRequest) (AdminWebsitePageTemplate, error)
-	DeletePageTemplate(context.Context, AdminWebsiteDeletePageTemplateRequest) error
-	ApplyPageTemplate(context.Context, AdminWebsiteApplyPageTemplateRequest) (AdminWebsiteSnapshot, error)
 	GetContentModel(context.Context) (AdminWebsiteContentModel, error)
 	SaveContentModel(context.Context, AdminWebsiteSaveContentModelRequest) (AdminWebsiteContentModel, error)
 	GetPagePlacementProjection(context.Context, string, string) (AdminWebsitePagePlacementProjection, error)
@@ -760,17 +749,6 @@ func AdminWebsiteOperationKeys() []Key {
 		AdminWebsiteListPagesOperation().Key,
 		AdminWebsiteGetPageOperation().Key,
 		AdminWebsiteCreatePageOperation().Key,
-		AdminWebsiteGetDocumentShellOperation().Key,
-		AdminWebsiteSaveDocumentShellOperation().Key,
-		AdminWebsitePublishDocumentShellOperation().Key,
-		AdminWebsiteAuthorizeDocumentShellRetryOperation().Key,
-		AdminWebsiteListPageTemplatesOperation().Key,
-		AdminWebsiteGetPageTemplateOperation().Key,
-		AdminWebsiteCreatePageTemplateOperation().Key,
-		AdminWebsiteUpdatePageTemplateOperation().Key,
-		AdminWebsiteMigratePageTemplateShellOperation().Key,
-		AdminWebsiteDeletePageTemplateOperation().Key,
-		AdminWebsiteApplyPageTemplateOperation().Key,
 		AdminWebsiteGetContentModelOperation().Key,
 		AdminWebsiteSaveContentModelOperation().Key,
 		AdminWebsiteGetPagePlacementProjectionOperation().Key,

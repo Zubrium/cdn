@@ -160,25 +160,17 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 	if expectedContentRevision > 0 && projection.PublicationRevision != expectedContentRevision {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
 	}
-	var shellRevision int64
-	var shellDigest string
-	inputVersion := prerendercontract.TrustedInputVersion
-	if config, tree, treeErr := decodeFeaturePage(snapshot.Payload.Config); treeErr != nil {
+	config, tree, treeErr := decodeFeaturePage(snapshot.Payload.Config)
+	if treeErr != nil {
 		return prerendercontract.TrustedInput{}, treeErr
-	} else if tree {
-		if err := validatePinnedFeatureLibraries(ctx, r.store, config); err != nil {
-			return prerendercontract.TrustedInput{}, err
-		}
-		if expectedShellRevision != nil {
-			return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
-		}
-		inputVersion = prerendercontract.TreeTrustedInputVersion
-	} else {
-		shellRevision, shellDigest, _, err = resolveDocumentShellBuildPin(ctx, r.store, expectedShellRevision)
-		if err != nil {
-			return prerendercontract.TrustedInput{}, err
-		}
 	}
+	if !tree || expectedShellRevision != nil {
+		return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
+	}
+	if err := validatePinnedFeatureLibraries(ctx, r.store, config); err != nil {
+		return prerendercontract.TrustedInput{}, err
+	}
+	inputVersion := prerendercontract.TreeTrustedInputVersion
 	featureDigest, lockDigest, err := r.resolveFeaturePins(ctx, snapshot.FeaturePins)
 	if err != nil {
 		return prerendercontract.TrustedInput{}, err
@@ -193,8 +185,8 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 		Locale:                     locale,
 		LocaleCatalogRevision:      catalogRevision,
 		ContentPublicationRevision: projection.PublicationRevision,
-		DocumentShellRevision:      shellRevision,
-		DocumentShellDigest:        shellDigest,
+		DocumentShellRevision:      0,
+		DocumentShellDigest:        "",
 		LocaleSelectionDigest:      projection.SelectionDigest,
 		ContentDataDigest:          projection.ContentDigest,
 		FeaturePackageDigest:       featureDigest,

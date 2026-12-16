@@ -374,12 +374,8 @@ func (handler publicationActivateHandler) activate(ctx context.Context, payload 
 	if err != nil {
 		return result, err
 	}
-	currentShell, err := contracts.Call(ctx, dispatcher, contracts.PublicationDocumentShellReadOperation(), struct{}{})
-	if err != nil {
-		return result, fmt.Errorf("publication document shell read: %w", err)
-	}
-	if err := requirePublishedDocumentShellPin(shellRevision, shellDigest, currentShell); err != nil {
-		return result, err
+	if shellRevision != 0 || shellDigest != "" {
+		return result, publication.ErrStale
 	}
 	updated, err := contracts.Call(ctx, dispatcher, contracts.PublicationRouteCASOperation(), contracts.PublicationRouteCASRequest{
 		ReplaceLocaleTargetRequest: contracts.ReplaceLocaleTargetRequest{

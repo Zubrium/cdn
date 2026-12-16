@@ -77,6 +77,8 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 		}
 	} else if err != nil {
 		return websiteapi.Snapshot{}, err
+	} else {
+		return websiteapi.Snapshot{}, websiteapi.ErrInvalid
 	}
 	page, err := snapshotPageFromConfig(request.Payload.Config)
 	if err != nil || (page.ID != "" && page.ID != request.PageID) {

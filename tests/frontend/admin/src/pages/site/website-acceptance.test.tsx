@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../../../../frontend/admin/src/api";
-import type { SiteConfig } from "../../../../../../frontend/admin/src/types";
 
 const specification = readFileSync(
   new URL("../../../../../../spec/presentation/openapi/website.yaml", import.meta.url),
@@ -12,18 +11,6 @@ function stubAdminWrite(fetchMock: ReturnType<typeof vi.fn>) {
   vi.stubGlobal("window", { location: { origin: "http://localhost" }, dispatchEvent: () => true });
   vi.stubGlobal("document", { cookie: `zubrium_admin_csrf=${"a".repeat(43)}` });
   vi.stubGlobal("fetch", fetchMock);
-}
-
-function snapshotResponse(id: string) {
-  return new Response(JSON.stringify({
-    id,
-    page_id: "22222222-2222-4222-8222-222222222222",
-    name: "Materialized",
-    sequence: 2,
-    revision: 1,
-    feature_pins: {},
-    state: "provisioning",
-  }), { status: 202, headers: { "Content-Type": "application/json" } });
 }
 
 describe("Website contract acceptance", () => {
@@ -39,61 +26,45 @@ describe("Website contract acceptance", () => {
     expect(specification).toContain("'409': { $ref: '#/components/responses/Error' }");
   });
 
-  it("sends structural input without Router, model or record fields under flat write paths", async () => {
-    const fetchMock = vi.fn(async () => snapshotResponse("33333333-3333-4333-8333-333333333333"));
+  it("sends a feature tree snapshot without Router or record data", async () => {
+    const pageID = "22222222-2222-4222-8222-222222222222";
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      id: "33333333-3333-4333-8333-333333333333", page_id: pageID,
+      name: "Structural child", sequence: 2, revision: 1, feature_pins: {}, state: "provisioning",
+    }), { status: 202, headers: { "Content-Type": "application/json" } }));
     stubAdminWrite(fetchMock);
-
-    await api.website.createSnapshot({
-      page_id: "22222222-2222-4222-8222-222222222222",
-      parent_id: "11111111-1111-4111-8111-111111111111",
-      name: "Structural child",
-      expected_revision: 1,
-      payload: {
-        config: {
-          formatVersion: 3,
-          pages: [{ id: "22222222-2222-4222-8222-222222222222", name: "Home", kind: "page", placements: [] }],
-          routeTree: { id: "root", type: "site", children: [] },
-          dataModel: { formatVersion: 1, entities: [] },
-        } as unknown as SiteConfig,
-        metadata: { formatVersion: 1, siteName: "Example", pages: {} },
-      },
+    const config = { format_version: 4 as const, page: { id: pageID, name: "Home" }, tree: { placements: [] } };
+    await api.website.createFeatureTreeSnapshot({
+      page_id: pageID, parent_id: "11111111-1111-4111-8111-111111111111",
+      name: "Structural child", expected_revision: 1,
+      payload: { config, metadata: { formatVersion: 1, siteName: "Example", pages: {} } },
     }, "website-acceptance:snapshot-0001");
-
-    const [input, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(input).toBe("/api/admin/snapshots");
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/admin/snapshots");
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("Idempotency-Key")).toBe("website-acceptance:snapshot-0001");
     expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("a".repeat(43));
     expect(new Headers(init.headers).get("Authorization")).toBeNull();
-    const body = JSON.parse(String(init.body));
-    expect(body.payload.config).toMatchObject({ format_version: 3, pages: [{ id: "22222222-2222-4222-8222-222222222222" }] });
-    for (const forbidden of ["route", "routeTree", "dataModel", "records", "module_id", "scope"]) {
-      expect(body.payload.config).not.toHaveProperty(forbidden);
-    }
+    expect(JSON.parse(String(init.body)).payload.config).toEqual(config);
   });
 
-  it("requires explicit confirmation and exact revisions when applying a template", async () => {
-    const fetchMock = vi.fn(async () => snapshotResponse("44444444-4444-4444-8444-444444444444"));
+  it("exposes page inheritance without standalone template or shell endpoints", async () => {
+    expect(specification).not.toMatch(/^  \/api\/admin\/(templates|site\/document-shell)/m);
+    expect(specification).not.toContain("/template-applications:");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      id: "22222222-2222-4222-8222-222222222222", name: "Template",
+      revision: 1, template_enabled: true, lifecycle_state: "active",
+      latest_snapshot_id: "11111111-1111-4111-8111-111111111111",
+      latest_snapshot_state: "ready", created_at: "2026-11-22T10:00:00Z",
+    }), { status: 201, headers: { "Content-Type": "application/json" } }));
     stubAdminWrite(fetchMock);
-
-    await api.website.applyPageTemplate("22222222-2222-4222-8222-222222222222", {
-      template_id: "55555555-5555-4555-8555-555555555555",
-      template_revision: 3,
-      expected_snapshot_id: "11111111-1111-4111-8111-111111111111",
-      expected_snapshot_revision: 1,
-      confirmed: true,
-    }, "website-acceptance:template-0001");
-
-    const [input, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(input).toBe("/api/admin/pages/22222222-2222-4222-8222-222222222222/template-applications");
-    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("website-acceptance:template-0001");
-    expect(JSON.parse(String(init.body))).toEqual({
-      template_id: "55555555-5555-4555-8555-555555555555",
-      template_revision: 3,
-      expected_snapshot_id: "11111111-1111-4111-8111-111111111111",
-      expected_snapshot_revision: 1,
-      confirmed: true,
-    });
+    const config = { format_version: 4 as const, page: { id: "", name: "Template" },
+      tree: { placements: [] } };
+    await api.website.createPage({ name: "Template", template_enabled: true, feature_config: config }, "tree-create-0001");
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/admin/pages");
+    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("tree-create-0001");
+    expect(JSON.parse(String(init.body))).toEqual({ name: "Template", template_enabled: true, feature_config: config });
   });
 
   it("uses the idempotent build contract and rejects unknown snapshot lifecycle states", async () => {

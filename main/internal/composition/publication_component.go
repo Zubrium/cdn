@@ -72,7 +72,7 @@ func (component *publicationComponent) publish(ctx context.Context, request cont
 	if !ok {
 		return contracts.PublicationPublishResponse{}, publication.ErrInvalid
 	}
-	input, err := component.resolvePublicationBuildInput(ctx, target, request.ContentPublicationRevision, nil)
+	input, err := component.resolvePublicationBuildInput(ctx, target, request.ContentPublicationRevision)
 	if err != nil {
 		return contracts.PublicationPublishResponse{}, err
 	}
@@ -95,138 +95,6 @@ func (component *publicationComponent) publish(ctx context.Context, request cont
 		})
 	}
 	return response, nil
-}
-
-func (component *publicationComponent) publishDocumentShell(ctx context.Context, request contracts.DocumentShellPublicationRequest) (contracts.DocumentShellPublicationResponse, error) {
-	if component == nil || component.service == nil || bus.ModuleIDFromContext(ctx) != "admin.api" {
-		return contracts.DocumentShellPublicationResponse{}, publication.ErrUnavailable
-	}
-	if err := contracts.DocumentShellPublicationOperation().Validate(request); err != nil {
-		return contracts.DocumentShellPublicationResponse{}, publication.ErrInvalid
-	}
-	response := contracts.DocumentShellPublicationResponse{Revision: request.Revision, Digest: request.Digest, Runs: make([]contracts.DocumentShellPublicationRun, 0)}
-	existing, err := component.service.ListDocumentShellPublications(ctx, request.Revision, request.Digest)
-	if err != nil {
-		return contracts.DocumentShellPublicationResponse{}, err
-	}
-	byLocale := make(map[string]publication.Result, len(existing))
-	for _, result := range existing {
-		byLocale[result.Locale] = result
-	}
-	locales := make([]string, 0)
-	seenLocales := make(map[string]struct{})
-	for _, target := range component.config.Publication.Targets {
-		if _, ok := byLocale[target.Locale]; !ok {
-			if _, seen := seenLocales[target.Locale]; !seen {
-				seenLocales[target.Locale] = struct{}{}
-				locales = append(locales, target.Locale)
-			}
-		}
-	}
-	sort.Strings(locales)
-	for locale, result := range byLocale {
-		response.Runs = append(response.Runs, documentShellPublicationRun(request.Revision, request.Digest, locale, result, nil))
-	}
-	for _, locale := range locales {
-		input, resolveErr := component.documentShellInput(ctx, locale, request.Revision, request.Digest)
-		if resolveErr != nil {
-			response.Runs = append(response.Runs, documentShellPublicationRun(request.Revision, request.Digest, locale, publication.Result{}, resolveErr))
-			continue
-		}
-		result, publishErr := component.service.PublishDocumentShell(ctx, locale, input.ContentPublicationRevision,
-			input.SystemModelRevision, request.Revision, request.Digest, request.IdempotencyKey)
-		if publishErr != nil {
-			current, statusErr := component.service.ListDocumentShellPublications(ctx, request.Revision, request.Digest)
-			if statusErr == nil {
-				for _, currentRun := range current {
-					if currentRun.Locale == locale {
-						result, publishErr = currentRun, nil
-						break
-					}
-				}
-			}
-		}
-		response.Runs = append(response.Runs, documentShellPublicationRun(request.Revision, request.Digest, locale, result, publishErr))
-	}
-	sort.Slice(response.Runs, func(i, j int) bool { return response.Runs[i].Locale < response.Runs[j].Locale })
-	return response, nil
-}
-
-func (component *publicationComponent) documentShellPublicationStatus(ctx context.Context, request contracts.DocumentShellPublicationStatusRequest) (contracts.DocumentShellPublicationResponse, error) {
-	if component == nil || component.service == nil || bus.ModuleIDFromContext(ctx) != "admin.api" {
-		return contracts.DocumentShellPublicationResponse{}, publication.ErrUnavailable
-	}
-	if err := contracts.DocumentShellPublicationStatusOperation().Validate(request); err != nil {
-		return contracts.DocumentShellPublicationResponse{}, publication.ErrInvalid
-	}
-	results, err := component.service.ListDocumentShellPublications(ctx, request.Revision, request.Digest)
-	if err != nil {
-		return contracts.DocumentShellPublicationResponse{}, err
-	}
-	response := contracts.DocumentShellPublicationResponse{Revision: request.Revision, Digest: request.Digest, Runs: make([]contracts.DocumentShellPublicationRun, 0, len(results))}
-	for _, result := range results {
-		response.Runs = append(response.Runs, documentShellPublicationRun(request.Revision, request.Digest, result.Locale, result, nil))
-	}
-	return response, nil
-}
-
-func (component *publicationComponent) retryDocumentShellPublication(ctx context.Context, request contracts.DocumentShellPublicationRetryRequest) (contracts.DocumentShellPublicationRunResponse, error) {
-	if component == nil || component.service == nil || bus.ModuleIDFromContext(ctx) != "admin.api" {
-		return contracts.DocumentShellPublicationRunResponse{}, publication.ErrUnavailable
-	}
-	if err := contracts.DocumentShellPublicationRetryOperation().Validate(request); err != nil {
-		return contracts.DocumentShellPublicationRunResponse{}, publication.ErrInvalid
-	}
-	result, err := component.service.RetryDocumentShell(ctx, request.RunID, request.Revision, request.Digest, request.IdempotencyKey)
-	if err != nil {
-		return contracts.DocumentShellPublicationRunResponse{}, err
-	}
-	return contracts.DocumentShellPublicationRunResponse{Run: documentShellPublicationRun(request.Revision, request.Digest, result.Locale, result, nil)}, nil
-}
-
-func (component *publicationComponent) documentShellInput(ctx context.Context, locale string, revision int64, digest string) (prerendercontract.TrustedInput, error) {
-	targets := make([]publication.Target, 0)
-	for _, target := range component.config.Publication.Targets {
-		if target.Locale == locale {
-			targets = append(targets, target)
-		}
-	}
-	if len(targets) == 0 {
-		return prerendercontract.TrustedInput{}, publication.ErrInvalid
-	}
-	shellRevision := revision
-	var resolved prerendercontract.TrustedInput
-	for index, target := range targets {
-		input, err := component.resolvePublicationBuildInput(ctx, target, 0, &shellRevision)
-		if err != nil || input.DocumentShellRevision != revision || input.DocumentShellDigest != digest {
-			if err != nil {
-				return prerendercontract.TrustedInput{}, err
-			}
-			return prerendercontract.TrustedInput{}, publication.ErrStale
-		}
-		if index > 0 && (input.ContentPublicationRevision != resolved.ContentPublicationRevision || input.SystemModelRevision != resolved.SystemModelRevision) {
-			return prerendercontract.TrustedInput{}, publication.ErrStale
-		}
-		resolved = input
-	}
-	return resolved, nil
-}
-
-func documentShellPublicationRun(revision int64, digest, locale string, result publication.Result, err error) contracts.DocumentShellPublicationRun {
-	state, code, runID, started := result.State, result.ErrorCode, result.RunID, result.WorkflowStarted
-	targets := make([]contracts.PublicationTargetResult, 0, len(result.Targets))
-	for _, target := range result.Targets {
-		targets = append(targets, contracts.PublicationTargetResult{RouteID: target.RouteID, Locale: target.Locale,
-			State: target.State, BuildID: target.BuildID, ArtifactManifestFileID: target.ArtifactManifestFileID, ErrorCode: target.ErrorCode})
-	}
-	if err != nil {
-		state, code = "failed", publicationFailureCode(err)
-	}
-	if state == "" {
-		state = "failed"
-	}
-	return contracts.DocumentShellPublicationRun{Revision: revision, Digest: digest, Locale: locale, RunID: runID,
-		WorkflowStarted: started, State: state, ErrorCode: code, Targets: targets}
 }
 
 func publicationFailureCode(err error) string {
@@ -255,7 +123,7 @@ func (component *publicationComponent) firstTarget(locale string) (publication.T
 }
 
 func (component *publicationComponent) resolvePublicationBuildInput(ctx context.Context, target publication.Target,
-	contentRevision int64, shellRevision *int64) (prerendercontract.TrustedInput, error) {
+	contentRevision int64) (prerendercontract.TrustedInput, error) {
 	if component == nil || ctx == nil || component.website == nil || component.website.service == nil ||
 		component.website.localeCatalog == nil || component.website.inputResolver == nil {
 		return prerendercontract.TrustedInput{}, publication.ErrUnavailable
@@ -268,14 +136,13 @@ func (component *publicationComponent) resolvePublicationBuildInput(ctx context.
 	if err != nil || catalogRevision < 1 {
 		return prerendercontract.TrustedInput{}, publication.ErrUnavailable
 	}
-	pinned, ok := component.website.inputResolver.(websiteapp.DocumentShellPinnedBuildInputResolver)
+	pinned, ok := component.website.inputResolver.(websiteapp.PinnedBuildInputResolver)
 	if !ok {
 		return prerendercontract.TrustedInput{}, publication.ErrUnavailable
 	}
-	input, err := pinned.ResolveBuildInputPinnedWithDocumentShell(component.website.serviceCtx, snapshot,
-		target.RouteID, target.Locale, catalogRevision, contentRevision, shellRevision)
-	if err != nil || input.ContentPublicationRevision != contentRevision && contentRevision > 0 ||
-		shellRevision != nil && input.DocumentShellRevision != *shellRevision {
+	input, err := pinned.ResolveBuildInputPinned(component.website.serviceCtx, snapshot,
+		target.RouteID, target.Locale, catalogRevision, contentRevision)
+	if err != nil || input.ContentPublicationRevision != contentRevision && contentRevision > 0 {
 		return prerendercontract.TrustedInput{}, publication.ErrStale
 	}
 	return input, nil

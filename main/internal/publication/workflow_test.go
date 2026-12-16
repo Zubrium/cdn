@@ -18,8 +18,8 @@ const (
 	testSnapshotID            = "44444444-4444-4444-8444-444444444444"
 	testLocale                = "en-US"
 	testKey                   = "publication-key-0123456789abcdef"
-	testDocumentShellRevision = 1
-	testDocumentShellDigest   = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	testDocumentShellRevision = 0
+	testDocumentShellDigest   = ""
 )
 
 func workflowTestPayload() contracts.PublicationWorkflowPayload {

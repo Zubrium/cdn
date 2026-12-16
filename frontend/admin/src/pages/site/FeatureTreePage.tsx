@@ -212,6 +212,7 @@ function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
     {guard.dialog}
     <Link to="/site/pages" className="text-sm text-muted-foreground underline">Все страницы</Link>
     <h1 className="text-2xl font-semibold">Дерево страницы</h1>
+    <Link className="inline-block text-sm text-primary underline" to={`/site/pages/${page.id}/design`}>Дизайн страницы</Link>
     <label className="block space-y-1"><span>Название</span><Input value={config.page.name} maxLength={120} onChange={(event) => setConfig({ ...config, page: { ...config.page, name: event.currentTarget.value } })} /></label>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={templateEnabled}
       onChange={(event) => setTemplateEnabled(event.currentTarget.checked)} />Разрешить наследование этой страницы</label>

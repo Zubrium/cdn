@@ -7,15 +7,12 @@ import type { SiteSnapshot } from "@/types";
 
 interface SnapshotTreeItemProps {
   snapshot: SiteSnapshot;
-  canCreate: boolean;
   busy: boolean;
-  onCreateChild: (snapshotId: string) => void;
   onDelete: (snapshotId: string) => void;
 }
 
-export function SnapshotTreeItem({ snapshot, canCreate, busy, onCreateChild, onDelete }: SnapshotTreeItemProps) {
+export function SnapshotTreeItem({ snapshot, busy, onDelete }: SnapshotTreeItemProps) {
   const ready = snapshot.state === "ready";
-  const context = `snapshot=${encodeURIComponent(snapshot.id)}&page_id=${encodeURIComponent(snapshot.pageId)}`;
   const parentLabel = snapshot.parentSnapshotId
     ? snapshot.parentSequence && snapshot.parentName
       ? `Родитель: #${snapshot.parentSequence} · ${snapshot.parentName}`
@@ -47,21 +44,7 @@ export function SnapshotTreeItem({ snapshot, canCreate, busy, onCreateChild, onD
             </div>
           </div>
           <div role="group" aria-label={`Действия для снапшота #${snapshot.sequence}`} className="mt-3 flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!ready || !canCreate || busy}
-              title={!canCreate ? "Введите название дочернего снапшота" : undefined}
-              onClick={() => onCreateChild(snapshot.id)}
-            >
-              {busy ? "Создаём…" : "Создать потомка"}
-            </Button>
-            {ready && <>
-              <Button type="button" size="sm" variant="outline" asChild><Link to={`/site/pages?${context}`}>Страницы</Link></Button>
-              <Button type="button" size="sm" variant="outline" asChild><Link to={`/site/features?${context}`}>Состав фичей</Link></Button>
-              <Button type="button" size="sm" variant="outline" asChild><Link to={`/content?${context}`}>Контент</Link></Button>
-            </>}
+            {ready && <Button type="button" size="sm" variant="outline" asChild><Link to={`/site/pages/${snapshot.pageId}`}>Открыть страницу</Link></Button>}
             <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busy || snapshot.state === "provisioning"} title="Проверки защиты удаления выполняет сервер" onClick={() => onDelete(snapshot.id)}>Удалить</Button>
           </div>
         </div>
