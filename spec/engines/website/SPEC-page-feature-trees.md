@@ -66,9 +66,9 @@ version of each transitive provider in `dependency_lock`. Website resolves on sa
 preserving compatible previous pins. A build verifies the lock and never re-resolves it.
 Feature code loads declared exports through `await context.libraries.load(key)`.
 The worker supplies pinned module URLs and export allowlists to the feature host.
-The existing manifest `slots` describes accepted incoming placement categories
-until the flat placement contract is removed. New tree validation uses the parent's
-composition slots. This transitional field is removed with the flat contract.
+Only `composition.slots` declares placement slots. The former top-level `slots` field
+and flat placement manifests are rejected. A child selects a slot declared by its
+parent; incoming placement categories are no longer part of the manifest.
 
 A placement selects `prerender` or `client` from its manifest. The root must support
 and select `prerender`. The worker renders the pinned tree in one sandboxed document.
