@@ -1,5 +1,13 @@
 # QA report — Website Engine
 
+## Page feature trees — 16 December 2026
+
+The current tree scenario ledger is **4/12 unit-confirmed**. Two browser fixture pages passed Chrome hydration, keyboard focus and Lighthouse. Each scored performance 1.00, accessibility 1.00, best practices 0.89 and SEO 1.00. These fixtures use the production feature host with in-memory HTML generation. Production sandbox, ZIP import, publication/Router CAS and live Admin flows remain unverified.
+
+Five affected Go modules passed test/vet/build. Admin typecheck, 327 tests, isolated build and ESLint passed. Full composition could not be verified locally because the Go module download returned unexpected EOF. A hosted verification workflow is available for this checkout. See [commands and limitations](../tests/qa/evidence/20261216-feature-trees.md).
+
+## Historical results
+
 ## Website global document shell — current checkout, 7 December 2026
 
 Shell implementation and the first static/browser checks were run from dirty

@@ -1,0 +1,66 @@
+name: Feature tree verification
+
+on:
+  push:
+    branches: [ "readiness-*" ]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: contains(github.event.head_commit.message, '[tree-qa]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.23.4
+      - name: Verify Website, Prerender and contracts
+        run: |
+          for module in pkg engines/website workers/archive workers/prerender presentation/admin/sites; do
+            echo "=== $module ==="
+            (cd "$module" && go test ./... && go vet ./... && go build ./...)
+          done
+      - name: Verify publication and full composition
+        run: |
+          cd main
+          go test ./internal/publication
+          go test -tags full ./...
+          go vet -tags full ./...
+          go build -tags full ./...
+      - name: Verify fixture ZIP reproducibility
+        run: |
+          python3 tests/fixtures/feature-trees/build.py "$RUNNER_TEMP/tree-zips-a"
+          python3 tests/fixtures/feature-trees/build.py "$RUNNER_TEMP/tree-zips-b"
+          diff -r "$RUNNER_TEMP/tree-zips-a" "$RUNNER_TEMP/tree-zips-b"
+      - name: Verify Admin
+        working-directory: frontend
+        run: |
+          npm install --global pnpm@10.34.9
+          pnpm install --frozen-lockfile
+          pnpm --filter @website-engine/admin typecheck
+          pnpm --filter @website-engine/admin test
+          pnpm --filter @website-engine/admin build
+          pnpm lint
+  browser:
+    if: contains(github.event.head_commit.message, '[tree-qa]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.23.4
+      - name: Install isolated browser QA dependencies
+        run: npm install --prefix "$RUNNER_TEMP/tree-browser" --cache "$RUNNER_TEMP/tree-browser-cache" --ignore-scripts --no-audit --no-fund playwright@1.64.1 lighthouse@12.8.2
+      - name: Check two fixture pages and Lighthouse
+        run: |
+          export TREE_QA_NODE_MODULES="$RUNNER_TEMP/tree-browser/node_modules"
+          export TREE_QA_CHROME="$(command -v google-chrome)"
+          node tests/qa/run-feature-tree-browser.mjs

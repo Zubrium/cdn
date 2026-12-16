@@ -1,5 +1,13 @@
 # Active release blockers
 
+## Page feature trees
+
+- [ ] Verify three-level inheritance, cycles, depth and persisted selection recovery.
+- [ ] Verify production sandbox rendering, ZIP import, Router CAS and partial publication failure.
+- [ ] Run full composition and live Admin acceptance on disposable resources.
+
+The former standalone template and global shell tasks below are historical. The current contract is [page feature trees](../spec/engines/website/SPEC-page-feature-trees.md). Current results are in [the acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#page-feature-trees) and [evidence](../tests/qa/evidence/20261216-feature-trees.md).
+
 ## Website snapshots and standalone template library — current checkout
 
 - [x] Prove the snapshot-fork worker authenticates with the dedicated Website service principal (`features:2`) and reaches `ready` on a disposable full-profile system; assert parent immutability, page latest pointer and absence of Content/Router side effects.
