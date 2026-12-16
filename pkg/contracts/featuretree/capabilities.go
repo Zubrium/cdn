@@ -11,6 +11,7 @@ var ErrCapabilities = errors.New("invalid feature composition capabilities")
 
 var compositionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 var exportName = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+var apiVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 func ValidateCapabilities(c *Capabilities) error {
 	if c == nil || c.Modes == nil || c.Slots == nil || c.Exports == nil ||
@@ -18,7 +19,8 @@ func ValidateCapabilities(c *Capabilities) error {
 		(!c.UI && (c.Document || len(c.Modes) != 0 || len(c.Slots) != 0)) ||
 		(c.UI && len(c.Modes) == 0) || (!c.UI && len(c.Exports) == 0) ||
 		(len(c.Exports) == 0 && c.LibraryAPI != "") ||
-		(len(c.Exports) > 0 && (c.LibraryAPI == "" || strings.TrimSpace(c.LibraryAPI) != c.LibraryAPI)) {
+		(len(c.Exports) > 0 && (!apiVersion.MatchString(c.LibraryAPI) || strings.TrimSpace(c.LibraryAPI) != c.LibraryAPI)) ||
+		len(c.Dependencies) > 64 {
 		return fmt.Errorf("%w: composition capabilities", ErrCapabilities)
 	}
 	modes := map[RenderMode]bool{}
@@ -52,6 +54,15 @@ func ValidateCapabilities(c *Capabilities) error {
 			return fmt.Errorf("%w: composition export", ErrCapabilities)
 		}
 		exports[name] = true
+	}
+	dependencies := map[string]bool{}
+	for _, dependency := range c.Dependencies {
+		if !compositionID.MatchString(dependency.Key) || dependencies[dependency.Key] ||
+			dependency.Range == "" || len(dependency.Range) > 128 ||
+			strings.TrimSpace(dependency.Range) != dependency.Range || !apiVersion.MatchString(dependency.APIVersion) {
+			return fmt.Errorf("%w: dependency", ErrCapabilities)
+		}
+		dependencies[dependency.Key] = true
 	}
 	return nil
 }

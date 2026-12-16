@@ -1,0 +1,41 @@
+{
+  "formatVersion": 3,
+  "key": "sample-document",
+  "name": "Документ",
+  "version": "1.0.0",
+  "engineApi": "website-runtime-api/v2",
+  "slots": [],
+  "composition": {
+    "ui": true,
+    "document": true,
+    "modes": [
+      "prerender"
+    ],
+    "slots": [
+      {
+        "id": "content",
+        "accepts": [
+          "sample-layout",
+          "sample-article",
+          "sample-button",
+          "sample-client-panel"
+        ],
+        "min": 0,
+        "max": 30
+      }
+    ],
+    "exports": []
+  },
+  "arguments": {},
+  "dataInputs": [],
+  "runtime": {
+    "abi": "static-lifecycle",
+    "entry": "entry.mjs",
+    "styles": [
+      "style.css"
+    ],
+    "sharedStyles": [],
+    "origins": [],
+    "sdk": []
+  }
+}

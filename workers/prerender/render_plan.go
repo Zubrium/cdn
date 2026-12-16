@@ -15,6 +15,7 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	wire "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/Zubrium/cdn/pkg/featurehost"
 	"github.com/Zubrium/cdn/pkg/render"
@@ -29,21 +30,32 @@ type renderFile struct {
 }
 
 type renderPlacement struct {
-	Entry   string         `json:"entry"`
-	Context map[string]any `json:"context"`
+	Entry    string         `json:"entry"`
+	Context  map[string]any `json:"context"`
+	ParentID string         `json:"parentId,omitempty"`
+	Slot     string         `json:"slot,omitempty"`
+	Mode     string         `json:"mode,omitempty"`
+	Slots    []string       `json:"slots,omitempty"`
 }
 
 type renderInput struct {
-	Host         string            `json:"host"`
-	Files        []renderFile      `json:"files"`
-	Styles       []string          `json:"styles"`
-	Placements   []renderPlacement `json:"placements"`
-	TimeoutMS    int64             `json:"timeout_ms"`
-	MaxHTMLBytes int64             `json:"max_html_bytes"`
+	Host               string            `json:"host"`
+	Files              []renderFile      `json:"files"`
+	Styles             []string          `json:"styles"`
+	Placements         []renderPlacement `json:"placements"`
+	TimeoutMS          int64             `json:"timeout_ms"`
+	MaxHTMLBytes       int64             `json:"max_html_bytes"`
+	TreeVersion        int               `json:"tree_version,omitempty"`
+	Bootstrap          any               `json:"bootstrap,omitempty"`
+	BootstrapScript    string            `json:"bootstrap_script,omitempty"`
+	BootstrapIntegrity string            `json:"bootstrap_integrity,omitempty"`
+	ContentPolicy      string            `json:"content_policy,omitempty"`
+	StyleIntegrity     map[string]string `json:"style_integrity,omitempty"`
 }
 
 type runtimeManifest struct {
-	Runtime struct {
+	Composition *featuretree.Capabilities `json:"composition"`
+	Runtime     struct {
 		Entry        string   `json:"entry"`
 		Styles       []string `json:"styles"`
 		SharedStyles []string `json:"sharedStyles"`
@@ -86,9 +98,13 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 		}
 		assetsByFileID[asset.FileID] = asset
 	}
-	shellReferences, err := documentshell.AssetReferences(plan.Page.DocumentShell)
-	if err != nil {
-		return renderInput{}, render.PageView{}, ErrInvalidPlan
+	var shellReferences []string
+	if plan.Page.TreeVersion == 0 {
+		var err error
+		shellReferences, err = documentshell.AssetReferences(plan.Page.DocumentShell)
+		if err != nil {
+			return renderInput{}, render.PageView{}, ErrInvalidPlan
+		}
 	}
 	for _, fileID := range shellReferences {
 		asset, exists := assetsByFileID[fileID]
@@ -125,12 +141,14 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 	}
 	input.Host = host.URL
 	entries := make(map[string]string, len(plan.Features))
+	compositions := make(map[string]*featuretree.Capabilities, len(plan.Features))
 	origins := make(map[string]bool)
 	for _, feature := range plan.Features {
 		var manifest runtimeManifest
 		if err := json.Unmarshal(feature.Manifest, &manifest); err != nil {
 			return renderInput{}, render.PageView{}, ErrInvalidPlan
 		}
+		compositions[feature.Key] = manifest.Composition
 		for _, raw := range manifest.Runtime.Origins {
 			origin, err := url.Parse(raw)
 			if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || raw != "https://"+origin.Host ||
@@ -181,6 +199,36 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 		if placement.Context.Media != nil {
 			context["media"] = placement.Context.Media
 		}
+		if plan.Page.TreeVersion == 1 {
+			modules := map[string]any{}
+			seen := map[string]bool{}
+			var collect func(string) bool
+			collect = func(key string) bool {
+				if seen[key] {
+					return true
+				}
+				seen[key] = true
+				caps := compositions[key]
+				if caps == nil {
+					return false
+				}
+				for _, dep := range caps.Dependencies {
+					provider := compositions[dep.Key]
+					if provider == nil || entries[dep.Key] == "" || provider.LibraryAPI != dep.APIVersion || len(provider.Exports) == 0 {
+						return false
+					}
+					modules[dep.Key] = map[string]any{"entry": entries[dep.Key], "exports": provider.Exports}
+					if !collect(dep.Key) {
+						return false
+					}
+				}
+				return true
+			}
+			if !collect(placement.FeatureKey) {
+				return renderInput{}, render.PageView{}, ErrInvalidPlan
+			}
+			context["libraryModules"] = modules
+		}
 		if logo := placement.Context.SystemAssets.LogoURL; logo != "" {
 			relative, ok := routeScopedAssetPath(plan.Input.RoutePath, logo)
 			if !ok || !paths[relative] {
@@ -194,7 +242,11 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 		if detail := placement.Context.DetailLink; detail != nil {
 			context["detailLink"] = map[string]string{"routeId": detail.RouteID, "field": detail.Field, "pathTemplate": detail.PathTemplate}
 		}
-		input.Placements = append(input.Placements, renderPlacement{Entry: entries[placement.FeatureKey], Context: context})
+		if placement.Context.Document != nil {
+			context["document"] = placement.Context.Document
+		}
+		input.Placements = append(input.Placements, renderPlacement{Entry: entries[placement.FeatureKey], Context: context,
+			ParentID: placement.ParentID, Slot: placement.Slot, Mode: string(placement.Mode), Slots: placement.Slots})
 		view.Placements = append(view.Placements, render.PlacementView{ID: placement.ID, Slot: placement.Slot,
 			Region:    render.PlacementRegion(placement.Region),
 			Lifecycle: render.LifecycleAttrs{Operation: render.LifecycleHydrate, FeatureKey: placement.FeatureKey}})
@@ -202,11 +254,27 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 	// The initial client call receives the same pinned context as render.
 	view.Bootstrap = map[string]any{"placements": input.Placements, "timeout": input.TimeoutMS}
 	hydrateSource := fmt.Sprintf("import { createFeatureHost } from %q;\n", "./"+strings.TrimPrefix(host.path, "assets/")) + hydrationModule
+	if plan.Page.TreeVersion == 1 {
+		hydrateSource = fmt.Sprintf("import { createFeatureHost, composeFeatureTree } from %q;\n", "./"+strings.TrimPrefix(host.path, "assets/")) + treeHydrationModule
+	}
 	bootstrap, err := addGenerated("assets/hydrate.", ".mjs", "text/javascript", hydrateSource)
 	if err != nil {
 		return renderInput{}, render.PageView{}, err
 	}
 	view.RuntimeAssets = append(view.RuntimeAssets, bootstrap.asset(render.AssetScript))
+	if plan.Page.TreeVersion == 1 {
+		input.TreeVersion = 1
+		input.Bootstrap = view.Bootstrap
+		input.BootstrapScript = bootstrap.URL
+		input.BootstrapIntegrity = bootstrap.asset(render.AssetScript).Integrity
+		input.ContentPolicy = view.ContentPolicy
+		input.StyleIntegrity = make(map[string]string)
+		for _, file := range input.Files {
+			if file.MediaType == "text/css" {
+				input.StyleIntegrity[file.URL] = file.asset(render.AssetStyle).Integrity
+			}
+		}
+	}
 	return input, view, nil
 }
 
@@ -236,6 +304,12 @@ for (const placement of bootstrap.placements) {
   const root = document.getElementById('placement-' + id);
   if (root) void host.hydrate(id, placement.entry, root, placement.context);
 }
+`
+
+const treeHydrationModule = `
+const bootstrap = JSON.parse(document.getElementById('website-bootstrap').textContent);
+const host = createFeatureHost(entry => import(entry), { timeout: bootstrap.timeout });
+await composeFeatureTree(document, host, bootstrap.placements, 'browser');
 `
 
 func (w *DockerWorker) persistArtifact(ctx context.Context, request Request, locale string, proof SandboxState, files []renderFile) (Result, error) {

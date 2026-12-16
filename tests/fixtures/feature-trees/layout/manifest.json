@@ -1,0 +1,40 @@
+{
+  "formatVersion": 3,
+  "key": "sample-layout",
+  "name": "Секция",
+  "version": "1.0.0",
+  "engineApi": "website-runtime-api/v2",
+  "slots": [],
+  "composition": {
+    "ui": true,
+    "document": false,
+    "modes": [
+      "prerender"
+    ],
+    "slots": [
+      {
+        "id": "items",
+        "accepts": [
+          "sample-article",
+          "sample-button",
+          "sample-client-panel"
+        ],
+        "min": 0,
+        "max": 30
+      }
+    ],
+    "exports": []
+  },
+  "arguments": {},
+  "dataInputs": [],
+  "runtime": {
+    "abi": "static-lifecycle",
+    "entry": "entry.mjs",
+    "styles": [
+      "style.css"
+    ],
+    "sharedStyles": [],
+    "origins": [],
+    "sdk": []
+  }
+}

@@ -85,6 +85,14 @@ func (w *DockerWorker) Render(ctx context.Context, request Request) (Result, err
 	if err != nil {
 		return Result{}, err
 	}
+	if input.TreeVersion == 1 {
+		if len(output.Fragments) != 0 || !validTreeDocument(output.Document, input) ||
+			int64(len(output.Document)) > w.sandbox.config.MaxDocumentBytes {
+			return Result{}, invalidResultAt("document_render")
+		}
+		files := append(input.Files, renderFile{path: "index.html", MediaType: wire.HTMLMediaType, body: []byte(output.Document)})
+		return w.persistArtifact(ctx, request, plan.Input.Locale, output.State, files)
+	}
 	if len(output.Fragments) != len(view.Placements) {
 		return Result{}, invalidResultAt("fragment_count")
 	}

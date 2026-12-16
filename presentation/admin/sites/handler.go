@@ -18,6 +18,7 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts"
 	website "github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	httpjson "github.com/Zubrium/cdn/pkg/json"
 	adminhttpauth "github.com/Zubrium/cdn/presentation/httpauth"
@@ -305,9 +306,11 @@ func (h *Handler) createPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Name             string `json:"name"`
-		TemplateID       string `json:"template_id,omitempty"`
-		TemplateRevision int64  `json:"template_revision,omitempty"`
+		Name             string                  `json:"name"`
+		TemplateEnabled  bool                    `json:"template_enabled"`
+		FeatureConfig    *featuretree.PageConfig `json:"feature_config,omitempty"`
+		TemplateID       string                  `json:"template_id,omitempty"`
+		TemplateRevision int64                   `json:"template_revision,omitempty"`
 	}
 	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
 		writeDecodeError(w, err)
@@ -319,7 +322,7 @@ func (h *Handler) createPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value, err := h.website.CreatePage(ctx, website.AdminWebsiteCreatePageRequest{
-		Name: input.Name, TemplateID: input.TemplateID,
+		Name: input.Name, TemplateID: input.TemplateID, TemplateEnabled: input.TemplateEnabled, FeatureConfig: input.FeatureConfig,
 		TemplateRevision: input.TemplateRevision, IdempotencyKey: key,
 	})
 	if err != nil {

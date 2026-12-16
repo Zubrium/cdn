@@ -62,9 +62,20 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 	if err != nil || pinsErr != nil || pageProjection.ID != snapshot.PageID || !sameFeaturePins(configPins, snapshot.FeaturePins) {
 		return prerender.Plan{}, websiteapi.ErrUnavailable
 	}
-	shellRevision, shellDigest, shellConfiguration, err := resolveDocumentShellBuildPin(ctx, resolver.store, &input.DocumentShellRevision)
-	if err != nil || shellRevision != input.DocumentShellRevision || shellDigest != input.DocumentShellDigest {
-		return prerender.Plan{}, websiteapi.ErrConflict
+	if config, tree, err := decodeFeaturePage(snapshot.Payload.Config); err != nil {
+		return prerender.Plan{}, err
+	} else if tree {
+		if err := validatePinnedFeatureLibraries(ctx, resolver.store, config); err != nil {
+			return prerender.Plan{}, err
+		}
+	}
+	var shellConfiguration documentshell.DocumentShell
+	if input.Version == prerender.TrustedInputVersion {
+		shellRevision, shellDigest, config, shellErr := resolveDocumentShellBuildPin(ctx, resolver.store, &input.DocumentShellRevision)
+		if shellErr != nil || shellRevision != input.DocumentShellRevision || shellDigest != input.DocumentShellDigest {
+			return prerender.Plan{}, websiteapi.ErrConflict
+		}
+		shellConfiguration = config
 	}
 	content, err := resolver.resolveContentProjection(ctx, snapshot.ID, input.Locale, input)
 	if err != nil {
@@ -74,7 +85,9 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 	if err != nil {
 		return prerender.Plan{}, err
 	}
-	page.DocumentShell = shellConfiguration
+	if page.TreeVersion == 0 {
+		page.DocumentShell = shellConfiguration
+	}
 	features, featureTokens, featureManifests, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, input.FeaturePackageDigest, input.DependencyLockDigest)
 	if err != nil {
 		return prerender.Plan{}, err
@@ -141,7 +154,10 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		assetPath := prefix + strings.ToLower(file.SHA256) + ext
 		return addAssetPath(file, assetPath, file.ContentType)
 	}
-	shellUsages, err := documentshell.AssetUsages(page.DocumentShell)
+	shellUsages := map[string]documentshell.AssetUsage{}
+	if page.TreeVersion == 0 {
+		shellUsages, err = documentshell.AssetUsages(page.DocumentShell)
+	}
 	if err != nil {
 		return prerender.Plan{}, websiteapi.ErrUnavailable
 	}
@@ -198,9 +214,18 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		if page.OGMetadata == nil {
 			page.OGMetadata = map[string]string{}
 		}
-		page.OGMetadata["image"] = imagePath
+		if page.TreeVersion == 1 {
+			page.OGMetadata["image"] = routeAssetURL(input.RoutePath, imagePath)
+		} else {
+			page.OGMetadata["image"] = imagePath
+		}
 	}
 	placementsByID := make(map[string]snapshotPlacementProjection, len(pageProjection.Placements))
+	if page.TreeVersion == 1 {
+		page.Placements[0].Context.Document = &prerender.DocumentContext{
+			Title: page.Title, Description: page.Description, Robots: page.Robots, OGMetadata: page.OGMetadata,
+		}
+	}
 	for _, placement := range pageProjection.Placements {
 		placementsByID[placement.ID] = placement
 	}
@@ -209,6 +234,25 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		manifest, manifestExists := featureManifests[page.Placements[index].FeatureKey]
 		if !exists || !manifestExists {
 			return prerender.Plan{}, websiteapi.ErrUnavailable
+		}
+		if page.TreeVersion == 1 {
+			if manifest.Composition == nil {
+				return prerender.Plan{}, websiteapi.ErrUnavailable
+			}
+			for _, slot := range manifest.Composition.Slots {
+				page.Placements[index].Slots = append(page.Placements[index].Slots, slot.ID)
+			}
+			matched := false
+			for _, feature := range features {
+				if feature.Key == sourcePlacement.Build.FeatureKey && feature.Version == sourcePlacement.Build.Version &&
+					feature.Digest == sourcePlacement.Build.Digest {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return prerender.Plan{}, websiteapi.ErrConflict
+			}
 		}
 		projectedContent, projectErr := resolvePlacementContent(snapshot.PageID, sourcePlacement, manifest, modelData, content)
 		if projectErr != nil {
@@ -386,6 +430,7 @@ func resolvePlacementContent(pageID string, placement snapshotPlacementProjectio
 		bindings[binding.InputKey] = binding
 	}
 	content := make(map[string]any)
+	declaredInputs := make(map[string]bool, len(manifest.DataInputs))
 	for _, raw := range manifest.DataInputs {
 		var input struct {
 			Key    string `json:"key"`
@@ -399,11 +444,16 @@ func resolvePlacementContent(pageID string, placement snapshotPlacementProjectio
 		if json.Unmarshal(raw, &input) != nil {
 			return nil, websiteapi.ErrUnavailable
 		}
+		declaredInputs[input.Key] = true
 		binding, bound := bindings[input.Key]
 		if !bound {
 			continue
 		}
 		if binding.Lookup != nil || len(binding.Fields) != 0 && binding.FieldID != "" {
+			return nil, websiteapi.ErrUnavailable
+		}
+		if input.Kind == "scalar" && (binding.FieldID == "" || len(binding.Fields) != 0) ||
+			input.Kind != "scalar" && (binding.FieldID != "" || len(binding.Fields) == 0) {
 			return nil, websiteapi.ErrUnavailable
 		}
 		entity, entityExists := entities[binding.EntityID]
@@ -478,6 +528,11 @@ func resolvePlacementContent(pageID string, placement snapshotPlacementProjectio
 			}
 			content[input.Key] = values
 		default:
+			return nil, websiteapi.ErrUnavailable
+		}
+	}
+	for key := range bindings {
+		if !declaredInputs[key] {
 			return nil, websiteapi.ErrUnavailable
 		}
 	}

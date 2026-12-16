@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 type snapshotConfigProjection struct {
@@ -27,13 +28,18 @@ type snapshotPageProjection struct {
 	Placements []snapshotPlacementProjection `json:"placements"`
 }
 
+type snapshotFeatureBuild struct {
+	FeatureKey string `json:"featureKey"`
+	Version    string `json:"version"`
+	Digest     string `json:"digest,omitempty"`
+}
+
 type snapshotPlacementProjection struct {
-	ID    string `json:"id"`
-	Slot  string `json:"slot"`
-	Build *struct {
-		FeatureKey string `json:"featureKey"`
-		Version    string `json:"version"`
-	} `json:"build"`
+	ID           string                `json:"id"`
+	Slot         string                `json:"slot"`
+	Build        *snapshotFeatureBuild `json:"build"`
+	ParentID     string                `json:"parentId,omitempty"`
+	Mode         wire.RenderMode       `json:"mode,omitempty"`
 	Arguments    json.RawMessage       `json:"arguments,omitempty"`
 	DataBindings []snapshotDataBinding `json:"dataBindings"`
 }
@@ -60,6 +66,12 @@ type snapshotDataBinding struct {
 }
 
 func snapshotPageFromConfig(raw json.RawMessage) (snapshotPageProjection, error) {
+	if config, ok, err := decodeFeaturePage(raw); ok {
+		if err != nil {
+			return snapshotPageProjection{}, err
+		}
+		return projectFeaturePage(config)
+	}
 	if !validJSONObject(raw) {
 		return snapshotPageProjection{}, websiteapi.ErrInvalid
 	}
@@ -131,6 +143,19 @@ func featurePinsFromConfig(raw json.RawMessage) (map[string]string, error) {
 		return nil, err
 	}
 	pins := make(map[string]string)
+	tree, isTree, err := decodeFeaturePage(raw)
+	if err != nil {
+		return nil, err
+	}
+	digests := make(map[string]string)
+	if isTree {
+		for _, node := range tree.Tree.Placements {
+			if digest, exists := digests[node.Feature.Key]; exists && digest != node.Feature.Digest {
+				return nil, websiteapi.ErrInvalid
+			}
+			digests[node.Feature.Key] = node.Feature.Digest
+		}
+	}
 	for _, placement := range page.Placements {
 		if placement.Build == nil || strings.TrimSpace(placement.Build.FeatureKey) != placement.Build.FeatureKey ||
 			!identifierPattern.MatchString(placement.Build.FeatureKey) || strings.TrimSpace(placement.Build.Version) != placement.Build.Version ||
@@ -141,6 +166,21 @@ func featurePinsFromConfig(raw json.RawMessage) (map[string]string, error) {
 			return nil, websiteapi.ErrInvalid
 		}
 		pins[placement.Build.FeatureKey] = placement.Build.Version
+	}
+	if isTree {
+		seen := map[string]bool{}
+		for _, pin := range tree.DependencyLock {
+			if !identifierPattern.MatchString(pin.Key) || !featureVersionPattern.MatchString(pin.Version) ||
+				!sha256HexPattern.MatchString(pin.Digest) || pin.APIVersion == "" || seen[pin.Key] {
+				return nil, websiteapi.ErrInvalid
+			}
+			seen[pin.Key] = true
+			if version, exists := pins[pin.Key]; exists && (version != pin.Version || digests[pin.Key] != pin.Digest) {
+				return nil, websiteapi.ErrInvalid
+			}
+			pins[pin.Key] = pin.Version
+			digests[pin.Key] = pin.Digest
+		}
 	}
 	return pins, nil
 }

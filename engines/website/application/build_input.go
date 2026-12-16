@@ -160,16 +160,31 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 	if expectedContentRevision > 0 && projection.PublicationRevision != expectedContentRevision {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
 	}
-	shellRevision, shellDigest, _, err := resolveDocumentShellBuildPin(ctx, r.store, expectedShellRevision)
-	if err != nil {
-		return prerendercontract.TrustedInput{}, err
+	var shellRevision int64
+	var shellDigest string
+	inputVersion := prerendercontract.TrustedInputVersion
+	if config, tree, treeErr := decodeFeaturePage(snapshot.Payload.Config); treeErr != nil {
+		return prerendercontract.TrustedInput{}, treeErr
+	} else if tree {
+		if err := validatePinnedFeatureLibraries(ctx, r.store, config); err != nil {
+			return prerendercontract.TrustedInput{}, err
+		}
+		if expectedShellRevision != nil {
+			return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
+		}
+		inputVersion = prerendercontract.TreeTrustedInputVersion
+	} else {
+		shellRevision, shellDigest, _, err = resolveDocumentShellBuildPin(ctx, r.store, expectedShellRevision)
+		if err != nil {
+			return prerendercontract.TrustedInput{}, err
+		}
 	}
 	featureDigest, lockDigest, err := r.resolveFeaturePins(ctx, snapshot.FeaturePins)
 	if err != nil {
 		return prerendercontract.TrustedInput{}, err
 	}
 	input := prerendercontract.TrustedInput{
-		Version:                    prerendercontract.TrustedInputVersion,
+		Version:                    inputVersion,
 		SnapshotID:                 snapshot.ID,
 		SnapshotRevision:           snapshot.Revision,
 		SnapshotDigest:             snapshot.Digest,
@@ -281,8 +296,15 @@ func RenderPagePlan(input prerendercontract.TrustedInput, config json.RawMessage
 		title = input.Locale
 	}
 	result := prerendercontract.PagePlan{Title: title, Placements: make([]prerendercontract.PlacementPlan, 0, len(page.Placements))}
+	_, tree, treeErr := decodeFeaturePage(config)
+	if treeErr != nil || tree != (input.Version == prerendercontract.TreeTrustedInputVersion) {
+		return prerendercontract.PagePlan{}, websiteapi.ErrUnavailable
+	}
+	if tree {
+		result.TreeVersion = 1
+	}
 	for _, placement := range page.Placements {
-		if placement.Build == nil || placement.ID == "" || placement.Slot == "" {
+		if placement.Build == nil || placement.ID == "" || (!tree && placement.Slot == "") {
 			return prerendercontract.PagePlan{}, websiteapi.ErrUnavailable
 		}
 		arguments := map[string]any{}
@@ -291,6 +313,7 @@ func RenderPagePlan(input prerendercontract.TrustedInput, config json.RawMessage
 		}
 		result.Placements = append(result.Placements, prerendercontract.PlacementPlan{
 			ID: placement.ID, Slot: placement.Slot, Region: "main",
+			ParentID: placement.ParentID, Mode: placement.Mode,
 			FeatureKey: placement.Build.FeatureKey, Version: placement.Build.Version,
 			Context: prerendercontract.FeatureContextPlan{
 				Arguments: arguments, Content: map[string]any{},

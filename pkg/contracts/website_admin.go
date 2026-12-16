@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	"strings"
 	"time"
 
@@ -212,6 +213,7 @@ type AdminWebsiteSnapshotPage struct {
 type AdminWebsitePage struct {
 	ID                  string    `json:"id"`
 	Name                string    `json:"name"`
+	TemplateEnabled     bool      `json:"template_enabled"`
 	Revision            int64     `json:"revision"`
 	LifecycleState      string    `json:"lifecycle_state"`
 	RetirementJobID     string    `json:"retirement_job_id,omitempty"`
@@ -226,10 +228,12 @@ type AdminWebsitePagePage struct {
 }
 
 type AdminWebsiteCreatePageRequest struct {
-	Name             string `json:"name"`
-	TemplateID       string `json:"template_id,omitempty"`
-	TemplateRevision int64  `json:"template_revision,omitempty"`
-	IdempotencyKey   string `json:"-"`
+	Name             string                  `json:"name"`
+	TemplateEnabled  bool                    `json:"template_enabled"`
+	FeatureConfig    *featuretree.PageConfig `json:"feature_config,omitempty"`
+	TemplateID       string                  `json:"template_id,omitempty"`
+	TemplateRevision int64                   `json:"template_revision,omitempty"`
+	IdempotencyKey   string                  `json:"-"`
 }
 
 type AdminWebsitePageTemplateConfiguration struct {
@@ -317,12 +321,14 @@ type AdminWebsiteApplyPageTemplateRequest struct {
 }
 
 type AdminWebsiteCreateSnapshotRequest struct {
-	PageID           string                      `json:"page_id"`
-	ParentID         string                      `json:"parent_id,omitempty"`
-	Name             string                      `json:"name"`
-	ExpectedRevision int64                       `json:"expected_revision"`
-	IdempotencyKey   string                      `json:"-"`
-	Payload          AdminWebsiteSnapshotPayload `json:"payload"`
+	PageID             string                      `json:"page_id"`
+	ParentID           string                      `json:"parent_id,omitempty"`
+	Name               string                      `json:"name"`
+	ExpectedRevision   int64                       `json:"expected_revision"`
+	DetachFromTemplate bool                        `json:"detach_from_template,omitempty"`
+	TemplateEnabled    *bool                       `json:"template_enabled,omitempty"`
+	IdempotencyKey     string                      `json:"-"`
+	Payload            AdminWebsiteSnapshotPayload `json:"payload"`
 }
 
 type AdminWebsiteSnapshotForkWorkflowPayload struct {

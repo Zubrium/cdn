@@ -19,6 +19,7 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 const (
@@ -54,9 +55,11 @@ type templateCursor struct {
 }
 
 type pageCreateFingerprintInput struct {
-	Name             string `json:"name"`
-	TemplateID       string `json:"template_id,omitempty"`
-	TemplateRevision int64  `json:"template_revision,omitempty"`
+	Name             string           `json:"name"`
+	TemplateEnabled  bool             `json:"template_enabled"`
+	FeatureConfig    *wire.PageConfig `json:"feature_config,omitempty"`
+	TemplateID       string           `json:"template_id,omitempty"`
+	TemplateRevision int64            `json:"template_revision,omitempty"`
 }
 
 type templateCreateFingerprintInput struct {
@@ -127,6 +130,10 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 	if (request.TemplateID == "") != (request.TemplateRevision == 0) {
 		return websiteapi.Page{}, websiteapi.ErrInvalid
 	}
+	if request.FeatureConfig != nil && (request.TemplateID != "" || request.FeatureConfig.Page.ID != "" ||
+		request.FeatureConfig.Page.Name != request.Name) {
+		return websiteapi.Page{}, websiteapi.ErrInvalid
+	}
 	fingerprint, err := pageCreateFingerprint(request)
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrUnavailable
@@ -169,6 +176,24 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 		return websiteapi.Page{}, websiteapi.ErrUnavailable
 	}
 	payload := emptyPagePayload(pageID, request.Name)
+	if request.FeatureConfig != nil {
+		config := *request.FeatureConfig
+		config.Page.ID = pageID
+		if err := s.validateFeaturePage(ctx, config); err != nil {
+			return websiteapi.Page{}, err
+		}
+		previous, err := s.pinnedParentConfig(ctx, config)
+		if err != nil {
+			return websiteapi.Page{}, err
+		}
+		if err := s.lockFeaturePage(ctx, &config, previous); err != nil {
+			return websiteapi.Page{}, err
+		}
+		payload.Config, err = json.Marshal(config)
+		if err != nil {
+			return websiteapi.Page{}, websiteapi.ErrUnavailable
+		}
+	}
 	if request.TemplateID != "" {
 		payload, err = materializeTemplate(template.Configuration, pageID, request.Name)
 		if err != nil {
@@ -200,7 +225,7 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrUnavailable
 	}
-	page := websiteapi.Page{ID: pageID, Name: request.Name, Revision: 1,
+	page := websiteapi.Page{ID: pageID, Name: request.Name, Revision: 1, TemplateEnabled: request.TemplateEnabled,
 		LifecycleState: "active", LatestSnapshotID: rootID,
 		LatestSnapshotState: "ready", CreatedAt: root.CreatedAt}
 	pageValue, err := pageModuleDataValue(page, 1)
@@ -221,6 +246,18 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 		{Key: websiterepo.PageKey(pageID), ExpectedRevision: 0, Value: pageValue},
 		treeMutation,
 		{Key: websiterepo.PageCreateReceiptKey(request.IdempotencyKey), ExpectedRevision: 0, Value: &recorddata.RecordValue{Payload: receiptPayload, PayloadVersion: 1, IndexData: receiptIndex}},
+	}
+	if request.FeatureConfig != nil {
+		fence, err := s.templateParentFence(ctx, *request.FeatureConfig)
+		if err != nil {
+			return websiteapi.Page{}, err
+		}
+		if fence != nil {
+			mutations = append(mutations, *fence)
+		}
+	}
+	if len(mutations) > s.store.MaxBatchSize() {
+		return websiteapi.Page{}, websiteapi.ErrTooLarge
 	}
 	if err := s.store.Batch(ctx, mutations); err != nil {
 		if errors.Is(mapCoreError(err), websiteapi.ErrConflict) {
@@ -354,7 +391,7 @@ func (s *Service) readPageCreateReceipt(ctx context.Context, idempotencyKey, fin
 }
 
 func pageCreateFingerprint(request websiteapi.CreatePageRequest) (string, error) {
-	payload, err := json.Marshal(pageCreateFingerprintInput{Name: request.Name, TemplateID: strings.ToLower(request.TemplateID), TemplateRevision: request.TemplateRevision})
+	payload, err := json.Marshal(pageCreateFingerprintInput{Name: request.Name, TemplateEnabled: request.TemplateEnabled, FeatureConfig: request.FeatureConfig, TemplateID: strings.ToLower(request.TemplateID), TemplateRevision: request.TemplateRevision})
 	if err != nil {
 		return "", err
 	}

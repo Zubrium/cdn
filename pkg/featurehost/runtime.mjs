@@ -13,7 +13,7 @@ function assertExports(module) {
   }
 }
 
-function serializableContext(context) {
+function serializableContext(context, importer) {
   if (!context || typeof context !== 'object' || typeof context.placementId !== 'string') {
     throw new Error('invalid feature context');
   }
@@ -51,7 +51,33 @@ function serializableContext(context) {
       return Object.hasOwn(variants, name) ? variants[name] : undefined;
     },
   });
-  return Object.freeze({ ...context, media });
+  const { libraryModules, ...publicContext } = context;
+  if (libraryModules === undefined) return Object.freeze({ ...publicContext, media });
+  if (!libraryModules || typeof libraryModules !== 'object' || Array.isArray(libraryModules)) {
+    throw new Error('invalid library context');
+  }
+  const modules = new Map();
+  const libraries = Object.freeze({
+    async load(key) {
+      if (typeof key !== 'string' || !Object.hasOwn(libraryModules, key)) throw new Error('undeclared library');
+      const descriptor = libraryModules[key];
+      if (!descriptor || typeof descriptor.entry !== 'string' || !Array.isArray(descriptor.exports)) {
+        throw new Error('invalid library descriptor');
+      }
+      if (!modules.has(key)) {
+        modules.set(key, Promise.resolve(importer(descriptor.entry)).then(module => {
+          const result = Object.create(null);
+          for (const name of descriptor.exports) {
+            if (typeof name !== 'string' || !Object.hasOwn(module, name)) throw new Error('missing library export');
+            result[name] = module[name];
+          }
+          return Object.freeze(result);
+        }));
+      }
+      return modules.get(key);
+    },
+  });
+  return Object.freeze({ ...publicContext, media, libraries });
 }
 
 function timeoutPromise(promise, timeout, signal) {
@@ -106,7 +132,7 @@ export function createFeatureHost(importer, options = {}) {
     }
     const controller = new AbortController();
     placement.controller = controller;
-    const prepared = { ...serializableContext(context), signal: controller.signal };
+    const prepared = { ...serializableContext(context, importer), signal: controller.signal };
     placement.active = operation;
     let finishActive;
     placement.activeDone = new Promise((resolve) => { finishActive = resolve; });
@@ -165,4 +191,74 @@ export function createFeatureHost(importer, options = {}) {
       return { ok: true };
     },
   });
+}
+
+// Compose a pinned placement tree using template slot markers owned by each feature.
+// The document feature renders into <html>; other placement roots are host-owned.
+export async function composeFeatureTree(document, host, placements, phase) {
+  if (!document || !host || !Array.isArray(placements) || !placements.length ||
+      (phase !== 'prerender' && phase !== 'browser')) throw new Error('invalid feature tree');
+  const roots = new Map();
+  const failed = new Set();
+  const seen = new Set();
+  const owned = (root, selector) => Array.from(root.querySelectorAll(selector))
+    .filter(element => element.closest('[data-feature-placement]') === root);
+  for (let index = 0; index < placements.length; index++) {
+    const placement = placements[index];
+    const id = placement.context?.placementId;
+    if (typeof id !== 'string' || seen.has(id) || !['prerender', 'client'].includes(placement.mode)) {
+      throw new Error('invalid placement');
+    }
+    seen.add(id);
+    if (failed.has(placement.parentId)) { failed.add(id); continue; }
+    try {
+      let root;
+      if (index === 0) {
+        if (placement.parentId || placement.mode !== 'prerender') throw new Error('invalid document root');
+        root = document.documentElement;
+        if (phase === 'prerender') root.replaceChildren();
+        root.setAttribute('data-feature-placement', id);
+      } else {
+        const parent = roots.get(placement.parentId);
+        if (!parent || !parent.slots.has(placement.slot)) throw new Error('invalid parent slot');
+        if (parent.mode === 'client' && phase === 'prerender') {
+          if (placement.mode !== 'client') throw new Error('prerender below client');
+          roots.set(id, { root: null, slots: new Set(placement.slots ?? []), mode: placement.mode });
+          continue;
+        }
+        const markers = owned(parent.root, 'template[data-feature-slot]')
+          .filter(element => element.getAttribute('data-feature-slot') === placement.slot);
+        if (markers.length !== 1) throw new Error('invalid slot marker');
+        const existing = Array.from(parent.root.querySelectorAll('[data-feature-placement]'))
+          .filter(element => element.parentElement?.closest('[data-feature-placement]') === parent.root &&
+            element.getAttribute('data-feature-placement') === id);
+        if (phase === 'prerender' || parent.mode === 'client' && phase === 'browser') {
+          if (existing.length) throw new Error('duplicate placement root');
+          root = document.createElement('div');
+          root.setAttribute('data-feature-placement', id);
+          markers[0].before(root);
+        } else {
+          if (existing.length !== 1) throw new Error('missing placement root');
+          root = existing[0];
+        }
+      }
+      roots.set(id, { root, slots: new Set(placement.slots ?? []), mode: placement.mode });
+      if (phase === 'prerender' && placement.mode === 'client') continue;
+      const operation = phase === 'prerender' || placement.mode === 'client' ? 'render' : 'hydrate';
+      const result = await host[operation](id, placement.entry, root, placement.context);
+      if (!result.ok || !root.isConnected) throw new Error('feature lifecycle failed');
+      const markers = owned(root, 'template[data-feature-slot]');
+      if (markers.length !== (placement.slots ?? []).length) throw new Error('unexpected slot marker');
+      for (const slot of placement.slots ?? []) {
+        if (markers.filter(
+          element => element.getAttribute('data-feature-slot') === slot).length !== 1) {
+          throw new Error('missing or duplicate slot marker');
+        }
+      }
+    } catch (error) {
+      if (phase === 'prerender') throw error;
+      failed.add(id);
+    }
+  }
+  return { failed: Array.from(failed) };
 }

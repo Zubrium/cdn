@@ -1,0 +1,36 @@
+{
+  "formatVersion": 3,
+  "key": "sample-client-panel",
+  "name": "Клиентская панель",
+  "version": "1.0.0",
+  "engineApi": "website-runtime-api/v2",
+  "slots": [],
+  "composition": {
+    "ui": true,
+    "document": false,
+    "modes": [
+      "client"
+    ],
+    "slots": [],
+    "exports": [],
+    "dependencies": [
+      {
+        "key": "sample-button",
+        "range": "^1.0.0",
+        "api_version": "v1"
+      }
+    ]
+  },
+  "arguments": {},
+  "dataInputs": [],
+  "runtime": {
+    "abi": "static-lifecycle",
+    "entry": "entry.mjs",
+    "styles": [
+      "style.css"
+    ],
+    "sharedStyles": [],
+    "origins": [],
+    "sdk": []
+  }
+}

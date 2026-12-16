@@ -34,6 +34,9 @@ placements. Store edits against stable placement/slot IDs, validate them against
 pinned parent, and materialize the complete tree before accepting a snapshot. Resetting
 an override removes the local edit. A page can explicitly detach by creating a child
 snapshot containing its effective tree without a parent link or local edits.
+Template enablement can change with a page snapshot save. Disabling or retiring a
+template is rejected while any non-retired page directly references it. Reference
+creation and template retirement use the same parent revision as a transaction fence.
 
 Template saves never modify descendants. Update preview compares pinned and proposed
 parent snapshots and reports changes and invalid local edits per descendant. Preview
@@ -57,12 +60,23 @@ fixtures and packages used by the new init.
 Manifest format 3 includes a required `composition` object with `ui`, `document`,
 `modes`, `slots` and `exports`. Each slot has `id`, `accepts`, `min` and `max`.
 A library export requires `library_api`; library-only packages have no UI modes or slots.
+The optional `dependencies` array declares direct libraries as
+`{key, range, api_version}`. A snapshot stores the resolved version, digest and API
+version of each transitive provider in `dependency_lock`. Website resolves on save,
+preserving compatible previous pins. A build verifies the lock and never re-resolves it.
+Feature code loads declared exports through `await context.libraries.load(key)`.
+The worker supplies pinned module URLs and export allowlists to the feature host.
 The existing manifest `slots` describes accepted incoming placement categories
 until the flat placement contract is removed. New tree validation uses the parent's
 composition slots. This transitional field is removed with the flat contract.
 
 A placement selects `prerender` or `client` from its manifest. The root must support
 and select `prerender`. The worker renders the pinned tree in one sandboxed document.
+Placement arguments are literal JSON values validated against the manifest's object
+schema. Supported validation keywords are `type`, `properties`, `required`,
+`additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`,
+`maxLength`, `minItems` and `maxItems`. Unsupported validation keywords are rejected.
+An empty schema accepts any value. Media values remain Core file IDs until projection.
 A client placement produces a mount point only and may contain client descendants only.
 The browser calls render for client placements and hydrate for prerendered placements,
 then uses the normal update/dispose lifecycle. Slots use explicit runtime-owned anchors

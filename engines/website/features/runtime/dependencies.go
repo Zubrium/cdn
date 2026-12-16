@@ -17,8 +17,9 @@ var (
 // Dependency is one manifest-declared provider requirement. The range is a
 // bounded SemVer expression; clients cannot pin a package digest directly.
 type Dependency struct {
-	FeatureID string
-	Range     string
+	FeatureID  string
+	Range      string
+	APIVersion string
 }
 
 // Candidate is one catalog entry. Digest and public API version are immutable.
@@ -75,6 +76,17 @@ func NewResolver(catalog []Candidate) (*Resolver, error) {
 // compatible catalog version is selected.
 func (r *Resolver) Resolve(requirements []Dependency, previous []LockEntry) ([]LockEntry, error) {
 	constraints := make(map[string][]semverRange)
+	apis := make(map[string]string)
+	addAPI := func(requirement Dependency) error {
+		if requirement.APIVersion == "" {
+			return nil
+		}
+		if previous := apis[requirement.FeatureID]; previous != "" && previous != requirement.APIVersion {
+			return fmt.Errorf("%w: incompatible API for %s", ErrDependency, requirement.FeatureID)
+		}
+		apis[requirement.FeatureID] = requirement.APIVersion
+		return nil
+	}
 	for _, requirement := range requirements {
 		if requirement.FeatureID == "" {
 			return nil, fmt.Errorf("%w: empty feature id", ErrDependency)
@@ -84,6 +96,9 @@ func (r *Resolver) Resolve(requirements []Dependency, previous []LockEntry) ([]L
 			return nil, err
 		}
 		constraints[requirement.FeatureID] = append(constraints[requirement.FeatureID], parsed)
+		if err := addAPI(requirement); err != nil {
+			return nil, err
+		}
 	}
 	locked := make(map[string]LockEntry, len(previous))
 	for _, entry := range previous {
@@ -114,7 +129,19 @@ func (r *Resolver) Resolve(requirements []Dependency, previous []LockEntry) ([]L
 		if visiting[requirement.FeatureID] {
 			return fmt.Errorf("%w: %s", ErrCycle, requirement.FeatureID)
 		}
-		if _, done := resolved[requirement.FeatureID]; done {
+		if existing, done := resolved[requirement.FeatureID]; done {
+			if api := apis[requirement.FeatureID]; api != "" && existing.APIVersion != api {
+				return fmt.Errorf("%w: incompatible API for %s", ErrDependency, requirement.FeatureID)
+			}
+			version, err := parseVersion(existing.Version)
+			if err != nil {
+				return err
+			}
+			for _, constraint := range constraints[requirement.FeatureID] {
+				if !constraint.allows(version) {
+					return fmt.Errorf("%w: incompatible ranges for %s", ErrDependency, requirement.FeatureID)
+				}
+			}
 			return nil
 		}
 		ranges := constraints[requirement.FeatureID]
@@ -125,7 +152,12 @@ func (r *Resolver) Resolve(requirements []Dependency, previous []LockEntry) ([]L
 			}
 			ranges = []semverRange{parsed}
 		}
-		candidates := r.catalog[requirement.FeatureID]
+		candidates := make([]Candidate, 0, len(r.catalog[requirement.FeatureID]))
+		for _, candidate := range r.catalog[requirement.FeatureID] {
+			if api := apis[requirement.FeatureID]; api == "" || candidate.APIVersion == api {
+				candidates = append(candidates, candidate)
+			}
+		}
 		if len(candidates) == 0 {
 			return fmt.Errorf("%w: unknown provider %s", ErrDependency, requirement.FeatureID)
 		}
@@ -135,6 +167,9 @@ func (r *Resolver) Resolve(requirements []Dependency, previous []LockEntry) ([]L
 		}
 		visiting[requirement.FeatureID] = true
 		for _, nested := range chosen.Depends {
+			if err := addAPI(nested); err != nil {
+				return err
+			}
 			parsed, err := parseSemverRange(nested.Range)
 			if err != nil {
 				visiting[requirement.FeatureID] = false

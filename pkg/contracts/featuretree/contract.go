@@ -26,12 +26,26 @@ type Slot struct {
 
 // Capabilities are read from the verified manifest, never from a page request.
 type Capabilities struct {
-	UI         bool         `json:"ui"`
-	Document   bool         `json:"document"`
-	Modes      []RenderMode `json:"modes"`
-	Slots      []Slot       `json:"slots"`
-	LibraryAPI string       `json:"library_api,omitempty"`
-	Exports    []string     `json:"exports"`
+	UI           bool         `json:"ui"`
+	Document     bool         `json:"document"`
+	Modes        []RenderMode `json:"modes"`
+	Slots        []Slot       `json:"slots"`
+	LibraryAPI   string       `json:"library_api,omitempty"`
+	Exports      []string     `json:"exports"`
+	Dependencies []Dependency `json:"dependencies,omitempty"`
+}
+
+type Dependency struct {
+	Key        string `json:"key"`
+	Range      string `json:"range"`
+	APIVersion string `json:"api_version"`
+}
+
+type LibraryPin struct {
+	Key        string `json:"key"`
+	Version    string `json:"version"`
+	Digest     string `json:"digest"`
+	APIVersion string `json:"api_version"`
 }
 
 type Policy struct {
@@ -84,3 +98,22 @@ type Inheritance struct {
 	Parent ParentPin `json:"parent"`
 	Edits  Edits     `json:"edits"`
 }
+
+// PageConfig is the immutable structural payload of a single Website page.
+// The effective tree is checked against the pinned parent and edits on save.
+type PageConfig struct {
+	FormatVersion int `json:"format_version"`
+	Page          struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"page"`
+	Tree           Tree         `json:"tree"`
+	Inheritance    *Inheritance `json:"inheritance,omitempty"`
+	DependencyLock []LibraryPin `json:"dependency_lock"`
+}
+
+const (
+	PageFormatVersion = 4
+	MaxPlacements     = 2048
+	MaxDepth          = 32
+)

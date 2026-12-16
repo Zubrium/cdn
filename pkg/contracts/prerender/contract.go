@@ -29,7 +29,8 @@ const (
 	WorkerOperationID     = "render-page"
 
 	// TrustedInputVersion pins the semantic meaning of every digest input.
-	TrustedInputVersion = "trusted-build-input/v3"
+	TrustedInputVersion     = "trusted-build-input/v3"
+	TreeTrustedInputVersion = "trusted-build-input/v4"
 	// PlanVersion is the exact render-plan wire format accepted by this build.
 	PlanVersion = "render-plan/v6"
 	// ResultFormat and ArtifactFormat pin the packaging contract.
@@ -88,6 +89,7 @@ type PagePlan struct {
 	OGMetadata    map[string]string           `json:"og_metadata,omitempty"`
 	DesignCSS     string                      `json:"design_css,omitempty"`
 	DocumentShell documentshell.DocumentShell `json:"document_shell"`
+	TreeVersion   int                         `json:"tree_version,omitempty"`
 	Placements    []PlacementPlan             `json:"placements"`
 }
 
@@ -95,12 +97,15 @@ type PagePlan struct {
 // contains only public values pinned to this route, snapshot, locale, and
 // Content publication.
 type PlacementPlan struct {
-	ID         string             `json:"id"`
-	Slot       string             `json:"slot"`
-	Region     string             `json:"region"`
-	FeatureKey string             `json:"feature_key"`
-	Version    string             `json:"version"`
-	Context    FeatureContextPlan `json:"context"`
+	ID         string                 `json:"id"`
+	Slot       string                 `json:"slot"`
+	Region     string                 `json:"region"`
+	FeatureKey string                 `json:"feature_key"`
+	Version    string                 `json:"version"`
+	ParentID   string                 `json:"parent_id,omitempty"`
+	Mode       featuretree.RenderMode `json:"mode,omitempty"`
+	Slots      []string               `json:"slots,omitempty"`
+	Context    FeatureContextPlan     `json:"context"`
 }
 
 type FeatureContextPlan struct {
@@ -113,6 +118,14 @@ type FeatureContextPlan struct {
 	SDK                []string                     `json:"sdk"`
 	Media              map[string]map[string]string `json:"media,omitempty"`
 	Locale             string                       `json:"locale"`
+	Document           *DocumentContext             `json:"document,omitempty"`
+}
+
+type DocumentContext struct {
+	Title       string            `json:"title"`
+	Description string            `json:"description,omitempty"`
+	Robots      string            `json:"robots,omitempty"`
+	OGMetadata  map[string]string `json:"og_metadata,omitempty"`
 }
 
 type RouteContext struct {
@@ -302,10 +315,12 @@ func FeatureManifestDigest(manifest json.RawMessage, fileIDs []string) (string, 
 // ValidateTrustedInput fails closed for missing, malformed, or unversioned
 // inputs. Every component of the digest must be immutable and bounded.
 func ValidateTrustedInput(input TrustedInput) error {
-	if input.Version != TrustedInputVersion || input.SnapshotID == "" || input.SnapshotRevision < 1 ||
+	validDocument := input.Version == TrustedInputVersion && input.DocumentShellRevision >= 0 && isDigest(input.DocumentShellDigest) ||
+		input.Version == TreeTrustedInputVersion && input.DocumentShellRevision == 0 && input.DocumentShellDigest == ""
+	if !validDocument || input.SnapshotID == "" || input.SnapshotRevision < 1 ||
 		!isDigest(input.SnapshotDigest) || input.SystemModelRevision < 1 || !isDigest(input.SystemModelDigest) ||
 		input.Locale == "" || strings.ContainsAny(input.Locale, "\x00\r\n") || input.LocaleCatalogRevision < 1 ||
-		input.ContentPublicationRevision < 0 || input.DocumentShellRevision < 0 || !isDigest(input.DocumentShellDigest) ||
+		input.ContentPublicationRevision < 0 ||
 		!isDigest(input.LocaleSelectionDigest) || !isDigest(input.ContentDataDigest) ||
 		!isDigest(input.FeaturePackageDigest) || !isDigest(input.DependencyLockDigest) ||
 		input.RuntimeABI != RuntimeABI || input.RuntimeAPIVersion != RuntimeAPIVersion ||
@@ -358,6 +373,8 @@ func InputDigest(input TrustedInput) (string, error) {
 
 func ValidatePlan(plan Plan) error {
 	if plan.Version != PlanVersion || !isDigest(plan.InputDigest) ||
+		(plan.Input.Version == TreeTrustedInputVersion && plan.Page.TreeVersion != 1) ||
+		(plan.Input.Version == TrustedInputVersion && plan.Page.TreeVersion != 0) ||
 		ValidateTrustedInput(plan.Input) != nil || strings.TrimSpace(plan.Page.Title) == "" ||
 		len(plan.Page.Title) > 1024 || len(plan.Page.Description) > 4096 || len(plan.Page.Robots) > 256 || len(plan.Page.DesignCSS) > 1<<20 ||
 		len(plan.Page.Placements) == 0 || len(plan.Features) == 0 || plan.Content.Revision != plan.Input.ContentPublicationRevision ||
@@ -436,7 +453,8 @@ func ValidatePlan(plan Plan) error {
 	placementIDs := make(map[string]struct{}, len(plan.Page.Placements))
 	for _, placement := range plan.Page.Placements {
 		feature, ok := featureByKey[placement.FeatureKey]
-		if !ok || placement.Version != feature.Version || !validIdentifier(placement.ID) || !validIdentifier(placement.Slot) ||
+		if !ok || placement.Version != feature.Version || !validIdentifier(placement.ID) ||
+			(plan.Page.TreeVersion == 0 && !validIdentifier(placement.Slot)) ||
 			(placement.Region != "" && placement.Region != "main" && placement.Region != "outside") ||
 			placement.Context.Arguments == nil || placement.Context.Content == nil ||
 			!validPublicMap(placement.Context.Arguments) || !validPublicMap(placement.Context.Content) ||
@@ -450,9 +468,12 @@ func ValidatePlan(plan Plan) error {
 			return ErrInvalidPlan
 		}
 		placementIDs[placement.ID] = struct{}{}
-		if !featureDeclaresSlot(feature.Manifest, placement.Slot) {
+		if plan.Page.TreeVersion == 0 && !featureDeclaresSlot(feature.Manifest, placement.Slot) {
 			return ErrInvalidPlan
 		}
+	}
+	if plan.Page.TreeVersion == 1 && (!validPlacementTree(plan.Page, featureByKey) || !validLibraryGraph(plan.Page, featureByKey)) {
+		return ErrInvalidPlan
 	}
 	if len(plan.Content.Records) > 100000 || len(plan.Content.Selections) > 100000 || plan.Content.Digest != plan.Input.ContentDataDigest {
 		return ErrInvalidPlan
@@ -474,12 +495,17 @@ func ValidatePlan(plan Plan) error {
 	if len(plan.Assets) > 10000 {
 		return ErrInvalidPlan
 	}
-	shellDigest, shellErr := documentshell.Digest(plan.Page.DocumentShell)
-	if shellErr != nil || shellDigest != plan.Input.DocumentShellDigest {
-		return ErrInvalidPlan
-	}
-	shellRequirements, shellErr := documentshell.AssetUsages(plan.Page.DocumentShell)
-	if shellErr != nil {
+	shellRequirements := map[string]documentshell.AssetUsage{}
+	if plan.Page.TreeVersion == 0 {
+		shellDigest, shellErr := documentshell.Digest(plan.Page.DocumentShell)
+		if shellErr != nil || shellDigest != plan.Input.DocumentShellDigest {
+			return ErrInvalidPlan
+		}
+		shellRequirements, shellErr = documentshell.AssetUsages(plan.Page.DocumentShell)
+		if shellErr != nil {
+			return ErrInvalidPlan
+		}
+	} else if plan.Page.DocumentShell.FormatVersion != 0 || len(plan.Page.DocumentShell.Head) != 0 || len(plan.Page.DocumentShell.Body) != 0 {
 		return ErrInvalidPlan
 	}
 	shellAssets := make(map[string]InputAsset, len(shellRequirements))

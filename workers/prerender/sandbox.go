@@ -99,6 +99,7 @@ func (s *DockerSandbox) SandboxState() SandboxState {
 type sandboxResponse struct {
 	State     SandboxState `json:"state"`
 	Fragments []string     `json:"fragments"`
+	Document  string       `json:"document"`
 }
 
 // Probe starts the same browser with the same limits used for rendering.
