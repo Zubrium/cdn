@@ -276,6 +276,7 @@ content_api:
   locale: en-US
 
 website_api:
+  # Grant features and the configured coordinator workflow_access_group level 2.
   service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL
 
 http:

@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/Zubrium/cdn/pkg/observability"
 )
 
@@ -64,24 +62,17 @@ func (component *publicationComponent) Start(ctx context.Context) error {
 }
 
 func (component *publicationComponent) publish(ctx context.Context, request contracts.PublicationPublishRequest) (contracts.PublicationPublishResponse, error) {
+	if bus.ModuleIDFromContext(ctx) != publicationCaller {
+		return contracts.PublicationPublishResponse{}, bus.ErrInvalidModuleIdentity
+	}
 	if component == nil || component.service == nil {
 		return contracts.PublicationPublishResponse{}, errors.New("Publication fan-out is unavailable")
 	}
-	target, ok := component.firstTarget(request.Locale)
-	if !ok {
-		return contracts.PublicationPublishResponse{}, publication.ErrInvalid
-	}
-	input, err := component.resolvePublicationBuildInput(ctx, target, request.ContentPublicationRevision)
-	if err != nil {
-		return contracts.PublicationPublishResponse{}, err
-	}
-	if request.SystemModelRevision > 0 && request.SystemModelRevision != input.SystemModelRevision {
-		return contracts.PublicationPublishResponse{}, publication.ErrStale
-	}
+	// Content supplies the publication pins. Each target validates its own
+	// snapshot and route inside the durable workflow.
 	result, err := component.service.Publish(ctx, publication.Trigger{
-		Locale: request.Locale, ContentPublicationRevision: input.ContentPublicationRevision,
-		SystemModelRevision: input.SystemModelRevision, DocumentShellRevision: input.DocumentShellRevision,
-		DocumentShellDigest: input.DocumentShellDigest, IdempotencyKey: request.IdempotencyKey,
+		Locale: request.Locale, ContentPublicationRevision: request.ContentPublicationRevision,
+		SystemModelRevision: request.SystemModelRevision, IdempotencyKey: request.IdempotencyKey,
 	})
 	if err != nil {
 		return contracts.PublicationPublishResponse{}, err
@@ -107,44 +98,6 @@ func publicationFailureCode(err error) string {
 	default:
 		return "publication_failed"
 	}
-}
-
-func (component *publicationComponent) firstTarget(locale string) (publication.Target, bool) {
-	if component == nil {
-		return publication.Target{}, false
-	}
-	for _, target := range component.config.Publication.Targets {
-		if target.Locale == locale {
-			return target, true
-		}
-	}
-	return publication.Target{}, false
-}
-
-func (component *publicationComponent) resolvePublicationBuildInput(ctx context.Context, target publication.Target,
-	contentRevision int64) (prerendercontract.TrustedInput, error) {
-	if component == nil || ctx == nil || component.website == nil || component.website.service == nil ||
-		component.website.localeCatalog == nil || component.website.inputResolver == nil {
-		return prerendercontract.TrustedInput{}, publication.ErrUnavailable
-	}
-	snapshot, err := component.website.service.GetSnapshot(component.website.serviceCtx, target.PageSnapshotID)
-	if err != nil || snapshot.State != "ready" {
-		return prerendercontract.TrustedInput{}, publication.ErrStale
-	}
-	catalogRevision, err := component.website.localeCatalog.LocaleCatalogRevision(component.website.serviceCtx, target.Locale)
-	if err != nil || catalogRevision < 1 {
-		return prerendercontract.TrustedInput{}, publication.ErrUnavailable
-	}
-	pinned, ok := component.website.inputResolver.(websiteapp.PinnedBuildInputResolver)
-	if !ok {
-		return prerendercontract.TrustedInput{}, publication.ErrUnavailable
-	}
-	input, err := pinned.ResolveBuildInputPinned(component.website.serviceCtx, snapshot,
-		target.RouteID, target.Locale, catalogRevision, contentRevision)
-	if err != nil || input.ContentPublicationRevision != contentRevision && contentRevision > 0 {
-		return prerendercontract.TrustedInput{}, publication.ErrStale
-	}
-	return input, nil
 }
 
 func (component *publicationComponent) Ready(context.Context) error {

@@ -43,7 +43,9 @@ export OBS_BOOTSTRAP_SECRET='<random-bootstrap-secret>'
 2. Войдите в Admin с `OBS_BOOTSTRAP_SECRET` и создайте четыре principals с
    `can_manage_administrators: false` и прямыми grants:
    Router — `router_routes: 2`, `features: 2`; Forms — `features: 2`;
-   Content — `content: 2`, `features: 1`; Website — `features: 2`. Сохраните показанный при создании
+   Content — `content: 2`, `features: 1`; Website — `features: 2` и
+   `coordinator_jobs: 2` для durable builds. При изменении
+   `workflow_access_group` используйте настроенное имя группы. Сохраните показанный при создании
    credential каждого principal в соответствующую переменную окружения; не
    помещайте credentials в YAML или отчёты.
 3. Пересоздайте только продуктовый контейнер, чтобы он стартовал уже на четырёх
