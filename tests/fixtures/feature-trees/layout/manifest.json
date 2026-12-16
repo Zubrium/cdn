@@ -16,7 +16,9 @@
         "accepts": [
           "sample-article",
           "sample-button",
-          "sample-client-panel"
+          "sample-client-panel",
+          "sample-incompatible-article",
+          "sample-failing-article"
         ],
         "min": 0,
         "max": 30
