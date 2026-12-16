@@ -12,6 +12,7 @@ import (
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -167,15 +168,20 @@ func TestModuleBuildInputResolverRejectsStalePinnedContentRevision(t *testing.T)
 	}
 	store.records[contentModelKey()] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: index, Revision: 21}
 
-	featurePayload, err := json.Marshal(map[string]any{
-		"record_type": "feature_version", "manifest": []byte(`{}`),
-		"files":  map[string]string{"index.html": strings.Repeat("a", 64)},
-		"digest": strings.Repeat("b", 64), "state": "ready",
-	})
+	features := newShellTestStore()
+	pin := seedTreeDocument(t, features)
+	store.records[websiterepo.FeatureVersionKey(pin.Key, pin.Version)] = features.records[websiterepo.FeatureVersionKey(pin.Key, pin.Version)]
+	config := wire.PageConfig{FormatVersion: wire.PageFormatVersion, Tree: wire.Tree{Placements: []wire.Placement{{
+		ID: "root", Feature: pin, Mode: wire.Prerender,
+		Policy:    wire.Policy{InsertSlots: []string{}, ArgumentPaths: []string{}, BindingPaths: []string{}},
+		Arguments: json.RawMessage(`{}`), Bindings: json.RawMessage(`{}`),
+	}}}}
+	config.DependencyLock = []wire.LibraryPin{}
+	config.Page.ID, config.Page.Name = "11111111-1111-4111-8111-111111111111", "Home"
+	configJSON, err := json.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.records[websiterepo.FeatureVersionKey("feature", "1.0.0")] = recorddata.Record{Payload: featurePayload, PayloadVersion: 1, Revision: 22}
 
 	routeID := "44444444-4444-4444-8444-444444444444"
 	routes := fixedBuildRouteProjection{route: BuildRouteProjection{ID: routeID, Path: "/catalog/item", Revision: 7, State: "active"}}
@@ -186,8 +192,8 @@ func TestModuleBuildInputResolverRejectsStalePinnedContentRevision(t *testing.T)
 	snapshot := websiteapi.Snapshot{
 		ID: "33333333-3333-4333-8333-333333333333", PageID: "11111111-1111-4111-8111-111111111111",
 		Revision: 1, Digest: strings.Repeat("e", 64), State: "ready",
-		FeaturePins: map[string]string{"feature": "1.0.0"},
-		Payload:     &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"formatVersion":1}`), Metadata: json.RawMessage(`{}`)},
+		FeaturePins: map[string]string{pin.Key: pin.Version},
+		Payload:     &websiteapi.SnapshotPayload{Config: configJSON, Metadata: json.RawMessage(`{}`)},
 	}
 	if _, err := resolver.ResolveBuildInputPinned(context.Background(), snapshot, routeID, "en-US", 1, 2); err == nil {
 		t.Fatal("build input accepted a Content projection from revision 1 while revision 2 was pinned")

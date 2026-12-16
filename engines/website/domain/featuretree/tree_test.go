@@ -113,3 +113,16 @@ func TestInsertionRequiresPermission(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestValidateEnforcesDepthAndNodeLimits(t *testing.T) {
+	value, catalog, limits := fixture()
+	limits.MaxDepth = 1
+	if err := tree.Validate(value, catalog, limits); !errors.Is(err, tree.ErrInvalid) {
+		t.Fatalf("depth limit: %v", err)
+	}
+	limits.MaxDepth = 10
+	limits.MaxNodes = 1
+	if err := tree.Validate(value, catalog, limits); !errors.Is(err, tree.ErrInvalid) {
+		t.Fatalf("node limit: %v", err)
+	}
+}

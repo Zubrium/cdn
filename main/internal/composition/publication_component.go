@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	"github.com/Zubrium/cdn/main/internal/bus"

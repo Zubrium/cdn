@@ -122,7 +122,7 @@ func TestWebsiteAdminHTTPAcceptanceWEB017(t *testing.T) {
 			}
 			want := contracts.AdminWebsiteCreateDerivativeRequest{
 				SchemaKind: tc.kind,
-				FieldPath: "/image", SourceFileID: sourceID, IdempotencyKey: idempotencyKey,
+				FieldPath:  "/image", SourceFileID: sourceID, IdempotencyKey: idempotencyKey,
 			}
 			if tc.scope == "saved" {
 				want.SnapshotID, want.PlacementID = snapshotID, "hero"
@@ -134,6 +134,30 @@ func TestWebsiteAdminHTTPAcceptanceWEB017(t *testing.T) {
 			}
 			if res.Header().Get("Location") != "/api/admin/media/jobs/media-job" || res.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("unexpected response headers: %v", res.Header())
+			}
+		})
+	}
+}
+
+func TestRetiredWebsiteEndpointsAreNotRegistered(t *testing.T) {
+	handler, err := NewHandler(&mediaContractAPI{}, Config{
+		MaxJSONBytes: 4096, DefaultPageSize: 20, MaxPageSize: 100,
+		AllowedOrigins: []string{"https://admin.example.test"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		"/api/admin/site/document-shell",
+		"/api/admin/site/document-shell/publications",
+		"/api/admin/templates",
+		"/api/admin/pages/22222222-2222-4222-8222-222222222222/template-applications",
+	} {
+		t.Run(path, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
+			if response.Code != http.StatusNotFound && response.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("retired endpoint returned %d", response.Code)
 			}
 		})
 	}

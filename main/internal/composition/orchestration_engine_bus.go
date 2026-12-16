@@ -84,6 +84,34 @@ func (engines orchestrationEngines) register(dispatcher *bus.Dispatcher, publica
 	return nil
 }
 
+func (engines orchestrationEngines) websiteContext(ctx context.Context, owner, credential string) (context.Context, error) {
+	if bus.ModuleIDFromContext(ctx) != owner {
+		return nil, bus.ErrInvalidModuleIdentity
+	}
+	if credential == "" || engines.website == nil || engines.website.service == nil {
+		return nil, websiteapi.ErrUnavailable
+	}
+	return engines.website.service.Authenticate(ctx, credential)
+}
+
+func (engines orchestrationEngines) routerContext(ctx context.Context) (context.Context, error) {
+	var secret string
+	switch bus.ModuleIDFromContext(ctx) {
+	case publicationCaller:
+		secret = engines.publicationRouterSecret
+	case retirementCaller:
+		secret = engines.retirementRouterSecret
+	case "engine.website":
+		secret = engines.buildRouterSecret
+	default:
+		return nil, bus.ErrInvalidModuleIdentity
+	}
+	if secret == "" || engines.router == nil || engines.router.api == nil {
+		return nil, contracts.ErrPublicUnavailable
+	}
+	return engines.router.api.Authenticate(ctx, secret)
+}
+
 func (engines orchestrationEngines) publicationInput(ctx context.Context, request contracts.PublicationInputRequest) (contracts.PublicationInputResponse, error) {
 	website, err := engines.websiteContext(ctx, publicationCaller, engines.publicationWebsiteSecret)
 	if err != nil {

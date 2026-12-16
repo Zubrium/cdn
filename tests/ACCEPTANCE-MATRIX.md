@@ -461,20 +461,20 @@ Current worker operational acceptance is 9/9: Archive 3/3, Media 3/3, Prerender 
 
 ## Page feature trees
 
-Independent input/result denominator **12**. Unit-confirmed **4/12**.
+Independent input/result denominator **12**. Unit-confirmed **6/12**.
 Browser fixture results cover part of TREE-009 and TREE-011 without a production
 sandbox, real ZIP import or Router activation. See [current evidence](qa/evidence/20261216-feature-trees.md).
 
 | ID | Input | Expected | Current evidence |
 | --- | --- | --- | --- |
 | TREE-001 | Enabled parent, exact ready snapshot, child creation | Child pins parent and materializes its tree | PASS unit: TestFeaturePageCreateAndPinnedInheritance |
-| TREE-002 | Three levels with a cyclic or missing parent | Valid chain resolves; invalid chain is rejected | Partial: parent validation; full three-level scenario pending |
+| TREE-002 | Three levels with a cyclic or missing parent | Valid chain resolves; invalid chain is rejected | PASS unit: TestFeaturePageThreeLevelInheritanceRejectsCycleAndMissingParent |
 | TREE-003 | Insert into allowed and protected slots | Only permitted insertion succeeds; inherited order remains | PASS unit: TestMaterializePreservesParentAndInheritedOrder, TestInsertionRequiresPermission |
 | TREE-004 | Override allowed and protected arguments/bindings | Allowed override resets cleanly; protected change fails | PASS unit: TestRejectProtectedAndMalformedEdits, feature-tree.test.ts |
 | TREE-005 | Update chain with competing child revision | Parent-first preview/apply reports conflict without modifying child | Partial: client rebase tests; live CAS pending |
 | TREE-006 | Detach child, delete referenced template | Detach preserves tree; referenced deletion is rejected | PASS unit: TestFeaturePageReferencedTemplateCannotBeDisabledOrRetired and TestFeaturePageDetachRequiresExplicitUnchangedTree |
 | TREE-007 | Remove a locally placed feature with selections | Selections remain inactive and can be recovered by stable ID | Pending fresh integrated evidence |
-| TREE-008 | Unknown slot, wrong type, duplicate ID or excessive depth | Snapshot rejected before write | Partial: invalid tree unit tests; depth and persistence checks pending |
+| TREE-008 | Unknown slot, wrong type, duplicate ID or excessive depth | Snapshot rejected before write | PASS unit: TestValidateRejectsInvalidTrees, TestValidateEnforcesDepthAndNodeLimits, TestInvalidFeatureTreeDoesNotCreatePageRecords |
 | TREE-009 | Document and nested prerender/client placements | One valid document and correct render/hydrate lifecycle | Partial: two browser fixtures pass; production sandbox pending |
 | TREE-010 | Prerender descendant of client or failed render | Build rejected; previous artifact remains active | Partial: invalid tree and document validation units; Router CAS pending |
 | TREE-011 | UI and library ZIPs with incompatible dependencies | Exact lock for valid graph; invalid graph rejected | Partial: manifest and lock units, browser library load; ZIP import pending |

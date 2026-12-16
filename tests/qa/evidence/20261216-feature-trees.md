@@ -2,8 +2,8 @@
 
 Base checkout before this verification wave: `0d096b0`. Results cover the
 working changes committed with this evidence. Existing unrelated user changes
-were excluded. The independent acceptance denominator is 12, with 4 complete
-unit scenarios and 8 requiring additional evidence.
+were excluded. The independent acceptance denominator is 12, with 6 complete
+unit scenarios and 6 requiring additional evidence.
 
 ## Local checks
 

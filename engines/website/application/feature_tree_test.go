@@ -88,3 +88,70 @@ func TestFeaturePageDetachRequiresExplicitUnchangedTree(t *testing.T) {
 		t.Fatal("detach changed tree")
 	}
 }
+
+func TestFeaturePageThreeLevelInheritanceRejectsCycleAndMissingParent(t *testing.T) {
+	store := newShellTestStore()
+	service, ctx := newShellTestService(t, store)
+	service.store = &libraryTestStore{store}
+	doc := seedTreeDocument(t, store)
+	config := wire.PageConfig{FormatVersion: wire.PageFormatVersion, Tree: wire.Tree{Placements: []wire.Placement{{
+		ID: "root", Feature: doc, Mode: wire.Prerender,
+		Policy:    wire.Policy{InsertSlots: []string{}, ArgumentPaths: []string{}, BindingPaths: []string{}},
+		Arguments: json.RawMessage(`{}`), Bindings: json.RawMessage(`{}`),
+	}}}}
+	create := func(name string, parent *websiteapi.Page) websiteapi.Page {
+		t.Helper()
+		value := config
+		value.Page.Name = name
+		if parent != nil {
+			value.Inheritance = &wire.Inheritance{
+				Parent: wire.ParentPin{PageID: parent.ID, SnapshotID: parent.LatestSnapshotID, Revision: 1},
+				Edits:  wire.Edits{Inserts: []wire.Insert{}, Overrides: []wire.Override{}},
+			}
+		}
+		page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{
+			Name: name, TemplateEnabled: true, FeatureConfig: &value, IdempotencyKey: "tree-chain-" + name + "-0001",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	root := create("root", nil)
+	middle := create("middle", &root)
+	leaf := create("leaf", &middle)
+	_ = create("child", &leaf)
+
+	config.Page.ID, config.Page.Name = root.ID, "root"
+	config.Inheritance = &wire.Inheritance{
+		Parent: wire.ParentPin{PageID: leaf.ID, SnapshotID: leaf.LatestSnapshotID, Revision: 1},
+		Edits:  wire.Edits{Inserts: []wire.Insert{}, Overrides: []wire.Override{}},
+	}
+	if err := service.validateFeaturePage(ctx, config); err == nil {
+		t.Fatal("accepted a cycle through three pages")
+	}
+	config.Inheritance.Parent.PageID = "55555555-5555-4555-8555-555555555555"
+	if err := service.validateFeaturePage(ctx, config); err == nil {
+		t.Fatal("accepted a missing parent")
+	}
+}
+
+func TestInvalidFeatureTreeDoesNotCreatePageRecords(t *testing.T) {
+	store := newShellTestStore()
+	service, ctx := newShellTestService(t, store)
+	doc := seedTreeDocument(t, store)
+	root := wire.Placement{
+		ID: "root", Feature: doc, Mode: wire.Prerender,
+		Policy:    wire.Policy{InsertSlots: []string{}, ArgumentPaths: []string{}, BindingPaths: []string{}},
+		Arguments: json.RawMessage(`{}`), Bindings: json.RawMessage(`{}`),
+	}
+	config := wire.PageConfig{FormatVersion: wire.PageFormatVersion, Tree: wire.Tree{Placements: []wire.Placement{root, root}}}
+	config.Page.Name = "Invalid"
+	count := len(store.records)
+	_, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{
+		Name: "Invalid", FeatureConfig: &config, IdempotencyKey: "invalid-tree-create-0001",
+	})
+	if err == nil || len(store.records) != count {
+		t.Fatalf("invalid tree wrote records: err=%v before=%d after=%d", err, count, len(store.records))
+	}
+}

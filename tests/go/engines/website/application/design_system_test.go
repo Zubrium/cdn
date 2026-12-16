@@ -11,12 +11,14 @@ import (
 )
 
 func TestSnapshotChildPersistsDesignAndInheritsItOnStructuralSave(t *testing.T) {
-	service := newService(t, newMemoryStore(), platform.AccessLevelWrite, websiteConfig())
+	store := newMemoryStore()
+	seedTreeDocumentRecord(t, store)
+	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Root", IdempotencyKey: "theme-page-create"})
+	page, err := service.CreatePage(ctx, treePageRequest("Root", "theme-page-create"))
 	if err != nil {
 		t.Fatal(err)
 	}
