@@ -1,0 +1,171 @@
+// End-to-end Website import, inheritance, build and Router delivery on the disposable stack.
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+
+const required = name => {
+  const value = process.env[name];
+  if (!value) throw new Error('Missing ' + name);
+  return value;
+};
+if (required('E2E_DISPOSABLE') !== '1') throw new Error('Disposable environment required');
+const admin = required('E2E_ADMIN_URL');
+const publicURL = required('E2E_PUBLIC_URL');
+if (admin !== 'http://127.0.0.1:18080' || publicURL !== 'http://127.0.0.1:18081') {
+  throw new Error('Unexpected disposable endpoints');
+}
+const runID = required('E2E_RUN_ID');
+const identity = required('E2E_EXPECTED_BUILD_IDENTITY');
+const health = await fetch(admin + '/healthz');
+assert.equal(health.status, 204);
+assert.equal(health.headers.get('x-zubrium-build-identity'), identity);
+const credential = required('E2E_BOOTSTRAP_CREDENTIAL');
+const zipDir = required('TREE_QA_ZIPS');
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const key = value => ('tree-' + runID + '-' + value).slice(0, 128);
+const canonical = value => Array.isArray(value) ? '[' + value.map(canonical).join(',') + ']'
+  : value && typeof value === 'object'
+    ? '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}'
+    : JSON.stringify(value);
+
+async function request(method, path, body, headers = {}) {
+  const response = await fetch(admin + path, { method, headers: {
+    Authorization: 'Bearer ' + credential, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers,
+  }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!response.ok) throw new Error(method + ' ' + path + ' status=' + response.status + ' ' + (await response.text()).slice(0, 400));
+  return response.status === 204 ? undefined : response.json();
+}
+const mutate = (method, path, body, id) => request(method, path, body, { 'Idempotency-Key': key(id) });
+async function poll(path, label) {
+  const deadline = Date.now() + 240_000;
+  while (Date.now() < deadline) {
+    const value = await request('GET', path);
+    if (['ready', 'succeeded'].includes(value.state)) return value;
+    if (['failed', 'cancelled'].includes(value.state)) throw new Error(label + ': ' + JSON.stringify(value).slice(0, 600));
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new Error(label + ' timed out');
+}
+async function upload(bytes, name, contentType) {
+  const digest = sha(bytes);
+  const session = await mutate('POST', '/api/files/uploads',
+    { name, contentType, size: bytes.length, sha256: digest, groups: ['features'] }, 'upload-' + name);
+  if (session.state === 'committed') return { id: session.fileId, digest };
+  for (let offset = 0, number = 1; offset < bytes.length; offset += session.partSize, number++) {
+    const part = bytes.subarray(offset, offset + session.partSize);
+    const response = await fetch(admin + '/api/files/uploads/' + session.id + '/parts/' + number, {
+      method: 'PUT', headers: { Authorization: 'Bearer ' + credential, 'Content-Type': 'application/octet-stream',
+        'X-Content-SHA256': sha(part) }, body: part,
+    });
+    if (!response.ok) throw new Error('Upload part failed: ' + response.status);
+  }
+  const file = await request('POST', '/api/files/uploads/' + session.id + '/commit', {});
+  return { id: file.id, digest };
+}
+async function readFileID(id) {
+  const response = await fetch(admin + '/api/files/objects/' + id + '/content', {
+    headers: { Authorization: 'Bearer ' + credential },
+  });
+  if (!response.ok) throw new Error('Core file read failed: ' + response.status);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+await mutate('PUT', '/api/admin/content/locales',
+  { expected_revision: 0, locales: ['en-US'], default_locale: 'en-US' }, 'locales');
+await request('PUT', '/api/admin/model', { expected_revision: 0, data_model: { formatVersion: 1, entities: [] } });
+const workspace = await request('GET', '/api/admin/content/workspace?locale=en-US');
+await mutate('POST', '/api/admin/content/workspace/publish?locale=en-US', { expected_revision: workspace.revision }, 'publish');
+
+const pins = {};
+for (const name of ['button', 'document', 'layout', 'article', 'client-panel']) {
+  const bytes = await readFile(join(zipDir, name + '.zip'));
+  const file = await upload(bytes, name + '.zip', 'application/zip');
+  const job = await mutate('POST', '/api/admin/feature-imports',
+    { source_file_id: file.id, expected_sha256: file.digest }, 'import-' + name);
+  const imported = await poll('/api/admin/feature-imports/' + job.id, 'import ' + name);
+  const feature = await request('GET', '/api/admin/features/' + imported.feature_id + '/versions/' + imported.version);
+  assert.equal(feature.state, 'ready');
+  pins[name] = { key: feature.feature_id, version: feature.version, digest: feature.digest };
+}
+const placement = (id, name, parent, slot, mode, args = {}, insertSlots = []) => ({
+  id, parent_id: parent, slot, feature: pins[name], mode, arguments: args, bindings: {},
+  policy: { insert_slots: insertSlots, argument_paths: [], binding_paths: [] },
+});
+const baseConfig = { format_version: 4, page: { id: '', name: 'Tree base' }, tree: { placements: [
+  placement('root', 'document', '', '', 'prerender'),
+  placement('layout', 'layout', 'root', 'content', 'prerender', {}, ['items']),
+  placement('article', 'article', 'layout', 'items', 'prerender', { title: 'Fixture article', body: 'Example' }),
+] } };
+const base = await mutate('POST', '/api/admin/pages',
+  { name: 'Tree base', template_enabled: true, feature_config: baseConfig }, 'base');
+const baseSnapshot = await request('GET', '/api/admin/snapshots/' + base.latest_snapshot_id);
+const baseTree = baseSnapshot.payload.config;
+
+const bootstrapHTML = Buffer.from('<!doctype html><html lang="en"><title>Pending</title><body>Pending</body></html>');
+const bootstrapFile = await upload(bootstrapHTML, 'bootstrap.html', 'text/html');
+const bootstrapPayload = { format: 'static-page-artifact/v1', assets: {},
+  document: { file_id: bootstrapFile.id, content_type: 'text/html', sha256: bootstrapFile.digest, size: bootstrapHTML.length } };
+const bootstrapManifest = { ...bootstrapPayload, digest: 'sha256:' + sha(canonical(bootstrapPayload)) };
+const bootstrap = await upload(Buffer.from(JSON.stringify(bootstrapManifest)), 'bootstrap.json', 'application/json');
+const pages = [];
+for (const [name, feature, mode, path, args] of [
+  ['First', 'button', 'prerender', '/page/one', { label: 'Continue', href: '/page/two' }],
+  ['Second', 'client-panel', 'client', '/page/two', {}],
+]) {
+  const inherited = structuredClone(baseTree.tree.placements);
+  const insert = placement('local-' + feature, feature, inherited[1].id, 'items', mode, args);
+  const config = { format_version: 4, page: { id: '', name }, tree: { placements: [...inherited, insert] },
+    inheritance: { parent: { page_id: base.id, snapshot_id: baseSnapshot.id, revision: baseSnapshot.revision },
+      edits: { inserts: [{ placement: insert }], overrides: [] } } };
+  if (baseTree.dependency_lock) config.dependency_lock = baseTree.dependency_lock;
+  const page = await mutate('POST', '/api/admin/pages',
+    { name, template_enabled: false, feature_config: config }, 'page-' + feature);
+  const snapshot = await request('GET', '/api/admin/snapshots/' + page.latest_snapshot_id);
+  assert.equal(snapshot.payload.config.inheritance.parent.page_id, base.id);
+  assert.equal(snapshot.payload.config.dependency_lock[0].digest, pins.button.digest);
+  const route = await mutate('POST', '/api/admin/router/routes', { path, match: 'prefix',
+    target: { kind: 'static-site-artifact', default_locale: 'en-US',
+      locale_targets: [{ locale: 'en-US', artifact_manifest_file_id: bootstrap.id }] } }, 'route-' + feature);
+  const build = await mutate('POST', '/api/admin/builds', { snapshot_id: snapshot.id,
+    expected_snapshot_revision: snapshot.revision, route_id: route.id, locale: 'en-US' }, 'build-' + feature);
+  const ready = await poll('/api/admin/builds/' + build.id, 'build ' + name);
+  const source = JSON.parse((await readFileID(ready.artifact_manifest_file_id)).toString());
+  assert.equal(source.format, 'prerender-artifact/v1');
+  assert.equal(source.input_digest, ready.input_digest);
+  const packaged = { format: 'static-page-artifact/v1', assets: {} };
+  for (const artifact of source.artifacts) {
+    const entry = { file_id: artifact.file_id, content_type: artifact.media_type, sha256: artifact.sha256, size: artifact.size };
+    if (artifact.path === 'index.html') packaged.document = entry;
+    else packaged.assets[artifact.path] = entry;
+  }
+  assert.ok(packaged.document);
+  packaged.digest = 'sha256:' + sha(canonical(packaged));
+  const manifest = await upload(Buffer.from(JSON.stringify(packaged)), 'manifest-' + feature + '.json', 'application/json');
+  const updated = await request('PUT', '/api/admin/router/routes/' + route.id + '/target',
+    { target: { kind: 'static-site-artifact', default_locale: 'en-US',
+      locale_targets: [{ locale: 'en-US', artifact_manifest_file_id: manifest.id }] } }, { 'If-Match': '"' + route.revision + '"' });
+  assert.ok(updated.revision > route.revision);
+  pages.push({ path, client: mode === 'client' });
+  console.log(JSON.stringify({ scenario: 'import-inherit-build-router', path, page: page.id, snapshot: snapshot.id,
+    dependency: pins.button.digest, input: ready.input_digest, result: 'PASS' }));
+}
+const { chromium } = await import(pathToFileURL(join(required('TREE_QA_NODE_MODULES'), 'playwright/index.mjs')));
+const browser = await chromium.launch({ executablePath: required('TREE_QA_CHROME'), headless: true, chromiumSandbox: false });
+try {
+  for (const { path, client } of pages) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('response', response => { if (response.status() >= 400 && !response.url().endsWith('/favicon.ico')) errors.push(response.url()); });
+    const response = await page.goto(publicURL + path, { waitUntil: 'networkidle' });
+    assert.equal(response.status(), 200);
+    assert.equal(await page.locator('article h2').textContent(), 'Fixture article');
+    assert.ok(await page.locator('article a').count());
+    if (client) assert.equal(await page.locator('aside a').textContent(), 'На главную');
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log(JSON.stringify({ scenario: 'router-browser-hydration', path, result: 'PASS' }));
+  }
+} finally { await browser.close(); }

@@ -18,6 +18,21 @@ spec.loader.exec_module(module)
 
 
 class FeatureTreeAcceptance(module.ComposeAcceptance):
+    def run_smoke(self, executor_id: str) -> None:
+        super().run_smoke(executor_id)
+        zips = self.run_root / "feature-tree-zips"
+        self.append("preflight-manifest.txt",
+                    f"tree_product_zips={zips} (run-owned)\n"
+                    "tree_product_endpoints=http://127.0.0.1:18080,http://127.0.0.1:18081\n"
+                    "tree_product_routes=/page/one,/page/two (new disposable Router records)\n")
+        self.command(["python3", str(ROOT / "tests/fixtures/feature-trees/build.py"), str(zips)],
+                     evidence_name="feature-tree-product-zips.txt")
+        env = self.env.copy()
+        env.update(TREE_QA_ZIPS=str(zips), TREE_QA_NODE_MODULES=str(self.run_root / "tree-browser/node_modules"),
+                   TREE_QA_CHROME=self.browser_executable or "")
+        self.command(["node", str(ROOT / "tests/qa/run-feature-tree-product.mjs")], env=env,
+                     timeout=1800, evidence_name="feature-tree-product.txt")
+
     def run_sandbox_probe(self, executor_id: str) -> None:
         super().run_sandbox_probe(executor_id)
         if not self.image_id or not self.staging_created:
