@@ -169,7 +169,7 @@ paths:
                 template_enabled: { type: boolean, description: Allow other pages to pin this page as a template. }
                 feature_config: { $ref: '#/components/schemas/FeaturePageConfig' }
       responses:
-          '201': { description: New page and its ready root snapshot were created. Website generated page_id; inherited pages copy the pinned parent's design settings and typed custom fields. This operation does not create a route., headers: { Location: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Page' } } } }
+        '201': { description: New page and its ready root snapshot were created. Website generated page_id; inherited pages copy the pinned parent's design settings and typed custom fields. This operation does not create a route., headers: { Location: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Page' } } } }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
