@@ -27,6 +27,15 @@ jobs:
             echo "=== $module ==="
             (cd "$module" && go test ./... && go vet ./... && go build ./...)
           done
+      - name: Verify Admin
+        working-directory: frontend
+        run: |
+          npm install --global pnpm@10.34.9
+          pnpm install --frozen-lockfile
+          pnpm --filter @website-engine/admin typecheck
+          pnpm --filter @website-engine/admin test
+          pnpm --filter @website-engine/admin build
+          pnpm lint
       - name: Verify publication and full composition
         run: |
           cd main
@@ -39,15 +48,7 @@ jobs:
           python3 tests/fixtures/feature-trees/build.py "$RUNNER_TEMP/tree-zips-a"
           python3 tests/fixtures/feature-trees/build.py "$RUNNER_TEMP/tree-zips-b"
           diff -r "$RUNNER_TEMP/tree-zips-a" "$RUNNER_TEMP/tree-zips-b"
-      - name: Verify Admin
-        working-directory: frontend
-        run: |
-          npm install --global pnpm@10.34.9
-          pnpm install --frozen-lockfile
-          pnpm --filter @website-engine/admin typecheck
-          pnpm --filter @website-engine/admin test
-          pnpm --filter @website-engine/admin build
-          pnpm lint
+
   browser:
     if: contains(github.event.head_commit.message, '[tree-qa]')
     runs-on: ubuntu-22.04

@@ -168,7 +168,7 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 
 	expiredKey := qaKey("ttl-expired")
 	activeKey := qaKey("ttl-active")
-	if _, err := store.Put(ctx, expiredKey, qaValue("expired", 50*time.Millisecond), 0); err != nil {
+	if _, err := store.Put(ctx, expiredKey, qaValue("expired", time.Second), 0); err != nil {
 		t.Fatalf("create persisted TTL fixture: %v", err)
 	}
 	if _, err := store.Put(ctx, activeKey, qaValue("active", 0), 0); err != nil {
@@ -177,7 +177,7 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 	if _, err := store.Get(ctx, expiredKey); err != nil {
 		t.Fatalf("persisted record was not visible before its TTL: %v", err)
 	}
-	time.Sleep(80 * time.Millisecond)
+	time.Sleep(1100 * time.Millisecond)
 	if _, err := store.Get(ctx, expiredKey); !errors.Is(err, appengine.ErrModuleDataNotFound) {
 		t.Fatalf("persisted record stayed visible after its TTL: %v", err)
 	}

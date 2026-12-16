@@ -144,6 +144,9 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 			}
 			previous = &old
 		}
+		if err := allocatePlacementIDs(&config, previous); err != nil {
+			return websiteapi.Snapshot{}, err
+		}
 		if err := s.lockFeaturePage(ctx, &config, previous); err != nil {
 			return websiteapi.Snapshot{}, err
 		}

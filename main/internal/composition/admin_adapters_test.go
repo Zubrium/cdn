@@ -339,14 +339,14 @@ func TestAdminEngineBusOperationKeysAreExact(t *testing.T) {
 		}
 	}
 	for prefix, want := range map[string]int{
-		"admin.content.": 10, "admin.forms.": 9, "admin.website.": 33, "admin.files.": 22,
+		"admin.content.": 10, "admin.forms.": 9, "admin.website.": 22, "admin.files.": 22,
 	} {
 		if counts[prefix] != want {
 			t.Errorf("%s has %d keys, want %d", prefix, counts[prefix], want)
 		}
 	}
-	if len(keys) != 74 {
-		t.Fatalf("Admin engine bus has %d keys, want 74", len(keys))
+	if len(keys) != 63 {
+		t.Fatalf("Admin engine bus has %d keys, want 63", len(keys))
 	}
 
 	dispatcher := adminTestBus(t, &adminTestContentEngine{}, &adminTestFormsEngine{}, &adminTestWebsiteEngine{}, &adminTestFilesEngine{})

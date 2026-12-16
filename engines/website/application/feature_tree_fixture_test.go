@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Zubrium/cdn/engines/website/domain/featuretree"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
@@ -66,6 +68,12 @@ func TestFixturePagesPinSharedButtonLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	config = savedFeatureConfig(t, service, ctx, base)
+	for _, placement := range config.Tree.Placements {
+		if _, err := uuid.Parse(placement.ID); err != nil {
+			t.Fatalf("placement ID was not allocated by Website: %q", placement.ID)
+		}
+	}
 	catalog := &pinnedTreeCatalog{ctx: ctx, store: service.store, cache: map[wire.Pin]wire.Capabilities{}}
 	for _, test := range []struct {
 		name, feature string
@@ -75,8 +83,8 @@ func TestFixturePagesPinSharedButtonLibrary(t *testing.T) {
 		{"First", "button", wire.Prerender, `{"label":"Continue","href":"/second"}`},
 		{"Second", "client-panel", wire.Client, `{}`},
 	} {
-		insert := placement("local-"+test.feature, test.feature, "layout", "items", test.mode, test.args)
-		edits := wire.Edits{Inserts: []wire.Insert{{Placement: insert}}, Overrides: []wire.Override{{PlacementID: "article", Area: "arguments", Path: "/title", Value: json.RawMessage(`"` + test.name + `"`)}}}
+		insert := placement("local-"+test.feature, test.feature, config.Tree.Placements[1].ID, "items", test.mode, test.args)
+		edits := wire.Edits{Inserts: []wire.Insert{{Placement: insert}}, Overrides: []wire.Override{{PlacementID: config.Tree.Placements[2].ID, Area: "arguments", Path: "/title", Value: json.RawMessage(`"` + test.name + `"`)}}}
 		tree, err := featuretree.Materialize(config.Tree, edits, catalog, featuretree.Limits{MaxNodes: wire.MaxPlacements, MaxDepth: wire.MaxDepth})
 		if err != nil {
 			t.Fatal(err)

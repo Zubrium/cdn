@@ -22,6 +22,8 @@ func TestFeaturePageReferencedTemplateCannotBeDisabledOrRetired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	config = savedFeatureConfig(t, service, ctx, base)
+	config.Page.ID = ""
 	config.Page.Name = "Child"
 	config.Inheritance = &wire.Inheritance{Parent: wire.ParentPin{PageID: base.ID, SnapshotID: base.LatestSnapshotID, Revision: 1},
 		Edits: wire.Edits{Inserts: []wire.Insert{}, Overrides: []wire.Override{}}}

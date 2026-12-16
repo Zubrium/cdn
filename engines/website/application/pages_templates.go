@@ -160,6 +160,9 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 	if err != nil {
 		return websiteapi.Page{}, err
 	}
+	if err := allocatePlacementIDs(&config, previous); err != nil {
+		return websiteapi.Page{}, err
+	}
 	if err := s.lockFeaturePage(ctx, &config, previous); err != nil {
 		return websiteapi.Page{}, err
 	}

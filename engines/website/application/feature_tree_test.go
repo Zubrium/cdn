@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -33,6 +34,19 @@ func seedTreeDocument(t *testing.T, store *shellTestStore) wire.Pin {
 	return pin
 }
 
+func savedFeatureConfig(t *testing.T, service *Service, ctx context.Context, page websiteapi.Page) wire.PageConfig {
+	t.Helper()
+	snapshot, _, err := service.snapshotInPage(ctx, page.ID, page.LatestSnapshotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, ok, err := decodeFeaturePage(snapshot.Payload.Config)
+	if err != nil || !ok {
+		t.Fatalf("decode saved feature page: %v", err)
+	}
+	return config
+}
+
 func TestFeaturePageCreateAndPinnedInheritance(t *testing.T) {
 	store := newShellTestStore()
 	service, ctx := newShellTestService(t, store)
@@ -49,6 +63,8 @@ func TestFeaturePageCreateAndPinnedInheritance(t *testing.T) {
 	if !base.TemplateEnabled {
 		t.Fatal("template flag lost")
 	}
+	config = savedFeatureConfig(t, service, ctx, base)
+	config.Page.ID = ""
 	config.Page.Name = "Child"
 	config.Inheritance = &wire.Inheritance{Parent: wire.ParentPin{PageID: base.ID, SnapshotID: base.LatestSnapshotID, Revision: 1}, Edits: wire.Edits{Inserts: []wire.Insert{}, Overrides: []wire.Override{}}}
 	child, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Child",
@@ -118,6 +134,8 @@ func TestFeaturePageThreeLevelInheritanceRejectsCycleAndMissingParent(t *testing
 		return page
 	}
 	root := create("root", nil)
+	config = savedFeatureConfig(t, service, ctx, root)
+	config.Page.ID = ""
 	middle := create("middle", &root)
 	leaf := create("leaf", &middle)
 	_ = create("child", &leaf)
@@ -153,5 +171,31 @@ func TestInvalidFeatureTreeDoesNotCreatePageRecords(t *testing.T) {
 	})
 	if err == nil || len(store.records) != count {
 		t.Fatalf("invalid tree wrote records: err=%v before=%d after=%d", err, count, len(store.records))
+	}
+}
+
+func TestAllocatePlacementIDsPreservesSavedAndInheritedReferences(t *testing.T) {
+	previous := wire.PageConfig{Tree: wire.Tree{Placements: []wire.Placement{{ID: "inherited"}, {ID: "saved"}}}}
+	draft := wire.PageConfig{Tree: wire.Tree{Placements: []wire.Placement{
+		{ID: "inherited"}, {ID: "saved", ParentID: "inherited"}, {ID: "draft", ParentID: "saved"}, {ID: "nested", ParentID: "draft"},
+	}}, Inheritance: &wire.Inheritance{Edits: wire.Edits{Inserts: []wire.Insert{
+		{Placement: wire.Placement{ID: "saved", ParentID: "inherited"}},
+		{Placement: wire.Placement{ID: "draft", ParentID: "saved"}, BeforeID: "nested"},
+		{Placement: wire.Placement{ID: "nested", ParentID: "draft"}},
+	}, Overrides: []wire.Override{{PlacementID: "inherited"}}}}}
+	if err := allocatePlacementIDs(&draft, &previous); err != nil {
+		t.Fatal(err)
+	}
+	p := draft.Tree.Placements
+	if p[0].ID != "inherited" || p[1].ID != "saved" || p[2].ID == "draft" || p[3].ID == "nested" ||
+		p[3].ParentID != p[2].ID || draft.Inheritance.Edits.Inserts[1].BeforeID != p[3].ID ||
+		draft.Inheritance.Edits.Inserts[2].Placement.ParentID != p[2].ID || draft.Inheritance.Edits.Overrides[0].PlacementID != "inherited" {
+		t.Fatalf("incorrect identity allocation: %+v", draft)
+	}
+	if err := allocatePlacementIDs(&draft, &draft); err != nil {
+		t.Fatal(err)
+	}
+	if draft.Tree.Placements[2].ID != p[2].ID {
+		t.Fatal("saved placement identity changed")
 	}
 }

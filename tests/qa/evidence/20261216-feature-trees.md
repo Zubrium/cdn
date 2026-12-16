@@ -49,3 +49,12 @@ adapter. The test was updated to check snapshot CAS fields in the next commit.
 The [hosted workflow](../../../.github/workflows/feature-tree-qa.yml) repeats
 the focused Go and Admin checks and browser fixture. Its result is recorded
 separately by GitHub Actions.
+
+## Follow-up verification
+
+Run 49850298178 passed the browser job and focused Go checks, then failed on
+old expected operation counts and missing Admin build assets in the workflow.
+Run 49850298329 also exposed a 50 ms PostgreSQL TTL test that expired under
+coverage load. The operation counts and workflow order were corrected, and the
+test now allows one second for its pre-expiry read. Website allocates new
+placement IDs on save, preserving saved and inherited IDs.
