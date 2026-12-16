@@ -726,6 +726,38 @@ func TestReplaceLocaleTargetRejectsStaleRouteConfigurationRevision(t *testing.T)
 	}
 }
 
+func TestReplaceTargetPersistsRouterOwnedLocaleRevisions(t *testing.T) {
+	ctx := context.Background()
+	repo, err := NewModuleDataRepository(newMemoryModuleData())
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := testRouteWithMatch(t, "01938f7a-68af-7c10-a51d-78b6ca125310", "/page", model.MatchPrefix)
+	created, err := repo.Create(ctx, route, "create-route-00000001", "fingerprint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Match the HTTP wire shape: locale revisions are absent.
+	var target model.Target
+	if err := json.Unmarshal([]byte(`{"kind":"static-site-artifact","default_locale":"en-US","locale_targets":[{"locale":"en-US","artifact_manifest_file_id":"01938f7a-68af-7c10-a51d-78b6ca125398"},{"locale":"fr-FR","artifact_manifest_file_id":"01938f7a-68af-7c10-a51d-78b6ca125397"}]}`), &target); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := repo.ReplaceTarget(ctx, created.ID, target, created.Revision, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Target.LocaleTargets[0].Revision != 2 || updated.Target.LocaleTargets[1].Revision != 1 {
+		t.Fatalf("unexpected locale revisions: %+v", updated.Target.LocaleTargets)
+	}
+	stored, err := repo.GetByID(ctx, created.ID)
+	if err != nil || stored.Target.LocaleTargets[0].Revision != 2 || stored.Target.LocaleTargets[1].Revision != 1 {
+		t.Fatalf("stored route = %+v, error = %v", stored, err)
+	}
+	if _, err := repo.FindMatch(ctx, "/page"); err != nil {
+		t.Fatalf("updated route cannot be resolved: %v", err)
+	}
+}
+
 func TestReplaceLocaleTargetRecoversConcurrentIdenticalCAS(t *testing.T) {
 	ctx := context.Background()
 	data := &concurrentModuleData{memoryModuleData: newMemoryModuleData()}

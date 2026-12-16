@@ -572,6 +572,32 @@ func (repository *ModuleDataRepository) ReplaceTarget(ctx context.Context, id st
 	if now.Before(current.CreatedAt) {
 		return model.Route{}, ErrInvalid
 	}
+	// Locale revisions are owned by Router. HTTP target updates do not carry
+	// them, so derive them from the current durable configuration before
+	// writing the index. A changed artifact advances its locale CAS token.
+	if target.Kind == model.TargetStaticSiteArtifact {
+		target.LocaleTargets = append([]model.LocaleArtifactTarget(nil), target.LocaleTargets...)
+		previous := make(map[string]model.LocaleArtifactTarget)
+		if current.Target.Kind == model.TargetStaticSiteArtifact {
+			for _, slot := range current.Target.LocaleTargets {
+				previous[slot.Locale] = slot
+			}
+		}
+		for index := range target.LocaleTargets {
+			slot := &target.LocaleTargets[index]
+			old, exists := previous[slot.Locale]
+			if !exists {
+				slot.Revision = 1
+			} else if old.ArtifactManifestFileID == slot.ArtifactManifestFileID {
+				slot.Revision = old.Revision
+			} else {
+				if old.Revision == math.MaxInt64 {
+					return model.Route{}, ErrUnavailable
+				}
+				slot.Revision = old.Revision + 1
+			}
+		}
+	}
 	current.Target = target
 	current.Revision = expectedRevision + 1
 	current.UpdatedAt = now.UTC()
