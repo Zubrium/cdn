@@ -346,7 +346,6 @@ describe("Website feature catalog API", () => {
       name,
       version,
       engineApi: "2",
-      slots: ["main"],
       composition: { ui: true, document: false, modes: ["prerender", "client"], slots: [], exports: [] },
       arguments: { type: "object", properties: {} },
       dataInputs: [],

@@ -3,14 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { DataInputBinding, DataModelEntity, JsonValue } from "@/types";
 import {
-  addArgumentArrayItem,
-  ArgumentField,
-  DetailSEOFieldsEditor,
-  moveArgumentArrayItem,
-  removeArgumentArrayItem,
-  updateDetailSEOField,
-  updateArgumentArrayItem,
-} from "../../../../../../frontend/admin/src/pages/site/PageEditorPage";
+  addArgumentArrayItem, ArgumentField, moveArgumentArrayItem, removeArgumentArrayItem, updateArgumentArrayItem,
+} from "../../../../../../frontend/admin/src/pages/site/components/page-editor/FeatureArgumentsEditor";
+import {
+  DetailSEOFieldsEditor, updateDetailSEOField,
+} from "../../../../../../frontend/admin/src/pages/site/components/page-editor/StructuralBindingsEditor";
 
 vi.mock("@/domains/media/MediaPickerDialog", async () => {
   const React = await import("react");

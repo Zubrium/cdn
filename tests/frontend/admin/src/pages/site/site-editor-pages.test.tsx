@@ -1,150 +1,49 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FeatureBuild, SiteEditorDraft } from "@/types";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+import FeatureTreePage from "../../../../../../frontend/admin/src/pages/site/FeatureTreePage";
+import type { FeaturePageConfig, WebsitePage, WebsiteSnapshot } from "@/types";
 
-const mocks = vi.hoisted(() => ({
-  api: {
-    website: {
-      featureBuilds: vi.fn(),
-    },
-  },
-  useConfirm: vi.fn(),
-  useSiteWorkspace: vi.fn(),
-}));
-
-vi.mock("@/api", () => ({ api: mocks.api }));
-vi.mock("@/components/common/confirm", () => ({ useConfirm: mocks.useConfirm }));
-vi.mock("@/domains/media/MediaPickerDialog", () => ({
-  MediaPickerDialog: () => null,
-}));
-vi.mock("../../../../../../frontend/admin/src/pages/site/SiteWorkspace", () => ({ useSiteWorkspace: mocks.useSiteWorkspace }));
-
-import PageDetailPage from "../../../../../../frontend/admin/src/pages/site/PageDetailPage";
-import FeatureEditorPage from "../../../../../../frontend/admin/src/pages/site/FeatureEditorPage";
-
-const snapshotQuery = "snapshot=snapshot-42";
-
-const config: SiteEditorDraft = {
-  formatVersion: 3,
-  routeTree: { id: "site-home", type: "site", children: [] },
-  pages: [
-    {
-      id: "home",
-      name: "Главная",
-      kind: "page",
-      placements: [{
-        id: "home-hero",
-        build: { featureKey: "hero", version: "3.2.1" },
-        slot: "main",
-      }],
-    },
-  ],
+const page: WebsitePage = {
+  id: "page-1", name: "Главная", template_enabled: true, revision: 1,
+  lifecycle_state: "active", latest_snapshot_id: "snapshot-1", latest_snapshot_state: "ready",
+  created_at: "2026-12-16T00:00:00Z",
 };
-
-const build: FeatureBuild = {
-  id: "build-hero",
-  featureId: "feature-hero",
-  key: "hero",
-  name: "Первый экран",
-  version: "3.2.1",
-  schemaVersionId: "schema-hero",
-  digest: "sha256:hero",
-  artifactSize: 1024,
-  createdAt: "2026-11-15T09:00:00Z",
-  manifest: {
-    formatVersion: 3,
-    key: "hero",
-    name: "Первый экран",
-    version: "3.2.1",
-    engineApi: "2",
-    slots: ["main", "hero"],
-    composition: { ui: true, document: false, modes: ["prerender", "client"], slots: [], exports: [] },
-    arguments: {},
-    dataInputs: [],
-  },
+const snapshot: WebsiteSnapshot = {
+  id: "snapshot-1", page_id: page.id, name: "Главная", sequence: 1, revision: 1, feature_pins: {}, state: "ready",
 };
-
-function renderWithProviders(element: React.ReactNode, path: string, queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false } },
-})) {
-  return renderToStaticMarkup(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>{element}</Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+const config: FeaturePageConfig = {
+  format_version: 4, page: { id: page.id, name: page.name },
+  tree: { placements: [{
+    id: "root", parent_id: "", slot: "", feature: { key: "document", version: "1.0.0", digest: "a".repeat(64) },
+    mode: "prerender", arguments: {}, bindings: {},
+    policy: { insert_slots: [], argument_paths: [], binding_paths: [] },
+  }] },
+};
+function renderPage(state: WebsitePage) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["site", "feature-tree-page", page.id], state);
+  client.setQueryData(["site", "feature-tree-page", page.id, page.latest_snapshot_id], {
+    snapshot, config, metadata: { formatVersion: 1, siteName: "Site" },
+  });
+  client.setQueryData(["site", "feature-builds"], { items: [] });
+  const router = createMemoryRouter([{ path: "/site/pages/:pageId", element: <FeatureTreePage /> }],
+    { initialEntries: ["/site/pages/page-1"] });
+  return renderToStaticMarkup(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
 }
-
-describe("deep-link pages workflow", () => {
-  beforeEach(() => {
-    mocks.api.website.featureBuilds.mockReset().mockResolvedValue({ items: [build] });
-    mocks.useConfirm.mockReturnValue(vi.fn(async () => false));
-    mocks.useSiteWorkspace.mockReturnValue({
-      config,
-      metadata: {},
-      update: vi.fn(),
-      updateMetadata: vi.fn(),
-    });
+describe("feature tree page", () => {
+  it("renders template enablement, SEO and the pinned document", () => {
+    const markup = renderPage(page);
+    expect(markup).toContain("Дерево страницы");
+    expect(markup).toContain("Разрешить наследование этой страницы");
+    expect(markup).toContain("SEO страницы");
+    expect(markup).toContain("document");
+    expect(markup).toContain('href="/site/pages/page-1/design"');
   });
-
-  it("renders a full page editor with snapshot-preserving feature and back links", () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(["site", "feature-builds"], { items: [build] });
-    mocks.useSiteWorkspace.mockReturnValue({
-      config: {
-        ...config,
-        pages: config.pages.map((page) => ({
-          ...page,
-          placements: page.placements.map((placement) => ({ ...placement, slot: "hero" })),
-        })),
-      },
-      metadata: {},
-      update: vi.fn(),
-      updateMetadata: vi.fn(),
-    });
-
-    const markup = renderWithProviders(
-      <Route path="/site/pages/:pageId" element={<PageDetailPage />} />,
-      `/site/pages/home?${snapshotQuery}`,
-      queryClient,
-    );
-
-    expect(markup).toContain("Главная");
-    expect(markup).toContain('maxLength="120"');
-    expect(markup).toContain('href="/site/pages?snapshot=snapshot-42"');
-    expect(markup).toContain('href="/site/pages/home/features/home-hero?snapshot=snapshot-42"');
-    expect(markup).toMatch(/aria-current="page"[^>]*>Фичи</);
-  });
-
-  it("explains a missing page without leaking the requested internal ID", () => {
-    const markup = renderWithProviders(
-      <Route path="/site/pages/:pageId" element={<PageDetailPage />} />,
-      "/site/pages/11111111-1111-4111-8111-111111111111?snapshot=snapshot-42",
-    );
-
-    expect(markup).toContain("Страница не найдена");
-    expect(markup).toContain('href="/site/pages?snapshot=snapshot-42"');
-    expect(markup).not.toContain("11111111-1111-4111-8111-111111111111");
-  });
-
-  it("opens a feature as a dedicated screen with a query-preserving back link", () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(["site", "feature-builds"], { items: [build] });
-
-    const markup = renderWithProviders(
-      <Route path="/site/pages/:pageId/features/:placementId" element={<FeatureEditorPage />} />,
-      `/site/pages/home/features/home-hero?${snapshotQuery}`,
-      queryClient,
-    );
-
-    expect(markup).toContain("Первый экран");
-    expect(markup).toContain("max-w-5xl");
-    expect(markup).toContain("Версия 3.2.1");
-    expect(markup).toContain("слот main");
-    expect(markup).toContain('href="/site/pages/home?snapshot=snapshot-42"');
-    expect(markup).not.toContain("home-hero");
+  it("shows a failure when the latest snapshot failed", () => {
+    const markup = renderPage({ ...page, latest_snapshot_state: "failed" });
+    expect(markup).toContain('role="alert"');
+    expect(markup).not.toContain("Создать снапшот");
   });
 });
