@@ -147,7 +147,7 @@ for (const [name, feature, mode, path, args] of [
     { target: { kind: 'static-site-artifact', default_locale: 'en-US',
       locale_targets: [{ locale: 'en-US', artifact_manifest_file_id: manifest.id }] } }, { 'If-Match': '"' + route.revision + '"' });
   assert.ok(updated.revision > route.revision);
-  pages.push({ path, client: mode === 'client' });
+  pages.push({ path, client: mode === 'client', id: page.id, snapshotID: snapshot.id, name });
   console.log(JSON.stringify({ scenario: 'import-inherit-build-router', path, page: page.id, snapshot: snapshot.id,
     dependency: pins.button.digest, input: ready.input_digest, result: 'PASS' }));
 }
@@ -177,4 +177,58 @@ try {
     await page.close();
     console.log(JSON.stringify({ scenario: 'router-browser-hydration', path, result: 'PASS' }));
   }
+  const context = await browser.newContext();
+  const editor = await context.newPage();
+  const errors = [];
+  editor.on('pageerror', error => errors.push(error.message));
+  editor.on('dialog', dialog => dialog.accept());
+  try {
+    await editor.goto(admin + '/admin/login');
+    await editor.getByLabel('Учётный ключ').fill(credential);
+    await editor.getByRole('button', { name: 'Войти', exact: true }).click();
+    await editor.getByRole('heading', { name: 'Войти в Zubrium' }).waitFor({ state: 'hidden' });
+    await editor.goto(admin + '/admin/site/pages/' + base.id);
+    await editor.getByRole('heading', { name: 'Дерево страницы' }).waitFor();
+    await editor.getByRole('button', { name: 'Предпросмотр' }).click();
+    for (const item of pages) {
+      const checkbox = editor.getByRole('checkbox', { name: new RegExp(item.name + ' · preview') });
+      await checkbox.waitFor();
+      await checkbox.check();
+    }
+    await editor.getByRole('button', { name: 'Обновить выбранные' }).click();
+    await editor.getByText('Создан снапшот', { exact: false }).nth(1).waitFor({ timeout: 180_000 });
+    for (const item of pages) {
+      const updated = await request('GET', '/api/admin/pages/' + item.id);
+      assert.notEqual(updated.latest_snapshot_id, item.snapshotID);
+    }
+    // Change the first child after preview. Its stale CAS must fail while
+    // the independent second child still receives a new snapshot.
+    await editor.getByRole('button', { name: 'Предпросмотр' }).click();
+    for (const item of pages) {
+      const checkbox = editor.getByRole('checkbox', { name: new RegExp(item.name + ' · preview') });
+      await checkbox.waitFor();
+      await checkbox.check();
+    }
+    const first = await request('GET', '/api/admin/pages/' + pages[0].id);
+    const competingParent = await request('GET', '/api/admin/snapshots/' + first.latest_snapshot_id);
+    const competing = await mutate('POST', '/api/admin/snapshots', {
+      page_id: first.id, parent_id: competingParent.id, name: competingParent.name,
+      expected_revision: competingParent.revision, payload: competingParent.payload,
+    }, 'competing-first');
+    await poll('/api/admin/snapshots/' + competing.id, 'competing snapshot');
+    const secondBefore = await request('GET', '/api/admin/pages/' + pages[1].id);
+    await editor.getByRole('button', { name: 'Обновить выбранные' }).click();
+    await editor.getByText('conflict', { exact: false }).first().waitFor({ timeout: 180_000 });
+    await editor.getByText('Создан снапшот', { exact: false }).first().waitFor({ timeout: 180_000 });
+    const firstAfter = await request('GET', '/api/admin/pages/' + pages[0].id);
+    const secondAfter = await request('GET', '/api/admin/pages/' + pages[1].id);
+    assert.equal(firstAfter.latest_snapshot_id, competing.id);
+    assert.notEqual(secondAfter.latest_snapshot_id, secondBefore.latest_snapshot_id);
+    await editor.getByLabel('Название', { exact: true }).fill('Unsaved name');
+    await editor.getByRole('link', { name: 'Все страницы' }).click();
+    await editor.getByRole('dialog').getByText('Есть несохранённые изменения').waitFor();
+    await editor.getByRole('button', { name: 'Остаться' }).click();
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify({ scenario: 'admin-preview-update-conflict-unsaved-guard', result: 'PASS', denominator: '2/2 pages, 1/1 conflict' }));
+  } finally { await context.close(); }
 } finally { await browser.close(); }
