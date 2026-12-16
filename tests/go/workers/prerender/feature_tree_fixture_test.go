@@ -159,6 +159,30 @@ func TestDockerFeatureTreePublishesTwoPages(t *testing.T) {
 		}
 		var document string
 		for _, item := range manifest.Artifacts {
+			body, ok := files[item.FileID]
+			if !ok || int64(len(body)) != item.Size || wire.HexDigest(body) != item.SHA256 {
+				t.Fatalf("%s: artifact %s failed integrity verification", page.path, item.Path)
+			}
+			// The CI runner mounts only its newly created disposable export directory.
+			if export := os.Getenv("WEBSITE_QA_TREE_EXPORT"); export != "" {
+				if !filepath.IsLocal(item.Path) {
+					t.Fatalf("invalid artifact path %q", item.Path)
+				}
+				relative := strings.TrimPrefix(page.path, "/")
+				destination := filepath.Join(export, relative, item.Path)
+				if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+					t.Fatal(err)
+				}
+				file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, writeErr := file.Write(body)
+				closeErr := file.Close()
+				if writeErr != nil || closeErr != nil {
+					t.Fatalf("export %s: write=%v close=%v", item.Path, writeErr, closeErr)
+				}
+			}
 			if item.Path == "index.html" {
 				document = string(files[item.FileID])
 			}

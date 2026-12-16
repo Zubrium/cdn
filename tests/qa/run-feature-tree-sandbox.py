@@ -30,12 +30,17 @@ class FeatureTreeAcceptance(module.ComposeAcceptance):
         overlay = self.run_root / "feature-tree-overlay.json"
         overlay.write_text(self.command(["python3", str(ROOT / "tests/go-overlay.py")]).stdout, encoding="utf-8")
         overlay.chmod(0o600)
+        export = self.run_root / "tree-artifacts"
+        export.mkdir(mode=0o777)
+        export.chmod(0o777)  # The private run root is 0700; the container writes only here.
         self.append("preflight-manifest.txt",
                     f"tree_runner={name}\ntree_runner_network={self.project}_default\n"
                     f"tree_runner_checkout={self.workspace} (read-only)\n"
                     f"tree_runner_overlay={overlay} (read-only)\n"
                     f"tree_runner_staging={module.STAGING_ROOT} (shared with executor)\n"
                     f"tree_runner_tls={self.client_tls} (read-only)\n"
+                    f"tree_runner_export={export} (run-owned, writable)\n"
+                    f"tree_browser_dependencies={self.run_root / 'tree-browser'}\n"
                     f"tree_runner_image=golang:1.26-alpine\n"
                     f"tree_sandbox_image={self.image_id}\n")
         command = docker + [
@@ -45,9 +50,11 @@ class FeatureTreeAcceptance(module.ComposeAcceptance):
             "--mount", f"type=bind,src={overlay},dst=/tree-overlay.json,readonly",
             "--mount", f"type=bind,src={module.STAGING_ROOT},dst={module.STAGING_ROOT}",
             "--mount", f"type=bind,src={self.client_tls},dst=/run/secrets/tree-qa,readonly",
+            "--mount", f"type=bind,src={export},dst=/tree-artifacts",
             "--workdir", str(self.workspace / "workers/prerender"),
             "--env", f"WEBSITE_QA_PRERENDER_IMAGE={self.image_id}",
             "--env", f"WEBSITE_QA_TREE_STAGING={module.STAGING_CHILD}",
+            "--env", "WEBSITE_QA_TREE_EXPORT=/tree-artifacts",
             "--env", "WEBSITE_TEST_SANDBOX_DOCKER_BINARY=/usr/bin/docker",
             "--env", "WEBSITE_TEST_SANDBOX_DOCKER_HOST=tcp://sandbox-executor:2376",
             "--env", "WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE=/run/secrets/tree-qa/ca.pem",
@@ -60,6 +67,15 @@ class FeatureTreeAcceptance(module.ComposeAcceptance):
         try:
             self.command(command, timeout=1200, evidence_name="feature-tree-docker.txt")
             self.append("feature-tree-docker.txt", "scenario=TREE-009,011 input=two fixture plans expected=valid immutable artifacts result=PASS denominator=2/2\n")
+            browser = self.run_root / "tree-browser"
+            self.command(["npm", "install", "--prefix", str(browser), "--cache", str(self.run_root / "npm-cache"),
+                          "--ignore-scripts", "--no-audit", "--no-fund", "playwright@1.64.1", "lighthouse@12.8.2"],
+                         timeout=600, evidence_name="feature-tree-browser-install.txt")
+            env = self.env.copy()
+            env.update(TREE_QA_NODE_MODULES=str(browser / "node_modules"), TREE_QA_CHROME=self.browser_executable or "",
+                       TREE_QA_ARTIFACTS=str(export))
+            self.command(["node", str(ROOT / "tests/qa/run-feature-tree-artifact-browser.mjs")], env=env,
+                         timeout=900, evidence_name="feature-tree-artifact-browser.txt")
         finally:
             result = self.command(docker + ["container", "inspect", "--format",
                 '{{index .Config.Labels "website.tree-qa-run"}}', name], check=False)
