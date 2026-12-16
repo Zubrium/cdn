@@ -1,6 +1,6 @@
 // End-to-end Website import, inheritance, build and Router delivery on the disposable stack.
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
@@ -147,7 +147,8 @@ for (const [name, feature, mode, path, args] of [
     { target: { kind: 'static-site-artifact', default_locale: 'en-US',
       locale_targets: [{ locale: 'en-US', artifact_manifest_file_id: manifest.id }] } }, { 'If-Match': '"' + route.revision + '"' });
   assert.ok(updated.revision > route.revision);
-  pages.push({ path, client: mode === 'client', id: page.id, snapshotID: snapshot.id, name });
+  pages.push({ path, client: mode === 'client', id: page.id, snapshotID: snapshot.id, name,
+    routeID: route.id, manifestID: manifest.id });
   console.log(JSON.stringify({ scenario: 'import-inherit-build-router', path, page: page.id, snapshot: snapshot.id,
     dependency: pins.button.digest, input: ready.input_digest, result: 'PASS' }));
 }
@@ -232,3 +233,4 @@ try {
     console.log(JSON.stringify({ scenario: 'admin-preview-update-conflict-unsaved-guard', result: 'PASS', denominator: '2/2 pages, 1/1 conflict' }));
   } finally { await context.close(); }
 } finally { await browser.close(); }
+await writeFile(required('TREE_QA_BINDINGS'), JSON.stringify(pages), { mode: 0o600 });

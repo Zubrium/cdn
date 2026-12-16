@@ -11,6 +11,8 @@ import sys
 import json
 import socket
 import time
+import uuid
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,8 +104,9 @@ feature_import:
         self.command(["python3", str(ROOT / "tests/fixtures/feature-trees/build.py"), str(zips)],
                      evidence_name="feature-tree-product-zips.txt")
         env = self.env.copy()
+        bindings_file = self.run_root / "feature-tree-publication-bindings.json"
         env.update(TREE_QA_ZIPS=str(zips), TREE_QA_NODE_MODULES=str(self.run_root / "tree-browser/node_modules"),
-                   TREE_QA_CHROME=self.browser_executable or "")
+                   TREE_QA_CHROME=self.browser_executable or "", TREE_QA_BINDINGS=str(bindings_file))
         try:
             self.command(["node", str(ROOT / "tests/qa/run-feature-tree-product.mjs")], env=env,
                          timeout=1800, evidence_name="feature-tree-product.txt")
@@ -112,6 +115,51 @@ feature_import:
             # before the base runner collects its runtime logs.
             time.sleep(12)
             raise
+        self.enable_tree_publication(bindings_file, env)
+
+    def enable_tree_publication(self, bindings_file: Path, env: dict) -> None:
+        pages = json.loads(bindings_file.read_text(encoding="utf-8"))
+        if len(pages) != 2 or pages[0]["routeID"] == pages[1]["routeID"]:
+            raise module.AcceptanceError("Expected two distinct disposable routes")
+        # Inject a nonexistent snapshot for the second configured route.
+        # Its existing artifact must survive the failed build.
+        missing = str(uuid.uuid4())
+        req = urllib.request.Request("http://127.0.0.1:18080/api/admin/snapshots/" + missing,
+            headers={"Authorization": "Bearer " + self.values["OBS_BOOTSTRAP_SECRET"]})
+        try:
+            urllib.request.urlopen(req, timeout=30).close()
+            raise module.AcceptanceError("Fault-injection snapshot unexpectedly exists")
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+        config = f"""
+publication:
+  website_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL
+  build_timeout: 5m
+  poll_interval: 1s
+  bindings:
+    - route_id: "{pages[0]['routeID']}"
+      page_snapshot_id: "{pages[0]['snapshotID']}"
+      locale: en-US
+    - route_id: "{pages[1]['routeID']}"
+      page_snapshot_id: "{missing}"
+      locale: en-US
+"""
+        self.append("preflight-manifest.txt",
+                    f"tree_publication_bindings={bindings_file} (run-owned)\n"
+                    f"tree_publication_fault_snapshot={missing} (verified absent)\n"
+                    f"tree_publication_routes={pages[0]['routeID']},{pages[1]['routeID']}\n")
+        append = "import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.open('a').write(sys.argv[2])"
+        self.command(["sudo", "python3", "-c", append, str(self.config_file), config])
+        self.compose("config", "--quiet", timeout=60, evidence_name="tree-publication-config-check.txt")
+        self.compose("up", "-d", "--force-recreate", "zubrium-obs", timeout=300,
+                     evidence_name="tree-publication-start.txt")
+        self.wait_service("zubrium-obs", "running", timeout=60)
+        health, identity = self.wait_http("/healthz")
+        ready, _ = self.wait_http("/readyz")
+        module.validate_health_readiness(health, identity, ready, self.values["WEBSITE_QA_BUILD_IDENTITY"], "tree publication")
+        self.command(["node", str(ROOT / "tests/qa/run-feature-tree-publication.mjs")], env=env,
+                     timeout=900, evidence_name="feature-tree-publication.txt")
 
     def run_sandbox_probe(self, executor_id: str) -> None:
         super().run_sandbox_probe(executor_id)
