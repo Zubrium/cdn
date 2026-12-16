@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 import json
+import socket
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +21,18 @@ spec.loader.exec_module(module)
 
 
 class FeatureTreeAcceptance(module.ComposeAcceptance):
+    def ensure_port_free(self, port: int) -> None:
+        # A recently stopped listener can leave TCP TIME_WAIT connections.
+        # SO_REUSEADDR permits binding in that state while still rejecting an
+        # active listener on the same address.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                listener.bind(("127.0.0.1", port))
+                listener.listen(1)
+            except OSError as error:
+                raise module.AcceptanceError(f"loopback port {port} is already in use: {error}") from error
+
     def enable_tree_import(self) -> None:
         # Provision a dedicated FileSet and worker principal on this disposable stack.
         def create(path, body):

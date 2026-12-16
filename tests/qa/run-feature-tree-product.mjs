@@ -160,6 +160,15 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     page.on('response', response => { if (response.status() >= 400 && !response.url().endsWith('/favicon.ico')) errors.push(response.url()); });
     const response = await page.goto(publicURL + path, { waitUntil: 'networkidle' });
+    if (response.status() !== 200) {
+      const readiness = await fetch(admin + '/readyz');
+      const body = await response.text();
+      const probe = await fetch(publicURL + path);
+      console.error(JSON.stringify({ scenario: 'router-delivery-diagnostic', path,
+        status: response.status(), body: body.slice(0, 400), readiness: readiness.status,
+        probeStatus: probe.status, probeBody: (await probe.text()).slice(0, 400),
+        retryAfter: response.headers()['retry-after'] }));
+    }
     assert.equal(response.status(), 200);
     assert.equal(await page.locator('article h2').textContent(), 'Fixture article');
     assert.ok(await page.locator('article a').count());
