@@ -6,6 +6,7 @@ use (
 	./engines/forms
 	./engines/loader
 	./engines/router
+	./engines/shop
 	./engines/website
 	./main
 	./pkg
@@ -50,3 +51,5 @@ replace (
 )
 
 replace github.com/Zubrium/cdn/workers/github v0.0.0 => ./workers/github
+
+replace github.com/Zubrium/cdn/engines/shop v0.0.0 => ./engines/shop
