@@ -1,0 +1,46 @@
+{
+  "formatVersion": 3,
+  "key": "sample-incompatible-article",
+  "name": "Acceptance incompatible-article",
+  "version": "1.0.0",
+  "engineApi": "website-runtime-api/v2",
+  "composition": {
+    "ui": true,
+    "document": false,
+    "modes": [
+      "prerender"
+    ],
+    "slots": [],
+    "exports": [],
+    "dependencies": [
+      {
+        "key": "sample-button",
+        "range": "^1.0.0",
+        "api_version": "v2"
+      }
+    ]
+  },
+  "arguments": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string"
+      }
+    }
+  },
+  "dataInputs": [],
+  "runtime": {
+    "abi": "static-lifecycle",
+    "entry": "entry.mjs",
+    "styles": [
+      "style.css"
+    ],
+    "sharedStyles": [],
+    "origins": [],
+    "sdk": []
+  }
+}

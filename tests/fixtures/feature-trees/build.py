@@ -8,7 +8,7 @@ if len(sys.argv) != 2:
     raise SystemExit("usage: python3 build.py NEW_OUTPUT_DIRECTORY")
 output = Path(sys.argv[1])
 output.mkdir(parents=True, exist_ok=False)
-for feature in ("document", "layout", "button", "article", "client-panel"):
+for feature in ("document", "layout", "button", "article", "client-panel", "incompatible-article", "failing-article"):
     with zipfile.ZipFile(output / (feature + ".zip"), "x", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in ("manifest.json", "entry.mjs", "style.css"):
             info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))

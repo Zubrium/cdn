@@ -79,7 +79,7 @@ const workspace = await request('GET', '/api/admin/content/workspace?locale=en-U
 await mutate('POST', '/api/admin/content/workspace/publish?locale=en-US', { expected_revision: workspace.revision }, 'publish');
 
 const pins = {};
-for (const name of ['button', 'document', 'layout', 'article', 'client-panel']) {
+for (const name of ['button', 'document', 'layout', 'article', 'client-panel', 'incompatible-article', 'failing-article']) {
   const bytes = await readFile(join(zipDir, name + '.zip'));
   const file = await upload(bytes, name + '.zip', 'application/zip');
   const job = await mutate('POST', '/api/admin/feature-imports',
@@ -166,6 +166,36 @@ for (const [name, feature, mode, path, args] of [
   console.log(JSON.stringify({ scenario: 'import-inherit-build-router', path, page: page.id, snapshot: snapshot.id,
     dependency: pins.button.digest, input: ready.input_digest, result: 'PASS' }));
 }
+function independentFixture(name, feature) {
+  const config = structuredClone(baseTree);
+  config.page = { id: '', name };
+  delete config.dependency_lock;
+  config.tree.placements[2].feature = pins[feature];
+  return config;
+}
+const incompatible = await fetch(admin + '/api/admin/pages', { method: 'POST', headers: {
+  Authorization: 'Bearer ' + credential, 'Content-Type': 'application/json', 'Idempotency-Key': key('incompatible'),
+}, body: JSON.stringify({ name: 'Incompatible', template_enabled: false,
+  feature_config: independentFixture('Incompatible', 'incompatible-article') }) });
+assert.equal(incompatible.status, 409, 'an unavailable library API must reject the page');
+const failing = await mutate('POST', '/api/admin/pages', { name: 'Failing render', template_enabled: false,
+  feature_config: independentFixture('Failing render', 'failing-article') }, 'failing-page');
+const failingSnapshot = await request('GET', '/api/admin/snapshots/' + failing.latest_snapshot_id);
+const failingBuild = await mutate('POST', '/api/admin/builds', { snapshot_id: failingSnapshot.id,
+  expected_snapshot_revision: failingSnapshot.revision, route_id: pages[0].routeID, locale: 'en-US' }, 'failing-build');
+let failedBuild;
+const failureDeadline = Date.now() + 300_000;
+while (Date.now() < failureDeadline) {
+  failedBuild = await request('GET', '/api/admin/builds/' + failingBuild.id);
+  if (['failed', 'ready', 'cancelled'].includes(failedBuild.state)) break;
+  await new Promise(resolve => setTimeout(resolve, 1000));
+}
+assert.equal(failedBuild?.state, 'failed', 'a throwing feature must fail its build');
+const preserved = await request('GET', '/api/admin/router/routes/' + pages[0].routeID);
+assert.equal(preserved.target.locale_targets[0].artifact_manifest_file_id, pages[0].manifestID);
+assert.equal((await fetch(publicURL + pages[0].path)).status, 200);
+console.log(JSON.stringify({ scenario: 'incompatible-library-and-render-failure', rejected: '1/1',
+  failedBuild: '1/1', preservedRoute: '1/1', result: 'PASS' }));
 const { chromium } = await import(pathToFileURL(join(required('TREE_QA_NODE_MODULES'), 'playwright/index.mjs')));
 const browser = await chromium.launch({ executablePath: required('TREE_QA_CHROME'), headless: true, chromiumSandbox: false });
 try {
