@@ -30,6 +30,11 @@ while (Date.now() < deadline) {
   await new Promise(resolve => setTimeout(resolve, 2000));
 }
 assert.ok(workflow && ['succeeded', 'failed'].includes(workflow.state), 'publication workflow must settle');
+const detail = await get('/api/coordinator/workflows/' + workflow.id);
+console.log(JSON.stringify({ scenario: 'publication-workflow-diagnostics', workflow: workflow.id,
+  state: workflow.state, routes: pages.map(({ routeID, snapshotID }) => ({ routeID, snapshotID })),
+  tasks: detail.tasks.items.map(({ emission_key, state, error_code, worker }) => ({ emission_key, state, error_code, operation: worker?.operation_id })) }));
+
 const first = await get('/api/admin/router/routes/' + pages[0].routeID);
 const second = await get('/api/admin/router/routes/' + pages[1].routeID);
 const manifest = route => route.target.locale_targets.find(slot => slot.locale === 'en-US').artifact_manifest_file_id;
