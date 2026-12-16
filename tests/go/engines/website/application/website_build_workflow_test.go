@@ -19,6 +19,7 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -265,14 +266,7 @@ func TestModuleBuildInputResolverUsesPageSnapshotIDForContentProjection(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	featurePayload, err := json.Marshal(map[string]any{
-		"record_type": "feature_version", "manifest": []byte(`{}`), "files": map[string]string{"index.html": strings.Repeat("a", 64)},
-		"digest": strings.Repeat("b", 64), "state": "ready",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.records[websiterepo.FeatureVersionKey("feature", "1.0.0")] = recorddata.Record{Payload: featurePayload, PayloadVersion: 1}
+	seedTreeDocumentRecord(t, store)
 	projection := &buildContentProjectionResolverFake{
 		wantSnapshotID: snapshotA,
 		projection: websiteapp.ContentBuildProjection{PublicationRevision: 1, SelectionDigest: strings.Repeat("c", 64),
@@ -288,10 +282,17 @@ func TestModuleBuildInputResolverUsesPageSnapshotIDForContentProjection(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	config := *treePageRequest("Catalog", "build-fixture-001").FeatureConfig
+	config.Page.ID = pageA
+	config.DependencyLock = []wire.LibraryPin{}
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot := websiteapi.Snapshot{
 		ID: snapshotA, PageID: pageA, Revision: 1, Digest: buildSnapshotDigest, State: "ready",
-		FeaturePins: map[string]string{"feature": "1.0.0"},
-		Payload:     &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"formatVersion":1}`), Metadata: json.RawMessage(`{}`)},
+		FeaturePins: map[string]string{"document": "1.0.0"},
+		Payload:     &websiteapi.SnapshotPayload{Config: configJSON, Metadata: json.RawMessage(`{}`)},
 	}
 	input, err := resolver.ResolveBuildInput(ctx, snapshot, routeID, buildLocale, 1)
 	if err != nil {

@@ -158,8 +158,18 @@ publication:
         health, identity = self.wait_http("/healthz")
         ready, _ = self.wait_http("/readyz")
         module.validate_health_readiness(health, identity, ready, self.values["WEBSITE_QA_BUILD_IDENTITY"], "tree publication")
-        self.command(["node", str(ROOT / "tests/qa/run-feature-tree-publication.mjs")], env=env,
-                     timeout=900, evidence_name="feature-tree-publication.txt")
+        try:
+            self.command(["node", str(ROOT / "tests/qa/run-feature-tree-publication.mjs")], env=env,
+                         timeout=900, evidence_name="feature-tree-publication.txt")
+        finally:
+            # Read only bounded publication outcomes from this run's disposable database.
+            self.compose("exec", "-T", "obs-postgres", "psql", "-X", "-A", "-t",
+                         "-U", self.values["OBS_POSTGRES_USER"], "-d", self.values["OBS_POSTGRES_DB"],
+                         "-c", "SELECT jsonb_build_object('kind', payload->>'kind', 'run', payload->>'run_id', "
+                         "'route', payload->>'route_id', 'state', payload->>'state', 'error', payload->>'error_code') "
+                         "FROM engine_data.records WHERE namespace = 'main/publication' "
+                         "AND payload->>'kind' IN ('publication_run','publication_target') ORDER BY record_key",
+                         timeout=60, check=False, evidence_name="feature-tree-publication-outcomes.txt")
 
     def run_sandbox_probe(self, executor_id: str) -> None:
         super().run_sandbox_probe(executor_id)
