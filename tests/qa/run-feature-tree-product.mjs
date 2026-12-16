@@ -100,7 +100,18 @@ const baseConfig = { format_version: 4, page: { id: '', name: 'Tree base' }, tre
 ] } };
 const base = await mutate('POST', '/api/admin/pages',
   { name: 'Tree base', template_enabled: true, feature_config: baseConfig }, 'base');
-const baseSnapshot = await request('GET', '/api/admin/snapshots/' + base.latest_snapshot_id);
+const baseRoot = await request('GET', '/api/admin/snapshots/' + base.latest_snapshot_id);
+const theme = { formatVersion: 2, groups: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Layout' }],
+  baseTokens: [{ id: '22222222-2222-4222-8222-222222222222', groupId: '11111111-1111-4111-8111-111111111111',
+    name: 'Spacing', kind: 'number', value: { number: 12 } }], featureValues: {}, breakpoints: [], fonts: [] };
+const baseMetadata = { formatVersion: 1, siteName: 'Tree base', pages: { [base.id]: {
+  siteName: 'Base SEO', customFields: { schema: [{ key: 'enabled', label: 'Enabled', type: 'boolean' },
+    { key: 'count', label: 'Count', type: 'number' }], values: { enabled: false, count: 0 } },
+} } };
+const baseSave = await mutate('POST', '/api/admin/snapshots', { page_id: base.id, parent_id: baseRoot.id,
+  name: base.name, expected_revision: baseRoot.revision,
+  payload: { ...baseRoot.payload, metadata: baseMetadata, designSystem: theme } }, 'base-settings');
+const baseSnapshot = await poll('/api/admin/snapshots/' + baseSave.id, 'base settings');
 const baseTree = baseSnapshot.payload.config;
 
 const bootstrapHTML = Buffer.from('<!doctype html><html lang="en"><title>Pending</title><body>Pending</body></html>');
@@ -125,6 +136,9 @@ for (const [name, feature, mode, path, args] of [
   const snapshot = await request('GET', '/api/admin/snapshots/' + page.latest_snapshot_id);
   assert.equal(snapshot.payload.config.inheritance.parent.page_id, base.id);
   assert.equal(snapshot.payload.config.dependency_lock[0].digest, pins.button.digest);
+  assert.deepEqual(snapshot.payload.designSystem, theme);
+  assert.deepEqual(snapshot.payload.metadata.pages[page.id].customFields, baseMetadata.pages[base.id].customFields);
+  assert.equal(snapshot.payload.metadata.pages[page.id].siteName, undefined);
   const route = await mutate('POST', '/api/admin/router/routes', { path, match: 'prefix',
     target: { kind: 'static-site-artifact', default_locale: 'en-US',
       locale_targets: [{ locale: 'en-US', artifact_manifest_file_id: bootstrap.id }] } }, 'route-' + feature);
@@ -190,6 +204,9 @@ try {
     await editor.getByRole('heading', { name: 'Войти в Zubrium' }).waitFor({ state: 'hidden' });
     await editor.goto(admin + '/admin/site/pages/' + base.id);
     await editor.getByRole('heading', { name: 'Дерево страницы' }).waitFor();
+    await editor.locator('summary').filter({ hasText: 'Поля страницы' }).click();
+    assert.equal(await editor.getByLabel('Значение поля «Count»').inputValue(), '0');
+    assert.equal(await editor.getByLabel('Значение поля «Enabled»').isChecked(), false);
     await editor.getByRole('button', { name: 'Предпросмотр' }).click();
     for (const item of pages) {
       const checkbox = editor.getByRole('checkbox', { name: new RegExp(item.name + ' · preview') });
