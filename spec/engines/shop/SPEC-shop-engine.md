@@ -95,3 +95,16 @@ stable/prerelease ranges, direct and transitive previews, manual correction, inh
 ordering, stale CAS, no implicit publication, and recovery after lost acknowledgements.
 Run real Website ZIP validation and disposable workflow integration with a GitHub HTTP
 fixture. Record independent input/result denominators and evidence.
+
+## Interface and recovery notes
+
+The Admin HTTP contract is [shop.yaml](../../presentation/openapi/shop.yaml).
+Manual import requires an explicit `preview` choice. The scheduler always requests
+review after an automatic import. Release scans are indexed by scan ID so a
+partial scan cannot replace the last complete catalog. Source ownership is checked
+again at import time. Observed key/version digests are global across ownership
+transfers. A failed scheduled workflow is retried using a key derived from its
+terminal receipt. Update fan-out uses a key cursor so completed imports cannot
+shift the remaining work.
+
+Deployment and operator instructions are in [README.md](README.md).

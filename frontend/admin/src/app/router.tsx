@@ -13,6 +13,7 @@ import NotFoundPage, { RouteErrorPage } from "@/app/pages/NotFoundPage";
 import { LoadingPage } from "@/components/common/page";
 import { canManageAdministrators, hasAnyGroupAccess, hasGroupAccess } from "@/lib/permissions";
 
+const ShopPage = lazy(() => import("@/pages/shop/ShopPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
 const ContentHomePage = lazy(() => import("@/pages/content/ContentHomePage"));
 const SubmissionsPage = lazy(() => import("@/pages/submissions/SubmissionsPage"));
@@ -164,6 +165,7 @@ export const router = createBrowserRouter(
               children: [
                 { path: "site/data-model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
                 { path: "site/data-model/:model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
+                { path: "shop", element: <ShopPage /> },
                 { path: "site/pages", element: <PagesPage /> },
                 { path: "site/pages/:pageId", element: <RequireSiteManager><FeatureTreePage /></RequireSiteManager> },
                 { path: "site", element: <Navigate to="/site/pages" replace /> },

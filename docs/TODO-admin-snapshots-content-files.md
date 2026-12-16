@@ -1,5 +1,12 @@
 # Active release blockers
 
+## Shop Engine acceptance
+
+- [ ] Run SHOP-009 with disposable storage, Coordinator and GitHub HTTP fixture.
+- [ ] Run SHOP-010 with a disposable backend and Admin browser.
+- [ ] Record the live evidence in the acceptance matrix and QA report.
+
+
 ## Page feature trees
 
 - [x] Verify inheritance, cycles, limits and stable Content selection recovery.

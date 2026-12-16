@@ -1,3 +1,5 @@
+import { parseShopList, shopSourceSchema, shopPolicySchema, shopWorkflowSchema } from "@/domains/shop/schema";
+import type { ShopKind, ShopList, ShopSource, ShopRelease, ShopPolicy } from "@/domains/shop/types";
 import type {
   ApiErrorDetail,
   ApiErrorPayload,
@@ -1056,6 +1058,42 @@ function parseWebsitePage(value: unknown): WebsitePage {
 }
 
 export const api = {
+  shop: {
+    list<T>(kind: ShopKind, cursor?: string, sourceId?: string, signal?: AbortSignal): Promise<ShopList<T>> {
+      return request<unknown>(`${ADMIN_ROOT}/shop/${kind}`, { query: { cursor, source_id: sourceId }, signal }).then((value) => parseShopList<T>(kind, value));
+    },
+    releases(id: string, cursor?: string, signal?: AbortSignal): Promise<ShopList<ShopRelease>> {
+      return request<unknown>(`${ADMIN_ROOT}/shop/sources/${encoded(id)}/releases`, { query: { cursor }, signal }).then((value) => parseShopList<ShopRelease>("releases", value));
+    },
+    register(input: { owner: string; repository: string; poll_interval_seconds: number }, key: string): Promise<ShopSource> {
+      return request(`${ADMIN_ROOT}/shop/sources`, { method: "POST", body: input, headers: { "Idempotency-Key": key } }).then((value) => shopSourceSchema.parse(value));
+    },
+    enable(id: string, revision: number, enabled: boolean): Promise<ShopSource> {
+      return request(`${ADMIN_ROOT}/shop/sources/${encoded(id)}`, { method: "PATCH", body: { revision, enabled } }).then((value) => shopSourceSchema.parse(value));
+    },
+    check(id: string, key: string): Promise<{ workflow_id: string }> {
+      return request(`${ADMIN_ROOT}/shop/sources/${encoded(id)}/check`, { method: "POST", headers: { "Idempotency-Key": key } }).then((value) => shopWorkflowSchema.parse(value));
+    },
+    importFeature(id: string, release: number, key: string, version: string, preview: boolean, idem: string): Promise<{ workflow_id: string }> {
+      return request(`${ADMIN_ROOT}/shop/sources/${encoded(id)}/imports`, {
+        method: "POST", body: { release_id: release, key, version, preview }, headers: { "Idempotency-Key": idem },
+      }).then((value) => shopWorkflowSchema.parse(value));
+    },
+    policy(policy: ShopPolicy, revision: number): Promise<ShopPolicy> {
+      return request(`${ADMIN_ROOT}/shop/policies/${encoded(policy.key)}`, { method: "PUT", body: { policy, revision } }).then((value) => shopPolicySchema.parse(value));
+    },
+    transfer(key: string, from: string, to: string, revision: number): Promise<void> {
+      return request(`${ADMIN_ROOT}/shop/ownership/transfer`, { method: "POST", body: { key, from, to, revision } });
+    },
+    draft(id: string, revision: number, candidate: FeaturePageConfig, key: string): Promise<{ workflow_id: string }> {
+      return request(`${ADMIN_ROOT}/shop/proposals/${encoded(id)}/draft`, {
+        method: "POST", body: { revision, candidate }, headers: { "Idempotency-Key": key },
+      }).then((value) => shopWorkflowSchema.parse(value));
+    },
+    apply(ids: string[], key: string): Promise<{ workflow_id: string }> {
+      return request(`${ADMIN_ROOT}/shop/proposals/apply`, { method: "POST", body: { ids }, headers: { "Idempotency-Key": key } }).then((value) => shopWorkflowSchema.parse(value));
+    },
+  },
   website: {
     async contentModel(signal?: AbortSignal): Promise<ContentModel> {
       return parseContentModel(await request<unknown>(`${ADMIN_ROOT}/model`, { signal }));

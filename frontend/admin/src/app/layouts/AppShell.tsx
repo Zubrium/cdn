@@ -83,6 +83,10 @@ const snapshotManagementNav: NavItem[] = [
   { to: "/snapshots/tree", label: "Дерево снапшотов", icon: History, match: (p) => p.startsWith("/snapshots/tree") },
 ];
 
+const shopNav: NavItem[] = [
+  { to: "/shop", label: "Магазин фич", icon: Blocks, match: (p) => p.startsWith("/shop") },
+];
+
 const siteReadNav: NavItem[] = [
   { to: "/site/pages", label: "Страницы", icon: Layers, match: (p) => p.startsWith("/site/pages") },
 ];
@@ -313,6 +317,7 @@ function SidebarContent({
             className="mt-3"
           />
         )}
+        {siteReader && <NavGroup label="Магазин" collapsed={collapsed} items={shopNav} onNavigate={onNavigate} className="mt-3" />}
         {fileReader && <NavGroup label="Файлы" collapsed={collapsed} items={filesNav} onNavigate={onNavigate} className="mt-3" />}
         {coordinatorReader && <NavGroup label="Workflows" collapsed={collapsed} items={coordinatorNav} onNavigate={onNavigate} className="mt-3" />}
         {hasGroupAccess(principal, "router_routes", 1) && <NavGroup label="Маршрутизация" collapsed={collapsed} items={routerNav} onNavigate={onNavigate} className="mt-3" />}

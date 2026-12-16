@@ -1,5 +1,12 @@
 # QA report — Website Engine
 
+## Shop Engine — 17 December 2026
+
+**8/10 Shop scenarios confirmed by local tests.** Two end-to-end scenarios
+remain unverified. See the [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#shop-engine)
+and [verification evidence](../tests/qa/evidence/20261217-shop-engine.md).
+Full live GitHub App, PostgreSQL, storage and browser integration was not run.
+
 ## Page feature trees — 16 December 2026
 
 **12/12 TREE scenarios passed** for the page feature tree scope. Real disposable

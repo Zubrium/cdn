@@ -1,5 +1,24 @@
 # Acceptance matrix
 
+## Shop Engine
+
+Знаменатель — 10 независимых сценариев. **8/10 подтверждены локальными тестами**,
+2/10 требуют изолированного сквозного прогона. Evidence и ограничения приведены
+в [Shop verification](qa/evidence/20261217-shop-engine.md).
+
+| ID | Вход | Ожидаемый результат | Фактический результат |
+| --- | --- | --- | --- |
+| SHOP-001 | Manifest с неизвестными/повторными полями, неверными версиями и отсутствующими assets | Отклонить; корректный manifest принять | PASS unit: TestManifest |
+| SHOP-002 | Stable, prerelease и границы SemVer | Выбрать допустимую версию в диапазоне | PASS unit: TestSemverOrder, TestPolicyAndAuthorization, TestShopUpdateCursorAndStableChannel |
+| SHOP-003 | GitHub fixture с пагинацией, проверкой SHA, чужим redirect и rate limit | Получить корректный ZIP без передачи токена чужому host; отклонить нарушения | PASS unit: TestDiscoverAndFetch, TestRateAndRedirect |
+| SHOP-004 | Передача владения и изменение ранее наблюдавшегося digest | Старый источник блокируется; изменение digest отклоняется | PASS unit: TestTransferRevokesOldReleaseAndPreservesObservedDigest |
+| SHOP-005 | Admin cookie/Bearer, CSRF, дубли полей, превышение лимита и выбор preview | Принять разрешённые запросы и отклонить некорректные | PASS unit: TestShopHTTPTransport, TestImportRequiresExplicitPreviewChoice |
+| SHOP-006 | Просмотр обновления, изменение placement ID, применение и повтор после потери ответа | Preview без записи, запрет изменения ID, тот же snapshot при повторе, stale conflict | PASS unit: TestShopUpgradeReviewApplyAndReplay |
+| SHOP-007 | Прямой/транзитивный pin, несколько обновлений и изменение installed между пакетами | Найти обе зависимости; не пропустить ключи, исключить prerelease в stable | PASS unit: TestShopPreviewFindsDirectAndTransitivePins, TestShopUpdateCursorAndStableChannel |
+| SHOP-008 | Child snapshot в provisioning и повторная проверка | Запустить durable fork, дождаться ready без повторного создания | PASS unit: TestShopApplyStartsForkAndWaitsForReady; Admin review/schema tests |
+| SHOP-009 | Disposable Core + Coordinator + GitHub HTTP fixture, настоящий Website ZIP, restart и повтор подтверждения | Импорт, preview и parent-first CAS завершаются; маршруты не публикуются автоматически | NOT RUN: требуется disposable PostgreSQL/file storage и настроенный интеграционный стенд |
+| SHOP-010 | Admin в браузере с disposable API и GitHub App fixture | Регистрация, import, policy, review, конфликт и защита несохранённых изменений | NOT RUN: требуется browser E2E с disposable backend |
+
 ## Snapshot lifecycle and standalone template library — checkout `7a693c2`
 
 Этот follow-up имеет отдельный знаменатель **5 независимых input/result сценариев** и результат **5/5 PASS**. Он проверяется поверх ранее принятого baseline и не меняет исторический знаменатель 186/186. Свежий evidence для этого checkout: [snapshot/template follow-up](qa/evidence/20261207-snapshot-templates.md).
