@@ -126,6 +126,20 @@ type CoreDelivery struct {
 	observer   CacheObserver
 }
 
+// deliveryFailureObserver receives bounded stage names without request or file data.
+type deliveryFailureObserver interface {
+	DeliveryFailure(context.Context, string)
+}
+
+func (delivery *CoreDelivery) failure(ctx context.Context, stage string, err error) error {
+	if errors.Is(err, contracts.ErrPublicUnavailable) {
+		if observer, ok := delivery.observer.(deliveryFailureObserver); ok {
+			observer.DeliveryFailure(ctx, stage)
+		}
+	}
+	return err
+}
+
 func NewCoreDelivery(files CoreFiles, routes RouteResolver, operations contracts.PublicOperationCatalog) (*CoreDelivery, error) {
 	return newCoreDelivery(files, routes, operations, nil, nil, nil)
 }
@@ -175,7 +189,7 @@ func (delivery *CoreDelivery) Deliver(ctx context.Context, request contracts.Del
 	}
 	route, err := delivery.resolveRoute(ctx, request, path)
 	if err != nil {
-		return contracts.DeliveryResponse{}, mapRouteError(err)
+		return contracts.DeliveryResponse{}, delivery.failure(ctx, "route_lookup", mapRouteError(err))
 	}
 	if route.State != contracts.StateActive || route.ValidateForStorage() != nil {
 		return contracts.DeliveryResponse{}, contracts.ErrPublicNotFound
@@ -395,7 +409,7 @@ func (delivery *CoreDelivery) deliverArtifact(ctx context.Context, route contrac
 	}
 	manifest, _, err := delivery.readManifest(ctx, artifactFileID)
 	if err != nil {
-		return contracts.DeliveryResponse{}, mapDeliveryFileError(err)
+		return contracts.DeliveryResponse{}, delivery.failure(ctx, "artifact_manifest", mapDeliveryFileError(err))
 	}
 	path, pathErr := contracts.NormalizePath(request.EscapedPath)
 	if pathErr != nil {
@@ -427,10 +441,10 @@ func (delivery *CoreDelivery) deliverArtifact(ctx context.Context, route contrac
 	if request.Method == http.MethodHead || request.IfNoneMatch != "" {
 		file, statErr := delivery.files.StatFile(ctx, entry.FileID)
 		if statErr != nil {
-			return contracts.DeliveryResponse{}, mapDeliveryFileError(statErr)
+			return contracts.DeliveryResponse{}, delivery.failure(ctx, "artifact_stat", mapDeliveryFileError(statErr))
 		}
 		if !artifactMetadataMatches(entry, file) {
-			return contracts.DeliveryResponse{}, contracts.ErrPublicUnavailable
+			return contracts.DeliveryResponse{}, delivery.failure(ctx, "artifact_stat_metadata", contracts.ErrPublicUnavailable)
 		}
 		etag, _ := fileETag(entry.SHA256)
 		if request.IfNoneMatch != "" && matchesIfNoneMatch(request.IfNoneMatch, etag) {
@@ -445,14 +459,14 @@ func (delivery *CoreDelivery) deliverArtifact(ctx context.Context, route contrac
 	}
 	body, file, err := delivery.files.ReadFile(ctx, entry.FileID)
 	if err != nil {
-		return contracts.DeliveryResponse{}, mapDeliveryFileError(err)
+		return contracts.DeliveryResponse{}, delivery.failure(ctx, "artifact_read", mapDeliveryFileError(err))
 	}
 	if body == nil {
-		return contracts.DeliveryResponse{}, contracts.ErrPublicUnavailable
+		return contracts.DeliveryResponse{}, delivery.failure(ctx, "artifact_body", contracts.ErrPublicUnavailable)
 	}
 	if !artifactMetadataMatches(entry, file) {
 		_ = body.Close()
-		return contracts.DeliveryResponse{}, contracts.ErrPublicUnavailable
+		return contracts.DeliveryResponse{}, delivery.failure(ctx, "artifact_read_metadata", contracts.ErrPublicUnavailable)
 	}
 	etag, _ := fileETag(entry.SHA256)
 	contentType, _ := normalizedContentType(entry.ContentType)

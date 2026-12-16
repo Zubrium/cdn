@@ -16,6 +16,10 @@ type routerCacheObserver struct {
 	observer *observability.Observer
 }
 
+func (adapter routerCacheObserver) DeliveryFailure(ctx context.Context, stage string) {
+	adapter.observer.Log(ctx, observability.LevelWarn, "Router delivery unavailable", observability.String("delivery.stage", stage))
+}
+
 func (adapter routerCacheObserver) IncCounterExact(ctx context.Context, name string, value float64, labels ...router.CacheLabel) {
 	if adapter.observer == nil {
 		return

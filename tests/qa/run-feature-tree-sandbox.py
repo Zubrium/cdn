@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import json
 import socket
+import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -103,8 +104,14 @@ feature_import:
         env = self.env.copy()
         env.update(TREE_QA_ZIPS=str(zips), TREE_QA_NODE_MODULES=str(self.run_root / "tree-browser/node_modules"),
                    TREE_QA_CHROME=self.browser_executable or "")
-        self.command(["node", str(ROOT / "tests/qa/run-feature-tree-product.mjs")], env=env,
-                     timeout=1800, evidence_name="feature-tree-product.txt")
+        try:
+            self.command(["node", str(ROOT / "tests/qa/run-feature-tree-product.mjs")], env=env,
+                         timeout=1800, evidence_name="feature-tree-product.txt")
+        except module.AcceptanceError:
+            # Allow the disposable OTLP exporter to flush the failure span
+            # before the base runner collects its runtime logs.
+            time.sleep(12)
+            raise
 
     def run_sandbox_probe(self, executor_id: str) -> None:
         super().run_sandbox_probe(executor_id)
