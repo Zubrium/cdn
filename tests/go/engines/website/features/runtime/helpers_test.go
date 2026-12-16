@@ -12,12 +12,12 @@ import (
 )
 
 const validFeatureManifest = `{
-  "formatVersion": 2,
+  "formatVersion": 3,
   "key": "hero",
   "name": "Hero",
   "version": "1.2.3",
   "engineApi": "v1",
-  "slots": ["main"],
+  "slots": ["main"], "composition": {"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
   "arguments": {"title": "text"},
   "dataInputs": [{"key": "items", "kind": "collection", "type": "text", "fields": [{"path": "/title", "type": "text"}]}],
   "runtime": {

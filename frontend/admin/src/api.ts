@@ -533,12 +533,20 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
     const binary = atob(encoded);
     const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!isRecord(value) || value.formatVersion !== 2 ||
+    if (!isRecord(value) || value.formatVersion !== 3 ||
       typeof value.key !== "string" || !value.key ||
       typeof value.name !== "string" ||
       typeof value.version !== "string" ||
       typeof value.engineApi !== "string" ||
       !Array.isArray(value.slots) || !value.slots.every((slot) => typeof slot === "string") ||
+      !isRecord(value.composition) || typeof value.composition.ui !== "boolean" ||
+      typeof value.composition.document !== "boolean" ||
+      !Array.isArray(value.composition.modes) || !value.composition.modes.every((mode) => mode === "prerender" || mode === "client") ||
+      !Array.isArray(value.composition.slots) || !value.composition.slots.every((slot) =>
+        isRecord(slot) && typeof slot.id === "string" && Array.isArray(slot.accepts) &&
+        slot.accepts.every((key) => typeof key === "string") && Number.isSafeInteger(slot.min) && Number.isSafeInteger(slot.max)) ||
+      !Array.isArray(value.composition.exports) || !value.composition.exports.every((name) => typeof name === "string") ||
+      (value.composition.library_api !== undefined && typeof value.composition.library_api !== "string") ||
       !isRecord(value.arguments) || !Array.isArray(value.dataInputs)) {
       throw invalidFeatureCatalog();
     }

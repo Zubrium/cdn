@@ -35,7 +35,7 @@ func completePlan(t *testing.T) prerender.Plan {
 		RuntimeAPIVersion: prerender.RuntimeAPIVersion,
 		RouteID:           "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog", RouteRevision: 3,
 	}
-	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	plan := prerender.Plan{
 		Version: prerender.PlanVersion, Input: input,
 		Page: prerender.PagePlan{Title: "Catalog", Description: "Items", DocumentShell: shell, Placements: []prerender.PlacementPlan{{

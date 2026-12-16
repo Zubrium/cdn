@@ -54,6 +54,13 @@ SemVer resolver and immutable digest/API lock. Reject cycles and incompatible co
 The archive boundary rejects old manifests and unsupported runtime ABIs. Rebuild all
 fixtures and packages used by the new init.
 
+Manifest format 3 includes a required `composition` object with `ui`, `document`,
+`modes`, `slots` and `exports`. Each slot has `id`, `accepts`, `min` and `max`.
+A library export requires `library_api`; library-only packages have no UI modes or slots.
+The existing manifest `slots` describes accepted incoming placement categories
+until the flat placement contract is removed. New tree validation uses the parent's
+composition slots. This transitional field is removed with the flat contract.
+
 A placement selects `prerender` or `client` from its manifest. The root must support
 and select `prerender`. The worker renders the pinned tree in one sandboxed document.
 A client placement produces a mount point only and may contain client descendants only.

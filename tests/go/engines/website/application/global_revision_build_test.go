@@ -237,7 +237,7 @@ func TestQueuedBuildRecoversLostWorkflowAcknowledgement(t *testing.T) {
 		Locale: "en-US", LocaleCatalogRevision: 1, DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
 		RuntimeABI: prerendercontract.RuntimeABI, RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
 		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog/item", RouteRevision: 1}
-	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	input.FeaturePackageDigest, input.DependencyLockDigest = buildPlanFeatureDigests(manifest, "33333333-3333-4333-8333-333333333333")
 	input.LocaleSelectionDigest, _ = recorddata.ContentSelectionDigest([]recorddata.PublishedContentSelection{})
 	input.ContentDataDigest, _ = recorddata.ContentDataDigest([]recorddata.PublishedContentRecord{}, []recorddata.PublishedContentSelection{})

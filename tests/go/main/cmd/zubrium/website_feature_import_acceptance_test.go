@@ -832,7 +832,7 @@ func web012CreateSource(t *testing.T, ctx context.Context, files core.FilesCapab
 
 func web012FeatureZIP(t *testing.T, featureID, version string) []byte {
 	t.Helper()
-	manifest := fmt.Sprintf(`{"formatVersion":2,"key":%q,"name":"WEB-012 Feature","version":%q,"engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`, featureID, version)
+	manifest := fmt.Sprintf(`{"formatVersion":3,"key":%q,"name":"WEB-012 Feature","version":%q,"engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`, featureID, version)
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
 	writeEntry := func(name, body string) {

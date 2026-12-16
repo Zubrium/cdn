@@ -538,15 +538,27 @@ export interface MediaListParams {
 
 export type MediaSort = "new" | "old" | "name" | "size_desc" | "size_asc";
 
+export type FeatureRenderMode = "prerender" | "client";
+
+export interface FeatureComposition {
+  ui: boolean;
+  document: boolean;
+  modes: FeatureRenderMode[];
+  slots: Array<{ id: string; accepts: string[]; min: number; max: number }>;
+  library_api?: string;
+  exports: string[];
+}
+
 export interface FeatureManifest {
   designTokens?: FeatureTokenDefinition[];
-  formatVersion: 2;
+  formatVersion: 3;
   key: string;
   name: string;
   version: string;
   engineApi: string;
   runtime?: JsonObject;
   slots: string[];
+  composition: FeatureComposition;
   arguments: JsonObject;
   dataInputs: DataInputPort[];
 }

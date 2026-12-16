@@ -179,7 +179,7 @@ func (buildPlanResolverFake) ResolveBuildPlan(_ context.Context, _ websiteapi.Sn
 }
 
 func buildFeatureManifest() json.RawMessage {
-	return json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	return json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 }
 
 func buildFeatureDigests() (string, string) {
@@ -557,7 +557,7 @@ func TestWebsiteBuildWorkflowCreateIdempotentReplayAndTypedPayload(t *testing.T)
 		}
 	}
 	input, ok := startPayload["input"].(map[string]any)
-	if !ok || startPayload["version"] != float64(3) || startPayload["build_id"] != job.ID || input["snapshot_id"] != snapshot.ID || input["locale"] != buildLocale ||
+	if !ok || startPayload["version"] != float64(prerendercontract.BuildPayloadVersion) || startPayload["build_id"] != job.ID || input["snapshot_id"] != snapshot.ID || input["locale"] != buildLocale ||
 		startPayload["input_digest"] != job.InputDigest || input["locale_catalog_revision"] != float64(7) {
 		t.Fatalf("typed workflow payload = %#v", startPayload)
 	}

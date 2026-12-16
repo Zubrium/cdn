@@ -1135,8 +1135,8 @@ func putFeatureVersionRecord(t *testing.T, store *memoryStore, featureID, versio
 	t.Helper()
 	createdAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	manifest, err := json.Marshal(map[string]any{
-		"formatVersion": 2, "key": featureID, "name": "Test feature", "version": version,
-		"engineApi": "v1", "slots": []string{"main"}, "arguments": map[string]any{}, "dataInputs": []any{},
+		"formatVersion": 3, "key": featureID, "name": "Test feature", "version": version,
+		"engineApi": "v1", "slots": []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}}, "arguments": map[string]any{}, "dataInputs": []any{},
 		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}},
 	})
 	if err != nil {

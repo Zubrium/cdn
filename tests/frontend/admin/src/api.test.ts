@@ -557,12 +557,13 @@ describe("Website feature catalog API", () => {
 
   function encodedManifest(key: string, name: string, version: string) {
     const manifest = JSON.stringify({
-      formatVersion: 2,
+      formatVersion: 3,
       key,
       name,
       version,
       engineApi: "2",
       slots: ["main"],
+      composition: { ui: true, document: false, modes: ["prerender", "client"], slots: [], exports: [] },
       arguments: { type: "object", properties: {} },
       dataInputs: [],
     });

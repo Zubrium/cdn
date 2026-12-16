@@ -440,12 +440,12 @@ func scenarioArchive(t *testing.T, entries []scenarioArchiveEntry) []byte {
 func scenarioManifest(t *testing.T, abi string) []byte {
 	t.Helper()
 	manifest, err := json.Marshal(map[string]any{
-		"formatVersion": 2,
+		"formatVersion": 3,
 		"key":           "hero",
 		"name":          "Hero",
 		"version":       "1.0.0",
 		"engineApi":     "v1",
-		"slots":         []string{"main"},
+		"slots":         []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
 		"arguments":     map[string]any{},
 		"dataInputs":    []any{},
 		"runtime": map[string]any{

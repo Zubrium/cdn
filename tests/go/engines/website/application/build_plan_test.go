@@ -120,7 +120,7 @@ func TestResolveDocumentShellBuildPinUsesPublishedPointerOrExactRevision(t *test
 }
 
 func validBuildPlanForTest(input prerender.TrustedInput) prerender.Plan {
-	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	fileID := "33333333-3333-4333-8333-333333333333"
 	inputDigest, _ := prerender.InputDigest(input)
 	return prerender.Plan{Version: prerender.PlanVersion, InputDigest: inputDigest, Input: input,
@@ -181,7 +181,7 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 		{Name: "detail", Width: 1600, Height: 1200, Fit: "contain"},
 	}}
 	profileRaw, _ := json.Marshal(mediaProfile)
-	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{"type":"object","properties":{"hero":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":` + string(profileRaw) + `}}}}},"dataInputs":[{"key":"items","kind":"collection","fields":[{"path":"/title","type":"text"},{"path":"/image","type":"media","profile":{"x-media":` + string(profileRaw) + `}}]}],"designTokens":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{"type":"object","properties":{"hero":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":` + string(profileRaw) + `}}}}},"dataInputs":[{"key":"items","kind":"collection","fields":[{"path":"/title","type":"text"},{"path":"/image","type":"media","profile":{"x-media":` + string(profileRaw) + `}}]}],"designTokens":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	feature := featureVersionRecord{RecordType: "feature_version", FeatureID: featureID, Version: featureVersion,
 		Manifest: manifest, FileSetID: "44444444-4444-4444-8444-444444444444", Files: map[string]string{"entry.mjs": fileID},
 		Digest: strings.Repeat("a", 64), ArtifactSize: 128, State: importStateReady, CreatedAt: time.Unix(1, 0).UTC()}

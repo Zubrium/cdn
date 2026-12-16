@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 // ABI is the only feature runtime ABI accepted by this build. The previous
@@ -19,7 +20,7 @@ import (
 const ABI = "static-lifecycle"
 
 const (
-	ManifestFormatVersion = 2
+	ManifestFormatVersion = 3
 	maxManifestBytes      = 1 << 20
 	maxOrigins            = 32
 	maxDataInputs         = 64
@@ -40,19 +41,20 @@ var (
 // Manifest is the trusted, versioned description of one feature build. Unknown
 // JSON fields are rejected so a new field cannot silently change semantics.
 type Manifest struct {
-	FormatVersion int                      `json:"formatVersion"`
-	Key           string                   `json:"key"`
-	Name          string                   `json:"name"`
-	Version       string                   `json:"version"`
-	EngineAPI     string                   `json:"engineApi"`
-	Slots         []string                 `json:"slots"`
-	Arguments     map[string]any           `json:"arguments"`
-	DataInputs    []json.RawMessage        `json:"dataInputs"`
-	Content       json.RawMessage          `json:"content"`
-	Form          json.RawMessage          `json:"form"`
-	Runtime       RuntimeSpec              `json:"runtime"`
-	Requests      json.RawMessage          `json:"requests"`
-	DesignTokens  designtokens.Definitions `json:"designTokens,omitempty"`
+	FormatVersion int                       `json:"formatVersion"`
+	Key           string                    `json:"key"`
+	Name          string                    `json:"name"`
+	Version       string                    `json:"version"`
+	EngineAPI     string                    `json:"engineApi"`
+	Slots         []string                  `json:"slots"`
+	Composition   *featuretree.Capabilities `json:"composition"`
+	Arguments     map[string]any            `json:"arguments"`
+	DataInputs    []json.RawMessage         `json:"dataInputs"`
+	Content       json.RawMessage           `json:"content"`
+	Form          json.RawMessage           `json:"form"`
+	Runtime       RuntimeSpec               `json:"runtime"`
+	Requests      json.RawMessage           `json:"requests"`
+	DesignTokens  designtokens.Definitions  `json:"designTokens,omitempty"`
 }
 
 // RuntimeSpec pins the ESM entry, its styles and the browser network surface.
@@ -97,7 +99,11 @@ func validateManifestFields(manifest Manifest, files map[string]struct{}) error 
 		manifest.EngineAPI == "" || strings.TrimSpace(manifest.EngineAPI) != manifest.EngineAPI {
 		return fmt.Errorf("%w: mandatory metadata", ErrManifest)
 	}
-	if manifest.Slots == nil || len(manifest.Slots) == 0 || len(manifest.Slots) > maxSlots {
+	if err := validateComposition(manifest.Composition); err != nil {
+		return err
+	}
+	if manifest.Slots == nil || len(manifest.Slots) > maxSlots ||
+		(!manifest.Composition.UI && len(manifest.Slots) != 0) {
 		return fmt.Errorf("%w: slots", ErrManifest)
 	}
 	for _, slot := range manifest.Slots {

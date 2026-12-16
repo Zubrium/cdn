@@ -1718,8 +1718,8 @@ func web019Manifest(t *testing.T) ([]byte, mediaprofile.Profile, []byte) {
 		t.Fatalf("invalid x-media fixture: %v", err)
 	}
 	manifest := web019JSON(map[string]any{
-		"formatVersion": 2, "key": web019FeatureID, "name": "WEB-019 Hero",
-		"version": web019FeatureVersion, "engineApi": "v1", "slots": []string{"main"},
+		"formatVersion": 3, "key": web019FeatureID, "name": "WEB-019 Hero",
+		"version": web019FeatureVersion, "engineApi": "v1", "slots": []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
 		"arguments": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

@@ -97,7 +97,7 @@ export function DetailLinkEditor({ placement, formatVersion, fields, detailRoute
   detailRoutes: RouteDescriptor[];
   onChange: (value: SitePlacement) => void;
 }) {
-  if (formatVersion !== 2 || fields.length === 0) return null;
+  if (formatVersion !== 3 || fields.length === 0) return null;
   return <fieldset className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
     <legend className="px-1 text-sm font-medium">Ссылка на detail-страницу</legend>
     <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Маршрут карточки товара</span><select className="h-11 w-full rounded-md border border-input bg-background px-3" value={placement.detailLink?.routeId ?? ""} onChange={(event) => {

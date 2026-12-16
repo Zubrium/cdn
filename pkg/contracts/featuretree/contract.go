@@ -26,10 +26,12 @@ type Slot struct {
 
 // Capabilities are read from the verified manifest, never from a page request.
 type Capabilities struct {
-	UI       bool         `json:"ui"`
-	Document bool         `json:"document"`
-	Modes    []RenderMode `json:"modes"`
-	Slots    []Slot       `json:"slots"`
+	UI         bool         `json:"ui"`
+	Document   bool         `json:"document"`
+	Modes      []RenderMode `json:"modes"`
+	Slots      []Slot       `json:"slots"`
+	LibraryAPI string       `json:"library_api,omitempty"`
+	Exports    []string     `json:"exports"`
 }
 
 type Policy struct {

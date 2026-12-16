@@ -43,7 +43,7 @@ func validPlanBytes(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	input.ContentDataDigest = contentDigest
-	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	feature := prerendercontract.FeaturePackage{Key: "catalog-card", Version: "1.0.0", Digest: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", Manifest: manifest,
 		Files: []prerendercontract.FeatureFile{{Path: "entry.mjs", FileID: "33333333-3333-4333-8333-333333333333", MediaType: "text/javascript", SHA256: "1111111111111111111111111111111111111111111111111111111111111111", Size: 128}}}
 	fileIDs := []string{feature.Files[0].FileID}

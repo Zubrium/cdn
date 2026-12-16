@@ -22,6 +22,7 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 var (
@@ -530,7 +531,7 @@ func readManifest(input io.ReaderAt, size, maximum int64) ([]byte, error) {
 	return nil, ErrManifestMissing
 }
 
-// validateManifest enforces the target format-2 fields explicitly identified
+// validateManifest enforces the target format-3 fields explicitly identified
 // by the target contract and checks all runtime asset references against the
 // already verified ZIP. It does not execute or import feature code.
 func validateManifest(data []byte, files []File) error {
@@ -542,26 +543,30 @@ func validateManifest(data []byte, files []File) error {
 		return errors.New("invalid archive manifest JSON")
 	}
 	var base struct {
-		FormatVersion int                      `json:"formatVersion"`
-		Key           string                   `json:"key"`
-		Name          string                   `json:"name"`
-		Version       string                   `json:"version"`
-		EngineAPI     string                   `json:"engineApi"`
-		Slots         []string                 `json:"slots"`
-		Arguments     map[string]any           `json:"arguments"`
-		DataInputs    []json.RawMessage        `json:"dataInputs"`
-		Content       json.RawMessage          `json:"content"`
-		Form          json.RawMessage          `json:"form"`
-		Runtime       json.RawMessage          `json:"runtime"`
-		Requests      json.RawMessage          `json:"requests"`
-		DesignTokens  designtokens.Definitions `json:"designTokens,omitempty"`
+		FormatVersion int                       `json:"formatVersion"`
+		Key           string                    `json:"key"`
+		Name          string                    `json:"name"`
+		Version       string                    `json:"version"`
+		EngineAPI     string                    `json:"engineApi"`
+		Composition   *featuretree.Capabilities `json:"composition"`
+		Slots         []string                  `json:"slots"`
+		Arguments     map[string]any            `json:"arguments"`
+		DataInputs    []json.RawMessage         `json:"dataInputs"`
+		Content       json.RawMessage           `json:"content"`
+		Form          json.RawMessage           `json:"form"`
+		Runtime       json.RawMessage           `json:"runtime"`
+		Requests      json.RawMessage           `json:"requests"`
+		DesignTokens  designtokens.Definitions  `json:"designTokens,omitempty"`
 	}
 	decoderTop := json.NewDecoder(bytes.NewReader(data))
 	decoderTop.DisallowUnknownFields()
-	if decoderTop.Decode(&base) != nil || base.FormatVersion != 2 || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
+	if decoderTop.Decode(&base) != nil || base.FormatVersion != 3 || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
 		base.Name == "" || base.Version == "" || !semverPattern.MatchString(base.Version) || base.EngineAPI == "" || base.Slots == nil ||
 		base.Arguments == nil || base.DataInputs == nil || (len(base.Content) > 0 && string(base.Content) != "null") {
-		return errors.New("manifest is not a valid target format-2 manifest")
+		return errors.New("manifest is not a valid target format-3 manifest")
+	}
+	if err := featuretree.ValidateCapabilities(base.Composition); err != nil {
+		return err
 	}
 	for _, slot := range base.Slots {
 		if slot == "" || strings.TrimSpace(slot) != slot {

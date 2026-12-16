@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	strictjson "github.com/Zubrium/cdn/pkg/json"
 	"io"
 	"mime"
@@ -548,15 +549,16 @@ type featureManifestProjection struct {
 		Styles       []string `json:"styles"`
 		SharedStyles []string `json:"sharedStyles"`
 	} `json:"runtime"`
-	Slots []string `json:"slots"`
+	Slots       []string                  `json:"slots"`
+	Composition *featuretree.Capabilities `json:"composition"`
 }
 
 func validateFeatureManifest(feature FeaturePackage) (featureManifestProjection, error) {
 	var manifest featureManifestProjection
 	decoder := json.NewDecoder(bytes.NewReader(feature.Manifest))
-	if decoder.Decode(&manifest) != nil || manifest.FormatVersion != 2 || manifest.Key != feature.Key || manifest.Version != feature.Version ||
+	if decoder.Decode(&manifest) != nil || manifest.FormatVersion != 3 || manifest.Key != feature.Key || manifest.Version != feature.Version ||
 		manifest.Runtime.ABI != RuntimeABI || !validRelativePath(manifest.Runtime.Entry) ||
-		(len(manifest.Slots) == 0) {
+		manifest.Slots == nil || featuretree.ValidateCapabilities(manifest.Composition) != nil {
 		return featureManifestProjection{}, ErrInvalidPlan
 	}
 	var trailing any

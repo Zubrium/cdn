@@ -154,8 +154,8 @@ func TestWebsitePrerenderAcceptance(t *testing.T) {
 		}
 
 		featureManifest := web020JSON(map[string]any{
-			"formatVersion": 2, "key": web020FeatureID, "name": "WEB-020 Page",
-			"version": web020FeatureVersion, "engineApi": "v1", "slots": []string{"main"},
+			"formatVersion": 3, "key": web020FeatureID, "name": "WEB-020 Page",
+			"version": web020FeatureVersion, "engineApi": "v1", "slots": []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
 			"arguments": map[string]any{}, "dataInputs": []any{},
 			"runtime": map[string]any{"abi": featureruntime.ABI, "entry": "assets/app.js", "styles": []string{}},
 		})

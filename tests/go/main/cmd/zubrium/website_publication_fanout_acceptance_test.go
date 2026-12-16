@@ -155,8 +155,8 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		owned.add(contracts.RecordKey{Namespace: "website/content-models", ScopeType: "global", ScopeID: "global", RecordKey: "model"})
 
 		featureManifest := web020JSON(map[string]any{
-			"formatVersion": 2, "key": "web021page", "name": "WEB-021 Page",
-			"version": "1.0.0", "engineApi": "v1", "slots": []string{"main"},
+			"formatVersion": 3, "key": "web021page", "name": "WEB-021 Page",
+			"version": "1.0.0", "engineApi": "v1", "slots": []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
 			"arguments": map[string]any{}, "dataInputs": []any{},
 			"runtime": map[string]any{"abi": featureruntime.ABI, "entry": "assets/app.js", "styles": []string{}},
 		})
