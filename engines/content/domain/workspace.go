@@ -239,7 +239,10 @@ func validateSelections(placements map[string]Placement, entities map[string]Ent
 		placement, exists := placements[selection.PlacementID]
 		if !exists {
 			old, hadBefore := oldSelections[key]
-			if !publishing && hadBefore && reflect.DeepEqual(old, selection) {
+			// A removed placement leaves its selection inactive. Preserve the
+			// unchanged selection in publications so restoring the stable ID
+			// can reactivate it.
+			if hadBefore && reflect.DeepEqual(old, selection) {
 				continue
 			}
 			return ErrInvalid
@@ -253,7 +256,7 @@ func validateSelections(placements map[string]Placement, entities map[string]Ent
 		}
 		if input == nil || input.Lookup != nil {
 			old, hadBefore := oldSelections[key]
-			if !publishing && hadBefore && reflect.DeepEqual(old, selection) {
+			if hadBefore && reflect.DeepEqual(old, selection) {
 				continue
 			}
 			return ErrInvalid
