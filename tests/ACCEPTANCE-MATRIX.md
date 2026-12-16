@@ -458,3 +458,22 @@ These nine inputs define the separate operational denominator for Archive, Media
 | WORKER-PRERENDER-003 | Exercise success, failure and cancellation; clean staging and failed artifacts while preserving committed immutable artifacts. | PASS r248; success was committed, corrupt input failed before writes, cancellation/deadline left no output or staging and preserved prior bytes/checksum/size. [Evidence](qa/evidence/20261205-r248-prerender-operational.md), [integration](../output/e2e/r248-prerender-ops-20261205/website-red-integration.log). |
 
 Current worker operational acceptance is 9/9: Archive 3/3, Media 3/3, Prerender 3/3. The separate mandatory `DEPLOY-COMPOSE-001` is now PASS 1/1 in r259; see [Compose evidence](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/status.txt), [QA report](../docs/QA_REPORT.md) and [active TODO](../docs/TODO-admin-snapshots-content-files.md).
+
+## Page feature trees — target, not executed
+
+Independent input/result denominator **12**, current evidence **0/12**.
+
+| ID | Input | Expected |
+| --- | --- | --- |
+| TREE-001 | Enabled parent, exact ready snapshot, child creation | Child pins parent and materializes its tree |
+| TREE-002 | Three levels with a cyclic or missing parent | Valid chain resolves; invalid chain is rejected |
+| TREE-003 | Insert into allowed and protected slots | Only permitted insertion succeeds; inherited order remains |
+| TREE-004 | Override allowed and protected arguments/bindings | Allowed override resets cleanly; protected change fails |
+| TREE-005 | Update chain with competing child revision | Parent-first preview/apply reports conflict without modifying child |
+| TREE-006 | Detach child, delete referenced template | Detach preserves tree; referenced deletion is rejected |
+| TREE-007 | Remove a locally placed feature with selections | Selections remain inactive and can be recovered by stable ID |
+| TREE-008 | Unknown slot, wrong type, duplicate ID or excessive depth | Snapshot rejected before write |
+| TREE-009 | Document and nested prerender/client placements | One valid document and correct render/hydrate lifecycle |
+| TREE-010 | Prerender descendant of client or failed render | Build rejected; previous artifact remains active |
+| TREE-011 | UI and library ZIPs with incompatible dependencies | Exact lock for valid graph; invalid graph rejected |
+| TREE-012 | Two inherited pages, publication with one failed route | Independent CAS outcomes and usable previous artifact |

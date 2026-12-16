@@ -1,3 +1,5 @@
+> Superseded target contract: [page feature trees](SPEC-page-feature-trees.md). This document describes the previous implementation until its removal.
+
 # Site document shell
 
 ## Purpose and ownership

@@ -1,3 +1,5 @@
+> Target transition: [page feature trees](SPEC-page-feature-trees.md) supersedes the standalone template and HTML-shell sections below. Implementation and acceptance remain open.
+
 # Website Engine — целевая спецификация
 
 

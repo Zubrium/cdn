@@ -1,3 +1,5 @@
+> Target extension: [page feature trees](../SPEC-page-feature-trees.md) defines the next manifest and nested lifecycle contract.
+
 # Универсальный ABI статических фич
 
 ## Целевой ABI
