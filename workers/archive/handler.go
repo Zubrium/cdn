@@ -549,7 +549,6 @@ func validateManifest(data []byte, files []File) error {
 		Version       string                    `json:"version"`
 		EngineAPI     string                    `json:"engineApi"`
 		Composition   *featuretree.Capabilities `json:"composition"`
-		Slots         []string                  `json:"slots"`
 		Arguments     map[string]any            `json:"arguments"`
 		DataInputs    []json.RawMessage         `json:"dataInputs"`
 		Content       json.RawMessage           `json:"content"`
@@ -561,17 +560,12 @@ func validateManifest(data []byte, files []File) error {
 	decoderTop := json.NewDecoder(bytes.NewReader(data))
 	decoderTop.DisallowUnknownFields()
 	if decoderTop.Decode(&base) != nil || base.FormatVersion != 3 || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
-		base.Name == "" || base.Version == "" || !semverPattern.MatchString(base.Version) || base.EngineAPI == "" || base.Slots == nil ||
+		base.Name == "" || base.Version == "" || !semverPattern.MatchString(base.Version) || base.EngineAPI == "" ||
 		base.Arguments == nil || base.DataInputs == nil || (len(base.Content) > 0 && string(base.Content) != "null") {
 		return errors.New("manifest is not a valid target format-3 manifest")
 	}
 	if err := featuretree.ValidateCapabilities(base.Composition); err != nil {
 		return err
-	}
-	for _, slot := range base.Slots {
-		if slot == "" || strings.TrimSpace(slot) != slot {
-			return errors.New("invalid manifest slot")
-		}
 	}
 	inputKeys := make(map[string]struct{}, len(base.DataInputs))
 	for _, input := range base.DataInputs {

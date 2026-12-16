@@ -19,7 +19,6 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -140,13 +139,12 @@ type buildInputFake struct{}
 func (buildInputFake) ResolveBuildInput(_ context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision int64) (prerendercontract.TrustedInput, error) {
 	selectionDigest, _ := recorddata.ContentSelectionDigest([]recorddata.PublishedContentSelection{})
 	contentDigest, _ := recorddata.ContentDataDigest([]recorddata.PublishedContentRecord{}, []recorddata.PublishedContentSelection{})
-	shellDigest, _ := documentshell.Digest(documentshell.Standard())
 	featureDigest, lockDigest := buildFeatureDigests()
 	return prerendercontract.TrustedInput{
-		Version: prerendercontract.TrustedInputVersion, SnapshotID: snapshot.ID, SnapshotRevision: snapshot.Revision,
+		Version: prerendercontract.TreeTrustedInputVersion, SnapshotID: snapshot.ID, SnapshotRevision: snapshot.Revision,
 		SnapshotDigest: snapshot.Digest, SystemModelRevision: 1, SystemModelDigest: strings.Repeat("b", 64),
 		Locale: locale, LocaleCatalogRevision: catalogRevision, ContentPublicationRevision: 1,
-		DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
+		DocumentShellRevision: 0, DocumentShellDigest: "",
 		LocaleSelectionDigest: selectionDigest, ContentDataDigest: contentDigest, FeaturePackageDigest: featureDigest,
 		DependencyLockDigest: lockDigest, RuntimeABI: prerendercontract.RuntimeABI,
 		RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
@@ -165,9 +163,9 @@ func (buildPlanResolverFake) ResolveBuildPlan(_ context.Context, _ websiteapi.Sn
 	digest, _ := prerendercontract.InputDigest(input)
 	return prerendercontract.Plan{
 		Version: prerendercontract.PlanVersion, InputDigest: digest, Input: input,
-		Page: prerendercontract.PagePlan{Title: "Catalog", DocumentShell: documentshell.Standard(), Placements: []prerendercontract.PlacementPlan{{
-			ID: "placement-1", Slot: "main", Region: "main", FeatureKey: "catalog-card", Version: "1.0.0",
-			Context: prerendercontract.FeatureContextPlan{Arguments: map[string]any{}, Content: map[string]any{},
+		Page: prerendercontract.PagePlan{Title: "Catalog", TreeVersion: 1, Placements: []prerendercontract.PlacementPlan{{
+			ID: "placement-1", Mode: "prerender", Region: "main", FeatureKey: "catalog-card", Version: "1.0.0",
+			Context: prerendercontract.FeatureContextPlan{Document: &prerendercontract.DocumentContext{Title: "Catalog"}, Arguments: map[string]any{}, Content: map[string]any{},
 				Route: prerendercontract.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
 				SDK:   []string{}, Locale: input.Locale},
 		}}},
@@ -179,7 +177,7 @@ func (buildPlanResolverFake) ResolveBuildPlan(_ context.Context, _ websiteapi.Sn
 }
 
 func buildFeatureManifest() json.RawMessage {
-	return json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	return json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","composition":{"ui":true,"document":true,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 }
 
 func buildFeatureDigests() (string, string) {

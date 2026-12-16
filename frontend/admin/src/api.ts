@@ -524,7 +524,7 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
       typeof value.name !== "string" ||
       typeof value.version !== "string" ||
       typeof value.engineApi !== "string" ||
-      !Array.isArray(value.slots) || !value.slots.every((slot) => typeof slot === "string") ||
+      "slots" in value ||
       !isRecord(value.composition) || typeof value.composition.ui !== "boolean" ||
       typeof value.composition.document !== "boolean" ||
       !Array.isArray(value.composition.modes) || !value.composition.modes.every((mode) => mode === "prerender" || mode === "client") ||

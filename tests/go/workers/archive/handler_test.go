@@ -221,7 +221,7 @@ func manifestZIPFixture(t *testing.T, manifest string) []byte {
 }
 
 func TestHandlerValidatesThenStoresAndReconcilesIdempotently(t *testing.T) {
-	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	archiveBytes := manifestZIPFixture(t, manifest)
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, archiveBytes)
@@ -250,7 +250,7 @@ func TestHandlerValidatesThenStoresAndReconcilesIdempotently(t *testing.T) {
 }
 
 func TestHandlerResumesSourceCleanupWithoutRereadingArchive(t *testing.T) {
-	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	files := &fakeCoreFiles{deleteFailures: 1}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
 	request := Request{TaskID: "task-cleanup", SourceFileID: "source-cleanup"}
@@ -292,7 +292,7 @@ func TestHandlerResumesSourceCleanupWithoutRereadingArchive(t *testing.T) {
 }
 
 func TestWorkerHandlerDispatchesOnlyRegisteredArchiveOperation(t *testing.T) {
-	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
 	task := contracts.OperationTask{TaskID: uuid.New().String(), Payload: json.RawMessage(`{"source_file_id":"source-1"}`)}
@@ -312,7 +312,7 @@ func TestWorkerHandlerDispatchesOnlyRegisteredArchiveOperation(t *testing.T) {
 }
 
 func TestWorkerHandlerV2AcceptsOpaqueCorrelationID(t *testing.T) {
-	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
 	task := contracts.OperationTask{
@@ -348,7 +348,7 @@ func TestHandlerRejectsInvalidArchiveBeforeAnyWrite(t *testing.T) {
 }
 
 func TestHandlerRejectsUnsupportedManifestBeforeAnyWrite(t *testing.T) {
-	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-module-v1","entry":"assets/app.js"}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-module-v1","entry":"assets/app.js"}}`
 	files := &fakeCoreFiles{}
 	_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-1", SourceFileID: "source-1"})
 	if err == nil {
@@ -360,7 +360,7 @@ func TestHandlerRejectsUnsupportedManifestBeforeAnyWrite(t *testing.T) {
 }
 
 func TestHandlerRejectsRetiredVersionedABIBeforeAnyWrite(t *testing.T) {
-	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle-v2","entry":"assets/app.js"}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle-v2","entry":"assets/app.js"}}`
 	files := &fakeCoreFiles{}
 	_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-retired-abi", SourceFileID: "source-1"})
 	if err == nil || files.creates != 0 {
@@ -370,9 +370,9 @@ func TestHandlerRejectsRetiredVersionedABIBeforeAnyWrite(t *testing.T) {
 
 func TestHandlerRejectsUnknownManifestFieldsBeforeAnyWrite(t *testing.T) {
 	cases := []string{
-		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"unexpected":true}`,
-		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[{"key":"x","kind":"record","unknown":true}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
-		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"form":{"submissionSchema":{"type":"object"},"unknown":true},"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
+		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"unexpected":true}`,
+		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[{"key":"x","kind":"record","unknown":true}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
+		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"form":{"submissionSchema":{"type":"object"},"unknown":true},"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
 	}
 	for _, manifest := range cases {
 		files := &fakeCoreFiles{}
@@ -425,7 +425,7 @@ func TestHandlerValidatesDesignTokensBeforeWritingArchive(t *testing.T) {
 		{"invalid CSS", `{"number":2,"unit":"url(example)"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"designTokens":[{"key":"gap","label":"Gap","group":"Layout","kind":"length","default":` + tc.value + `}]}`
+			manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"designTokens":[{"key":"gap","label":"Gap","group":"Layout","kind":"length","default":` + tc.value + `}]}`
 			files := &fakeCoreFiles{}
 			_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-design-tokens", SourceFileID: "source-1"})
 			if (err == nil) != tc.ok || (files.creates > 0) != tc.ok {

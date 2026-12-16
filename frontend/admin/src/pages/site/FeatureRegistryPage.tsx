@@ -118,7 +118,7 @@ export default function FeatureRegistryPage() {
                         <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
                           <dt className="text-muted-foreground">Входы модели</dt><dd>{build.manifest.dataInputs?.map((input) => `${input.key} (${input.kind})`).join(", ") || "Нет"}</dd>
                           <dt className="text-muted-foreground">Совместимость</dt><dd>{build.manifest.engineApi}</dd>
-                          <dt className="text-muted-foreground">Точки размещения</dt><dd>{build.manifest.slots.join(", ")}</dd>
+                          <dt className="text-muted-foreground">Точки размещения</dt><dd>{build.manifest.composition.slots.map((slot) => slot.id).join(", ") || "Нет"}</dd>
                           <dt className="text-muted-foreground">Аргументы</dt><dd>{Object.keys((build.manifest.arguments.properties as Record<string, unknown> | undefined) ?? {}).join(", ") || "Нет"}</dd>
                           <dt className="text-muted-foreground">SHA-256</dt><dd className="break-all font-mono">{build.digest}</dd>
                         </dl>

@@ -7,17 +7,12 @@ import (
 	"testing"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	tree "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	prerender "github.com/Zubrium/cdn/pkg/contracts/prerender"
 )
 
 func completePlan(t *testing.T) prerender.Plan {
 	t.Helper()
-	shell := documentshell.Standard()
-	shellDigest, err := documentshell.Digest(shell)
-	if err != nil {
-		t.Fatal(err)
-	}
 	records := []contracts.PublishedContentRecord{{ID: "record-1", TranslationID: "translation-1", Locale: "en-US", EntityID: "product", SortOrder: 1, Values: map[string]any{"title": "Published item"}}}
 	selections := []contracts.PublishedContentSelection{{PageID: "page-1", PlacementID: "placement-1", InputKey: "items", Mode: "ids", RecordIDs: []string{"record-1"}}}
 	contentDigest, err := contracts.ContentDataDigest(records, selections)
@@ -25,22 +20,23 @@ func completePlan(t *testing.T) prerender.Plan {
 		t.Fatal(err)
 	}
 	input := prerender.TrustedInput{
-		Version: prerender.TrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
+		Version: prerender.TreeTrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
 		SnapshotRevision: 1, SnapshotDigest: strings.Repeat("a", 64),
 		SystemModelRevision: 1, SystemModelDigest: strings.Repeat("b", 64),
 		Locale: "en-US", LocaleCatalogRevision: 1, ContentPublicationRevision: 7,
-		DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
+		DocumentShellRevision: 0, DocumentShellDigest: "",
 		LocaleSelectionDigest: strings.Repeat("c", 64), ContentDataDigest: contentDigest, FeaturePackageDigest: strings.Repeat("d", 64),
 		DependencyLockDigest: strings.Repeat("e", 64), RuntimeABI: prerender.RuntimeABI,
 		RuntimeAPIVersion: prerender.RuntimeAPIVersion,
 		RouteID:           "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog", RouteRevision: 3,
 	}
-	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","composition":{"ui":true,"document":true,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	plan := prerender.Plan{
 		Version: prerender.PlanVersion, Input: input,
-		Page: prerender.PagePlan{Title: "Catalog", Description: "Items", DocumentShell: shell, Placements: []prerender.PlacementPlan{{
-			ID: "placement-1", Slot: "main", FeatureKey: "catalog-card", Version: "1.0.0",
+		Page: prerender.PagePlan{Title: "Catalog", Description: "Items", TreeVersion: 1, Placements: []prerender.PlacementPlan{{
+			ID: "placement-1", Mode: tree.Prerender, FeatureKey: "catalog-card", Version: "1.0.0",
 			Context: prerender.FeatureContextPlan{
+				Document:  &prerender.DocumentContext{Title: "Catalog", Description: "Items"},
 				Arguments: map[string]any{"layout": "compact"},
 				Content:   map[string]any{"title": "Published item"},
 				Route:     prerender.RouteContext{Path: "/catalog", Params: map[string]string{}, Search: ""},
@@ -149,8 +145,8 @@ func TestValidatePlanRequiresCompletePinnedFeatureAndContentInputs(t *testing.T)
 		"feature package missing":              func(value *prerender.Plan) { value.Features = nil },
 		"feature file missing":                 func(value *prerender.Plan) { value.Features[0].Files = nil },
 		"content data changed without new pin": func(value *prerender.Plan) { value.Content.Records[0].Values["title"] = "Changed after publication" },
-		"shell changed without new pin": func(value *prerender.Plan) {
-			value.Page.DocumentShell.Head = append(value.Page.DocumentShell.Head, documentshell.HeadNode{Kind: documentshell.HeadMeta, Name: "theme-color", Content: "#123456"})
+		"document metadata disagrees with page": func(value *prerender.Plan) {
+			value.Page.Placements[0].Context.Document.Title = "Changed"
 		},
 		"placement context missing": func(value *prerender.Plan) { value.Page.Placements[0].Context.Content = nil },
 		"old render plan version":   func(value *prerender.Plan) { value.Version = "render-plan/v3" },
@@ -165,7 +161,7 @@ func TestValidatePlanRequiresCompletePinnedFeatureAndContentInputs(t *testing.T)
 	}
 }
 
-func TestPlanWirePinsDocumentShellRevisionDigestAndTree(t *testing.T) {
+func TestPlanWirePinsTreeAndRejectsLegacyShell(t *testing.T) {
 	encoded, err := json.Marshal(completePlan(t))
 	if err != nil {
 		t.Fatal(err)
@@ -182,8 +178,8 @@ func TestPlanWirePinsDocumentShellRevisionDigestAndTree(t *testing.T) {
 			t.Errorf("trusted input does not pin %s", key)
 		}
 	}
-	if _, ok := envelope.Page["document_shell"]; !ok {
-		t.Fatal("render plan does not contain the exact document shell tree")
+	if string(envelope.Page["tree_version"]) != "1" {
+		t.Fatal("missing tree version")
 	}
 }
 

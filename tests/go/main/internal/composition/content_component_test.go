@@ -139,8 +139,7 @@ func contentTestManifest() []byte {
 		"key": "hero",
 		"name": "Hero",
 		"version": "1.2.3",
-		"engineApi": "v1",
-		"slots": ["main"], "composition": {"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
+		"engineApi": "v1", "composition": {"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
 		"arguments": {},
 		"dataInputs": [
 			{"key": "title", "kind": "scalar", "type": "text"},

@@ -172,7 +172,7 @@ func web031Run(t *testing.T, ctx context.Context, runtime *core.Runtime, credent
 	}
 	featureManifest := web020JSON(map[string]any{
 		"formatVersion": 3, "key": web031FeatureKey, "name": "WEB-031 Catalog card", "version": web031FeatureVer,
-		"engineApi": "v1", "slots": []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
+		"engineApi": "v1", "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
 		"arguments": map[string]any{"type": "object", "properties": map[string]any{
 			"hero": map[string]any{"type": "object", "properties": map[string]any{
 				"image": map[string]any{"type": "string", "format": "media", "x-media": json.RawMessage(profileRaw)},

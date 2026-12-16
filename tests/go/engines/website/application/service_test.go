@@ -37,7 +37,7 @@ func treePageRequest(name, key string) websiteapi.CreatePageRequest {
 
 func seedTreeDocumentRecord(t *testing.T, store *memoryStore) {
 	t.Helper()
-	manifest := []byte(`{"formatVersion":3,"key":"document","name":"Document","version":"1.0.0","engineApi":"website-runtime-api/v2","slots":[],"composition":{"ui":true,"document":true,"modes":["prerender"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := []byte(`{"formatVersion":3,"key":"document","name":"Document","version":"1.0.0","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":true,"modes":["prerender"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	payload, err := json.Marshal(map[string]any{"record_type": "feature_version", "feature_id": "document", "version": "1.0.0",
 		"manifest": manifest, "file_set_id": "11111111-1111-4111-8111-111111111111", "files": map[string]string{"entry.mjs": "22222222-2222-4222-8222-222222222222"},
 		"digest": strings.Repeat("a", 64), "artifact_size": 100, "state": "ready", "created_at": time.Now().UTC()})
@@ -1017,7 +1017,7 @@ func putFeatureVersionRecord(t *testing.T, store *memoryStore, featureID, versio
 	createdAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	manifest, err := json.Marshal(map[string]any{
 		"formatVersion": 3, "key": featureID, "name": "Test feature", "version": version,
-		"engineApi": "v1", "slots": []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}}, "arguments": map[string]any{}, "dataInputs": []any{},
+		"engineApi": "v1", "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}}, "arguments": map[string]any{}, "dataInputs": []any{},
 		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}},
 	})
 	if err != nil {

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	tree "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -17,13 +17,12 @@ import (
 const web020InputDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 func trustedInput() prerendercontract.TrustedInput {
-	shellDigest, _ := documentshell.Digest(documentshell.Standard())
 	return prerendercontract.TrustedInput{
-		Version: prerendercontract.TrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
+		Version: prerendercontract.TreeTrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
 		SnapshotRevision: 1, SnapshotDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		SystemModelRevision: 1, SystemModelDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		Locale: "en-US", LocaleCatalogRevision: 1, ContentPublicationRevision: 1,
-		DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
+		DocumentShellRevision: 0, DocumentShellDigest: "",
 		LocaleSelectionDigest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
 		ContentDataDigest:     "9999999999999999999999999999999999999999999999999999999999999999",
 		FeaturePackageDigest:  "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -43,7 +42,7 @@ func validPlanBytes(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	input.ContentDataDigest = contentDigest
-	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","composition":{"ui":true,"document":true,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	feature := prerendercontract.FeaturePackage{Key: "catalog-card", Version: "1.0.0", Digest: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", Manifest: manifest,
 		Files: []prerendercontract.FeatureFile{{Path: "entry.mjs", FileID: "33333333-3333-4333-8333-333333333333", MediaType: "text/javascript", SHA256: "1111111111111111111111111111111111111111111111111111111111111111", Size: 128}}}
 	fileIDs := []string{feature.Files[0].FileID}
@@ -75,9 +74,10 @@ func validPlanBytes(t *testing.T) []byte {
 	}
 	plan, err := prerendercontract.MarshalPlan(prerendercontract.Plan{
 		Version: prerendercontract.PlanVersion, InputDigest: digest, Input: input,
-		Page: prerendercontract.PagePlan{Title: "Catalog", DocumentShell: documentshell.Standard(), Placements: []prerendercontract.PlacementPlan{{
-			ID: "placement-1", Slot: "main", FeatureKey: feature.Key, Version: feature.Version,
+		Page: prerendercontract.PagePlan{Title: "Catalog", TreeVersion: 1, Placements: []prerendercontract.PlacementPlan{{
+			ID: "placement-1", Mode: tree.Prerender, FeatureKey: feature.Key, Version: feature.Version,
 			Context: prerendercontract.FeatureContextPlan{
+				Document:  &prerendercontract.DocumentContext{Title: "Catalog"},
 				Arguments: map[string]any{}, Content: map[string]any{"title": "Published item"},
 				Route: prerendercontract.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
 				SDK:   []string{}, Locale: input.Locale,

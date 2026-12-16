@@ -60,7 +60,7 @@ func TestFeaturePagePinsDeclaredLibrary(t *testing.T) {
 	store.records[key] = record
 	lib := wire.Pin{Key: "buttons", Version: "1.2.0", Digest: strings.Repeat("b", 64)}
 	build = featureVersionRecord{RecordType: "feature_version", FeatureID: lib.Key, Version: lib.Version,
-		Manifest:  []byte(`{"formatVersion":3,"key":"buttons","name":"Buttons","version":"1.2.0","engineApi":"website-runtime-api/v2","slots":[],"composition":{"ui":false,"document":false,"modes":[],"slots":[],"library_api":"v1","exports":["button"]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`),
+		Manifest:  []byte(`{"formatVersion":3,"key":"buttons","name":"Buttons","version":"1.2.0","engineApi":"website-runtime-api/v2","composition":{"ui":false,"document":false,"modes":[],"slots":[],"library_api":"v1","exports":["button"]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`),
 		FileSetID: "11111111-1111-4111-8111-111111111111", Files: map[string]string{"entry.mjs": "22222222-2222-4222-8222-222222222222"},
 		Digest: lib.Digest, ArtifactSize: 100, State: importStateReady, CreatedAt: time.Now().UTC()}
 	payload, _ := json.Marshal(build)

@@ -15,7 +15,6 @@ import (
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	prerender "github.com/Zubrium/cdn/pkg/contracts/prerender"
 )
@@ -69,14 +68,6 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 			return prerender.Plan{}, err
 		}
 	}
-	var shellConfiguration documentshell.DocumentShell
-	if input.Version == prerender.TrustedInputVersion {
-		shellRevision, shellDigest, config, shellErr := resolveDocumentShellBuildPin(ctx, resolver.store, &input.DocumentShellRevision)
-		if shellErr != nil || shellRevision != input.DocumentShellRevision || shellDigest != input.DocumentShellDigest {
-			return prerender.Plan{}, websiteapi.ErrConflict
-		}
-		shellConfiguration = config
-	}
 	content, err := resolver.resolveContentProjection(ctx, snapshot.ID, input.Locale, input)
 	if err != nil {
 		return prerender.Plan{}, err
@@ -84,9 +75,6 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 	page, err := RenderPagePlan(input, snapshot.Payload.Config)
 	if err != nil {
 		return prerender.Plan{}, err
-	}
-	if page.TreeVersion == 0 {
-		page.DocumentShell = shellConfiguration
 	}
 	features, featureTokens, featureManifests, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, input.FeaturePackageDigest, input.DependencyLockDigest)
 	if err != nil {
@@ -153,34 +141,6 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		}
 		assetPath := prefix + strings.ToLower(file.SHA256) + ext
 		return addAssetPath(file, assetPath, file.ContentType)
-	}
-	shellUsages := map[string]documentshell.AssetUsage{}
-	if page.TreeVersion == 0 {
-		shellUsages, err = documentshell.AssetUsages(page.DocumentShell)
-	}
-	if err != nil {
-		return prerender.Plan{}, websiteapi.ErrUnavailable
-	}
-	for fileID, usage := range shellUsages {
-		file, statErr := resolver.stat(ctx, fileID)
-		if statErr != nil {
-			return prerender.Plan{}, statErr
-		}
-		mediaType, _, parseErr := mime.ParseMediaType(file.ContentType)
-		if parseErr != nil || !validDocumentShellAssetType(mediaType, usage) {
-			return prerender.Plan{}, websiteapi.ErrUnavailable
-		}
-		extension := buildAssetExtension(mediaType)
-		if extension == "" {
-			return prerender.Plan{}, websiteapi.ErrUnavailable
-		}
-		if _, alreadyIncluded := assetPaths[fileID]; alreadyIncluded {
-			continue
-		}
-		assetPath := "assets/document-shell/" + strings.ToLower(file.SHA256) + extension
-		if _, addErr := addAssetPath(file, assetPath, file.ContentType); addErr != nil {
-			return prerender.Plan{}, addErr
-		}
 	}
 	theme := designtokens.EmptyTheme()
 	if snapshot.Payload.DesignSystem != nil {
@@ -729,19 +689,6 @@ func buildAssetExtension(mediaType string) string {
 	default:
 		return ""
 	}
-}
-
-func validDocumentShellAssetType(mediaType string, usage documentshell.AssetUsage) bool {
-	if usage.Stylesheet && mediaType != "text/css" {
-		return false
-	}
-	if usage.Script && !isJavaScriptMediaType(mediaType) {
-		return false
-	}
-	if usage.Image && !validDocumentShellImageType(mediaType) {
-		return false
-	}
-	return true
 }
 
 func (resolver *ModuleBuildPlanResolver) resolvePreparedMedia(ctx context.Context, sourceID string, profile mediaprofile.Profile,

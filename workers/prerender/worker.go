@@ -9,7 +9,6 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	wire "github.com/Zubrium/cdn/pkg/contracts/prerender"
-	"github.com/Zubrium/cdn/pkg/render"
 )
 
 // ArtifactWriter is the Core-only storage capability used by the renderer.
@@ -70,7 +69,7 @@ func (w *DockerWorker) Render(ctx context.Context, request Request) (Result, err
 	if err := json.Unmarshal(request.Plan, &plan); err != nil {
 		return Result{}, ErrInvalidPlan
 	}
-	input, view, err := prepareRender(plan, inputs, w.sandbox.config)
+	input, _, err := prepareRender(plan, inputs, w.sandbox.config)
 	if err != nil {
 		return Result{}, err
 	}
@@ -85,28 +84,11 @@ func (w *DockerWorker) Render(ctx context.Context, request Request) (Result, err
 	if err != nil {
 		return Result{}, err
 	}
-	if input.TreeVersion == 1 {
-		if len(output.Fragments) != 0 || !validTreeDocument(output.Document, input) ||
-			int64(len(output.Document)) > w.sandbox.config.MaxDocumentBytes {
-			return Result{}, invalidResultAt("document_render")
-		}
-		files := append(input.Files, renderFile{path: "index.html", MediaType: wire.HTMLMediaType, body: []byte(output.Document)})
-		return w.persistArtifact(ctx, request, plan.Input.Locale, output.State, files)
-	}
-	if len(output.Fragments) != len(view.Placements) {
-		return Result{}, invalidResultAt("fragment_count")
-	}
-	for i, html := range output.Fragments {
-		view.Placements[i].HTML, err = render.NewReadyHTML([]byte(html))
-		if err != nil {
-			return Result{}, invalidResultAt("fragment_validation")
-		}
-	}
-	document, err := render.RenderPage(view)
-	if err != nil || int64(len(document)) > w.sandbox.config.MaxDocumentBytes {
+	if input.TreeVersion != 1 || len(output.Fragments) != 0 || !validTreeDocument(output.Document, input) ||
+		int64(len(output.Document)) > w.sandbox.config.MaxDocumentBytes {
 		return Result{}, invalidResultAt("document_render")
 	}
-	files := append(input.Files, renderFile{path: "index.html", MediaType: wire.HTMLMediaType, body: document})
+	files := append(input.Files, renderFile{path: "index.html", MediaType: wire.HTMLMediaType, body: []byte(output.Document)})
 	return w.persistArtifact(ctx, request, plan.Input.Locale, output.State, files)
 }
 

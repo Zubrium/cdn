@@ -16,7 +16,7 @@ import (
 func seedTreeDocument(t *testing.T, store *shellTestStore) wire.Pin {
 	t.Helper()
 	pin := wire.Pin{Key: "document", Version: "1.0.0", Digest: strings.Repeat("a", 64)}
-	manifest := []byte(`{"formatVersion":3,"key":"document","name":"Document","version":"1.0.0","engineApi":"website-runtime-api/v2","slots":[],"composition":{"ui":true,"document":true,"modes":["prerender"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := []byte(`{"formatVersion":3,"key":"document","name":"Document","version":"1.0.0","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":true,"modes":["prerender"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	build := featureVersionRecord{RecordType: "feature_version", FeatureID: pin.Key, Version: pin.Version,
 		Manifest: manifest, FileSetID: "11111111-1111-4111-8111-111111111111",
 		Files:  map[string]string{"entry.mjs": "22222222-2222-4222-8222-222222222222"},

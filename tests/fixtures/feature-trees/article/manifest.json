@@ -4,7 +4,6 @@
   "name": "Статья",
   "version": "1.0.0",
   "engineApi": "website-runtime-api/v2",
-  "slots": [],
   "composition": {
     "ui": true,
     "document": false,

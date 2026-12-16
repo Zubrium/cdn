@@ -23,10 +23,6 @@ func buildTask() contracts.OperationTask {
 
 func buildPayload(t *testing.T) json.RawMessage {
 	t.Helper()
-	shellDigest, err := documentshell.Digest(documentshell.Standard())
-	if err != nil {
-		t.Fatal(err)
-	}
 	records := []contracts.PublishedContentRecord{{ID: "record-1", TranslationID: "translation-1", Locale: "en-US", EntityID: "product", SortOrder: 1, Values: map[string]any{"title": "Published item"}}}
 	selections := []contracts.PublishedContentSelection{{PageID: "page-1", PlacementID: "placement-1", InputKey: "items", Mode: "ids", RecordIDs: []string{"record-1"}}}
 	contentDigest, err := contracts.ContentDataDigest(records, selections)
@@ -34,16 +30,16 @@ func buildPayload(t *testing.T) json.RawMessage {
 		t.Fatal(err)
 	}
 	input := prerendercontract.TrustedInput{
-		Version: prerendercontract.TrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
+		Version: prerendercontract.TreeTrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
 		SnapshotRevision: 3, SnapshotDigest: strings.Repeat("a", 64), SystemModelRevision: 1,
 		SystemModelDigest: strings.Repeat("c", 64), Locale: "en-US", LocaleCatalogRevision: 7,
-		ContentPublicationRevision: 2, DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
+		ContentPublicationRevision: 2, DocumentShellRevision: 0, DocumentShellDigest: "",
 		LocaleSelectionDigest: strings.Repeat("d", 64), ContentDataDigest: contentDigest,
 		FeaturePackageDigest: strings.Repeat("e", 64), DependencyLockDigest: strings.Repeat("f", 64),
 		RuntimeABI: prerendercontract.RuntimeABI, RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
 		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog/item", RouteRevision: 4,
 	}
-	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	feature := prerendercontract.FeaturePackage{Key: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("1", 64), Manifest: manifest,
 		Files: []prerendercontract.FeatureFile{{Path: "entry.mjs", FileID: "33333333-3333-4333-8333-333333333333", MediaType: "text/javascript", SHA256: strings.Repeat("2", 64), Size: 128}}}
 	fileIDs := []string{feature.Files[0].FileID}

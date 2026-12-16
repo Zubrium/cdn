@@ -231,7 +231,7 @@ export default function FeatureBuildRegistryPage() {
                               <dt className="text-muted-foreground">Название версии</dt><dd>{build.name}</dd>
                               <dt className="text-muted-foreground">Входы модели</dt><dd>{build.manifest.dataInputs?.map((input) => `${input.key} (${input.kind})`).join(", ") || "Нет"}</dd>
                               <dt className="text-muted-foreground">Совместимость</dt><dd>{build.manifest.engineApi}</dd>
-                              <dt className="text-muted-foreground">Точки размещения</dt><dd>{build.manifest.slots.join(", ")}</dd>
+                              <dt className="text-muted-foreground">Точки размещения</dt><dd>{build.manifest.composition.slots.map((slot) => slot.id).join(", ") || "Нет"}</dd>
                               <dt className="text-muted-foreground">Аргументы</dt><dd>{Object.keys((build.manifest.arguments.properties as Record<string, unknown> | undefined) ?? {}).join(", ") || "Нет"}</dd>
                               <dt className="text-muted-foreground">Загружена</dt><dd>{formatDate(build.createdAt)}</dd>
                               <dt className="text-muted-foreground">Размер</dt><dd>{build.artifactSize.toLocaleString("ru-RU")} байт</dd>

@@ -10,7 +10,7 @@ import (
 func web019Manifest(dataInputs string) []byte {
 	return []byte(fmt.Sprintf(`{
 		"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3",
-		"engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},
+		"engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},
 		"dataInputs":%s,
 		"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}
 	}`, dataInputs))
@@ -48,7 +48,7 @@ func TestManifestValidationRejectsInvalidMediaDeclarations(t *testing.T) {
 func TestManifestRejectsInvalidArgumentMediaProfile(t *testing.T) {
 	manifest := []byte(`{
 		"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3",
-		"engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
+		"engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
 		"arguments":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":{"accept":"raster-image","preset":"untrusted"}}}},
 		"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}
 	}`)
@@ -69,7 +69,7 @@ func TestManifestValidatesNestedArgumentMediaProfiles(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			manifest := []byte(fmt.Sprintf(`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":%s,"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`, tc.arguments))
+			manifest := []byte(fmt.Sprintf(`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":%s,"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`, tc.arguments))
 			_, err := featureruntime.ValidateManifest(manifest, map[string]struct{}{"assets/app.js": {}})
 			if (err != nil) != tc.wantError {
 				t.Fatalf("ValidateManifest error = %v, wantError %v", err, tc.wantError)
@@ -79,7 +79,7 @@ func TestManifestValidatesNestedArgumentMediaProfiles(t *testing.T) {
 }
 
 func TestMediaResolverSelectsExplicitSchemaArea(t *testing.T) {
-	manifest := []byte(`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{"type":"object","properties":{"hero":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":{"accept":"file"}}}}}},"dataInputs":[{"key":"hero","kind":"record","fields":[{"path":"/image","type":"media","profile":{"x-media":{"accept":"image"}}}]}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`)
+	manifest := []byte(`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{"type":"object","properties":{"hero":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":{"accept":"file"}}}}}},"dataInputs":[{"key":"hero","kind":"record","fields":[{"path":"/image","type":"media","profile":{"x-media":{"accept":"image"}}}]}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`)
 	files := map[string]struct{}{"assets/app.js": {}}
 	for _, tc := range []struct{ kind, want string }{{"arguments", "file"}, {"dataInputs", "image"}} {
 		profile, err := featureruntime.ResolveMediaProfile(manifest, files, tc.kind, "/hero/image")
@@ -95,7 +95,7 @@ func TestMediaResolverSelectsExplicitSchemaArea(t *testing.T) {
 }
 
 func TestMediaArgumentPathsResolveNestedArraysAndEscapedKeys(t *testing.T) {
-	manifest := []byte(`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{"type":"object","properties":{"gallery":{"type":"array","items":{"type":"object","properties":{"image/key":{"type":"string","format":"media","x-media":{"accept":"image"}}}}}}},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`)
+	manifest := []byte(`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{"type":"object","properties":{"gallery":{"type":"array","items":{"type":"object","properties":{"image/key":{"type":"string","format":"media","x-media":{"accept":"image"}}}}}}},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`)
 	files := map[string]struct{}{"assets/app.js": {}}
 	profile, err := featureruntime.ResolveMediaProfile(manifest, files, "arguments", "/gallery/items/image~1key")
 	if err != nil || profile.Accept != "image" {

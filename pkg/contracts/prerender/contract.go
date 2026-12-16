@@ -28,8 +28,7 @@ const (
 	WorkerContractVersion = 4
 	WorkerOperationID     = "render-page"
 
-	// TrustedInputVersion pins the semantic meaning of every digest input.
-	TrustedInputVersion     = "trusted-build-input/v3"
+	// TreeTrustedInputVersion pins the semantic meaning of every digest input.
 	TreeTrustedInputVersion = "trusted-build-input/v4"
 	// PlanVersion is the exact render-plan wire format accepted by this build.
 	PlanVersion = "render-plan/v6"
@@ -315,8 +314,7 @@ func FeatureManifestDigest(manifest json.RawMessage, fileIDs []string) (string, 
 // ValidateTrustedInput fails closed for missing, malformed, or unversioned
 // inputs. Every component of the digest must be immutable and bounded.
 func ValidateTrustedInput(input TrustedInput) error {
-	validDocument := input.Version == TrustedInputVersion && input.DocumentShellRevision >= 0 && isDigest(input.DocumentShellDigest) ||
-		input.Version == TreeTrustedInputVersion && input.DocumentShellRevision == 0 && input.DocumentShellDigest == ""
+	validDocument := input.Version == TreeTrustedInputVersion && input.DocumentShellRevision == 0 && input.DocumentShellDigest == ""
 	if !validDocument || input.SnapshotID == "" || input.SnapshotRevision < 1 ||
 		!isDigest(input.SnapshotDigest) || input.SystemModelRevision < 1 || !isDigest(input.SystemModelDigest) ||
 		input.Locale == "" || strings.ContainsAny(input.Locale, "\x00\r\n") || input.LocaleCatalogRevision < 1 ||
@@ -373,8 +371,7 @@ func InputDigest(input TrustedInput) (string, error) {
 
 func ValidatePlan(plan Plan) error {
 	if plan.Version != PlanVersion || !isDigest(plan.InputDigest) ||
-		(plan.Input.Version == TreeTrustedInputVersion && plan.Page.TreeVersion != 1) ||
-		(plan.Input.Version == TrustedInputVersion && plan.Page.TreeVersion != 0) ||
+		plan.Page.TreeVersion != 1 ||
 		ValidateTrustedInput(plan.Input) != nil || strings.TrimSpace(plan.Page.Title) == "" ||
 		len(plan.Page.Title) > 1024 || len(plan.Page.Description) > 4096 || len(plan.Page.Robots) > 256 || len(plan.Page.DesignCSS) > 1<<20 ||
 		len(plan.Page.Placements) == 0 || len(plan.Features) == 0 || plan.Content.Revision != plan.Input.ContentPublicationRevision ||
@@ -454,7 +451,6 @@ func ValidatePlan(plan Plan) error {
 	for _, placement := range plan.Page.Placements {
 		feature, ok := featureByKey[placement.FeatureKey]
 		if !ok || placement.Version != feature.Version || !validIdentifier(placement.ID) ||
-			(plan.Page.TreeVersion == 0 && !validIdentifier(placement.Slot)) ||
 			(placement.Region != "" && placement.Region != "main" && placement.Region != "outside") ||
 			placement.Context.Arguments == nil || placement.Context.Content == nil ||
 			!validPublicMap(placement.Context.Arguments) || !validPublicMap(placement.Context.Content) ||
@@ -468,11 +464,8 @@ func ValidatePlan(plan Plan) error {
 			return ErrInvalidPlan
 		}
 		placementIDs[placement.ID] = struct{}{}
-		if plan.Page.TreeVersion == 0 && !featureDeclaresSlot(feature.Manifest, placement.Slot) {
-			return ErrInvalidPlan
-		}
 	}
-	if plan.Page.TreeVersion == 1 && (!validPlacementTree(plan.Page, featureByKey) || !validLibraryGraph(plan.Page, featureByKey)) {
+	if !validPlacementTree(plan.Page, featureByKey) || !validLibraryGraph(plan.Page, featureByKey) {
 		return ErrInvalidPlan
 	}
 	if len(plan.Content.Records) > 100000 || len(plan.Content.Selections) > 100000 || plan.Content.Digest != plan.Input.ContentDataDigest {
@@ -495,20 +488,9 @@ func ValidatePlan(plan Plan) error {
 	if len(plan.Assets) > 10000 {
 		return ErrInvalidPlan
 	}
-	shellRequirements := map[string]documentshell.AssetUsage{}
-	if plan.Page.TreeVersion == 0 {
-		shellDigest, shellErr := documentshell.Digest(plan.Page.DocumentShell)
-		if shellErr != nil || shellDigest != plan.Input.DocumentShellDigest {
-			return ErrInvalidPlan
-		}
-		shellRequirements, shellErr = documentshell.AssetUsages(plan.Page.DocumentShell)
-		if shellErr != nil {
-			return ErrInvalidPlan
-		}
-	} else if plan.Page.DocumentShell.FormatVersion != 0 || len(plan.Page.DocumentShell.Head) != 0 || len(plan.Page.DocumentShell.Body) != 0 {
+	if plan.Page.DocumentShell.FormatVersion != 0 || len(plan.Page.DocumentShell.Head) != 0 || len(plan.Page.DocumentShell.Body) != 0 {
 		return ErrInvalidPlan
 	}
-	shellAssets := make(map[string]InputAsset, len(shellRequirements))
 	for index, asset := range plan.Assets {
 		if !validRelativePath(asset.Path) || !isCanonicalUUID(asset.FileID) || !validInputMediaType(asset.MediaType) || !validInputMediaType(asset.ContentType) ||
 			!isDigest(asset.SHA256) || asset.Size <= 0 || asset.Size > 1<<30 || (index > 0 && plan.Assets[index-1].Path >= asset.Path) {
@@ -518,18 +500,6 @@ func ValidatePlan(plan Plan) error {
 			return ErrInvalidPlan
 		}
 		fileIDs[asset.FileID] = struct{}{}
-		if _, required := shellRequirements[asset.FileID]; required {
-			shellAssets[asset.FileID] = asset
-		}
-	}
-	if len(shellAssets) != len(shellRequirements) {
-		return ErrInvalidPlan
-	}
-	for fileID, requirements := range shellRequirements {
-		asset, exists := shellAssets[fileID]
-		if !exists || !validDocumentShellAssetType(asset.ContentType, requirements) {
-			return ErrInvalidPlan
-		}
 	}
 	assetPaths := make(map[string]struct{}, len(plan.Assets))
 	for _, asset := range plan.Assets {
@@ -544,27 +514,6 @@ func ValidatePlan(plan Plan) error {
 	return nil
 }
 
-func validDocumentShellAssetType(value string, requirements documentshell.AssetUsage) bool {
-	mediaType, _, err := mime.ParseMediaType(value)
-	if err != nil {
-		return false
-	}
-	if requirements.Stylesheet && mediaType != "text/css" {
-		return false
-	}
-	if requirements.Script && mediaType != "text/javascript" && mediaType != "application/javascript" {
-		return false
-	}
-	if requirements.Image {
-		switch mediaType {
-		case "image/jpeg", "image/png", "image/webp", "image/avif", "image/gif":
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 type featureManifestProjection struct {
 	FormatVersion int    `json:"formatVersion"`
 	Key           string `json:"key"`
@@ -575,16 +524,22 @@ type featureManifestProjection struct {
 		Styles       []string `json:"styles"`
 		SharedStyles []string `json:"sharedStyles"`
 	} `json:"runtime"`
-	Slots       []string                  `json:"slots"`
 	Composition *featuretree.Capabilities `json:"composition"`
 }
 
 func validateFeatureManifest(feature FeaturePackage) (featureManifestProjection, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(feature.Manifest, &fields) != nil || fields == nil {
+		return featureManifestProjection{}, ErrInvalidPlan
+	}
+	if _, legacy := fields["slots"]; legacy {
+		return featureManifestProjection{}, ErrInvalidPlan
+	}
 	var manifest featureManifestProjection
 	decoder := json.NewDecoder(bytes.NewReader(feature.Manifest))
 	if decoder.Decode(&manifest) != nil || manifest.FormatVersion != 3 || manifest.Key != feature.Key || manifest.Version != feature.Version ||
 		manifest.Runtime.ABI != RuntimeABI || !validRelativePath(manifest.Runtime.Entry) ||
-		manifest.Slots == nil || featuretree.ValidateCapabilities(manifest.Composition) != nil {
+		featuretree.ValidateCapabilities(manifest.Composition) != nil {
 		return featureManifestProjection{}, ErrInvalidPlan
 	}
 	var trailing any
@@ -606,19 +561,6 @@ func (manifest featureManifestProjection) declaredFilesPresent(files map[string]
 		}
 	}
 	return true
-}
-
-func featureDeclaresSlot(raw json.RawMessage, slot string) bool {
-	var manifest featureManifestProjection
-	if json.Unmarshal(raw, &manifest) != nil {
-		return false
-	}
-	for _, declared := range manifest.Slots {
-		if declared == slot {
-			return true
-		}
-	}
-	return false
 }
 
 func validRelativePath(value string) bool {

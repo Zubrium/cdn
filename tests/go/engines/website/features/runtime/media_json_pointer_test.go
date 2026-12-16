@@ -10,7 +10,7 @@ func TestWebsiteMediaJSONPointerScenario(t *testing.T) {
 	t.Run("WEB-035", func(t *testing.T) {
 		manifest := []byte(`{
 			"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3",
-			"engineApi":"v1","slots":["main"],"composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{"type":"object","properties":{"hero/gallery~":{"type":"string","format":"media","x-media":{"accept":"image"}}}},
+			"engineApi":"v1","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{"type":"object","properties":{"hero/gallery~":{"type":"string","format":"media","x-media":{"accept":"image"}}}},
 			"dataInputs":[{"key":"hero/gallery~","kind":"record","fields":[
 				{"path":"/image~1source~0","type":"media","profile":{"x-media":{"accept":"image"}}}
 			]}],

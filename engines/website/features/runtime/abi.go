@@ -24,7 +24,6 @@ const (
 	maxManifestBytes      = 1 << 20
 	maxOrigins            = 32
 	maxDataInputs         = 64
-	maxSlots              = 32
 )
 
 var (
@@ -46,7 +45,6 @@ type Manifest struct {
 	Name          string                    `json:"name"`
 	Version       string                    `json:"version"`
 	EngineAPI     string                    `json:"engineApi"`
-	Slots         []string                  `json:"slots"`
 	Composition   *featuretree.Capabilities `json:"composition"`
 	Arguments     map[string]any            `json:"arguments"`
 	DataInputs    []json.RawMessage         `json:"dataInputs"`
@@ -101,15 +99,6 @@ func validateManifestFields(manifest Manifest, files map[string]struct{}) error 
 	}
 	if err := validateComposition(manifest.Composition); err != nil {
 		return err
-	}
-	if manifest.Slots == nil || len(manifest.Slots) > maxSlots ||
-		(!manifest.Composition.UI && len(manifest.Slots) != 0) {
-		return fmt.Errorf("%w: slots", ErrManifest)
-	}
-	for _, slot := range manifest.Slots {
-		if slot == "" || strings.TrimSpace(slot) != slot {
-			return fmt.Errorf("%w: slot", ErrManifest)
-		}
 	}
 	if manifest.Arguments == nil {
 		return fmt.Errorf("%w: arguments", ErrManifest)

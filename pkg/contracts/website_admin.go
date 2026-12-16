@@ -353,7 +353,6 @@ type AdminWebsiteBuildSnapshotRequest struct {
 	// publication builds. HTTP callers cannot set it.
 	ExpectedContentRevision int64 `json:"-"`
 
-	// ExpectedDocumentShellRevision is a composition-only exact pin for a
 	// durable shell publication. A pointer distinguishes explicit revision 0.
 	ExpectedDocumentShellRevision *int64 `json:"-"`
 }

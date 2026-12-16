@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,6 +24,18 @@ func TestFeatureTreeFixtureManifests(t *testing.T) {
 			}
 			if _, err := ValidateManifest(manifest, files); err != nil {
 				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(manifest, &fields); err != nil {
+				t.Fatal(err)
+			}
+			fields["slots"] = json.RawMessage(`[]`)
+			legacy, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ValidateManifest(legacy, files); err == nil {
+				t.Fatal("legacy top-level slots accepted")
 			}
 		})
 	}

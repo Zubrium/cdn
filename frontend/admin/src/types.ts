@@ -488,7 +488,6 @@ export interface FeatureManifest {
   version: string;
   engineApi: string;
   runtime?: JsonObject;
-  slots: string[];
   composition: FeatureComposition;
   arguments: JsonObject;
   dataInputs: DataInputPort[];

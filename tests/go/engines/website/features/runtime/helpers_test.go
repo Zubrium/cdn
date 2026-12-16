@@ -16,8 +16,7 @@ const validFeatureManifest = `{
   "key": "hero",
   "name": "Hero",
   "version": "1.2.3",
-  "engineApi": "v1",
-  "slots": ["main"], "composition": {"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
+  "engineApi": "v1", "composition": {"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
   "arguments": {"title": "text"},
   "dataInputs": [{"key": "items", "kind": "collection", "type": "text", "fields": [{"path": "/title", "type": "text"}]}],
   "runtime": {

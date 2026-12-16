@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	wire "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/Zubrium/cdn/pkg/featurehost"
@@ -67,13 +66,12 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 	base := strings.TrimSuffix(plan.Input.RoutePath, "/") + "/"
 	input := renderInput{TimeoutMS: sandbox.Timeout.Milliseconds(), MaxHTMLBytes: sandbox.MaxDocumentBytes}
 	view := render.PageView{
-		Shell:        plan.Page.DocumentShell,
+
 		ShellAssets:  make(map[string]render.DocumentAsset),
 		ArtifactBase: base, Locale: plan.Input.Locale, Title: plan.Page.Title, Description: plan.Page.Description,
 		Robots: plan.Page.Robots, OGMetadata: plan.Page.OGMetadata, StatusCode: 200, Identity: plan.InputDigest,
 	}
 	paths := map[string]bool{}
-	assetsByFileID := make(map[string]wire.InputAsset, len(plan.Assets))
 	add := func(path, mediaType string, body []byte) (renderFile, error) {
 		canonical, err := contracts.NormalizePath("/" + path)
 		publicPath, publicPathErr := contracts.NormalizePath(base + path)
@@ -95,27 +93,6 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 	for _, asset := range plan.Assets {
 		if _, err := add(asset.Path, asset.ContentType, inputs.Files[asset.FileID]); err != nil {
 			return renderInput{}, render.PageView{}, err
-		}
-		assetsByFileID[asset.FileID] = asset
-	}
-	var shellReferences []string
-	if plan.Page.TreeVersion == 0 {
-		var err error
-		shellReferences, err = documentshell.AssetReferences(plan.Page.DocumentShell)
-		if err != nil {
-			return renderInput{}, render.PageView{}, ErrInvalidPlan
-		}
-	}
-	for _, fileID := range shellReferences {
-		asset, exists := assetsByFileID[fileID]
-		body, bodyExists := inputs.Files[fileID]
-		if !exists || !bodyExists || len(body) == 0 || wire.HexDigest(body) != asset.SHA256 {
-			return renderInput{}, render.PageView{}, ErrInvalidPlan
-		}
-		sum := sha256.Sum256(body)
-		view.ShellAssets[fileID] = render.DocumentAsset{
-			Path: asset.Path, MediaType: asset.ContentType,
-			Integrity: "sha256-" + base64.StdEncoding.EncodeToString(sum[:]),
 		}
 	}
 	if image := view.OGMetadata["image"]; image != "" && paths[image] {
@@ -253,26 +230,21 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 	}
 	// The initial client call receives the same pinned context as render.
 	view.Bootstrap = map[string]any{"placements": input.Placements, "timeout": input.TimeoutMS}
-	hydrateSource := fmt.Sprintf("import { createFeatureHost } from %q;\n", "./"+strings.TrimPrefix(host.path, "assets/")) + hydrationModule
-	if plan.Page.TreeVersion == 1 {
-		hydrateSource = fmt.Sprintf("import { createFeatureHost, composeFeatureTree } from %q;\n", "./"+strings.TrimPrefix(host.path, "assets/")) + treeHydrationModule
-	}
+	hydrateSource := fmt.Sprintf("import { createFeatureHost, composeFeatureTree } from %q;\n", "./"+strings.TrimPrefix(host.path, "assets/")) + treeHydrationModule
 	bootstrap, err := addGenerated("assets/hydrate.", ".mjs", "text/javascript", hydrateSource)
 	if err != nil {
 		return renderInput{}, render.PageView{}, err
 	}
 	view.RuntimeAssets = append(view.RuntimeAssets, bootstrap.asset(render.AssetScript))
-	if plan.Page.TreeVersion == 1 {
-		input.TreeVersion = 1
-		input.Bootstrap = view.Bootstrap
-		input.BootstrapScript = bootstrap.URL
-		input.BootstrapIntegrity = bootstrap.asset(render.AssetScript).Integrity
-		input.ContentPolicy = view.ContentPolicy
-		input.StyleIntegrity = make(map[string]string)
-		for _, file := range input.Files {
-			if file.MediaType == "text/css" {
-				input.StyleIntegrity[file.URL] = file.asset(render.AssetStyle).Integrity
-			}
+	input.TreeVersion = 1
+	input.Bootstrap = view.Bootstrap
+	input.BootstrapScript = bootstrap.URL
+	input.BootstrapIntegrity = bootstrap.asset(render.AssetScript).Integrity
+	input.ContentPolicy = view.ContentPolicy
+	input.StyleIntegrity = make(map[string]string)
+	for _, file := range input.Files {
+		if file.MediaType == "text/css" {
+			input.StyleIntegrity[file.URL] = file.asset(render.AssetStyle).Integrity
 		}
 	}
 	return input, view, nil
@@ -295,16 +267,6 @@ func (f renderFile) asset(kind render.AssetKind) render.Asset {
 	sum := sha256.Sum256(f.body)
 	return render.Asset{Kind: kind, Path: f.path, Integrity: "sha256-" + base64.StdEncoding.EncodeToString(sum[:])}
 }
-
-const hydrationModule = `
-const bootstrap = JSON.parse(document.getElementById('website-bootstrap').textContent);
-const host = createFeatureHost(entry => import(entry), { timeout: bootstrap.timeout });
-for (const placement of bootstrap.placements) {
-  const id = placement.context.placementId;
-  const root = document.getElementById('placement-' + id);
-  if (root) void host.hydrate(id, placement.entry, root, placement.context);
-}
-`
 
 const treeHydrationModule = `
 const bootstrap = JSON.parse(document.getElementById('website-bootstrap').textContent);

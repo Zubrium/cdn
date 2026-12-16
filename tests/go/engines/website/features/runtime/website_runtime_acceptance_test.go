@@ -49,8 +49,7 @@ func web016Manifest(t *testing.T, origins []string, requests []any) []byte {
 		"key":           "hero",
 		"name":          "Hero",
 		"version":       "1.2.3",
-		"engineApi":     "v1",
-		"slots":         []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
+		"engineApi":     "v1", "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
 		"arguments":     map[string]any{"title": "text"},
 		"dataInputs": []any{
 			map[string]any{

@@ -1719,7 +1719,7 @@ func web019Manifest(t *testing.T) ([]byte, mediaprofile.Profile, []byte) {
 	}
 	manifest := web019JSON(map[string]any{
 		"formatVersion": 3, "key": web019FeatureID, "name": "WEB-019 Hero",
-		"version": web019FeatureVersion, "engineApi": "v1", "slots": []string{"main"}, "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
+		"version": web019FeatureVersion, "engineApi": "v1", "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
 		"arguments": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

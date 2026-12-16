@@ -1,5 +1,4 @@
-// Stable test and extension surface for feature form controls. Page and feature
-// screens live in PageDetailPage and FeatureEditorPage and are route-owned.
+// Stable test surface for feature form controls.
 export {
   addArgumentArrayItem,
   ArgumentField,
