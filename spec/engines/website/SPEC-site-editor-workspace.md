@@ -1,3 +1,5 @@
+> [Page feature trees](SPEC-page-feature-trees.md) defines the current page and template editor. The standalone template library and shell described below are historical.
+
 # Site editor and model-driven content
 
 

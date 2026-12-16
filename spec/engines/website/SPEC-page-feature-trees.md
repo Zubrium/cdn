@@ -16,6 +16,11 @@ custom fields and, when inherited, the exact parent page/snapshot/revision and l
 A parent must be an enabled template with a ready snapshot. A page may inherit through
 multiple pages. Reject self-reference, cycles, missing or retired parents, and configured
 depth/node-limit violations. A saved snapshot never follows a floating revision.
+Creating an inherited page copies the pinned parent's design-token settings and typed
+page custom-field schema and values into the new root snapshot. The new page has its
+own SEO metadata and independent copies of these settings. Later parent updates preserve
+the child's local design and metadata, subject to normal token validation and reconciliation.
+Custom fields remain editor-only and have no implicit effect on SEO or feature runtime.
 
 Each placement has a stable ID within its page, an exact feature key/version/digest, a
 parent placement ID and slot ID, a render mode, arguments and typed data bindings. The
