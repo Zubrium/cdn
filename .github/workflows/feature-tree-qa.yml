@@ -43,6 +43,13 @@ jobs:
           go test -tags full ./...
           go vet -tags full ./...
           go build -tags full ./...
+      - name: Validate fixture render plans
+        run: |
+          overlay=$(mktemp)
+          trap 'rm -f "$overlay"' EXIT
+          python3 tests/go-overlay.py > "$overlay"
+          cd workers/prerender
+          go test -count=1 -overlay="$overlay" -run '^TestFeatureTreeFixturePlansValidate$' .
       - name: Verify fixture ZIP reproducibility
         run: |
           python3 tests/fixtures/feature-trees/build.py "$RUNNER_TEMP/tree-zips-a"
