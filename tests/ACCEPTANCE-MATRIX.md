@@ -2,8 +2,8 @@
 
 ## Shop Engine
 
-Знаменатель — 10 независимых сценариев. **8/10 подтверждены локальными тестами**,
-2/10 требуют изолированного сквозного прогона. Evidence и ограничения приведены
+Знаменатель — 10 независимых сценариев. **10/10 PASS** для указанного контракта.
+Evidence и ограничения приведены
 в [Shop verification](qa/evidence/20261217-shop-engine.md).
 
 | ID | Вход | Ожидаемый результат | Фактический результат |
@@ -16,8 +16,8 @@
 | SHOP-006 | Просмотр обновления, изменение placement ID, применение и повтор после потери ответа | Preview без записи, запрет изменения ID, тот же snapshot при повторе, stale conflict | PASS unit: TestShopUpgradeReviewApplyAndReplay |
 | SHOP-007 | Прямой/транзитивный pin, несколько обновлений и изменение installed между пакетами | Найти обе зависимости; не пропустить ключи, исключить prerelease в stable | PASS unit: TestShopPreviewFindsDirectAndTransitivePins, TestShopUpdateCursorAndStableChannel |
 | SHOP-008 | Child snapshot в provisioning и повторная проверка | Запустить durable fork, дождаться ready без повторного создания | PASS unit: TestShopApplyStartsForkAndWaitsForReady; Admin review/schema tests |
-| SHOP-009 | Disposable Core + Coordinator + GitHub HTTP fixture, настоящий Website ZIP, restart и повтор подтверждения | Импорт, preview и parent-first CAS завершаются; маршруты не публикуются автоматически | NOT RUN: требуется disposable PostgreSQL/file storage и настроенный интеграционный стенд |
-| SHOP-010 | Admin в браузере с disposable API и GitHub App fixture | Регистрация, import, policy, review, конфликт и защита несохранённых изменений | NOT RUN: требуется browser E2E с disposable backend |
+| SHOP-009 | Disposable Core + Coordinator + GitHub HTTP fixture, настоящий Website ZIP, restart и повтор подтверждения | Импорт, preview и parent-first CAS завершаются; маршруты не публикуются автоматически | PASS: PostgreSQL + FS + Coordinator + Website, реальный ZIP, restart, повтор подтверждения и CAS; GitHub App exchange имитируется |
+| SHOP-010 | Admin в браузере с disposable API и GitHub App fixture | Регистрация, import, policy, review, конфликт и защита несохранённых изменений | PASS: Chromium с disposable backend, реальными релизами и имитацией GitHub App exchange |
 
 ## Snapshot lifecycle and standalone template library — checkout `7a693c2`
 

@@ -2,10 +2,13 @@
 
 ## Shop Engine — 17 December 2026
 
-**8/10 Shop scenarios confirmed by local tests.** Two end-to-end scenarios
-remain unverified. See the [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#shop-engine)
-and [verification evidence](../tests/qa/evidence/20261217-shop-engine.md).
-Full live GitHub App, PostgreSQL, storage and browser integration was not run.
+**10/10 Shop scenarios passed** for the acceptance ledger. The live run used
+PostgreSQL, filesystem storage, Coordinator, Website and Chromium with real
+GitHub releases. GitHub App installation/token exchange was simulated.
+The disposable Admin remains available at the user's request. See the
+[acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#shop-engine) and
+[verification evidence](../tests/qa/evidence/20261217-shop-engine.md).
+Production GitHub App authentication and run cleanup remain unverified.
 
 ## Page feature trees — 16 December 2026
 

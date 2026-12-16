@@ -2,9 +2,11 @@
 
 ## Shop Engine acceptance
 
-- [ ] Run SHOP-009 with disposable storage, Coordinator and GitHub HTTP fixture.
-- [ ] Run SHOP-010 with a disposable backend and Admin browser.
-- [ ] Record the live evidence in the acceptance matrix and QA report.
+- [x] Run SHOP-009 with disposable storage, Coordinator and GitHub HTTP fixture.
+- [x] Run SHOP-010 with a disposable backend and Admin browser.
+- [x] Record the live evidence in the acceptance matrix and QA report.
+- [ ] Verify production GitHub App installation credentials in a separate environment.
+- [ ] Clean up the retained Shop QA run after the user finishes using Admin.
 
 
 ## Page feature trees
