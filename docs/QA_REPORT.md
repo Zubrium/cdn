@@ -2,9 +2,22 @@
 
 ## Page feature trees — 16 December 2026
 
-The current tree scenario ledger is **6/12 unit-confirmed**. Two browser fixture pages passed Chrome hydration, keyboard focus and Lighthouse. Each scored performance 1.00, accessibility 1.00, best practices 0.89 and SEO 1.00. These fixtures use the production feature host with in-memory HTML generation. Production sandbox, ZIP import, publication/Router CAS and live Admin flows remain unverified.
+**12/12 TREE scenarios passed** for the page feature tree scope. Real disposable
+Compose acceptance imported seven ZIPs, built two inherited pages, verified
+shared button library pins, rejected an incompatible API, and preserved the
+active route after a failed render. Live Admin checked preview, updates,
+conflict and unsaved changes. Durable publication produced one successful
+and one preserved failed route. Cleanup passed.
 
-Five affected Go modules passed test/vet/build. Admin typecheck, 327 tests, isolated build and ESLint passed. Full composition could not be verified locally because the Go module download returned unexpected EOF. A hosted verification workflow is available for this checkout. See [commands and limitations](../tests/qa/evidence/20261216-feature-trees.md).
+Lighthouse on both delivered pages scored performance 1.00, accessibility
+1.00, best practices 0.93 and SEO 0.90. Admin passed 326/326 tests, typecheck,
+build and ESLint. Focused Go checks passed 15/15 plus full-profile main
+test/vet/build. The [Core run](https://github.com/Zubrium/cdn/actions/runs/49892183097)
+and [sandbox run](https://github.com/Zubrium/cdn/actions/runs/49892182928)
+passed at `bb8d4f7`; the [focused verification](https://github.com/Zubrium/cdn/actions/runs/49888548870)
+passed at `961d4fa`. See [commands and limitations](../tests/qa/evidence/20261216-feature-trees.md).
+Two historical tagged placeholder subtests were skipped. This result applies
+to the TREE scope and does not establish whole-system release readiness.
 
 ## Historical results
 

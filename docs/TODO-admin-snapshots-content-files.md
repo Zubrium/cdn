@@ -2,11 +2,15 @@
 
 ## Page feature trees
 
-- [ ] Verify three-level inheritance, cycles, depth and persisted selection recovery.
-- [ ] Verify production sandbox rendering, ZIP import, Router CAS and partial publication failure.
-- [ ] Run full composition and live Admin acceptance on disposable resources.
+- [x] Verify inheritance, cycles, limits and stable Content selection recovery.
+- [x] Verify real ZIP imports, shared and incompatible library dependencies,
+  render failure, Router CAS and partial publication.
+- [x] Verify full composition and live Admin flows on disposable resources.
 
-The former standalone template and global shell tasks below are historical. The current contract is [page feature trees](../spec/engines/website/SPEC-page-feature-trees.md). Current results are in [the acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#page-feature-trees) and [evidence](../tests/qa/evidence/20261216-feature-trees.md).
+The 12/12 TREE scenarios passed. See the [current contract](../spec/engines/website/SPEC-page-feature-trees.md),
+[acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#page-feature-trees) and
+[verification evidence](../tests/qa/evidence/20261216-feature-trees.md).
+The standalone template and global shell tasks below are historical.
 
 ## Website snapshots and standalone template library — current checkout
 
