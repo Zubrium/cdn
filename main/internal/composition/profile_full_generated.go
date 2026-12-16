@@ -9,6 +9,7 @@ import (
 	formsEngine "github.com/Zubrium/cdn/engines/forms/presentation"
 	loaderEngine "github.com/Zubrium/cdn/engines/loader/presentation"
 	routerEngine "github.com/Zubrium/cdn/engines/router/presentation"
+	shopEngine "github.com/Zubrium/cdn/engines/shop"
 	websiteEngine "github.com/Zubrium/cdn/engines/website/presentation"
 	publication "github.com/Zubrium/cdn/main/internal/publication"
 	retirement "github.com/Zubrium/cdn/main/internal/retirement"
@@ -16,6 +17,7 @@ import (
 	_ "github.com/Zubrium/cdn/presentation/admin/content"
 	_ "github.com/Zubrium/cdn/presentation/admin/forms"
 	_ "github.com/Zubrium/cdn/presentation/admin/router"
+	_ "github.com/Zubrium/cdn/presentation/admin/shop"
 	_ "github.com/Zubrium/cdn/presentation/adminui"
 	_ "github.com/Zubrium/cdn/presentation/fileapi"
 	_ "github.com/Zubrium/cdn/presentation/router"
@@ -24,6 +26,7 @@ import (
 	_ "github.com/Zubrium/cdn/presentation/router/publicupload"
 	_ "github.com/Zubrium/cdn/presentation/sitesapi"
 	archive "github.com/Zubrium/cdn/workers/archive"
+	githubWorker "github.com/Zubrium/cdn/workers/github"
 	media "github.com/Zubrium/cdn/workers/media"
 	prerender "github.com/Zubrium/cdn/workers/prerender"
 )
@@ -45,6 +48,12 @@ func RegisterGeneratedEngines(registry *ProfileRegistry) error {
 		return err
 	}
 	if err := registry.Register("router", routerEngine.Descriptor{}); err != nil {
+		return err
+	}
+	if err := registry.Register("worker.github", githubWorker.Descriptor{}); err != nil {
+		return err
+	}
+	if err := registry.Register("shop", shopEngine.Descriptor{}); err != nil {
 		return err
 	}
 	if err := registry.Register("retirement", retirement.Module{}); err != nil {
@@ -80,6 +89,9 @@ func GeneratedBuildPlan() platform.BuildPlan {
 		"admin.identity",
 		"admin.notifications",
 		"admin.router",
+		"worker.github",
+		"engine.shop",
+		"admin.shop",
 		"admin.ui",
 		"admin.website",
 		"composition.retirement",

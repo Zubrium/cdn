@@ -28,7 +28,10 @@ require (
 
 require (
 	ariga.io/atlas v1.3.0 // indirect
+	github.com/Zubrium/cdn/engines/shop v0.0.0
+	github.com/Zubrium/cdn/presentation/admin/shop v0.0.0
 	github.com/Zubrium/cdn/presentation/httpauth v0.0.0 // indirect
+	github.com/Zubrium/cdn/workers/github v0.0.0
 	github.com/aws/aws-sdk-go-v2 v1.36.3 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.6.10 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.29.9 // indirect
@@ -102,3 +105,9 @@ replace (
 	github.com/Zubrium/cdn/workers/media v0.0.0 => ../workers/media
 	github.com/Zubrium/cdn/workers/prerender v0.0.0 => ../workers/prerender
 )
+
+replace github.com/Zubrium/cdn/engines/shop v0.0.0 => ../engines/shop
+
+replace github.com/Zubrium/cdn/workers/github v0.0.0 => ../workers/github
+
+replace github.com/Zubrium/cdn/presentation/admin/shop v0.0.0 => ../presentation/admin/shop

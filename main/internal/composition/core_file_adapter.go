@@ -27,7 +27,7 @@ func (adapter coreSubjectFileStat) StatFile(ctx context.Context, fileID string) 
 func hasCoreFileConsumers(selected map[string]struct{}) bool {
 	for _, moduleID := range []string{
 		"engine.website", "engine.website.import", "engine.content", "engine.forms", "engine.router",
-		"worker.archive", "worker.media", "worker.prerender", "main.publication", "admin.api",
+		"worker.archive", "worker.media", "worker.prerender", "worker.github", "main.publication", "admin.api",
 	} {
 		if _, ok := selected[moduleID]; ok {
 			return true
@@ -62,7 +62,7 @@ func moduleUsesCoreAccess(moduleID string, selected map[string]struct{}) bool {
 		return false
 	}
 	switch moduleID {
-	case "engine.website", "engine.website.import", "engine.content", "engine.forms", "engine.router", "admin.coordinator", "admin.identity":
+	case "engine.shop", "admin.shop", "engine.website", "engine.website.import", "engine.content", "engine.forms", "engine.router", "admin.coordinator", "admin.identity":
 		return true
 	default:
 		return false
@@ -71,8 +71,8 @@ func moduleUsesCoreAccess(moduleID string, selected map[string]struct{}) bool {
 
 func isCoreFileConsumer(moduleID string) bool {
 	switch moduleID {
-	case "engine.website", "engine.website.import", "engine.content", "engine.forms", "engine.router",
-		"worker.archive", "worker.media", "worker.prerender", "main.publication", "admin.api":
+	case "engine.shop", "admin.shop", "engine.website", "engine.website.import", "engine.content", "engine.forms", "engine.router",
+		"worker.archive", "worker.media", "worker.prerender", "worker.github", "main.publication", "admin.api":
 		return true
 	default:
 		return false

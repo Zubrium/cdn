@@ -1,6 +1,7 @@
 version: 1
 engines:
   - website
+  - shop
   - content
   - forms
   - loader
@@ -8,6 +9,7 @@ engines:
   - publication
 workers:
   - archive
+  - github
   - media
   - prerender
 composition:
@@ -15,6 +17,7 @@ composition:
 apis:
   admin:
     - website
+    - shop
     - content
     - forms
     - files

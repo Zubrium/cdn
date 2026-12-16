@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	httpjson "github.com/Zubrium/cdn/pkg/json"
 	"io"
 	"regexp"
 	"strings"
@@ -13,7 +14,9 @@ import (
 
 var (
 	ErrInvalid     = errors.New("invalid shop manifest")
-	keyPattern     = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$`)
+	repoPattern    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
+	ownerPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
+	keyPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	digestPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$`)
 )
@@ -34,6 +37,10 @@ type Asset struct {
 	Size int64
 }
 
+func ValidOwner(owner string) bool { return ownerPattern.MatchString(owner) }
+func ValidRepository(repo string) bool {
+	return repoPattern.MatchString(repo) && repo != "." && repo != ".."
+}
 func ValidKey(key string) bool       { return len(key) <= 128 && keyPattern.MatchString(key) }
 func ValidDigest(digest string) bool { return digestPattern.MatchString(digest) }
 func ValidVersion(version string) bool {
@@ -112,7 +119,7 @@ func compareNumber(a, b string) int {
 }
 
 func Decode(data []byte, assets []Asset, maxBytes int) (Manifest, error) {
-	if maxBytes <= 0 || len(data) > maxBytes {
+	if maxBytes <= 0 || len(data) > maxBytes || !httpjson.ValidJSON(data) {
 		return Manifest{}, fmt.Errorf("%w: size", ErrInvalid)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))

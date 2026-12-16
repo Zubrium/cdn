@@ -15,6 +15,7 @@ func TestManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string][]byte{
+		"duplicate JSON":  []byte(`{"format":1,"format":1,"features":[]}`),
 		"unknown":         []byte(`{"format":1,"features":[],"extra":true}`),
 		"trailing":        append(encode(valid), []byte("{}")...),
 		"duplicate":       encode(Manifest{Format: 1, Features: []Feature{f, f}}),
@@ -48,6 +49,19 @@ func TestSemverOrder(t *testing.T) {
 	for _, v := range []string{"1", "1.0", "01.0.0", "1.0.0-01", "1.0.0-", "1.0.0+a..b"} {
 		if ValidVersion(v) {
 			t.Fatal(v)
+		}
+	}
+}
+
+func TestRepositoryNames(t *testing.T) {
+	for _, name := range []string{".github", "widget", "widget.v2"} {
+		if !ValidRepository(name) {
+			t.Errorf("rejected %q", name)
+		}
+	}
+	for _, name := range []string{".", "..", "owner/repo", "a%2fb", ""} {
+		if ValidRepository(name) {
+			t.Errorf("accepted %q", name)
 		}
 	}
 }

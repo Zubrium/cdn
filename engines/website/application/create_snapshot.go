@@ -46,6 +46,10 @@ type snapshotInitiatorRecord struct {
 }
 
 func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateSnapshotRequest) (websiteapi.Snapshot, error) {
+	return s.createSnapshot(ctx, request, false)
+}
+
+func (s *Service) createSnapshot(ctx context.Context, request websiteapi.CreateSnapshotRequest, explicitUpgrade bool) (websiteapi.Snapshot, error) {
 	if err := s.requireLevel(ctx, platform.AccessLevelWrite); err != nil {
 		return websiteapi.Snapshot{}, err
 	}
@@ -147,7 +151,11 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 		if err := allocatePlacementIDs(&config, previous); err != nil {
 			return websiteapi.Snapshot{}, err
 		}
-		if err := s.lockFeaturePage(ctx, &config, previous); err != nil {
+		if explicitUpgrade {
+			if err := validatePinnedFeatureLibraries(ctx, s.store, config); err != nil {
+				return websiteapi.Snapshot{}, err
+			}
+		} else if err := s.lockFeaturePage(ctx, &config, previous); err != nil {
 			return websiteapi.Snapshot{}, err
 		}
 		request.Payload.Config, err = json.Marshal(config)

@@ -84,7 +84,7 @@ func TestCatalogOwnershipAndImmutableVersions(t *testing.T) {
 	if e = s.RecordCatalog(ctx, src.ID, src.Revision, cat, "scan1"); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.RecordCatalog(ctx, src.ID, src.Revision, cat, "stale"); !errors.Is(e, ErrConflict) {
+	if e = s.RecordCatalog(ctx, src.ID, src.Revision, cat, "stale"); !errors.Is(e, shop.ErrConflict) {
 		t.Fatal(e)
 	}
 	src, _ = s.Source(ctx, src.ID)
@@ -135,7 +135,7 @@ func TestPolicyAndAuthorization(t *testing.T) {
 	if e != nil || saved.Revision == 0 {
 		t.Fatal(e)
 	}
-	if _, e = s.SetPolicy(ctx, contracts.AuthorizationSubject{Credential: "test"}, p, 0); !errors.Is(e, ErrConflict) {
+	if _, e = s.SetPolicy(ctx, contracts.AuthorizationSubject{Credential: "test"}, p, 0); !errors.Is(e, shop.ErrConflict) {
 		t.Fatal(e)
 	}
 	denied, _ := New(s.store, access{denied: true})
@@ -145,5 +145,49 @@ func TestPolicyAndAuthorization(t *testing.T) {
 	b, _ := json.Marshal(saved)
 	if !strings.Contains(string(b), `"revision":`) {
 		t.Fatal(string(b))
+	}
+}
+
+func TestTransferRevokesOldReleaseAndPreservesObservedDigest(t *testing.T) {
+	ctx := context.Background()
+	s := service(t)
+	subject := contracts.AuthorizationSubject{Credential: "test"}
+	register := func(owner, id string) shop.Source {
+		src, err := s.Register(ctx, subject, shop.SourceInput{Owner: owner, Repository: "widgets", PollIntervalSeconds: 60}, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+	a, b := register("first", "first"), register("second", "second")
+	feature := shopmanifest.AssetFeature{Feature: shopmanifest.Feature{Key: "button", Version: "1.0.0", Asset: "button.zip", SHA256: strings.Repeat("a", 64)}, AssetID: 2, Size: 10}
+	catalog := func(src shop.Source, id int64, f shopmanifest.AssetFeature) shopmanifest.Catalog {
+		return shopmanifest.Catalog{Source: shopmanifest.Source{Owner: src.GitHub.Owner, Repository: "widgets", RepositoryID: id, InstallationID: 20}, Releases: []shopmanifest.Release{{ID: 1, Features: []shopmanifest.AssetFeature{f}}}}
+	}
+	if err := s.RecordCatalog(ctx, a.ID, a.Revision, catalog(a, 10, feature), "a1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordCatalog(ctx, b.ID, b.Revision, catalog(b, 11, feature), "b1"); err != nil {
+		t.Fatal(err)
+	}
+	_, rev, err := read[shop.Ownership](ctx, s, key("owner", "button"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Transfer(ctx, subject, "button", a.ID, b.ID, rev); err != nil {
+		t.Fatal(err)
+	}
+	release, err := s.Release(ctx, a.ID, 1)
+	if err != nil || release.Blocked["button@1.0.0"] == "" {
+		t.Fatalf("old owner: %+v %v", release, err)
+	}
+	b, _ = s.Source(ctx, b.ID)
+	feature.SHA256 = strings.Repeat("b", 64)
+	if err = s.RecordCatalog(ctx, b.ID, b.Revision, catalog(b, 11, feature), "b2"); err != nil {
+		t.Fatal(err)
+	}
+	release, err = s.Release(ctx, b.ID, 1)
+	if err != nil || release.Blocked["button@1.0.0"] == "" {
+		t.Fatalf("changed digest: %+v %v", release, err)
 	}
 }

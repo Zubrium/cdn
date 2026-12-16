@@ -25,7 +25,7 @@ import (
 // dedicated workflow dispatcher. HTTP ingress keys stay on the component bus.
 func isWorkflowOnlyOperation(id string) bool {
 	switch id {
-	case contracts.PublicationStartOperationID, contracts.PublicationBuildOperationID,
+	case shopWorkflowID, contracts.PublicationStartOperationID, contracts.PublicationBuildOperationID,
 		contracts.PublicationActivateOperationID, contracts.PublicationFinalizeOperationID,
 		contracts.RetirementStartOperationID, contracts.RetirementRouteRemoveOperationID,
 		contracts.RetirementPageFinalizeOperationID,
@@ -160,6 +160,12 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 			}
 		}
 	}
+	if _, compiled := selected["engine.shop"]; compiled {
+		handler := shopTaskHandler{core: component}
+		if err := register(shopWorkflowClass, shopWorkflowID, 1, config.Scales.WorkerPools.Publication.Enabled, handler.Execute); err != nil {
+			return nil, err
+		}
+	}
 	if err := registerContentBridgeWorkerHandlers(register, selected, config, component); err != nil {
 		return nil, err
 	}
@@ -215,7 +221,7 @@ func compiledWorkerClasses(selected map[string]struct{}) []string {
 	classes := make([]string, 0, 8)
 	for _, id := range []string{
 		archive.DataModuleID, media.DataModuleID, prerender.DataModuleID, websiteworkflow.ComponentID,
-		"engine.content", "engine.publication", "engine.router", "composition.retirement",
+		"engine.content", "engine.publication", "engine.router", "composition.retirement", "engine.shop",
 	} {
 		if _, compiled := selected[id]; compiled {
 			classes = append(classes, id)
@@ -257,6 +263,12 @@ func workerTaskPools(config appconfig.Resolved, dispatcher *bus.Dispatcher, oper
 	add("engine.publication", config.Scales.WorkerPools.Publication)
 	add("engine.router", config.Scales.WorkerPools.Publication)
 	add("composition.retirement", config.Scales.WorkerPools.Publication)
+	for _, binding := range operations {
+		if binding.TaskClass == shopWorkflowClass {
+			add(shopWorkflowClass, config.Scales.WorkerPools.Publication)
+			break
+		}
+	}
 	return NewDataBusTaskPools(dispatcher, operations, specs)
 }
 

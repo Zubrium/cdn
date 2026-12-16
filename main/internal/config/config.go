@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -26,6 +27,7 @@ import (
 	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/Zubrium/cdn/presentation/fileapi"
 	"github.com/Zubrium/cdn/workers/archive"
+	githubworker "github.com/Zubrium/cdn/workers/github"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 )
@@ -185,6 +187,70 @@ type RetirementBinding struct {
 type Retirement struct {
 	Bindings             []RetirementBinding `yaml:"bindings"`
 	WebsiteCredentialEnv string              `yaml:"website_credential_env"`
+}
+
+// Shop supplies the read-only GitHub App and bounded polling configuration.
+type Shop struct {
+	MaxPreviewPages      int      `yaml:"max_preview_pages"`
+	MaxImportPolls       int      `yaml:"max_import_polls"`
+	AppID                int64    `yaml:"app_id"`
+	PrivateKeyFile       string   `yaml:"private_key_file"`
+	ServiceCredentialEnv string   `yaml:"service_credential_env"`
+	OutputGroups         []string `yaml:"output_groups"`
+	Timeout              string   `yaml:"timeout"`
+	PollTick             string   `yaml:"poll_tick"`
+	MaxJSONBytes         int64    `yaml:"max_json_bytes"`
+	MaxManifestBytes     int64    `yaml:"max_manifest_bytes"`
+	MaxArchiveBytes      int64    `yaml:"max_archive_bytes"`
+	MaxReleasePages      int      `yaml:"max_release_pages"`
+	MaxAssetPages        int      `yaml:"max_asset_pages"`
+	MaxRedirects         int      `yaml:"max_redirects"`
+}
+type ShopSettings struct {
+	MaxPreviewPages   int
+	MaxImportPolls    int
+	GitHub            githubworker.Config
+	ServiceCredential string
+	OutputGroups      []string
+	PollTick          time.Duration
+}
+
+func resolveShop(c Shop, getenv func(string) string) (ShopSettings, error) {
+	if c.MaxPreviewPages == 0 && c.MaxImportPolls == 0 && c.AppID == 0 && c.PrivateKeyFile == "" && c.ServiceCredentialEnv == "" && len(c.OutputGroups) == 0 && c.Timeout == "" && c.PollTick == "" && c.MaxJSONBytes == 0 && c.MaxManifestBytes == 0 && c.MaxArchiveBytes == 0 && c.MaxReleasePages == 0 && c.MaxAssetPages == 0 && c.MaxRedirects == 0 {
+		return ShopSettings{}, nil
+	}
+	timeout, e := time.ParseDuration(c.Timeout)
+	if e != nil || timeout <= 0 || timeout > 10*time.Minute {
+		return ShopSettings{}, errors.New("shop timeout is invalid")
+	}
+	tick, e := time.ParseDuration(c.PollTick)
+	if e != nil || tick <= 0 || tick > 24*time.Hour {
+		return ShopSettings{}, errors.New("shop poll_tick is invalid")
+	}
+	if c.MaxPreviewPages < 1 || c.MaxPreviewPages > 10000 || c.MaxImportPolls < 1 || c.MaxImportPolls > 10000 || c.AppID <= 0 || !filepath.IsAbs(c.PrivateKeyFile) || !envName.MatchString(c.ServiceCredentialEnv) || len(c.OutputGroups) == 0 ||
+		c.MaxJSONBytes <= 0 || c.MaxJSONBytes > 16<<20 || c.MaxManifestBytes <= 0 || c.MaxManifestBytes > 1<<20 || c.MaxArchiveBytes <= 0 || c.MaxArchiveBytes > 256<<20 ||
+		c.MaxReleasePages < 1 || c.MaxReleasePages > 100 || c.MaxAssetPages < 1 || c.MaxAssetPages > 100 || c.MaxRedirects < 1 || c.MaxRedirects > 5 {
+		return ShopSettings{}, errors.New("shop requires explicit valid GitHub App settings and limits")
+	}
+	for _, g := range c.OutputGroups {
+		if !platform.ValidAccessGroupKey(g) {
+			return ShopSettings{}, errors.New("invalid shop output group")
+		}
+	}
+	credential := getenv(c.ServiceCredentialEnv)
+	if credential == "" || strings.ContainsRune(credential, 0) {
+		return ShopSettings{}, errors.New("shop service credential is unavailable")
+	}
+	f, e := os.Open(c.PrivateKeyFile)
+	if e != nil {
+		return ShopSettings{}, errors.New("cannot read shop private key file")
+	}
+	defer f.Close()
+	key, e := io.ReadAll(io.LimitReader(f, 64<<10+1))
+	if e != nil || len(key) == 0 || len(key) > 64<<10 {
+		return ShopSettings{}, errors.New("invalid shop private key file")
+	}
+	return ShopSettings{MaxPreviewPages: c.MaxPreviewPages, MaxImportPolls: c.MaxImportPolls, GitHub: githubworker.Config{AppID: c.AppID, PrivateKeyPEM: key, Timeout: timeout, MaxJSONBytes: c.MaxJSONBytes, MaxManifestBytes: c.MaxManifestBytes, MaxArchiveBytes: c.MaxArchiveBytes, MaxReleasePages: c.MaxReleasePages, MaxAssetPages: c.MaxAssetPages, MaxRedirects: c.MaxRedirects}, ServiceCredential: credential, OutputGroups: append([]string(nil), c.OutputGroups...), PollTick: tick}, nil
 }
 
 // FeatureImport supplies trusted, server-side inputs for the durable archive
@@ -449,6 +515,7 @@ type Resolved struct {
 	WebsiteAPI             WebsiteAPISettings
 	Publication            PublicationSettings
 	Retirement             RetirementSettings
+	Shop                   ShopSettings
 	FeatureImport          FeatureImportSettings
 	Media                  MediaSettings
 	Prerender              PrerenderSettings
@@ -469,6 +536,11 @@ func (r Resolved) ValidateBuildPlan(plan platform.BuildPlan) error {
 	selected := make(map[string]struct{}, len(plan.Components))
 	for _, component := range plan.Components {
 		selected[component] = struct{}{}
+	}
+	if _, ok := selected["engine.shop"]; ok {
+		if r.Shop.GitHub.AppID <= 0 || r.Shop.ServiceCredential == "" || r.Shop.PollTick <= 0 || !r.FeatureImport.Enabled || !r.Scales.WorkerPools.Publication.Enabled || r.Coordinator.MaxChildrenPerTask < 2 {
+			return errors.New("Shop requires explicit GitHub App settings, feature import, the publication worker pool and at least two Coordinator children per task")
+		}
 	}
 	if _, hasCoordinatorAPI := selected["admin.coordinator"]; hasCoordinatorAPI {
 		if !platform.ValidAccessGroupKey(r.Coordinator.WorkflowAccessGroup) {
@@ -621,6 +693,10 @@ func (r Resolved) WithBuildPlan(plan platform.BuildPlan) (Resolved, error) {
 // Resolve reads secrets only from the configured environment variables and
 // validates every operational limit required to start the active Core/File API profile.
 func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
+	shopSettings, shopErr := resolveShop(c.Shop, getenv)
+	if shopErr != nil {
+		return Resolved{}, shopErr
+	}
 	if getenv == nil {
 		return Resolved{}, errors.New("missing environment lookup")
 	}
@@ -1192,6 +1268,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			WebsiteCredential: publicationWebsiteCredential, RouterCredential: routerServiceCredential},
 		Retirement: RetirementSettings{Enabled: retirementConfigured, Routes: retirementRoutes,
 			WebsiteCredential: retirementWebsiteCredential, RouterCredential: routerServiceCredential},
+		Shop: shopSettings,
 		FeatureImport: FeatureImportSettings{Enabled: featureImportConfigured,
 			TargetFileSetID: c.FeatureImport.TargetFileSetID, OutputGroups: append([]string(nil), c.FeatureImport.OutputGroups...),
 			StagingDirectory: c.FeatureImport.StagingDirectory, ServiceCredential: featureImportCredential,
@@ -1309,6 +1386,7 @@ type Config struct {
 	WebsiteAPI      WebsiteAPI          `yaml:"website_api"`
 	Publication     Publication         `yaml:"publication"`
 	Retirement      Retirement          `yaml:"retirement"`
+	Shop            Shop                `yaml:"shop"`
 	FeatureImport   FeatureImport       `yaml:"feature_import"`
 	Media           Media               `yaml:"media"`
 	Prerender       Prerender           `yaml:"prerender"`

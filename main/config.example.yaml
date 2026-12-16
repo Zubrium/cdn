@@ -306,6 +306,25 @@ website_api:
 #   max_expanded_bytes: 262144
 #   max_compression_ratio: 100
 
+# Required when the compiled profile includes Shop. Install a GitHub App with
+# Contents: read on each repository. Mount its private key as a secret file.
+# The service credential needs write access to output_groups.
+# shop:
+#   app_id: 12345
+#   private_key_file: /run/secrets/github_app_private_key
+#   service_credential_env: ZUBRIUM_SHOP_SERVICE_CREDENTIAL
+#   output_groups: [features]
+#   timeout: 30s
+#   poll_tick: 30s
+#   max_preview_pages: 1000
+#   max_import_polls: 120
+#   max_json_bytes: 1048576
+#   max_manifest_bytes: 1048576
+#   max_archive_bytes: 67108864
+#   max_release_pages: 20
+#   max_asset_pages: 10
+#   max_redirects: 3
+
 http:
   listen_address: 127.0.0.1:8080
   read_header_timeout: 5s

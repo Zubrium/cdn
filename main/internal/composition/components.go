@@ -16,6 +16,7 @@ import (
 
 	platform "github.com/Zubrium/cdn/core/presentation"
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
+	shopapp "github.com/Zubrium/cdn/engines/shop/application"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
@@ -26,6 +27,7 @@ import (
 	"github.com/Zubrium/cdn/presentation/admin/base/transport"
 	"github.com/Zubrium/cdn/presentation/router"
 	"github.com/Zubrium/cdn/workers/archive"
+	githubworker "github.com/Zubrium/cdn/workers/github"
 	"github.com/Zubrium/cdn/workers/media"
 	"github.com/Zubrium/cdn/workers/prerender"
 	"github.com/google/uuid"
@@ -70,6 +72,9 @@ type coreComponent struct {
 	recordStores    map[string]contracts.RecordDataStore
 	fileServiceMu   sync.RWMutex
 	fileServices    map[string]contracts.CoreFiles
+	shopBus         *bus.Dispatcher
+	shopHandle      atomic.Pointer[shopapp.Service]
+	githubHandle    atomic.Pointer[githubworker.Worker]
 	archiveHandle   atomic.Pointer[archive.Handler]
 	mediaHandle     atomic.Pointer[media.V2Handler]
 	mediaSandbox    atomic.Pointer[media.DockerSandbox]
@@ -102,6 +107,14 @@ func moduleCoreAccessGroups(descriptors []contracts.ComponentDescriptor, selecte
 		if moduleUsesCoreAccess(descriptor.ID, selected) && len(descriptor.AccessGroups) > 0 {
 			moduleGroups[descriptor.ID] = append([]string(nil), descriptor.AccessGroups...)
 		}
+	}
+	if shopGroups, enabled := moduleGroups["engine.shop"]; enabled {
+		if _, configured := groups[workflowGroup]; configured {
+			moduleGroups["engine.shop"] = append(shopGroups, workflowGroup)
+		}
+	}
+	if _, enabled := selected["admin.shop"]; enabled {
+		moduleGroups["admin.shop"] = []string{"features"}
 	}
 	if websiteGroups, enabled := moduleGroups["engine.website"]; enabled {
 		if _, configured := groups[workflowGroup]; configured {
@@ -163,6 +176,12 @@ func (c *coreComponent) Start(ctx context.Context) error {
 	if err := runtime.Registry.Register("coordinator"); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("register Coordinator capability: %w", err)
+	}
+	if _, ok := c.selected["worker.github"]; ok {
+		if err := c.configureGitHub(ctx, runtime); err != nil {
+			_ = runtime.Close()
+			return fmt.Errorf("configure GitHub worker: %w", err)
+		}
 	}
 	if c.config.FeatureImport.Enabled {
 		if err := c.configureArchiveImport(ctx, runtime); err != nil {
@@ -715,6 +734,13 @@ func (c *fileAPIComponent) Start(ctx context.Context) error {
 		identityEnabled:  c.identityAdmin, routerAdminEnabled: c.routerAdminEnabled,
 		syntheticData: c.developmentFixtures, observer: c.observer,
 	}
+	if _, enabled := c.core.selected["admin.shop"]; enabled {
+		adapter, err := newAdminShopAdapter(c.core)
+		if err != nil {
+			return err
+		}
+		sources.shop = adapter
+	}
 	if c.notifications != nil {
 		sources.notifications = c.notifications
 	}
@@ -1018,6 +1044,12 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		return nil, nil, nil, nil, err
 	}
 	core.dispatcher = dispatcher
+	if _, ok := selected["engine.shop"]; ok {
+		core.shopBus, err = newShopBus(core)
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("configure Shop bus: %w", err)
+		}
+	}
 	loader := &loaderComponent{core: core, config: resolved, observer: observer}
 	fileAPI := &fileAPIComponent{loader: loader, core: core, dispatcher: dispatcher, config: resolved, observer: observer}
 	_, fileAPI.developmentFixtures = selected["development.fixtures"]
@@ -1044,7 +1076,7 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	if err := register(platform.RuntimeComponent{ID: "core", New: func(context.Context) (platform.ManagedComponent, error) { return core, nil }}); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	for _, workerID := range []string{"worker.archive", "worker.media", "worker.prerender"} {
+	for _, workerID := range []string{"worker.archive", "worker.media", "worker.prerender", "worker.github"} {
 		if _, ok := selected[workerID]; !ok {
 			continue
 		}
@@ -1073,6 +1105,12 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		websiteEngine = newWebsiteEngineComponent(core, resolved, websiteBuildRouteSelected)
 		fileAPI.websiteEngine = websiteEngine
 		if err := register(platform.RuntimeComponent{ID: "engine.website", Requires: []string{"core"}, New: func(context.Context) (platform.ManagedComponent, error) { return websiteEngine, nil }}); err != nil {
+			return nil, nil, nil, nil, err
+		}
+	}
+	if _, enabled := selected["engine.shop"]; enabled {
+		shopComponent := &shopEngineComponent{core: core}
+		if err := register(platform.RuntimeComponent{ID: "engine.shop", Requires: []string{"core", "engine.website", "worker.github"}, New: func(context.Context) (platform.ManagedComponent, error) { return shopComponent, nil }}); err != nil {
 			return nil, nil, nil, nil, err
 		}
 	}
@@ -1345,7 +1383,7 @@ func validateRunnableComposition(selected map[string]struct{}) error {
 	}
 	available := map[string]struct{}{
 		"core": {}, "engine.loader": {}, "admin.files": {}, "admin.coordinator": {}, "admin.identity": {}, "admin.notifications": {},
-		"engine.router": {}, "engine.forms": {}, "engine.website": {}, "engine.content": {}, "engine.publication": {}, "composition.retirement": {}, "admin.website": {}, "admin.content": {}, "admin.forms": {}, "admin.router": {}, "admin.ui": {}, "public.router": {}, "public.form-upload": {}, "public.content-runtime": {}, "public.locale-preference": {},
+		"engine.shop": {}, "worker.github": {}, "admin.shop": {}, "engine.router": {}, "engine.forms": {}, "engine.website": {}, "engine.content": {}, "engine.publication": {}, "composition.retirement": {}, "admin.website": {}, "admin.content": {}, "admin.forms": {}, "admin.router": {}, "admin.ui": {}, "public.router": {}, "public.form-upload": {}, "public.content-runtime": {}, "public.locale-preference": {},
 		"public.form-session": {}, "public.form-submit": {},
 		"worker.archive": {}, "worker.media": {}, "worker.prerender": {},
 	}
@@ -1435,7 +1473,7 @@ func coreWorkflowOperationBindings(core *coreComponent, selected map[string]stru
 	if _, ok := selected["engine.content"]; ok {
 		workflowOperations["engine.content"] = coreWorkflowOperations{resolve: func() *platform.Runtime { return core.runtime }, owner: "engine.content"}
 	}
-	for _, moduleID := range []string{"engine.publication", "composition.retirement", "admin.coordinator", "worker.archive", "worker.media", "worker.prerender"} {
+	for _, moduleID := range []string{"engine.publication", "engine.shop", "composition.retirement", "admin.coordinator", "worker.archive", "worker.media", "worker.prerender"} {
 		if _, ok := selected[moduleID]; ok {
 			workflowOperations[moduleID] = coreWorkflowOperations{resolve: func() *platform.Runtime { return core.runtime }, owner: moduleID}
 		}
@@ -1448,7 +1486,7 @@ func coreWorkflowOperationBindings(core *coreComponent, selected map[string]stru
 
 func hasWorkflowConsumers(selected map[string]struct{}) bool {
 	for _, id := range []string{
-		"engine.content", "engine.website", "engine.publication", "composition.retirement",
+		"engine.content", "engine.website", "engine.shop", "engine.publication", "composition.retirement",
 		"admin.coordinator", "worker.archive", "worker.media", "worker.prerender",
 	} {
 		if _, ok := selected[id]; ok {

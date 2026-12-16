@@ -14,6 +14,7 @@ import (
 	contentadmin "github.com/Zubrium/cdn/presentation/admin/content"
 	formsadmin "github.com/Zubrium/cdn/presentation/admin/forms"
 	adminrouter "github.com/Zubrium/cdn/presentation/admin/router"
+	shopadmin "github.com/Zubrium/cdn/presentation/admin/shop"
 	fileapi "github.com/Zubrium/cdn/presentation/fileapi"
 	routerhttp "github.com/Zubrium/cdn/presentation/router"
 	sitesapi "github.com/Zubrium/cdn/presentation/sitesapi"
@@ -28,6 +29,7 @@ type adminMountSources struct {
 	coordinatorAuthorization coordinatoradmin.GroupAuthorization
 	workflowControl          workflowControl
 	notifications            *adminnotification.Hub
+	shop                     shopadmin.API
 	website                  contracts.AdminWebsiteAPI
 	retirement               sitesapi.PageRetirementAPI
 	snapshotFork             sitesapi.SnapshotForkWorkflowStarter
@@ -109,6 +111,15 @@ func (sources adminMountSources) handlerMounts(parent transport.HandlerContext) 
 			return nil, err
 		}
 		if err := add([]string{"/api/admin/notifications"}, handler, true, false); err != nil {
+			return nil, err
+		}
+	}
+	if sources.shop != nil {
+		handler, err := shopadmin.NewHandler(sources.shop, shopadmin.Config{MaxJSONBytes: sources.config.MaxJSONBytes, DefaultPageSize: sources.config.DefaultPageSize, MaxPageSize: sources.config.MaxPageSize, AllowedOrigins: append([]string(nil), sources.config.AllowedOrigins...)})
+		if err != nil {
+			return nil, err
+		}
+		if err = add([]string{"/api/admin/shop/", "/api/admin/shop"}, handler, true, false); err != nil {
 			return nil, err
 		}
 	}

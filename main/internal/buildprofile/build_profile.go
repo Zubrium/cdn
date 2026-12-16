@@ -34,6 +34,10 @@ type BuildPlan = platform.BuildPlan
 
 func buildRegistry() Registry {
 	return Registry{
+		"engine.shop":   {ID: "engine.shop", Requires: []string{"core", "engine.website", "worker.github"}},
+		"worker.github": {ID: "worker.github", Requires: []string{"core"}},
+		"admin.shop":    {ID: "admin.shop", Requires: []string{"engine.shop", "admin.files"}},
+
 		"core":                     {ID: "core"},
 		"engine.loader":            {ID: "engine.loader", Requires: []string{"core"}},
 		"engine.website":           {ID: "engine.website", Requires: []string{"core"}},
@@ -174,6 +178,9 @@ type generatedImport struct {
 }
 
 var generatedModuleImports = map[string]generatedImport{
+	"engine.shop":              {path: "github.com/Zubrium/cdn/engines/shop", alias: "shopEngine", reg: "shop"},
+	"worker.github":            {path: "github.com/Zubrium/cdn/workers/github", alias: "githubWorker", reg: "worker.github"},
+	"admin.shop":               {path: "github.com/Zubrium/cdn/presentation/admin/shop", blank: true},
 	"engine.loader":            {path: "github.com/Zubrium/cdn/engines/loader/presentation", alias: "loaderEngine", reg: "loader"},
 	"engine.website":           {path: "github.com/Zubrium/cdn/engines/website/presentation", alias: "websiteEngine", reg: "website"},
 	"engine.content":           {path: "github.com/Zubrium/cdn/engines/content/presentation", alias: "contentEngine", reg: "content"},

@@ -16,6 +16,7 @@ use (
 	./presentation/admin/files
 	./presentation/admin/forms
 	./presentation/admin/router
+	./presentation/admin/shop
 	./presentation/admin/sites
 	./presentation/admin/ui
 	./presentation/httpauth
@@ -53,3 +54,5 @@ replace (
 replace github.com/Zubrium/cdn/workers/github v0.0.0 => ./workers/github
 
 replace github.com/Zubrium/cdn/engines/shop v0.0.0 => ./engines/shop
+
+replace github.com/Zubrium/cdn/presentation/admin/shop v0.0.0 => ./presentation/admin/shop

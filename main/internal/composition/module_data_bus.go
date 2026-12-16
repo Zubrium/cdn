@@ -49,7 +49,7 @@ func (component *coreComponent) registerModuleData(descriptor contracts.RecordDe
 }
 
 func hasModuleDataConsumers(selected map[string]struct{}) bool {
-	for _, moduleID := range []string{"engine.loader", "engine.website", "engine.content", "engine.forms", "engine.router", "worker.archive", "worker.media"} {
+	for _, moduleID := range []string{"engine.loader", "engine.shop", "engine.website", "engine.content", "engine.forms", "engine.router", "worker.archive", "worker.media"} {
 		if _, ok := selected[moduleID]; ok {
 			return true
 		}

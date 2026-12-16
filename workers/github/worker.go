@@ -19,7 +19,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +32,6 @@ var (
 	ErrRateLimited = errors.New("GitHub rate limit exceeded")
 	ErrUnavailable = errors.New("GitHub unavailable")
 	ErrIntegrity   = errors.New("feature archive integrity mismatch")
-	repoPart       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 )
 
 type Config struct {
@@ -163,7 +161,7 @@ func (w *Worker) json(ctx context.Context, method, path, token string, body io.R
 	return h, nil
 }
 func (w *Worker) authorize(ctx context.Context, s shopmanifest.Source) (shopmanifest.Source, string, error) {
-	if !repoPart.MatchString(s.Owner) || !repoPart.MatchString(s.Repository) {
+	if !shopmanifest.ValidOwner(s.Owner) || !shopmanifest.ValidRepository(s.Repository) {
 		return shopmanifest.Source{}, "", ErrInvalid
 	}
 	jwt, err := w.jwt(time.Now())
@@ -216,7 +214,7 @@ func (w *Worker) authorize(ctx context.Context, s shopmanifest.Source) (shopmani
 	if _, err = w.json(ctx, "GET", repoLookup, token.Token, nil, &repo); err != nil {
 		return shopmanifest.Source{}, "", err
 	}
-	if repo.ID <= 0 || !repoPart.MatchString(repo.Name) || !repoPart.MatchString(repo.Owner.Login) || (s.RepositoryID != 0 && s.RepositoryID != repo.ID) {
+	if repo.ID <= 0 || !shopmanifest.ValidRepository(repo.Name) || !shopmanifest.ValidOwner(repo.Owner.Login) || (s.RepositoryID != 0 && s.RepositoryID != repo.ID) {
 		return shopmanifest.Source{}, "", ErrAccess
 	}
 	if s.InstallationID != 0 {
