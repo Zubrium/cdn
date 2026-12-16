@@ -140,6 +140,10 @@ func TestWebsiteAdminHTTPAcceptanceWEB017(t *testing.T) {
 }
 
 func TestRetiredWebsiteEndpointsAreNotRegistered(t *testing.T) {
+	t.Run("TEMPLATE-SHELL-005", testRetiredWebsiteEndpointsAreNotRegistered)
+}
+
+func testRetiredWebsiteEndpointsAreNotRegistered(t *testing.T) {
 	handler, err := NewHandler(&mediaContractAPI{}, Config{
 		MaxJSONBytes: 4096, DefaultPageSize: 20, MaxPageSize: 100,
 		AllowedOrigins: []string{"https://admin.example.test"},

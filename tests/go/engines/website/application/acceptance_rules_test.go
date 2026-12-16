@@ -19,11 +19,15 @@ import (
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
+	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 func TestWebsiteScenarioPageRootCreation(t *testing.T) {
 	t.Run("WEB-002", func(t *testing.T) {
 		store, service, ctx := newWebsiteScenarioService(t)
+		initialRecords := len(store.records)
 		first := createScenarioPage(t, service, ctx, "Home", "scenario-page-root-home-001")
 		second := createScenarioPage(t, service, ctx, "About", "scenario-page-root-about-001")
 
@@ -45,7 +49,7 @@ func TestWebsiteScenarioPageRootCreation(t *testing.T) {
 				t.Fatalf("CreatePageRequest must not let callers select %s", field)
 			}
 		}
-		if len(store.records) != 8 {
+		if len(store.records) != initialRecords+8 {
 			t.Fatalf("two page creations must persist exactly page/root/tree/receipt records: %d", len(store.records))
 		}
 	})
@@ -208,65 +212,156 @@ func TestWebsiteScenarioDataModelCardinality(t *testing.T) {
 
 func TestWebsiteScenarioTemplateMaterialization(t *testing.T) {
 	t.Run("WEB-008", func(t *testing.T) {
-		store, service, ctx := newWebsiteScenarioService(t)
-		var configuration websiteapi.PageTemplateConfiguration
-		configurationJSON := json.RawMessage(`{"schema_version":3,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Template title","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Template title","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"eyebrow","label":"Надзаголовок","type":"text"},{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"eyebrow":"Лето","show_cta":false}},"document_shell":{"format_version":1,"head":[{"kind":"seo"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}}`)
-		if err := json.Unmarshal(configurationJSON, &configuration); err != nil {
-			t.Fatal(err)
+		_, service, ctx := newWebsiteScenarioService(t)
+		base, child, pinned := createScenarioInheritedPage(t, service, ctx, "Landing")
+		if !base.TemplateEnabled || child.TemplateEnabled || child.ID == base.ID ||
+			pinned.Inheritance == nil || pinned.Inheritance.Parent.PageID != base.ID ||
+			pinned.Inheritance.Parent.SnapshotID != base.LatestSnapshotID {
+			t.Fatalf("invalid inherited page: base=%+v child=%+v config=%+v", base, child, pinned)
 		}
-		template, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Landing", Description: "Initial template", Configuration: configuration, IdempotencyKey: "scenario-template-create-001"})
-		if err != nil {
-			t.Fatal(err)
+		pinned.Page.ID = ""
+		pinned.Page.Name = "Stale child"
+		pinned.Inheritance.Parent.Revision++
+		if _, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Stale child", FeatureConfig: &pinned,
+			IdempotencyKey: "scenario-stale-parent-001"}); !errors.Is(err, websiteapi.ErrConflict) {
+			t.Fatalf("stale parent = %v, want conflict", err)
 		}
-		page := createScenarioPageFromTemplate(t, service, ctx, "Materialized page", template.ID, template.Revision, "scenario-template-page-001")
-		root, err := service.GetSnapshot(ctx, page.LatestSnapshotID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var materializedMetadata map[string]any
-		if err := json.Unmarshal(root.Payload.Metadata, &materializedMetadata); err != nil {
-			t.Fatal(err)
-		}
-		pageMetadata, ok := materializedMetadata["pages"].(map[string]any)[page.ID].(map[string]any)
-		if !ok || pageMetadata["customFields"] == nil {
-			t.Fatalf("template custom fields were not materialized into the page: %#v", materializedMetadata)
-		}
-		customFields := pageMetadata["customFields"].(map[string]any)
-		if customFields["values"].(map[string]any)["show_cta"] != false || len(customFields["schema"].([]any)) != 2 {
-			t.Fatalf("page did not receive an independent schema/value copy: %#v", customFields)
-		}
-		rootConfig := append([]byte(nil), root.Payload.Config...)
-		rootMetadata := append([]byte(nil), root.Payload.Metadata...)
+	})
+}
 
-		configuration.Payload = scenarioPagePayload(t, "", "Updated template", nil)
-		configuration.CustomFields.Values = map[string]json.RawMessage{"eyebrow": json.RawMessage(`"Changed"`), "show_cta": json.RawMessage(`true`)}
-		updated, err := service.UpdatePageTemplate(ctx, websiteapi.UpdatePageTemplateRequest{TemplateID: template.ID, ExpectedRevision: template.Revision, Name: "Landing v2", Description: "Updated template", Configuration: configuration})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if updated.Revision != template.Revision+1 || updated.Digest == template.Digest {
-			t.Fatalf("template CAS update = %#v, initial=%#v", updated, template)
-		}
-		unchanged, err := service.GetSnapshot(ctx, root.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(unchanged.Payload.Config, rootConfig) || !bytes.Equal(unchanged.Payload.Metadata, rootMetadata) {
-			t.Fatalf("template update mutated materialized page: config before=%s after=%s metadata before=%s after=%s", rootConfig, unchanged.Payload.Config, rootMetadata, unchanged.Payload.Metadata)
-		}
+// createScenarioInheritedPage pins a template page's exact ready snapshot.
+func createScenarioInheritedPage(t *testing.T, service interface {
+	CreatePage(context.Context, websiteapi.CreatePageRequest) (websiteapi.Page, error)
+	GetSnapshot(context.Context, string) (websiteapi.Snapshot, error)
+}, ctx context.Context, name string) (websiteapi.Page, websiteapi.Page, wire.PageConfig) {
+	t.Helper()
+	request := treePageRequest(name+" base", "scenario-base-"+name+"-001")
+	request.TemplateEnabled = true
+	base, err := service.CreatePage(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := service.GetSnapshot(ctx, base.LatestSnapshotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config wire.PageConfig
+	if err := json.Unmarshal(snapshot.Payload.Config, &config); err != nil {
+		t.Fatal(err)
+	}
+	config.Page.ID, config.Page.Name = "", name
+	config.Inheritance = &wire.Inheritance{
+		Parent: wire.ParentPin{PageID: base.ID, SnapshotID: snapshot.ID, Revision: snapshot.Revision},
+		Edits:  wire.Edits{Inserts: []wire.Insert{}, Overrides: []wire.Override{}},
+	}
+	child, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: name, FeatureConfig: &config,
+		IdempotencyKey: "scenario-child-" + name + "-001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	childSnapshot, err := service.GetSnapshot(ctx, child.LatestSnapshotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(childSnapshot.Payload.Config, &config); err != nil {
+		t.Fatal(err)
+	}
+	return base, child, config
+}
 
-		invalidConfig := configuration
-		invalidConfig.Payload.Config = json.RawMessage(`{"format_version":3,"route":"/must-not-enter-template","page":{"name":"Invalid","placements":[]}}`)
-		before := len(store.records)
-		if _, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Invalid", Description: "Must fail", Configuration: invalidConfig, IdempotencyKey: "scenario-template-invalid-001"}); !errors.Is(err, websiteapi.ErrInvalid) {
-			t.Fatalf("template with route contract field = %v, want invalid", err)
+func TestFeaturePageCopiesIndependentCustomFields(t *testing.T) {
+	t.Run("WEB-044", func(t *testing.T) {
+		_, service, ctx := newWebsiteScenarioService(t)
+		request := treePageRequest("Typed base", "scenario-typed-base-001")
+		request.TemplateEnabled = true
+		base, err := service.CreatePage(ctx, request)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if len(store.records) != before {
-			t.Fatalf("invalid template wrote records: before=%d after=%d", before, len(store.records))
+		root, err := service.GetSnapshot(ctx, base.LatestSnapshotID)
+		if err != nil {
+			t.Fatal(err)
 		}
-		selected, err := service.GetPageTemplate(ctx, template.ID)
-		if err != nil || selected.ID != template.ID || selected.Revision != updated.Revision {
-			t.Fatalf("invalid template changed selected template: %#v, %v", selected, err)
+		payload := *root.Payload
+		theme := designtokens.EmptyTheme()
+		theme.Groups = []designtokens.Group{{ID: "11111111-1111-4111-8111-111111111111", Name: "Layout"}}
+		size := 12.0
+		theme.BaseTokens = []designtokens.BaseToken{{ID: "22222222-2222-4222-8222-222222222222",
+			GroupID: theme.Groups[0].ID, Name: "Spacing", Kind: "number", Value: designtokens.Value{Number: &size}}}
+		payload.DesignSystem = &theme
+		payload.Metadata, err = json.Marshal(map[string]any{
+			"formatVersion": 1, "siteName": "Typed base",
+			"pages": map[string]any{base.ID: map[string]any{"siteName": "Base SEO",
+				"customFields": map[string]any{
+					"schema": []any{map[string]any{"key": "enabled", "label": "Enabled", "type": "boolean"},
+						map[string]any{"key": "count", "label": "Count", "type": "number"}},
+					"values": map[string]any{"enabled": false, "count": 0},
+				}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := service.CreateSnapshot(ctx, websiteapi.CreateSnapshotRequest{PageID: base.ID,
+			ParentID: root.ID, ExpectedRevision: root.Revision, Name: "Typed base",
+			IdempotencyKey: "scenario-typed-save-001", Payload: payload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready, err := service.MarkSnapshotReady(ctx, saved.ID, saved.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config wire.PageConfig
+		if err := json.Unmarshal(ready.Payload.Config, &config); err != nil {
+			t.Fatal(err)
+		}
+		config.Page.ID, config.Page.Name = "", "Typed child"
+		config.Inheritance = &wire.Inheritance{Parent: wire.ParentPin{PageID: base.ID, SnapshotID: ready.ID, Revision: ready.Revision},
+			Edits: wire.Edits{Inserts: []wire.Insert{}, Overrides: []wire.Override{}}}
+		child, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Typed child", FeatureConfig: &config, IdempotencyKey: "scenario-typed-child-001"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := service.GetSnapshot(ctx, child.LatestSnapshotID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var metadata struct {
+			Pages map[string]struct {
+				SiteName     string `json:"siteName"`
+				CustomFields struct {
+					Schema []websiteapi.PageCustomField `json:"schema"`
+					Values map[string]any               `json:"values"`
+				} `json:"customFields"`
+			} `json:"pages"`
+		}
+		if err := json.Unmarshal(snapshot.Payload.Metadata, &metadata); err != nil {
+			t.Fatal(err)
+		}
+		fields := metadata.Pages[child.ID]
+		if child.ID == base.ID || len(fields.CustomFields.Schema) != 2 || fields.CustomFields.Values["enabled"] != false ||
+			fields.CustomFields.Values["count"] != float64(0) || fields.SiteName != "" ||
+			snapshot.Payload.DesignSystem == nil || !reflect.DeepEqual(*snapshot.Payload.DesignSystem, theme) {
+			t.Fatalf("independent typed fields and SEO: %+v", metadata)
+		}
+		// Editing the source creates a new revision and cannot change the child.
+		changed := *ready.Payload
+		newTheme := designtokens.EmptyTheme()
+		changed.DesignSystem = &newTheme
+		changed.Metadata = json.RawMessage(`{"formatVersion":1,"siteName":"Changed"}`)
+		next, err := service.CreateSnapshot(ctx, websiteapi.CreateSnapshotRequest{PageID: base.ID,
+			ParentID: ready.ID, ExpectedRevision: ready.Revision, Name: "Changed",
+			IdempotencyKey: "scenario-typed-change-001", Payload: changed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.MarkSnapshotReady(ctx, next.ID, next.Revision); err != nil {
+			t.Fatal(err)
+		}
+		unchanged, err := service.GetSnapshot(ctx, snapshot.ID)
+		if err != nil || !bytes.Equal(unchanged.Payload.Metadata, snapshot.Payload.Metadata) ||
+			!reflect.DeepEqual(unchanged.Payload.DesignSystem, snapshot.Payload.DesignSystem) {
+			t.Fatalf("source edit changed child: %+v, %v", unchanged, err)
 		}
 	})
 }
@@ -338,6 +433,7 @@ func newWebsiteScenarioService(t *testing.T) (*memoryStore, interface {
 	CreatePage(context.Context, websiteapi.CreatePageRequest) (websiteapi.Page, error)
 	CreateSnapshot(context.Context, websiteapi.CreateSnapshotRequest) (websiteapi.Snapshot, error)
 	GetSnapshot(context.Context, string) (websiteapi.Snapshot, error)
+	MarkSnapshotReady(context.Context, string, int64) (websiteapi.Snapshot, error)
 	ListSnapshots(context.Context, string, string, int) (websiteapi.SnapshotPage, error)
 	SaveContentModel(context.Context, websiteapi.SaveContentModelRequest) (websiteapi.ContentModel, error)
 	CreatePageTemplate(context.Context, websiteapi.CreatePageTemplateRequest) (websiteapi.PageTemplate, error)
@@ -346,6 +442,7 @@ func newWebsiteScenarioService(t *testing.T) (*memoryStore, interface {
 }, context.Context) {
 	t.Helper()
 	store := newMemoryStore()
+	seedScenarioDocument(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
@@ -358,7 +455,7 @@ func createScenarioPage(t *testing.T, service interface {
 	CreatePage(context.Context, websiteapi.CreatePageRequest) (websiteapi.Page, error)
 }, ctx context.Context, name, idempotencyKey string) websiteapi.Page {
 	t.Helper()
-	page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: name, IdempotencyKey: idempotencyKey})
+	page, err := service.CreatePage(ctx, treePageRequest(name, idempotencyKey))
 	if err != nil {
 		t.Fatalf("create %s: %v", name, err)
 	}
@@ -381,13 +478,64 @@ func scenarioSnapshotRequest(t *testing.T, pageID, parentID string, revision int
 	return websiteapi.CreateSnapshotRequest{PageID: pageID, ParentID: parentID, ExpectedRevision: revision, Name: name, IdempotencyKey: idempotencyKey, Payload: payload}
 }
 
-func scenarioPagePayload(t *testing.T, pageID, name string, placements []any) websiteapi.SnapshotPayload {
+// The document fixture declares a typed collection for binding acceptance.
+func seedScenarioDocument(t *testing.T, store *memoryStore) {
 	t.Helper()
-	config, err := json.Marshal(map[string]any{"format_version": 3, "page": map[string]any{"id": pageID, "name": name, "placements": placements}})
+	seedTreeDocumentRecord(t, store)
+	key := websiterepo.FeatureVersionKey("document", "1.0.0")
+	record := store.records[key]
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(record.Payload, &value); err != nil {
+		t.Fatal(err)
+	}
+	var manifest []byte
+	if err := json.Unmarshal(value["manifest"], &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest = []byte(strings.Replace(string(manifest), `"dataInputs":[]`,
+		`"dataInputs":[{"key":"items","kind":"collection","fields":[{"path":"/title","type":"text"}]}]`, 1))
+	var err error
+	value["manifest"], err = json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return websiteapi.SnapshotPayload{Config: config, Metadata: json.RawMessage(`{}`)}
+	record.Payload, err = json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.records[key] = record
+}
+
+func scenarioPagePayload(t *testing.T, pageID, name string, placements []any) websiteapi.SnapshotPayload {
+	t.Helper()
+	config := *treePageRequest(name, "scenario-payload-001").FeatureConfig
+	config.Page.ID = pageID
+	config.DependencyLock = []wire.LibraryPin{}
+	if len(placements) > 0 {
+		if placement, ok := placements[0].(map[string]any); ok {
+			if bindings, ok := placement["dataBindings"].([]any); ok {
+				values := map[string]any{}
+				for _, item := range bindings {
+					binding, ok := item.(map[string]any)
+					if !ok {
+						t.Fatal("invalid binding fixture")
+					}
+					key, _ := binding["inputKey"].(string)
+					values[key] = binding
+				}
+				raw, err := json.Marshal(values)
+				if err != nil {
+					t.Fatal(err)
+				}
+				config.Tree.Placements[0].Bindings = raw
+			}
+		}
+	}
+	raw, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return websiteapi.SnapshotPayload{Config: raw, Metadata: json.RawMessage(`{}`)}
 }
 
 func scenarioUUID(value string) bool {
@@ -445,8 +593,8 @@ func scenarioManifest(t *testing.T, abi string) []byte {
 		"name":          "Hero",
 		"version":       "1.0.0",
 		"engineApi":     "v1", "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
-		"arguments":     map[string]any{},
-		"dataInputs":    []any{},
+		"arguments":  map[string]any{},
+		"dataInputs": []any{},
 		"runtime": map[string]any{
 			"abi": abi, "entry": "index.js", "styles": []string{}, "sharedStyles": []string{}, "origins": []string{"https://api.example.test"}, "sdk": []string{},
 		},

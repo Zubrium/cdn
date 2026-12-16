@@ -130,10 +130,10 @@
       "preconditions": [
         "System-scoped template exists with a known revision, digest and valid feature lock."
       ],
-      "input": "Create/update/delete template with current and stale expected revision; create page from exact template revision; use an unknown or foreign-namespace template ID.",
+      "input": "Enabled template page with exact ready parent snapshot; stale parent revision.",
       "action": "Perform template-library operations and page materialization.",
-      "expected_result": "Template is system-scoped CAS state; create pins and materializes the exact revision; stale, unknown or foreign-namespace template is refused with a machine-readable error.",
-      "expected_state": "Template edits/deletion do not mutate already materialized pages or their snapshots; rejected calls create no page/snapshot.",
+      "expected_result": "Child pins the exact parent page and snapshot; stale revision is rejected.",
+      "expected_state": "Parent remains unchanged and child has its own identity.",
       "test_file": "tests/go/engines/website/application/acceptance_rules_test.go",
       "test_symbol": "TestWebsiteScenarioTemplateMaterialization/WEB-008",
       "coverage_status": "covered",
@@ -147,10 +147,10 @@
       "preconditions": [
         "Existing page has a ready snapshot, Router binding and Content values; a newer valid template revision exists."
       ],
-      "input": "Apply template with/without confirmation, correct/stale page and template revision, and a concurrent incompatible change.",
+      "input": "Save a new snapshot on a template page with an existing child.",
       "action": "Run explicit structural replacement.",
-      "expected_result": "Confirmed operation creates a child in the same page tree and replaces only declared structure; unconfirmed/stale/invalid operation conflicts without partial state.",
-      "expected_state": "Parent, page ID, other trees, Router binding, system model and Content values remain unchanged; selections stay attached to stable page/placement/input IDs and removed placements become orphaned.",
+      "expected_result": "The child retains its original exact parent pin.",
+      "expected_state": "No automatic descendant update or publication occurs.",
       "test_file": "tests/go/engines/website/application/website_acceptance_coverage_test.go",
       "test_symbol": "TestWebsiteScenarioTemplateApplicationCoverage/WEB-009",
       "coverage_status": "covered",
@@ -761,12 +761,12 @@
       "preconditions": [
         "A template with all supported typed custom-field definitions and values has a known public revision."
       ],
-      "input": "Create a page from the exact template revision, then independently mutate the template custom-field value after page materialization.",
+      "input": "Create a template page with boolean false and numeric zero custom fields, then inherit its ready snapshot.",
       "action": "Run Website page-template materialization through the application service and inspect the created snapshot metadata.",
-      "expected_result": "The new page receives schema and typed values under its own page ID; false and zero remain intact.",
-      "expected_state": "Page metadata is an independent copy and does not change when the source template changes.",
-      "test_file": "tests/go/engines/website/application/service_test.go",
-      "test_symbol": "TestPageTemplatesCRUDAndApplyMaterializesExactRevision/WEB-044",
+      "expected_result": "The child retains the typed custom-field schema and values with a separate page identity and local SEO.",
+      "expected_state": "The child pins the parent snapshot.",
+      "test_file": "tests/go/engines/website/application/acceptance_rules_test.go",
+      "test_symbol": "TestFeaturePageCopiesIndependentCustomFields/WEB-044",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null
@@ -841,17 +841,17 @@
     },
     {
       "id": "TEMPLATE-SHELL-005",
-      "source": "spec/presentation/openapi/website.yaml §/api/admin/templates/{templateID}/shell-migrations",
+      "source": "spec/engines/website/SPEC-page-feature-trees.md §Interfaces and publication",
       "level": "contract",
       "preconditions": [
-        "The Admin HTTP handler is connected to a test Website API and the built-in shell draft is at revision zero."
+        "The Admin HTTP handler is connected to a test Website API."
       ],
-      "input": "POST a valid digest while omitting the zero revision, then repeat with expected_shell_draft_revision explicitly set to 0 and If-Match set to the template revision.",
-      "action": "Exercise the authenticated migration route and capture the forwarded request.",
-      "expected_result": "Omission returns 400 without invoking Website; explicit zero reaches Website with the exact template revision and shell pins, returns the migrated template, and advances ETag.",
-      "expected_state": "The HTTP contract cannot interpret an omitted required pin as a default value.",
-      "test_file": "tests/go/presentation/admin/sites/page_template_shell_migration_http_test.go",
-      "test_symbol": "TestPageTemplateShellMigrationHTTPAcceptance/TEMPLATE-SHELL-005",
+      "input": "POST to retired standalone template and shell endpoints.",
+      "action": "Exercise the retired routes through the HTTP handler.",
+      "expected_result": "Every retired endpoint returns 404 or 405.",
+      "expected_state": "No legacy operation is invoked.",
+      "test_file": "tests/go/presentation/admin/sites/website_http_acceptance_test.go",
+      "test_symbol": "TestRetiredWebsiteEndpointsAreNotRegistered/TEMPLATE-SHELL-005",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null

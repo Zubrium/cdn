@@ -179,6 +179,24 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrInvalid
 	}
+	if config.Inheritance != nil {
+		pin := config.Inheritance.Parent
+		parent, _, err := s.snapshotInPage(ctx, pin.PageID, pin.SnapshotID)
+		if err != nil {
+			return websiteapi.Page{}, err
+		}
+		if parent.Payload == nil || parent.State != "ready" || parent.Revision != pin.Revision {
+			return websiteapi.Page{}, websiteapi.ErrConflict
+		}
+		payload.Metadata, err = inheritPageCustomFields(payload.Metadata, pageID, *parent.Payload, pin.PageID)
+		if err != nil {
+			return websiteapi.Page{}, err
+		}
+		payload.DesignSystem, err = s.prepareSnapshotDesign(ctx, nil, &parent, pins)
+		if err != nil {
+			return websiteapi.Page{}, err
+		}
+	}
 	root := websiteapi.Snapshot{ID: rootID, PageID: pageID, Name: request.Name,
 		Sequence: 1, Revision: 1, FeaturePins: pins, State: "ready", CreatedAt: time.Now().UTC(), Payload: cloneSnapshotPayload(payload)}
 	root.Digest, err = snapshotContentDigest(root)

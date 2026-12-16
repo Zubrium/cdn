@@ -50,6 +50,13 @@ jobs:
           python3 tests/go-overlay.py > "$overlay"
           cd workers/prerender
           go test -count=1 -overlay="$overlay" -run '^TestFeatureTreeFixturePlansValidate$' .
+      - name: Verify Website acceptance scenarios
+        run: |
+          overlay=$(mktemp)
+          trap 'rm -f "$overlay"' EXIT
+          python3 tests/go-overlay.py > "$overlay"
+          cd engines/website
+          go test -count=1 -overlay="$overlay" -tags website_acceptance ./...
       - name: Verify fixture ZIP reproducibility
         run: |
           python3 tests/fixtures/feature-trees/build.py "$RUNNER_TEMP/tree-zips-a"

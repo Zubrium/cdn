@@ -13,6 +13,8 @@ import { insertTreePlacement, moveTreePlacement, removeOwnedPlacement, resetTree
 import { FeatureTreeUpdates } from "./FeatureTreeUpdates";
 import { TreeBindings } from "./TreeBindings";
 import { ArgumentValueEditor } from "./components/page-editor/FeatureArgumentsEditor";
+import { PageCustomFieldsEditor } from "./components/PageCustomFieldsEditor";
+import { emptyPageCustomFields, pageCustomFieldsError } from "@/domains/site/page-custom-fields";
 import { pointerSegment, properties, requiredProperties } from "./components/page-editor/schema";
 
 function PolicyList({ label, values, onChange }: { label: string; values: string[]; onChange: (values: string[]) => void }) {
@@ -176,6 +178,8 @@ function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
   const [pageMetadata, setPageMetadata] = useState(metadata);
   const [templateEnabled, setTemplateEnabled] = useState(page.template_enabled);
   const seo = pageMetadata.pages?.[initial.page.id] ?? {};
+  const customFields = seo.customFields ?? emptyPageCustomFields();
+  const customFieldsError = pageCustomFieldsError(customFields);
   const updateSEO = (patch: Partial<typeof seo>) => setPageMetadata({
     ...pageMetadata, pages: { ...pageMetadata.pages, [initial.page.id]: { ...seo, ...patch } },
   });
@@ -189,7 +193,7 @@ function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
   const dirty = JSON.stringify(config) !== JSON.stringify(initial) ||
     JSON.stringify(pageMetadata) !== JSON.stringify(metadata) || templateEnabled !== page.template_enabled;
   const guard = useUnsavedChangesGuard((dirty && !saving) || updating);
-  const valid = Object.entries(invalid).every(([key, ok]) => ok || !config.tree.placements.some((p) => key.startsWith(p.id + ":")));
+  const valid = !customFieldsError && Object.entries(invalid).every(([key, ok]) => ok || !config.tree.placements.some((p) => key.startsWith(p.id + ":")));
   const save = async () => {
     const fingerprint = JSON.stringify([config, pageMetadata, templateEnabled, detached]);
     const key = attempt?.fingerprint === fingerprint ? attempt.key : "feature-tree-" + crypto.randomUUID();
@@ -225,6 +229,10 @@ function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={seo.noIndex ?? false}
         onChange={(event) => updateSEO({ noIndex: event.currentTarget.checked })} />Запретить индексацию</label>
     </details>
+    <details className="space-y-2 rounded-lg border border-border p-3">
+      <summary className="cursor-pointer font-medium">Поля страницы</summary>
+      <PageCustomFieldsEditor value={customFields} onChange={(fields) => updateSEO({ customFields: fields })} />
+    </details>
     {config.inheritance && <div className="flex flex-wrap items-center gap-3 text-sm">
       <span>Родитель: {config.inheritance.parent.page_id} · ревизия {config.inheritance.parent.revision}</span>
       <Button type="button" variant="outline" onClick={() => {
@@ -238,7 +246,8 @@ function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
         parent={parent.data?.config} change={setConfig} invalid={(key, ok) => setInvalid((current) => ({ ...current, [key]: ok }))} />)}
     </fieldset>
     <Button type="button" disabled={!dirty || !valid || saving || !config.page.name.trim()} loading={saving} onClick={() => void save()}>Создать снапшот</Button>
-    {!valid && <p role="alert">Исправьте ошибки JSON перед сохранением.</p>}
+    {customFieldsError && <p role="alert">{customFieldsError}</p>}
+    {!valid && !customFieldsError && <p role="alert">Исправьте ошибки JSON перед сохранением.</p>}
     {page.template_enabled && !dirty && <FeatureTreeUpdates
       root={{ snapshot, config: initial, metadata, designSystem }} builds={builds} onBusy={setUpdating} />}
   </div>;
