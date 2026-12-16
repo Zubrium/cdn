@@ -108,7 +108,7 @@ func (handler publicationBuildHandler) build(ctx context.Context, payload contra
 	}
 	input, err := contracts.Call(ctx, dispatcher, contracts.PublicationInputOperation(), inputRequest)
 	if err != nil {
-		return result, err
+		return result, &publication.StageFailure{Stage: "build_input", Err: err}
 	}
 	if input.SystemModelRevision != payload.SystemModelRevision || input.ContentRevision != payload.ContentPublicationRevision ||
 		input.DocumentShellRevision != payload.DocumentShellRevision || input.DocumentShellDigest != payload.DocumentShellDigest {
@@ -124,20 +124,20 @@ func (handler publicationBuildHandler) build(ctx context.Context, payload contra
 		if err == nil {
 			err = publication.ErrUnavailable
 		}
-		return result, fmt.Errorf("publication build: %w", err)
+		return result, &publication.StageFailure{Stage: "build_start", Err: err}
 	}
 	ready, err := awaitBuildStatus(ctx, func(ctx context.Context, id string) (websiteapi.BuildJob, error) {
 		return contracts.Call(ctx, dispatcher, contracts.PublicationWebsiteBuildReadOperation(), contracts.OrchestrationObjectRequest{ID: id})
 	}, job.ID, handler.component.config.Publication.BuildTimeout, handler.component.config.Publication.PollInterval)
 	if err != nil {
-		return result, err
+		return result, &publication.StageFailure{Stage: "build_wait", Err: err}
 	}
 	if ready.State == "failed" || ready.ErrorCode != "" || ready.ArtifactManifestFileID == "" {
 		code := ready.ErrorCode
 		if code == "" {
 			code = "not_ready"
 		}
-		return result, fmt.Errorf("publication build: %s", code)
+		return result, &publication.StageFailure{Stage: "build_result", Err: fmt.Errorf("build: %s", code)}
 	}
 	if ready.SnapshotID != payload.PageSnapshotID || ready.RouteID != payload.RouteID || ready.RouteRevision != input.RouteRevision || ready.Locale != payload.Locale ||
 		ready.InputDigest != digest || job.InputDigest != digest {
@@ -145,7 +145,7 @@ func (handler publicationBuildHandler) build(ctx context.Context, payload contra
 	}
 	artifactID, err := handler.packageArtifact(ctx, payload, ready.ArtifactManifestFileID, digest)
 	if err != nil {
-		return result, err
+		return result, &publication.StageFailure{Stage: "artifact_package", Err: err}
 	}
 	result.ArtifactManifestFileID = artifactID
 	return result, nil
@@ -312,7 +312,8 @@ func (handler publicationActivateHandler) WorkerHandler(ctx context.Context, tas
 	result, err := handler.activate(ctx, payload, service)
 	if err != nil {
 		// Store the domain failure so Core can continue sibling tasks.
-		if recordErr := service.FailTarget(ctx, payload.RunID, payload.RouteID, payload.Locale, payload.Attempt, err); recordErr != nil {
+		if recordErr := service.FailTarget(ctx, payload.RunID, payload.RouteID, payload.Locale, payload.Attempt,
+			&publication.StageFailure{Stage: "activate", Err: err}); recordErr != nil {
 			return contracts.OperationOutcome{}, recordErr
 		}
 		return contracts.OperationOutcome{Result: json.RawMessage(`{"state":"failed"}`)}, nil
