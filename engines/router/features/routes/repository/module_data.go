@@ -572,9 +572,33 @@ func (repository *ModuleDataRepository) ReplaceTarget(ctx context.Context, id st
 	if now.Before(current.CreatedAt) {
 		return model.Route{}, ErrInvalid
 	}
+	if now.Before(current.UpdatedAt) {
+		now = current.UpdatedAt
+	}
+	if target.Kind == model.TargetStaticSiteArtifact {
+		// Locale revisions are Router-owned and are absent from the wire target.
+		// Preserve unchanged slots, advance changed ones, and initialize new slots.
+		target.LocaleTargets = append([]model.LocaleArtifactTarget(nil), target.LocaleTargets...)
+		for index := range target.LocaleTargets {
+			slot := &target.LocaleTargets[index]
+			slot.Revision = 1
+			if previous, found := current.Target.LocaleTarget(slot.Locale); found {
+				slot.Revision = previous.Revision
+				if previous.ArtifactManifestFileID != slot.ArtifactManifestFileID {
+					if previous.Revision == math.MaxInt64 {
+						return model.Route{}, ErrInvalid
+					}
+					slot.Revision++
+				}
+			}
+		}
+	}
 	current.Target = target
 	current.Revision = expectedRevision + 1
 	current.UpdatedAt = now.UTC()
+	if current.ValidateForStorage() != nil {
+		return model.Route{}, ErrInvalid
+	}
 	value, err := encodeRoute(current)
 	if err != nil {
 		return model.Route{}, err

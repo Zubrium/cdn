@@ -109,6 +109,8 @@ Router runtime использует отдельную обычную Core user 
 - `PreviewRouteCleanup()` — для write-grant оператора вернуть counts маршрутов/Router idempotency receipts, CAS inventory token и доступный размер Core batch;
 - `ClearRoutes(expected_inventory, confirmation)` — удалить все route records и idempotency receipts ограниченными атомарными CAS batch по точному inventory token.
 
+При `ReplaceTarget` Router назначает ревизии locale-slot. Для сохранившейся locale с тем же manifest ревизия сохраняется, при смене manifest увеличивается на один, для новой locale начинается с 1. Ревизия конфигурации route увеличивается при каждой успешной замене. Входной JSON не содержит внутренних ревизий locale. Сохранённый route должен читаться и разрешаться сразу после CAS.
+
 Клиент получает `409 Conflict` на stale revision/route collision, контролируемую validation error на невалидный target и authorization error на недостаточный Core grant. Ошибка до CAS не меняет активный mapping. Повтор с тем же idempotency key и fingerprint возвращает исходный результат; другое тело с тем же ключом — конфликт.
 
 Настроечное изменение сначала полностью валидируется и подготавливается, затем одной CAS операцией переключает route record/revision. Успешный ответ возвращается только после долговременной записи в Core module data. Инвалидация кеша другим процессам инициируется после commit; при недоступности инвалидации инстансы проверяют актуальную revision, а при невозможности проверки закрывают выдачу. Старое значение не используется как fail-open. Ограничения `router.manifests` и `router.routes`, их TTL и метрики описаны в [SPEC-caching.md](../../architecture/SPEC-caching.md).

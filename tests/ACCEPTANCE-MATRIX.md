@@ -344,6 +344,13 @@ mock endpoints, disposable resource inventory, cleanup и пределы про�
 | Оператор открывает список и детали маршрута, создаёт маршрут и меняет цель. | HTTP-ответы содержат контрактные поля; сохраняются ID/revision, неизвестные поля отклоняются, Admin показывает revision. | PASS r229: Admin route create/edit, required disposition, path-only request and public delivery were exercised in E2E-ROUTER-006 and route cleanup flows. [Playwright](../output/e2e/mvp-20261204-r229/playwright.log). |
 | Запуск продукта на свежей PostgreSQL с единым конфигом Router. | Один публичный listener маршрутизирует только по path; домены и публичная CORS policy принадлежат proxy; неизвестные YAML keys отвергаются. | PASS r229 host-process profile и r259 full Compose profile: ровно один listener, host-independent path delivery, конфиг и startup валидны. [E2E](../output/e2e/mvp-20261204-r229/playwright.log), [Compose status](../output/e2e/r259-compose-47542283641-1/r255-compose-47542283641-1/status.txt). |
 
+## Router replacement of static artifact targets
+
+| ID | Вход | Ожидаемый результат | Проверка |
+| --- | --- | --- | --- |
+| ROUTER-REPLACE-001 | Заменить target, декодированный из JSON без внутренних locale revisions; затем прочитать, разрешить и активировать locale. | Изменённый slot получает следующую ревизию, новый — 1. Чтение и CAS работают, неизменённые slots сохраняют ревизии. | `TestReplaceTargetPersistsLocaleRevisionsFromWireTarget` |
+| ROUTER-REPLACE-002 | Переключить core-file на static artifact и обратно. | Новый locale получает ревизию 1; оба сохранённых состояния читаются. | `TestReplaceTargetInitializesLocaleWhenChangingTargetKind` |
+
 ## Router core-file disposition scenarios
 
 Контракт: [SPEC-router-engine](../spec/engines/router/SPEC-router-engine.md) и [router.yaml](../spec/presentation/openapi/router.yaml). `inline` — серверное поле Router target, а не query-параметр посетителя. `/site` не публикует и не хранит этот режим. Статус `pass` выставляется только после реального прогона с командами и результатом в [QA report](../docs/QA_REPORT.md).

@@ -697,6 +697,110 @@ func TestReplaceLocaleTargetRecoversCommittedCASAfterLostAcknowledgement(t *test
 	}
 }
 
+func TestReplaceTargetPersistsLocaleRevisionsFromWireTarget(t *testing.T) {
+	ctx := context.Background()
+	repo, err := NewModuleDataRepository(newMemoryModuleData())
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := testRouteWithMatch(t, "01938f7a-68af-7c10-a51d-78b6ca125310", "/page", model.MatchPrefix)
+	created, err := repo.Create(ctx, route, "create-route-wire-0001", "fingerprint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// HTTP targets omit the Router-owned revisions, as does this JSON round trip.
+	var target model.Target
+	if err := json.Unmarshal([]byte(`{"kind":"static-site-artifact","default_locale":"en-US","locale_targets":[{"locale":"en-US","artifact_manifest_file_id":"01938f7a-68af-7c10-a51d-78b6ca125398"},{"locale":"ru-RU","artifact_manifest_file_id":"01938f7a-68af-7c10-a51d-78b6ca125399"}]}`), &target); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := repo.ReplaceTarget(ctx, created.ID, target, created.Revision, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := repo.GetByID(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("read replaced route: %v", err)
+	}
+	if persisted.Revision != updated.Revision || persisted.ValidateForStorage() != nil {
+		t.Fatalf("invalid persisted route: %+v", persisted)
+	}
+	for locale, want := range map[string]int64{"en-US": 2, "ru-RU": 1} {
+		slot, ok := persisted.Target.LocaleTarget(locale)
+		if !ok || slot.Revision != want {
+			t.Fatalf("locale %s = %+v, want revision %d", locale, slot, want)
+		}
+	}
+	if _, _, err := repo.List(ctx, "", 10); err != nil {
+		t.Fatalf("list after replacement: %v", err)
+	}
+	if _, err := repo.FindMatch(ctx, "/page/asset"); err != nil {
+		t.Fatalf("resolve after replacement: %v", err)
+	}
+	activated, err := repo.ReplaceLocaleTarget(ctx, created.ID, LocaleTargetUpdate{
+		Locale: "en-US", ArtifactManifestFileID: "01938f7a-68af-7c10-a51d-78b6ca125397",
+		ExpectedRevision: 2, ExpectedRouteRevision: updated.Revision, IdempotencyKey: "activate-after-replace-0001",
+	}, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("activate locale after replacement: %v", err)
+	}
+	// An unchanged slot must retain its revision even when the next target is
+	// decoded from JSON and contains no internal revisions.
+	wire, err := json.Marshal(activated.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var same model.Target
+	if err := json.Unmarshal(wire, &same); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ReplaceTarget(ctx, created.ID, same, updated.Revision, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err = repo.GetByID(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for locale, want := range map[string]int64{"en-US": 3, "ru-RU": 1} {
+		slot, ok := persisted.Target.LocaleTarget(locale)
+		if !ok || slot.Revision != want {
+			t.Fatalf("unchanged locale %s = %+v, want revision %d", locale, slot, want)
+		}
+	}
+}
+
+func TestReplaceTargetInitializesLocaleWhenChangingTargetKind(t *testing.T) {
+	ctx := context.Background()
+	repo, err := NewModuleDataRepository(newMemoryModuleData())
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := repo.Create(ctx, testRoute(t, "01938f7a-68af-7c10-a51d-78b6ca125311", "/file"), "create-file-wire-0001", "fingerprint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target model.Target
+	if err := json.Unmarshal([]byte(`{"kind":"static-site-artifact","default_locale":"en-US","locale_targets":[{"locale":"en-US","artifact_manifest_file_id":"01938f7a-68af-7c10-a51d-78b6ca125398"}]}`), &target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ReplaceTarget(ctx, created.ID, target, created.Revision, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := repo.GetByID(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slot, ok := persisted.Target.LocaleTarget("en-US")
+	if !ok || slot.Revision != 1 {
+		t.Fatalf("new locale = %+v, want revision 1", slot)
+	}
+	if _, err := repo.ReplaceTarget(ctx, created.ID, created.Target, persisted.Revision, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.GetByID(ctx, created.ID); err != nil {
+		t.Fatalf("read core-file after replacement: %v", err)
+	}
+}
+
 func TestReplaceLocaleTargetRejectsStaleRouteConfigurationRevision(t *testing.T) {
 	ctx := context.Background()
 	repo, err := NewModuleDataRepository(newMemoryModuleData())

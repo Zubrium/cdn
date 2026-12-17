@@ -1,5 +1,20 @@
 # QA report — Website Engine
 
+## Router static target replacement
+
+Регрессия воспроизведена до исправления. JSON target без внутренних revision
+сохранялся с locale revision 0; последующее чтение завершалось ошибкой.
+
+- Go overlay: `TestReplaceTargetPersistsLocaleRevisionsFromWireTarget` и
+  `TestReplaceTargetInitializesLocaleWhenChangingTargetKind` проверяют
+  чтение, разрешение, сохранение ревизий и последующий locale CAS.
+- Выполнены `go test`, `go vet` и `go build` для `engines/router`,
+  `presentation/router` и `pkg/contracts`.
+- На отдельном disposable full-profile Docker-контейнере с SQLite/FS
+  проверены HTTP create, PUT target, GET/list, публичная выдача нового HTML
+  и отклонение stale CAS с 409. Рабочая база не использовалась.
+
+
 ## Feature providers — UI-kit and public API — `dev_v2`, 8 December 2026
 
 Провайдеры интегрированы в `dev_v2` поверх версии с shell/template snapshot.
