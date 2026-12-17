@@ -70,7 +70,7 @@ Current shell scope is **9/9 independent scenarios PASS**. This acceptance used 
 - [x] Явный выбор PostgreSQL/SQLite и S3/FS; все четыре конфигурации разрешаются независимо.
 - [x] SQLite schema, Core repositories, Coordinator, cache invalidation, recovery и process locks подключены через Core persistence boundary.
 - [x] FS storage подключён к Runtime; create/read/range, staging, restart и локальная process exclusion приняты.
-- [x] Операторские SQLite backup/restore команды проверены; процедуру парного snapshot SQLite+FS фиксирует [спецификация](../spec/core/SPEC-local-storage-target.md).
+- [x] Операторские SQLite backup/restore команды проверены; процедуру парного snapshot SQLite+FS фиксирует [спецификация](https://github.com/Zubrium/core/blob/v1.1.0/spec/SPEC-local-storage-target.md).
 - [x] Завершить `test`, `vet`, `build` отдельно для всех 21 Go-модуля и `main -tags=full`; сохранить текущие результаты в [QA report](QA_REPORT.md) и [evidence](../tests/qa/evidence/20261205-core-local-storage.md).
 
 Свежая целевая приёмка всех четырёх сочетаний прошла на checkout `readiness-20261123`, `b5da106`, 5 декабря; детали, знаменатель и disposable resource cleanup — в [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md) и [evidence](../tests/qa/evidence/20261205-core-local-storage.md). Более старые результаты PostgreSQL/S3 и DEPLOY-COMPOSE-001 относятся к SHA `451df724ec16df569d906150cd93fceb97e2b94d` и учитываются только для неизменённого кода.

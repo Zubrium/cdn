@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# Run the full Core Go verification set with centralized tests mounted through
-# the standard overlay. Credentials and DSNs are read from QA_ENV_FILE and are
+# Run the pinned Core module’s own verification suite.
+# Credentials and DSNs are read from QA_ENV_FILE and are
 # never printed or stored by this script.
 set -eu
 
@@ -16,9 +16,6 @@ fi
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
-if [ -z "${WEBSITE_CORE_QA_DIR:-}" ]; then
-	exec python3 "$root/tests/qa/with-core-workspace.py" -- "$0" "$@"
-fi
 set -a
 . "$QA_ENV_FILE"
 set +a
@@ -31,11 +28,7 @@ if [ "${CORE_QA_S3_MOCK:-0}" = "1" ]; then
 	unset TEST_CORE_PLATFORM_S3_ACCESS_KEY TEST_CORE_PLATFORM_S3_SECRET_KEY
 fi
 
-overlay=$(mktemp "${TMPDIR:-/tmp}/core-overlay.XXXXXX")
-trap 'rm -f "$overlay"' EXIT HUP INT TERM
-python3 "$root/tests/go-overlay.py" > "$overlay"
-
-cd "$WEBSITE_CORE_QA_DIR"
-go test -count=1 -overlay="$overlay" ./...
-go vet -overlay="$overlay" ./...
-go build ./...
+cd "$root/main"
+go test -count=1 github.com/Zubrium/core/...
+go vet github.com/Zubrium/core/...
+go build github.com/Zubrium/core/...

@@ -14,9 +14,6 @@ fi
 mode=$1
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
-if [ -z "${WEBSITE_CORE_QA_DIR:-}" ]; then
-	exec python3 "$root/tests/qa/with-core-workspace.py" -- "$0" "$@"
-fi
 ledger="$script_dir/core-coordinator-scenarios.json"
 checker="$script_dir/scenario-ledger.py"
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/coordinator-acceptance.XXXXXX") || exit $?
@@ -38,7 +35,7 @@ if [ "$mode" = "unit" ]; then
 		printf '%s\n' "static allowlist test produced no PASS result; refusing a zero-test success" >&2
 		exit 1
 	fi
-	if ! (cd "$WEBSITE_CORE_QA_DIR" && go test -count=1 -v -overlay="$overlay" ./application/coordination) > "$core_log" 2>&1; then
+	if ! (cd "$root/main" && go test -count=1 -v -overlay="$overlay" github.com/Zubrium/core/application/coordination) > "$core_log" 2>&1; then
 		cat "$core_log" >&2
 		exit 1
 	fi
@@ -83,5 +80,5 @@ for name in \
 done
 
 coordinator_pattern='^(TestDisposableCoordinatorFencesConfigurationEpoch|TestDisposableWorkflowIdempotencyIsScopedAndPayloadBound|TestDisposableTaskClaimsAreScopedToAllowedComponents|TestDisposableWorkflowCancellationRejectsLateFencedCompletion|TestDisposableWorkflowJoinWaitsForEveryDependency|TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt|TestDisposableCompletedWorkflowResultSurvivesInstanceRestart|TestDisposableRunningTaskResumesAfterInstanceRestart|TestDisposableWorkflowRetentionPrunesExpiredResults|TestDisposableCrossWorkflowDependencyIsRejectedAtomically|TestDisposableTaskWaitsForItsExplicitDependency|TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow|TestDisposableIsolatedWorkerPoolsRunIndependently|TestDisposableCoordinatorLifecycleSuite)$'
-(cd "$WEBSITE_CORE_QA_DIR" && go test -count=1 -v -overlay="$overlay" \
-	-run "$coordinator_pattern" ./infrastructure/postgres)
+(cd "$root/main" && go test -count=1 -v -overlay="$overlay" \
+	-run "$coordinator_pattern" github.com/Zubrium/core/infrastructure/postgres)
