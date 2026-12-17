@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/main/internal/composition"
 	config "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/observability"

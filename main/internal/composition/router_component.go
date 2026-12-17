@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	routerengine "github.com/Zubrium/cdn/engines/router"
 	routesapp "github.com/Zubrium/cdn/engines/router/features/routes/application"
 	routesrepo "github.com/Zubrium/cdn/engines/router/features/routes/repository"

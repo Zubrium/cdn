@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
 )
 

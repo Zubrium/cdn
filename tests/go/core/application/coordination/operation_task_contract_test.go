@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	corecoord "github.com/Zubrium/cdn/core/domain/coordination"
+	corecoord "github.com/Zubrium/core/domain/coordination"
 )
 
 func TestOperationTaskCarriesOpaqueClassAndOperationIdentity(t *testing.T) {

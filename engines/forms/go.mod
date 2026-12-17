@@ -7,7 +7,6 @@ require github.com/Zubrium/cdn/pkg v0.0.0
 require github.com/google/uuid v1.6.0 // indirect
 
 replace (
-	github.com/Zubrium/cdn/core v0.0.0 => ../../core
 	github.com/Zubrium/cdn/engines/content v0.0.0 => ../content
 	github.com/Zubrium/cdn/engines/loader v0.0.0 => ../loader
 	github.com/Zubrium/cdn/engines/router v0.0.0 => ../router

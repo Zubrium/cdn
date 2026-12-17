@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
 	publicationapp "github.com/Zubrium/cdn/main/internal/publication"

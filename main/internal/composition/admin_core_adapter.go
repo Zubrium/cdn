@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	adminapi "github.com/Zubrium/cdn/presentation/admin/base/admin/main"
 	"github.com/google/uuid"

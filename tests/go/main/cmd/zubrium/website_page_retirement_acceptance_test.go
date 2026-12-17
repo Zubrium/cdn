@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
+	core "github.com/Zubrium/core/presentation"
 	contentengine "github.com/Zubrium/cdn/engines/content"
 	formsengine "github.com/Zubrium/cdn/engines/forms"
 	routerengine "github.com/Zubrium/cdn/engines/router"

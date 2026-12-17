@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 )
 
 func TestPublicCoreFacadeProvidesAccessAndGenericCoordinatorContracts(t *testing.T) {
@@ -105,10 +105,10 @@ func TestExternalPackagesUseOnlyPublicCoreFacade(t *testing.T) {
 			for _, imported := range file.Imports {
 				value := strings.Trim(imported.Path.Value, "\"")
 				for _, forbidden := range []string{
-					"github.com/Zubrium/cdn/core/application",
-					"github.com/Zubrium/cdn/core/domain",
-					"github.com/Zubrium/cdn/core/infrastructure",
-					"github.com/Zubrium/cdn/core/internal",
+					"github.com/Zubrium/core/application",
+					"github.com/Zubrium/core/domain",
+					"github.com/Zubrium/core/infrastructure",
+					"github.com/Zubrium/core/internal",
 				} {
 					if value == forbidden || strings.HasPrefix(value, forbidden+"/") {
 						t.Errorf("%s imports Core implementation package %s; use core/presentation", path, value)
@@ -148,7 +148,7 @@ func TestCoreLayersLiveDirectlyUnderModuleRoot(t *testing.T) {
 
 func TestCoreLayerImportsFollowDependencyDirection(t *testing.T) {
 	coreRoot := filepath.Join(repositoryRoot(t), "core")
-	modulePath := "github.com/Zubrium/cdn/core/"
+	modulePath := "github.com/Zubrium/core/"
 	err := filepath.WalkDir(coreRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr

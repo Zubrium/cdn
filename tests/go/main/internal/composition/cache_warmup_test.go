@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	appcache "github.com/Zubrium/cdn/core/application/cache"
-	platform "github.com/Zubrium/cdn/core/presentation"
+	appcache "github.com/Zubrium/core/application/cache"
+	platform "github.com/Zubrium/core/presentation"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/Zubrium/cdn/presentation/router"

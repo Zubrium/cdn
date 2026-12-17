@@ -225,7 +225,7 @@ func isWorkerModule(modulePath string) bool {
 func moduleDependencyAllowed(owner, dependency string) bool {
 	const pkgModule = "github.com/Zubrium/cdn/pkg"
 	const mainModule = "github.com/Zubrium/cdn/main"
-	const coreModule = "github.com/Zubrium/cdn/core"
+	const coreModule = "github.com/Zubrium/core"
 	if owner == mainModule {
 		return true
 	}

@@ -36,7 +36,6 @@ require (
 )
 
 replace (
-	github.com/Zubrium/cdn/core v0.0.0 => ../../core
 	github.com/Zubrium/cdn/engines/content v0.0.0 => ../content
 	github.com/Zubrium/cdn/engines/forms v0.0.0 => ../forms
 	github.com/Zubrium/cdn/engines/router v0.0.0 => ../router

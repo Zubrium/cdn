@@ -11,7 +11,7 @@ import (
 	"reflect"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
+	core "github.com/Zubrium/core/presentation"
 	content "github.com/Zubrium/cdn/engines/content/presentation"
 	forms "github.com/Zubrium/cdn/engines/forms/presentation"
 	website "github.com/Zubrium/cdn/engines/website/presentation"

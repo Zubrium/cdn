@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/cdn/core/domain/access"
+	"github.com/Zubrium/core/domain/access"
 	"github.com/google/uuid"
 )
 

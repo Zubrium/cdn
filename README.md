@@ -4,7 +4,7 @@
 
 ## Структура
 
-- `core/` — идентичности, доступ, файлы, scoped engine data и durable Coordinator.
+- `core/` — закреплённый Git submodule [Zubrium Core](https://github.com/Zubrium/core), который содержит идентичности, доступ, файлы, scoped engine data и durable Coordinator.
 - `engines/` — Website, Loader, Content, Forms и Router workflows.
 - `workers/` — фоновые обработчики.
 - `presentation/` — HTTP adapters и внешние API.
@@ -16,6 +16,17 @@
 Внешние HTTP-маршруты имеют вид `/api/...` без версионного префикса. OpenAPI `info.version` остаётся метаданными документа и не задаёт URL.
 
 ## Разработка
+
+При клонировании загрузите Core вместе с проектом
+
+```bash
+git clone --recurse-submodules <repository-url>
+```
+
+Для существующего checkout выполните `git submodule update --init`.
+Website Engine использует опубликованную версию Core из `main/go.mod`.
+Для обновления измените версию модуля и закреплённый commit в `core/`
+на соответствующий тег репозитория Core.
 
 Из корня создайте overlay централизованных тестов:
 

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	appcache "github.com/Zubrium/cdn/core/application/cache"
-	corecache "github.com/Zubrium/cdn/core/infrastructure/cache"
+	appcache "github.com/Zubrium/core/application/cache"
+	corecache "github.com/Zubrium/core/infrastructure/cache"
 	"github.com/Zubrium/cdn/pkg/observability"
 )
 

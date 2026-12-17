@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Zubrium/cdn/core/domain/access"
-	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
+	"github.com/Zubrium/core/domain/access"
+	"github.com/Zubrium/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

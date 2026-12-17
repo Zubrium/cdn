@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
+	core "github.com/Zubrium/core/presentation"
 )
 
 type websitePersistenceEnv struct {

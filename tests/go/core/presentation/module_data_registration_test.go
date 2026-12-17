@@ -3,8 +3,8 @@ package presentation
 import (
 	"testing"
 
-	"github.com/Zubrium/cdn/core/domain/engine_data"
-	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
+	"github.com/Zubrium/core/domain/engine_data"
+	"github.com/Zubrium/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

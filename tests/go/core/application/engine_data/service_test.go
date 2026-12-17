@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	domainengine "github.com/Zubrium/cdn/core/domain/engine_data"
+	domainengine "github.com/Zubrium/core/domain/engine_data"
 )
 
 type recordingEngineDataRepository struct {

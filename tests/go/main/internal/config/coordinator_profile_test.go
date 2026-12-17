@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
 )
 

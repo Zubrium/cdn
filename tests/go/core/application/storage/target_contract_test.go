@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Zubrium/cdn/core/domain/access"
+	"github.com/Zubrium/core/domain/access"
 )
 
 type coreV2StorageContract interface {

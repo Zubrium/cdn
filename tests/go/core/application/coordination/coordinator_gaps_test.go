@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	corecoord "github.com/Zubrium/cdn/core/domain/coordination"
+	corecoord "github.com/Zubrium/core/domain/coordination"
 	"github.com/google/uuid"
 )
 

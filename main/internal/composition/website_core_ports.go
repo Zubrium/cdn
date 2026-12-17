@@ -1,7 +1,7 @@
 package composition
 
 import (
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	websiteplatform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/main/internal/bus"

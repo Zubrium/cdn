@@ -4,7 +4,7 @@ package composition
 
 import (
 	"errors"
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	"testing"
 )
 

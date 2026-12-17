@@ -87,18 +87,18 @@ func TestPresentationModuleClassification(t *testing.T) {
 	if !isPresentationModule("github.com/Zubrium/cdn/presentation/admin/content") {
 		t.Fatal("outer presentation module was not classified")
 	}
-	if isPresentationModule("github.com/Zubrium/cdn/core/presentation") {
+	if isPresentationModule("github.com/Zubrium/core/presentation") {
 		t.Fatal("core presentation package must not be classified as an outer module")
 	}
 }
 
 func TestGoModRequireIgnoresReplaceDirectives(t *testing.T) {
-	data := []byte("module example\n\ngo 1.26\n\nrequire github.com/Zubrium/cdn/pkg v0.0.0\n\nreplace (\n\tgithub.com/Zubrium/cdn/core v0.0.0 => ../core\n\tgithub.com/Zubrium/cdn/pkg v0.0.0 => ../pkg\n)\n")
+	data := []byte("module example\n\ngo 1.26\n\nrequire github.com/Zubrium/cdn/pkg v0.0.0\n\nreplace (\n\tgithub.com/Zubrium/core v0.0.0 => ../core\n\tgithub.com/Zubrium/cdn/pkg v0.0.0 => ../pkg\n)\n")
 	paths := goModRequirePaths(data)
 	if !paths["github.com/Zubrium/cdn/pkg"] {
 		t.Fatal("require directive was not parsed")
 	}
-	if paths["github.com/Zubrium/cdn/core"] {
+	if paths["github.com/Zubrium/core"] {
 		t.Fatal("local replace directive was mistaken for a dependency")
 	}
 }
@@ -217,7 +217,7 @@ func TestRuntimeModulesUseDataBusInsteadOfImportingCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coreModule := "github.com/Zubrium/cdn/core"
+	coreModule := "github.com/Zubrium/core"
 	compositionModule := "github.com/Zubrium/cdn/main"
 	for _, owner := range []string{"engines", "workers", "presentation", "pkg"} {
 		base := filepath.Join(root, owner)

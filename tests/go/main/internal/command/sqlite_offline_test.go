@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/cdn/core/infrastructure/localstorage"
-	"github.com/Zubrium/cdn/core/infrastructure/sqlite"
+	"github.com/Zubrium/core/infrastructure/localstorage"
+	"github.com/Zubrium/core/infrastructure/sqlite"
 )
 
 func TestSQLiteOfflineBackupAndRestoreCommands(t *testing.T) {

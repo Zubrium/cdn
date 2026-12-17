@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	appengine "github.com/Zubrium/cdn/core/application/engine_data"
-	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
+	appengine "github.com/Zubrium/core/application/engine_data"
+	"github.com/Zubrium/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

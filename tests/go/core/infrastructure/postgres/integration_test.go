@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/cdn/core/infrastructure/identity"
+	"github.com/Zubrium/core/infrastructure/identity"
 	"github.com/google/uuid"
 )
 

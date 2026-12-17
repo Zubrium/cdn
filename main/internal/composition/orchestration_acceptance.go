@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
+	core "github.com/Zubrium/core/presentation"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"

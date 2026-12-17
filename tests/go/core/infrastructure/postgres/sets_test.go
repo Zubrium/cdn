@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Zubrium/cdn/core/application/storage"
+	"github.com/Zubrium/core/application/storage"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
