@@ -16,6 +16,9 @@ fi
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
+if [ -z "${WEBSITE_CORE_QA_DIR:-}" ]; then
+	exec python3 "$root/tests/qa/with-core-workspace.py" -- "$0" "$@"
+fi
 set -a
 . "$QA_ENV_FILE"
 set +a
@@ -32,7 +35,7 @@ overlay=$(mktemp "${TMPDIR:-/tmp}/core-overlay.XXXXXX")
 trap 'rm -f "$overlay"' EXIT HUP INT TERM
 python3 "$root/tests/go-overlay.py" > "$overlay"
 
-cd "$root/core"
+cd "$WEBSITE_CORE_QA_DIR"
 go test -count=1 -overlay="$overlay" ./...
 go vet -overlay="$overlay" ./...
 go build ./...

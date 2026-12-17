@@ -31,8 +31,7 @@ func TestPublicCoreFacadeProvidesAccessAndGenericCoordinatorContracts(t *testing
 }
 
 func TestCoreDoesNotDependOnConcreteEnginesOrWorkers(t *testing.T) {
-	root := repositoryRoot(t)
-	base := filepath.Join(root, "core")
+	base := coreQARoot(t)
 	moduleFile, err := os.ReadFile(filepath.Join(base, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +123,7 @@ func TestExternalPackagesUseOnlyPublicCoreFacade(t *testing.T) {
 }
 
 func TestCoreLayersLiveDirectlyUnderModuleRoot(t *testing.T) {
-	coreRoot := filepath.Join(repositoryRoot(t), "core")
+	coreRoot := coreQARoot(t)
 	for _, layer := range []string{"domain", "application", "infrastructure", "presentation"} {
 		info, err := os.Stat(filepath.Join(coreRoot, layer))
 		if err != nil || !info.IsDir() {
@@ -147,7 +146,7 @@ func TestCoreLayersLiveDirectlyUnderModuleRoot(t *testing.T) {
 }
 
 func TestCoreLayerImportsFollowDependencyDirection(t *testing.T) {
-	coreRoot := filepath.Join(repositoryRoot(t), "core")
+	coreRoot := coreQARoot(t)
 	modulePath := "github.com/Zubrium/core/"
 	err := filepath.WalkDir(coreRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -253,6 +252,9 @@ func coreLayerImportAllowed(from, to string) bool {
 
 func repositoryRoot(t *testing.T) string {
 	t.Helper()
+	if root := os.Getenv("WEBSITE_REPOSITORY_ROOT"); root != "" {
+		return root
+	}
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("cannot locate test source")
@@ -266,4 +268,13 @@ func repositoryRoot(t *testing.T) string {
 			t.Fatal("cannot locate repository root")
 		}
 	}
+}
+
+func coreQARoot(t *testing.T) string {
+	t.Helper()
+	root := os.Getenv("WEBSITE_CORE_QA_DIR")
+	if root == "" {
+		t.Fatal("run Core acceptance through with-core-workspace.py")
+	}
+	return root
 }

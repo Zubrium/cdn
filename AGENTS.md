@@ -2,14 +2,14 @@
 
 ## Архитектура и приоритеты
 
-`go.work` объединяет Core (`core/`), engines (`engines/`), Presentation (`presentation/`), workers (`workers/`), независимый модуль контрактов (`pkg/`) и единственную композицию продукта (`main/`). Только `main/` содержит product executable и статическую composition root. Engines, workers и Presentation остаются отдельно собираемыми Go-модулями. Источник целевой архитектуры: `spec/core/SPEC-core-architecture.md`, `spec/architecture/SPEC-modular-platform.md`, затем спецификации соответствующих модулей и OpenAPI.
+`go.work` объединяет engines (`engines/`), Presentation (`presentation/`), workers (`workers/`), независимый модуль контрактов (`pkg/`) и единственную композицию продукта (`main/`). Core подключается как опубликованный Go-модуль `github.com/Zubrium/core`, версия закреплена в `main/go.mod`. Только `main/` содержит product executable и статическую composition root. Engines, workers и Presentation остаются отдельно собираемыми Go-модулями. Источник целевой архитектуры: `spec/core/SPEC-core-architecture.md`, `spec/architecture/SPEC-modular-platform.md`, затем спецификации соответствующих модулей и OpenAPI.
 
 Соблюдай существующие границы и не переноси слой/ответственность без требования задачи или согласованной спецификации. Все runtime-вызовы между зарегистрированными компонентами проходят через process-local bus в `main` с общим JSON envelope и статическим operation allowlist выбранного profile; HTTP остаётся ingress и не принимает operation ID от клиента. Большие file bodies передаются только через scoped stream capability. Вызовы пакетов и слоёв внутри одного модуля остаются прямыми; durable workflows остаются в Core Coordinator. Не добавляй заглушки, непроверенные fallback-механизмы, зависимости или обратную совместимость без конкретного требования. Сохраняй пользовательские изменения и данные.
 
 ## Core и persistence
 
-- Одна PostgreSQL database соответствует одной логической системе. Core — единственный владелец PostgreSQL, S3 и общего файлового cache; потребители используют только `core/presentation` capabilities.
-- Core содержит `domain`, `application`, `infrastructure`, `presentation` непосредственно в `core/`; не создавай `core/internal`. Политики и use cases относятся к application, SQL/S3/cache адаптеры — к infrastructure.
+- Одна PostgreSQL database соответствует одной логической системе. Core — единственный владелец PostgreSQL, S3 и общего файлового cache; потребители используют только `github.com/Zubrium/core/presentation` capabilities.
+- В отдельном репозитории Core содержит `domain`, `application`, `infrastructure`, `presentation` в корне модуля; не создавай локальную копию Core. Политики и use cases относятся к application, SQL/S3/cache адаптеры — к infrastructure.
 - Только Core владеет Atlas migrations. Engines хранят versioned JSON records в scoped `engine_data.records`, не имеют DSN, SQL, собственных схем или миграций. Module identity задаёт composition, не запрос; доступ между namespaces запрещён.
 - Пользователь — единая сущность без `kind` и роли. Уровни доступа к статическим YAML-группам: `0` deny, `1` read, `2` read/write. Управление пользователями и credentials требует отдельного `can_manage_administrators`; изменение grant также требует уровня `2` в соответствующей группе.
 - Файлы Core неизменяемы и не имеют владельцев или публичного флага. FileSets — поисковые индексы и не дают доступа к bytes. Loader владеет upload workflow; File API вызывает Loader, а Core выполняет авторизацию и операции хранения.

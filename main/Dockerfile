@@ -11,7 +11,6 @@ RUN npm install --global pnpm@10.34.9 \
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.work ./
-COPY core ./core
 COPY engines ./engines
 COPY presentation ./presentation
 COPY workers ./workers

@@ -4,7 +4,7 @@
 
 ## Структура
 
-- `core/` — закреплённый Git submodule [Zubrium Core](https://github.com/Zubrium/core), который содержит идентичности, доступ, файлы, scoped engine data и durable Coordinator.
+- [Zubrium Core](https://github.com/Zubrium/core) — внешняя Go-библиотека для идентичности, доступа, файлов, scoped engine data и durable Coordinator. Версия закреплена в `main/go.mod`.
 - `engines/` — Website, Loader, Content, Forms и Router workflows.
 - `workers/` — фоновые обработчики.
 - `presentation/` — HTTP adapters и внешние API.
@@ -17,16 +17,11 @@
 
 ## Разработка
 
-При клонировании загрузите Core вместе с проектом
-
-```bash
-git clone --recurse-submodules <repository-url>
-```
-
-Для существующего checkout выполните `git submodule update --init`.
-Website Engine использует опубликованную версию Core из `main/go.mod`.
-Для обновления измените версию модуля и закреплённый commit в `core/`
-на соответствующий тег репозитория Core.
+Go загружает Core при сборке из опубликованного модуля. Для обновления
+измените версию в `main/go.mod` и обновите `main/go.sum`.
+Для приёмочных тестов внутренних пакетов Core используйте
+`python3 tests/qa/with-core-workspace.py -- <command>`. Скрипт создаёт
+временную копию закреплённой версии и удаляет её после команды.
 
 Из корня создайте overlay централизованных тестов:
 

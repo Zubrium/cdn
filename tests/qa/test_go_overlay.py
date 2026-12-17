@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,7 @@ class GoOverlayPathTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 check=False,
+                env={**os.environ, "WEBSITE_CORE_QA_DIR": str(logical_root / "core")},
             )
 
         self.assertEqual(result.returncode, 0, result.stderr)

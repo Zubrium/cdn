@@ -279,7 +279,10 @@ func TestCoreDoesNotModelEngineOrWorkerComponents(t *testing.T) {
 		"WorkerRef": {}, "EngineIdentityCapability": {}, "EngineFilesCapability": {},
 		"engineIdentityCapability": {}, "engineFilesCapability": {},
 	}
-	base := filepath.Join(root, "core")
+	base, err := coreModuleDirectory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	err = filepath.WalkDir(base, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr

@@ -23,6 +23,9 @@ esac
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
+if [ -z "${WEBSITE_CORE_QA_DIR:-}" ]; then
+	exec python3 "$root/tests/qa/with-core-workspace.py" -- "$0" "$@"
+fi
 ledger="$script_dir/core-cache-scenarios.json"
 checker="$script_dir/scenario-ledger.py"
 : "${TMPDIR:?TMPDIR must be set for temporary acceptance overlays}"
@@ -82,7 +85,7 @@ run_target() {
 	fi
 	printf '%s\n' "==> running $test_symbol in $module $package (race=${race_arg:-off})"
 	log="$work_dir/$(printf '%s' "$test_symbol" | tr '/' '_').log"
-	if ! (cd "$root/$module" && GOTMPDIR="$gotmp" go test $race_arg -count=1 -v -overlay="$overlay" \
+	if ! (cd "$(if [ "$module" = core ]; then printf '%s' "$WEBSITE_CORE_QA_DIR"; else printf '%s' "$root/$module"; fi)" && GOTMPDIR="$gotmp" go test $race_arg -count=1 -v -overlay="$overlay" \
 		-run "^${top_level}\$/^${subtest}\$" "$package") > "$log" 2>&1; then
 		cat "$log" >&2
 		return 1

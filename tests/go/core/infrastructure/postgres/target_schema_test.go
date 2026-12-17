@@ -253,8 +253,12 @@ func TestFreshBaselineOmitsUnusedOperationalTimestamps(t *testing.T) {
 func TestCoreGoCodeExecutesSchemaDDLOnlyInSQLiteSchemaOwner(t *testing.T) {
 	root := repositoryRoot(t)
 	ddl := regexp.MustCompile(`(?is)\b(create|alter|drop|truncate)\s+(?:or\s+replace\s+)?(?:(?:temporary|temp|unlogged)\s+)?(table|index|schema|database|role|type|domain|extension|sequence|view|materialized\s+view|trigger|function|policy|tablespace|publication|subscription)\b`)
-	allowed := filepath.Join(root, "core", "infrastructure", "sqlite", "schema.go")
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+	coreRoot := os.Getenv("WEBSITE_CORE_QA_DIR")
+	if coreRoot == "" {
+		t.Fatal("run Core acceptance through with-core-workspace.py")
+	}
+	allowed := filepath.Join(coreRoot, "infrastructure", "sqlite", "schema.go")
+	scan := func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -274,14 +278,19 @@ func TestCoreGoCodeExecutesSchemaDDLOnlyInSQLiteSchemaOwner(t *testing.T) {
 			}
 		}
 		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	}
+	for _, directory := range []string{root, coreRoot} {
+		if err := filepath.WalkDir(directory, scan); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
 func repositoryRoot(t *testing.T) string {
 	t.Helper()
+	if root := os.Getenv("WEBSITE_REPOSITORY_ROOT"); root != "" {
+		return root
+	}
 	current, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

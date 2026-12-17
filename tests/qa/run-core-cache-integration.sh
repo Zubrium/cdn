@@ -13,6 +13,9 @@ fi
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
+if [ -z "${WEBSITE_CORE_QA_DIR:-}" ]; then
+	exec python3 "$root/tests/qa/with-core-workspace.py" -- "$0" "$@"
+fi
 ledger="$script_dir/core-cache-scenarios.json"
 checker="$script_dir/scenario-ledger.py"
 work_dir=$(mktemp -d "$TMPDIR/core-cache-integration.XXXXXX") || exit $?
@@ -24,7 +27,7 @@ python3 "$checker" "$ledger" || exit $?
 python3 "$root/tests/go-overlay.py" > "$overlay" || exit $?
 
 printf '%s\n' "==> running Core cache integration scenario: TestDisposableCacheInvalidationReconnect/CACHE-015"
-if ! (cd "$root/core" && go test -count=1 -v -overlay="$overlay" \
+if ! (cd "$WEBSITE_CORE_QA_DIR" && go test -count=1 -v -overlay="$overlay" \
 	-run '^TestDisposableCacheInvalidationReconnect$/^CACHE-015$' ./infrastructure/postgres) > "$log" 2>&1; then
 	cat "$log" >&2
 	exit 1

@@ -1,5 +1,5 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
-MODULES := core engines/website engines/shop engines/content engines/forms engines/loader engines/router workers/archive workers/github workers/media workers/prerender presentation/router presentation/admin/sites presentation/admin/shop presentation/admin/files presentation/admin/ui presentation/admin/content presentation/admin/forms presentation/admin/router presentation/admin/base presentation/admin/base/notification presentation/httpauth pkg main
+MODULES := engines/website engines/shop engines/content engines/forms engines/loader engines/router workers/archive workers/github workers/media workers/prerender presentation/router presentation/admin/sites presentation/admin/shop presentation/admin/files presentation/admin/ui presentation/admin/content presentation/admin/forms presentation/admin/router presentation/admin/base presentation/admin/base/notification presentation/httpauth pkg main
 PACKAGES := $(addsuffix /...,$(addprefix ./,$(MODULES)))
 
 .PHONY: generate-profiles build build-full build-router build-dev-fixtures test test-full test-router test-dev-fixtures coverage vet lint lint-core-boundary
@@ -26,7 +26,7 @@ test-dev-fixtures: generate-profiles
 	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd main && go test -count=1 -tags=devfixtures -overlay="$$overlay" ./...)
 
 test:
-	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; for module in $(MODULES); do (cd "$$module" && go test -count=1 -overlay="$$overlay" ./...); done; (cd main && go test -count=1 -tags=router -overlay="$$overlay" ./...)
+	@set -eu; cd "$(ROOT)"; if [ -z "$${WEBSITE_CORE_QA_DIR:-}" ]; then exec python3 tests/qa/with-core-workspace.py -- $(MAKE) -C main test; fi; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd "$$WEBSITE_CORE_QA_DIR" && go test -count=1 -overlay="$$overlay" ./...); for module in $(MODULES); do (cd "$$module" && go test -count=1 -overlay="$$overlay" ./...); done; (cd main && go test -count=1 -tags=router -overlay="$$overlay" ./...)
 
 test-full: generate-profiles
 	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd main && go test -count=1 -tags=full -overlay="$$overlay" ./...)
@@ -38,16 +38,16 @@ test-router:
 coverage:
 	@test -n "$$TEST_ATLAS_BINARY" -a -n "$$TEST_CORE_DATABASE_URL" -a -n "$$TEST_CORE_BOOTSTRAP_DATABASE_URL" -a -n "$$TEST_CORE_MANAGER_RACE_DATABASE_URL" -a -n "$$TEST_CORE_CREDENTIAL_RACE_DATABASE_URL" -a -n "$$TEST_CORE_GROUPS_DATABASE_URL" -a -n "$$TEST_CORE_SCHEMA_DATABASE_URL" -a -n "$$TEST_CORE_DIRTY_DATABASE_URL" -a -n "$$TEST_CORE_ENGINE_DATA_DATABASE_URL" -a -n "$$TEST_CORE_PLATFORM_DATABASE_URL" -a -n "$$TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL" -a -n "$$TEST_CORE_PLATFORM_ADMIN_DATABASE_URL" -a -n "$$TEST_CORE_RUNTIME_ROLE_DATABASE_URL" -a -n "$$TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL" || (echo "Configure Atlas v1.3.0 and every fresh disposable Core database and migration/runtime login before measuring coverage"; exit 1)
 	@test -n "$$TEST_COORDINATOR_DATABASE_URL" -a -n "$$TEST_COORDINATOR_WORKFLOW_DATABASE_URL" -a -n "$$TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL" -a -n "$$TEST_COORDINATOR_CHILDREN_DATABASE_URL" -a -n "$$TEST_COORDINATOR_CANCEL_DATABASE_URL" -a -n "$$TEST_COORDINATOR_STALE_CAPABILITY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RETRY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_JOIN_DATABASE_URL" -a -n "$$TEST_COORDINATOR_LIFECYCLE_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DELAYED_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RESTART_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL" -a -n "$$TEST_COORDINATOR_TAKEOVER_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RETENTION_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DEPENDENCY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL" -a -n "$$TEST_COORDINATOR_EXHAUSTED_DATABASE_URL" || (echo "Configure every fresh disposable Coordinator database before measuring coverage"; exit 1)
-	@set -eu; cd "$(ROOT)"; tmp=$$(mktemp -d); trap 'rm -r "$$tmp"' EXIT; \
+	@set -eu; cd "$(ROOT)"; if [ -z "$${WEBSITE_CORE_QA_DIR:-}" ]; then exec python3 tests/qa/with-core-workspace.py -- $(MAKE) -C main coverage; fi; tmp=$$(mktemp -d); trap 'rm -r "$$tmp"' EXIT; \
 	python3 tests/go-overlay.py > "$$tmp/overlay.json"; \
-	cover_packages=$$(go list -overlay="$$tmp/overlay.json" -f '{{.ImportPath}}' $(PACKAGES) | grep -v '/testsupport/'); \
+	cover_packages=$$(go list -overlay="$$tmp/overlay.json" -f '{{.ImportPath}}' $(PACKAGES) github.com/Zubrium/core/... | grep -v '/testsupport/'); \
 	cover_packages=$$(printf '%s\n' "$$cover_packages" | paste -sd, -); \
 	test -n "$$cover_packages"; \
-	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg="$$cover_packages" -coverprofile="$$tmp/all.out" $(PACKAGES); \
+	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg="$$cover_packages" -coverprofile="$$tmp/all.out" $(PACKAGES) github.com/Zubrium/core/...; \
 	go tool cover -func="$$tmp/all.out" | tee "$$tmp/summary"
 
 vet: lint-core-boundary
-	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; for module in $(MODULES); do (cd "$$module" && go vet -overlay="$$overlay" ./...); done
+	@set -eu; cd "$(ROOT)"; if [ -z "$${WEBSITE_CORE_QA_DIR:-}" ]; then exec python3 tests/qa/with-core-workspace.py -- $(MAKE) -C main vet; fi; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd "$$WEBSITE_CORE_QA_DIR" && go vet -overlay="$$overlay" ./...); for module in $(MODULES); do (cd "$$module" && go vet -overlay="$$overlay" ./...); done
 
 lint: lint-core-boundary
 

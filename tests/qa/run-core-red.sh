@@ -13,6 +13,9 @@ fi
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
+if [ -z "${WEBSITE_CORE_QA_DIR:-}" ]; then
+	exec python3 "$root/tests/qa/with-core-workspace.py" -- "$0" "$@"
+fi
 checker="$script_dir/scenario-ledger.py"
 ledger="$script_dir/core-scenarios.json"
 : "${TMPDIR:?TMPDIR must be set for temporary acceptance overlays}"
@@ -35,7 +38,7 @@ for name in TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL; do
 done
 
 printf '%s\n' "==> running Core integration scenario: TestDisposableOwnerScopedTaskResult/CORE-001"
-if ! (cd "$root/core" && GOCACHE="${GOCACHE:-$work_dir/go-build}" go test -count=1 -v -overlay="$overlay" \
+if ! (cd "$WEBSITE_CORE_QA_DIR" && GOCACHE="${GOCACHE:-$work_dir/go-build}" go test -count=1 -v -overlay="$overlay" \
 	-run '^TestDisposableOwnerScopedTaskResult$' ./infrastructure/postgres) > "$log" 2>&1; then
 	cat "$log" >&2
 	exit 1
