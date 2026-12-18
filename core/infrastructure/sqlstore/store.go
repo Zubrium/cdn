@@ -13,6 +13,9 @@ var ErrNoRows = pgx.ErrNoRows
 
 var ErrUniqueViolation = errors.New("relational unique constraint violation")
 
+// ErrBusy marks a transient database writer conflict.
+var ErrBusy = errors.New("relational storage is busy")
+
 type Row interface{ Scan(...any) error }
 
 type Rows interface {

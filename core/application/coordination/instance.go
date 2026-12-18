@@ -58,6 +58,7 @@ func StartInstance(ctx context.Context, store InstanceStore, cfg InstanceConfig)
 		}
 		cfg.ID = id
 	}
+	registeredAt := time.Now()
 	epoch, err := store.RegisterInstance(ctx, cfg.ID, cfg.Fingerprint, cfg.LeaseDuration, cfg.WorkflowRetention)
 	if err != nil {
 		return nil, err
@@ -68,7 +69,7 @@ func StartInstance(ctx context.Context, store InstanceStore, cfg InstanceConfig)
 	instanceCtx, cancel := context.WithCancel(context.Background())
 	instance := &Instance{store: store, cfg: cfg, epoch: epoch, ready: true, ctx: instanceCtx, cancel: cancel,
 		done: make(chan struct{}), errors: make(chan error, 1), closeDone: make(chan struct{})}
-	go instance.heartbeat()
+	go instance.heartbeat(registeredAt)
 	return instance, nil
 }
 
@@ -118,7 +119,7 @@ func (i *Instance) Errors() <-chan error {
 	return i.errors
 }
 
-func (i *Instance) heartbeat() {
+func (i *Instance) heartbeat(lastConfirmed time.Time) {
 	ticker := time.NewTicker(i.cfg.HeartbeatInterval)
 	defer ticker.Stop()
 	defer close(i.done)
@@ -128,15 +129,31 @@ func (i *Instance) heartbeat() {
 		case <-i.ctx.Done():
 			return
 		case <-ticker.C:
-			opCtx, cancel := context.WithTimeout(i.ctx, i.cfg.HeartbeatInterval)
-			err := i.store.RenewInstance(opCtx, i.cfg.ID, i.epoch, i.cfg.LeaseDuration)
-			cancel()
+			attemptStarted := time.Now()
+			var err error
+			if !attemptStarted.Before(lastConfirmed.Add(i.cfg.LeaseDuration)) {
+				err = corecoord.ErrLeaseLost
+			} else {
+				opCtx, cancel := context.WithTimeout(i.ctx, i.cfg.HeartbeatInterval)
+				err = i.store.RenewInstance(opCtx, i.cfg.ID, i.epoch, i.cfg.LeaseDuration)
+				cancel()
+			}
+			if i.ctx.Err() != nil {
+				return
+			}
+			if err == nil {
+				lastConfirmed = attemptStarted
+				continue
+			}
+			if isRetryableLeaseError(err) && time.Now().Before(lastConfirmed.Add(i.cfg.LeaseDuration-i.cfg.HeartbeatInterval)) {
+				continue
+			}
 			if err != nil {
 				i.mu.Lock()
 				i.ready = false
 				i.mu.Unlock()
 				select {
-				case i.errors <- ErrInstanceNotReady:
+				case i.errors <- newOperationFailure("instance heartbeat", err, ErrInstanceNotReady):
 				default:
 				}
 				return

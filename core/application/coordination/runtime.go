@@ -259,7 +259,7 @@ func (r *Runtime) Ready() bool {
 		}
 		ready, panicked := currentReadiness(item.id, probe)
 		if panicked {
-			r.failComponent(item.id)
+			r.failComponent(item.id, nil)
 			return false
 		}
 		if !ready {
@@ -288,13 +288,13 @@ func (r *Runtime) monitorFailures(ctx context.Context, id string, source <-chan 
 			return
 		case err, ok := <-source:
 			if !ok {
-				r.failComponent(id)
+				r.failComponent(id, nil)
 				return
 			}
 			if err == nil {
 				continue
 			}
-			r.failComponent(id)
+			r.failComponent(id, err)
 			return
 		}
 	}
@@ -369,7 +369,7 @@ func stopComponents(items []startedComponent, ctx context.Context) error {
 	return stopErr
 }
 
-func (r *Runtime) failComponent(id string) {
+func (r *Runtime) failComponent(id string, cause error) {
 	if r == nil {
 		return
 	}
@@ -380,8 +380,13 @@ func (r *Runtime) failComponent(id string) {
 	}
 	r.failed = true
 	r.ready = false
+	failure := fmt.Errorf("component %q reported a fatal failure", id)
+	var safe *coordinatorFailure
+	if id == "core" && errors.As(cause, &safe) {
+		failure = fmt.Errorf("component %q reported a fatal failure: %w", id, safe)
+	}
 	select {
-	case r.failures <- fmt.Errorf("component %q reported a fatal failure", id):
+	case r.failures <- failure:
 	default:
 	}
 }

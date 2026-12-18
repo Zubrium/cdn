@@ -187,11 +187,17 @@ func (p *TaskExecutor) run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
+			if errors.Is(err, corecoord.ErrStoreBusy) {
+				if !waitContext(ctx, p.cfg.PollInterval) {
+					return
+				}
+				continue
+			}
 			if errors.Is(err, ErrCoordinatorLeaseLost) {
-				p.report(ErrInstanceNotReady)
+				p.report(newOperationFailure("task claim", err, ErrInstanceNotReady))
 				return
 			}
-			p.report(ErrTaskExecutorStore)
+			p.report(newOperationFailure("task claim", err, ErrTaskExecutorStore))
 			return
 		}
 		if len(tasks) == 0 {
@@ -232,10 +238,10 @@ func (p *TaskExecutor) execute(ctx context.Context, task Task) {
 			return
 		}
 		if errors.Is(heartbeatErr, ErrCoordinatorLeaseLost) {
-			p.report(ErrInstanceNotReady)
+			p.report(newOperationFailure("task lease renewal", heartbeatErr, ErrInstanceNotReady))
 			return
 		}
-		p.report(ErrTaskExecutorStore)
+		p.report(newOperationFailure("task lease renewal", heartbeatErr, ErrTaskExecutorStore))
 		return
 	default:
 	}
@@ -253,15 +259,17 @@ func (p *TaskExecutor) execute(ctx context.Context, task Task) {
 		return
 	}
 	ackCtx, cancel := context.WithTimeout(ctx, min(p.cfg.LeaseDuration/4, 5*time.Second))
-	err := p.store.Complete(ackCtx, task.ID, task.LeaseOwner, task.ConfigEpoch, task.FencingToken,
-		p.cfg.MaxWorkflowTasks, p.cfg.MaxChildrenPerTask, p.cfg.WorkflowRetention, result)
+	err := p.persistWhileBusy(ackCtx, func(ctx context.Context) error {
+		return p.store.Complete(ctx, task.ID, task.LeaseOwner, task.ConfigEpoch, task.FencingToken,
+			p.cfg.MaxWorkflowTasks, p.cfg.MaxChildrenPerTask, p.cfg.WorkflowRetention, result)
+	})
 	cancel()
 	if errors.Is(err, corecoord.ErrLimit) || errors.Is(err, corecoord.ErrInvalid) {
 		p.fail(ctx, task, NewTaskFailure("workflow_limit_exceeded", false))
 		return
 	}
 	if err != nil && !errors.Is(err, ErrTaskNotOwned) && ctx.Err() == nil {
-		p.report(ErrTaskExecutorStore)
+		p.report(newOperationFailure("task completion", err, ErrTaskExecutorStore))
 	}
 }
 
@@ -280,16 +288,51 @@ func (p *TaskExecutor) renewTaskLease(ctx context.Context, cancel context.Cancel
 	interval := p.cfg.LeaseDuration / 3
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var leaseUntil time.Time
+	if task.LeaseUntil != nil {
+		leaseUntil = *task.LeaseUntil
+	}
+	var guard *time.Timer
+	defer func() {
+		if guard != nil {
+			guard.Stop()
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			opCtx, stop := context.WithTimeout(ctx, max(time.Second, p.cfg.LeaseDuration/6))
-			err := p.store.Extend(opCtx, task.ID, task.LeaseOwner, task.ConfigEpoch, task.FencingToken, p.cfg.LeaseDuration)
-			stop()
-			if err != nil {
+			for {
+				started := time.Now()
+				opCtx, stop := context.WithTimeout(ctx, max(time.Second, p.cfg.LeaseDuration/6))
+				err := p.store.Extend(opCtx, task.ID, task.LeaseOwner, task.ConfigEpoch, task.FencingToken, p.cfg.LeaseDuration)
+				stop()
 				if ctx.Err() != nil {
+					return
+				}
+				if err == nil {
+					leaseUntil = started.Add(p.cfg.LeaseDuration)
+					if guard != nil {
+						guard.Stop()
+						guard = nil
+					}
+					break
+				}
+				if isRetryableLeaseError(err) && !leaseUntil.IsZero() && time.Until(leaseUntil) > 0 {
+					if guard == nil {
+						busy := err
+						guard = time.AfterFunc(time.Until(leaseUntil), func() {
+							select {
+							case failures <- busy:
+							default:
+							}
+							cancel()
+						})
+					}
+					if waitContext(ctx, min(p.cfg.PollInterval, time.Until(leaseUntil))) {
+						continue
+					}
 					return
 				}
 				select {
@@ -303,6 +346,20 @@ func (p *TaskExecutor) renewTaskLease(ctx context.Context, cancel context.Cancel
 	}
 }
 
+// A SQLite busy result is a failed transaction, so retry under the existing
+// acknowledgement deadline. The store still checks the task's fencing token.
+func (p *TaskExecutor) persistWhileBusy(ctx context.Context, write func(context.Context) error) error {
+	for {
+		err := write(ctx)
+		if !errors.Is(err, corecoord.ErrStoreBusy) {
+			return err
+		}
+		if !waitContext(ctx, p.cfg.PollInterval) {
+			return err
+		}
+	}
+}
+
 func (p *TaskExecutor) fail(ctx context.Context, task Task, failure *TaskFailure) {
 	if ctx.Err() != nil {
 		return
@@ -312,11 +369,13 @@ func (p *TaskExecutor) fail(ctx context.Context, task Task, failure *TaskFailure
 		delay = retryDelay(p.cfg, task.ID, task.Attempts)
 	}
 	ackCtx, cancel := context.WithTimeout(ctx, min(p.cfg.LeaseDuration/4, 5*time.Second))
-	err := p.store.Fail(ackCtx, task.ID, task.LeaseOwner, task.ConfigEpoch, task.FencingToken,
-		failure.Code, failure.Retryable, delay, p.cfg.WorkflowRetention)
+	err := p.persistWhileBusy(ackCtx, func(ctx context.Context) error {
+		return p.store.Fail(ctx, task.ID, task.LeaseOwner, task.ConfigEpoch, task.FencingToken,
+			failure.Code, failure.Retryable, delay, p.cfg.WorkflowRetention)
+	})
 	cancel()
 	if err != nil && !errors.Is(err, ErrTaskNotOwned) && ctx.Err() == nil {
-		p.report(ErrTaskExecutorStore)
+		p.report(newOperationFailure("task failure recording", err, ErrTaskExecutorStore))
 	}
 }
 

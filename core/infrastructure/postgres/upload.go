@@ -91,9 +91,34 @@ func UploadNew(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, acto
 		return uuid.Nil, err
 	}
 	if requestExists {
+		if existingState == "pending" {
+			// The request lock is held for the entire upload. Acquiring it
+			// proves the previous attempt has ended, even if its final
+			// database transaction failed or the process stopped.
+			if !bytes.Equal(existingHash, descriptorHash[:]) {
+				return uuid.Nil, storage.ErrRequestConflict
+			}
+			previousID, err := uuid.Parse(existingID)
+			if err != nil || previousID == uuid.Nil {
+				return uuid.Nil, errors.New("invalid interrupted upload object id")
+			}
+			var previousKey string
+			if err := conn.QueryRow(ctx, `SELECT object_key::text FROM files.objects WHERE id=$1 AND state='pending'`, previousID).Scan(&previousKey); err != nil {
+				return uuid.Nil, fmt.Errorf("resolve interrupted upload: %w", err)
+			}
+			if !appstorage.ValidUUID(previousKey) {
+				return uuid.Nil, errors.New("invalid interrupted upload object key")
+			}
+			if err := lockAdvisory(ctx, conn, previousKey); err != nil {
+				return uuid.Nil, err
+			}
+			locks = append(locks, previousKey)
+			if err := failInterruptedUpload(ctx, conn, principalID, requestID, previousID); err != nil {
+				return uuid.Nil, err
+			}
+			existingState = "failed"
+		}
 		switch existingState {
-		case "pending":
-			return uuid.Nil, storage.ErrUploadInProgress
 		case "deleted":
 			return uuid.Nil, storage.ErrRequestDeleted
 		case "ready":
@@ -226,6 +251,32 @@ func UploadNew(ctx context.Context, pool sqlstore.Pool, store ObjectWriter, acto
 		return uuid.Nil, err
 	}
 	return objectID, nil
+}
+
+// Preserve the abandoned object for normal recovery cleanup. Both records
+// change atomically while the request and object locks exclude active writers.
+func failInterruptedUpload(ctx context.Context, conn sqlstore.Conn, principalID, requestID, objectID uuid.UUID) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	tag, err := tx.Exec(ctx, `UPDATE files.objects SET state='failed',updated_at=now() WHERE id=$1 AND state='pending'`, objectID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return storage.ErrUploadInProgress
+	}
+	tag, err = tx.Exec(ctx, `UPDATE uploads.requests SET state='failed',updated_at=now()
+		WHERE user_id=$1 AND request_key=$2 AND object_id=$3 AND state='pending'`, principalID, requestID, objectID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return storage.ErrUploadInProgress
+	}
+	return tx.Commit(ctx)
 }
 
 func requireUploadAccess(ctx context.Context, tx sqlstore.Tx, principalID uuid.UUID, groups []string) error {

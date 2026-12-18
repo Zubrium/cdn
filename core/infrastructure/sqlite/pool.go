@@ -578,8 +578,13 @@ func classifySQLiteError(err error) error {
 		return nil
 	}
 	var sqliteErr *modernsqlite.Error
-	if errors.As(err, &sqliteErr) && (sqliteErr.Code() == 2067 || sqliteErr.Code() == 1555) {
-		return fmt.Errorf("%w: %w", sqlstore.ErrUniqueViolation, err)
+	if errors.As(err, &sqliteErr) {
+		if sqliteErr.Code() == 2067 || sqliteErr.Code() == 1555 {
+			return fmt.Errorf("%w: %w", sqlstore.ErrUniqueViolation, err)
+		}
+		if sqliteErr.Code()&0xff == 5 {
+			return fmt.Errorf("%w: %w", sqlstore.ErrBusy, err)
+		}
 	}
 	return err
 }

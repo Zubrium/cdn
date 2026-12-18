@@ -128,6 +128,13 @@ the single-process lock means no inter-process notification channel is needed.
 An invalidation overflow publishes a full-clear marker rather than silently
 retaining stale cache entries.
 
+SQLite writer contention is classified as storage busy. Coordinator claims
+and acknowledgements retry within configured polling and acknowledgement bounds.
+Instance and task renewals may retry busy or deadline errors while the last
+confirmed lease remains valid. An expired lease fails closed and fences durable
+writes. Unknown storage errors remain fatal. Runtime failures expose the
+Coordinator operation and classified cause without raw storage errors or secrets.
+
 The FS store uses Core file IDs as immutable object keys. It requires private
 regular files, creates a temporary upload in the configured directory, checks
 the declared byte count, syncs the bytes, and publishes with a no-replacement
@@ -137,6 +144,11 @@ does not publish an object. Startup recovery removes only regular files named
 `.upload-<canonical-UUID>`; other files are preserved. Database maintenance
 continues to reconcile interrupted metadata/object operations using the same
 durable state transitions as S3.
+
+An upload retry with the same request key and descriptor can recover an
+interrupted pending reservation after acquiring its request and object locks.
+The previous object is marked failed for normal recovery cleanup. A changed
+descriptor conflicts, and a completed upload still verifies the replayed body.
 
 ## Offline backup and restore
 

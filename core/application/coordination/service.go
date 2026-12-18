@@ -290,11 +290,11 @@ func (s *Service) monitor(component string, source <-chan error) {
 				return
 			case err, ok := <-source:
 				if !ok {
-					s.fail(component)
+					s.fail(component, nil)
 					return
 				}
 				if err != nil {
-					s.fail(component)
+					s.fail(component, err)
 					return
 				}
 			}
@@ -302,7 +302,7 @@ func (s *Service) monitor(component string, source <-chan error) {
 	}()
 }
 
-func (s *Service) fail(component string) {
+func (s *Service) fail(component string, cause error) {
 	s.mu.Lock()
 	if s.closing || s.failed {
 		s.mu.Unlock()
@@ -311,9 +311,15 @@ func (s *Service) fail(component string) {
 	s.failed, s.ready = true, false
 	s.mu.Unlock()
 	select {
-	case s.errors <- fmt.Errorf("Coordinator %s component reported a fatal failure", component):
+	case s.errors <- safeCoordinatorFailure(component, cause):
 	default:
 	}
+}
+
+func safeCoordinatorFailure(component string, cause error) error {
+	var detail *operationFailure
+	errors.As(cause, &detail)
+	return &coordinatorFailure{component: component, detail: detail}
 }
 
 func (s *Service) Ready() bool {

@@ -12,6 +12,7 @@ import (
 
 var (
 	ErrConflict     = errors.New("coordinator state conflict")
+	ErrStoreBusy    = errors.New("coordination storage temporarily busy")
 	ErrLeaseLost    = errors.New("coordinator lease lost")
 	ErrConfigDiff   = errors.New("coordinator configuration differs from active instances")
 	ErrTaskMissing  = errors.New("coordinator task not found")

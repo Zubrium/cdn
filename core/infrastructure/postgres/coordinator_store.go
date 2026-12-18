@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"github.com/Zubrium/cdn/core/infrastructure/sqlstore"
 	"time"
 
@@ -16,6 +18,15 @@ type CoordinatorStore struct{ Pool sqlstore.Pool }
 
 func (s CoordinatorStore) valid() bool { return s.Pool != nil }
 
+// Convert the infrastructure-only contention signal into the Coordinator's
+// storage-neutral contract while retaining the driver error for callers.
+func coordinatorStoreError(err error) error {
+	if errors.Is(err, sqlstore.ErrBusy) {
+		return fmt.Errorf("%w: %w", coordination.ErrStoreBusy, err)
+	}
+	return err
+}
+
 func (s CoordinatorStore) RegisterInstance(ctx context.Context, id uuid.UUID, fingerprint string, lease, retention time.Duration) (int64, error) {
 	if !s.valid() {
 		return 0, coordination.ErrInvalid
@@ -27,7 +38,7 @@ func (s CoordinatorStore) RenewInstance(ctx context.Context, id uuid.UUID, epoch
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}
-	return RenewCoordinatorInstance(ctx, s.Pool, id, epoch, lease)
+	return coordinatorStoreError(RenewCoordinatorInstance(ctx, s.Pool, id, epoch, lease))
 }
 
 func (s CoordinatorStore) ReleaseInstance(ctx context.Context, id uuid.UUID, epoch int64) error {
@@ -69,28 +80,29 @@ func (s CoordinatorStore) Claim(ctx context.Context, owner uuid.UUID, epoch int6
 	if !s.valid() {
 		return nil, coordination.ErrInvalid
 	}
-	return ClaimTasks(ctx, s.Pool, owner, epoch, taskClasses, limit, lease, retention)
+	tasks, err := ClaimTasks(ctx, s.Pool, owner, epoch, taskClasses, limit, lease, retention)
+	return tasks, coordinatorStoreError(err)
 }
 
 func (s CoordinatorStore) Extend(ctx context.Context, taskID, owner uuid.UUID, epoch, token int64, lease time.Duration) error {
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}
-	return ExtendTaskLease(ctx, s.Pool, taskID, owner, epoch, token, lease)
+	return coordinatorStoreError(ExtendTaskLease(ctx, s.Pool, taskID, owner, epoch, token, lease))
 }
 
 func (s CoordinatorStore) Complete(ctx context.Context, taskID, owner uuid.UUID, epoch, token int64, maxTasks, maxChildren int, retention time.Duration, outcome coordination.TaskOutcome) error {
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}
-	return CompleteCoordinatorTask(ctx, s.Pool, taskID, owner, epoch, token, maxTasks, maxChildren, retention, outcome)
+	return coordinatorStoreError(CompleteCoordinatorTask(ctx, s.Pool, taskID, owner, epoch, token, maxTasks, maxChildren, retention, outcome))
 }
 
 func (s CoordinatorStore) Fail(ctx context.Context, taskID, owner uuid.UUID, epoch, token int64, errorCode string, retryable bool, retryAfter, retention time.Duration) error {
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}
-	return FailTask(ctx, s.Pool, taskID, owner, epoch, token, errorCode, retryable, retryAfter, retention)
+	return coordinatorStoreError(FailTask(ctx, s.Pool, taskID, owner, epoch, token, errorCode, retryable, retryAfter, retention))
 }
 
 func (s CoordinatorStore) RetryTask(ctx context.Context, owner, workflowID, taskID uuid.UUID, epoch int64) error {
