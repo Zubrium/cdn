@@ -1,5 +1,12 @@
 # QA report — Website Engine
 
+## SQLite Coordinator and upload recovery
+
+Core contention and interrupted-upload regressions passed 13/13 independent
+local scenarios in both the standalone Core and dev_v2 Core. Go test, vet, build
+and focused race checks passed. The original production incident remains
+unconfirmed. [Commands and scope](../tests/qa/evidence/20261218-sqlite-coordinator-recovery.md).
+
 ## Router static target replacement
 
 Регрессия воспроизведена до исправления. JSON target без внутренних revision
