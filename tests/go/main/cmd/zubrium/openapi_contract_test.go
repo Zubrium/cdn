@@ -264,6 +264,18 @@ func TestRouterAndFormsFieldDefinitionsStayEquivalent(t *testing.T) {
 	}
 }
 
+func TestShopAndWebsitePageDefinitionsStayEquivalent(t *testing.T) {
+	for _, name := range []string{"FeaturePageConfig", "FeatureTreePlacement"} {
+		t.Run(name, func(t *testing.T) {
+			shop := openAPIComponentSchema(t, "shop.yaml", name)
+			website := openAPIComponentSchema(t, "website.yaml", name)
+			if !reflect.DeepEqual(shop, website) {
+				t.Errorf("Shop %s differs from the Website definition", name)
+			}
+		})
+	}
+}
+
 func openAPIRawContract(t *testing.T, name string) map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "spec", "presentation", "openapi", name))

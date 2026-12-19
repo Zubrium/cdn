@@ -159,7 +159,7 @@ paths:
               required: [revision, candidate]
               properties:
                 revision: { type: integer, minimum: 1 }
-                candidate: { $ref: './website.yaml#/components/schemas/FeaturePageConfig' }
+                candidate: { $ref: '#/components/schemas/FeaturePageConfig' }
       responses:
         '202': { $ref: '#/components/responses/Workflow' }
         default: { $ref: '#/components/responses/Error' }
@@ -297,8 +297,8 @@ components:
           required: [request, original, proposed, valid]
           properties:
             request: { $ref: '#/components/schemas/UpgradeRequest' }
-            original: { $ref: './website.yaml#/components/schemas/FeaturePageConfig' }
-            proposed: { $ref: './website.yaml#/components/schemas/FeaturePageConfig' }
+            original: { $ref: '#/components/schemas/FeaturePageConfig' }
+            proposed: { $ref: '#/components/schemas/FeaturePageConfig' }
             parent_page_id: { type: string }
             valid: { type: boolean }
             error: { type: string }
@@ -307,6 +307,106 @@ components:
         created_snapshot_id: { type: string }
         created_snapshot_revision: { type: integer }
         revision: { type: integer, minimum: 1 }
+    FeaturePageConfig:
+      type: object
+      additionalProperties: false
+      required: [format_version, page, tree]
+      properties:
+        format_version: { const: 4 }
+        page:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: { type: string, description: Empty on page creation; otherwise the stable page ID. }
+            name: { type: string, minLength: 1, maxLength: 120 }
+        tree:
+          type: object
+          additionalProperties: false
+          required: [placements]
+          properties:
+            placements:
+              type: array
+              minItems: 1
+              maxItems: 2048
+              items: { $ref: '#/components/schemas/FeatureTreePlacement' }
+        dependency_lock:
+          type: array
+          description: Server-resolved immutable library pins. Omit on creation; on save send the previous snapshot's lock unchanged.
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, version, digest, api_version]
+            properties:
+              key: { type: string }
+              version: { type: string }
+              digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+              api_version: { type: string }
+        inheritance:
+          type: object
+          additionalProperties: false
+          required: [parent, edits]
+          properties:
+            parent:
+              type: object
+              additionalProperties: false
+              required: [page_id, snapshot_id, revision]
+              properties:
+                page_id: { type: string, format: uuid }
+                snapshot_id: { type: string, format: uuid }
+                revision: { type: integer, minimum: 1 }
+            edits:
+              type: object
+              additionalProperties: false
+              required: [inserts, overrides]
+              properties:
+                inserts:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [placement]
+                    properties:
+                      placement: { $ref: '#/components/schemas/FeatureTreePlacement' }
+                      before_id: { type: string }
+                overrides:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [placement_id, area, path, value]
+                    properties:
+                      placement_id: { type: string }
+                      area: { type: string, enum: [arguments, bindings] }
+                      path: { type: string }
+                      value: {}
+    FeatureTreePlacement:
+      type: object
+      additionalProperties: false
+      required: [id, parent_id, slot, feature, mode, arguments, bindings, policy]
+      properties:
+        id: { type: string }
+        parent_id: { type: string }
+        slot: { type: string }
+        feature:
+          type: object
+          additionalProperties: false
+          required: [key, version, digest]
+          properties:
+            key: { type: string }
+            version: { type: string }
+            digest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        mode: { type: string, enum: [prerender, client] }
+        arguments: { type: object }
+        bindings: { type: object }
+        policy:
+          type: object
+          additionalProperties: false
+          required: [insert_slots, argument_paths, binding_paths]
+          properties:
+            insert_slots: { type: array, items: { type: string } }
+            argument_paths: { type: array, items: { type: string } }
+            binding_paths: { type: array, items: { type: string } }
   responses:
     List:
       description: Page of records of the requested kind. Release records include pinned assets and blocked reasons.
