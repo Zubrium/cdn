@@ -586,7 +586,7 @@
     },
     {
       "id": "WEB-041",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; https://github.com/Zubrium/core/blob/v1.1.0/spec/SPEC-core-architecture.md §Atomic record batches; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
+      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; https://github.com/Zubrium/core/blob/v1.1.1/spec/SPEC-core-architecture.md §Atomic record batches; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
       "level": "integration",
       "preconditions": [
         "Disposable active Website page has a trusted Router route binding and Core PostgreSQL is available."

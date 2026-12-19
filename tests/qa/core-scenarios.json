@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "CORE-001",
-      "source": "https://github.com/Zubrium/core/blob/v1.1.0/spec/SPEC-core-architecture.md; docs/WEBSITE-BUILD-WORKFLOW.md",
+      "source": "https://github.com/Zubrium/core/blob/v1.1.1/spec/SPEC-core-architecture.md; docs/WEBSITE-BUILD-WORKFLOW.md",
       "level": "integration",
       "preconditions": [
         "A fresh disposable PostgreSQL database with a zubrium_core_qa_ prefix is provisioned for this run.",
