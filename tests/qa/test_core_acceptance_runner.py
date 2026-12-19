@@ -24,7 +24,7 @@ class CoreAcceptanceRunnerTests(unittest.TestCase):
             calls_path = temp_root / "go-calls.jsonl"
             requested_cache = temp_root / "shared-go-cache"
             core_dir = temp_root / "core-module"
-            test_file = core_dir / "infrastructure/postgres/coordinator_task_result_integration_test.go"
+            test_file = core_dir / "tests/e2e/infrastructure/postgres/coordinator_task_result_integration_test.go"
             test_file.parent.mkdir(parents=True)
             test_file.write_text('func TestDisposableOwnerScopedTaskResult(t *testing.T) { t.Run("CORE-001", nil) }', encoding="utf-8")
             go_shim = bin_dir / "go"

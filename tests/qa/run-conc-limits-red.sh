@@ -47,7 +47,7 @@ module_and_package() {
 		tests/go/presentation/admin/base/transport/*)
 			printf '%s\n' "presentation/admin/base|./transport"
 			;;
-		core-module/infrastructure/postgres/*)
+		core-module/tests/*/infrastructure/postgres/*)
 			printf '%s\n' "core|github.com/Zubrium/core/infrastructure/postgres"
 			;;
 		*)
@@ -99,8 +99,14 @@ run_target() {
 	fi
 	printf '%s\n' "==> running $test_symbol in $module $package"
 	log="$work_dir/$(printf '%s' "$test_symbol" | tr '/|' '__').log"
-	if ! (cd "$(if [ "$module" = core ]; then printf '%s' "$root/main"; else printf '%s' "$root/$module"; fi)" && GOTMPDIR="$gotmp" go test $tag_args -count=1 -v -overlay="$overlay" \
-		-run "^${top_level}\$/^${subtest}\$" "$package") > "$log" 2>&1; then
+	if ! (
+		if [ "$module" = core ]; then
+			GOTMPDIR="$gotmp" "$script_dir/run-core-module-test.sh" test -count=1 -v -run "^${top_level}\$/^${subtest}\$" "$package"
+		else
+			cd "$root/$module"
+			GOTMPDIR="$gotmp" go test $tag_args -count=1 -v -overlay="$overlay" -run "^${top_level}\$/^${subtest}\$" "$package"
+		fi
+	) > "$log" 2>&1; then
 		cat "$log" >&2
 		return 1
 	fi

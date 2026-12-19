@@ -35,7 +35,7 @@ if [ "$mode" = "unit" ]; then
 		printf '%s\n' "static allowlist test produced no PASS result; refusing a zero-test success" >&2
 		exit 1
 	fi
-	if ! (cd "$root/main" && go test -count=1 -v -overlay="$overlay" github.com/Zubrium/core/application/coordination) > "$core_log" 2>&1; then
+	if ! (cd "$root/main" && "$script_dir/run-core-module-test.sh" test -count=1 -v github.com/Zubrium/core/application/coordination) > "$core_log" 2>&1; then
 		cat "$core_log" >&2
 		exit 1
 	fi
@@ -80,5 +80,5 @@ for name in \
 done
 
 coordinator_pattern='^(TestDisposableCoordinatorFencesConfigurationEpoch|TestDisposableWorkflowIdempotencyIsScopedAndPayloadBound|TestDisposableTaskClaimsAreScopedToAllowedComponents|TestDisposableWorkflowCancellationRejectsLateFencedCompletion|TestDisposableWorkflowJoinWaitsForEveryDependency|TestDisposableDelayedWorkflowTaskWaitsUntilAvailableAt|TestDisposableCompletedWorkflowResultSurvivesInstanceRestart|TestDisposableRunningTaskResumesAfterInstanceRestart|TestDisposableWorkflowRetentionPrunesExpiredResults|TestDisposableCrossWorkflowDependencyIsRejectedAtomically|TestDisposableTaskWaitsForItsExplicitDependency|TestDisposableExpiredTaskAtMaxAttemptsFailsWorkflow|TestDisposableIsolatedWorkerPoolsRunIndependently|TestDisposableCoordinatorLifecycleSuite)$'
-(cd "$root/main" && go test -count=1 -v -overlay="$overlay" \
+(cd "$root/main" && "$script_dir/run-core-module-test.sh" test -count=1 -v \
 	-run "$coordinator_pattern" github.com/Zubrium/core/infrastructure/postgres)

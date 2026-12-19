@@ -3,7 +3,7 @@ module github.com/Zubrium/cdn/main
 go 1.26.4
 
 require (
-	github.com/Zubrium/core v1.1.1
+	github.com/Zubrium/core v0.1.0
 	github.com/Zubrium/cdn/engines/content v0.0.0
 	github.com/Zubrium/cdn/engines/forms v0.0.0
 	github.com/Zubrium/cdn/engines/loader v0.0.0

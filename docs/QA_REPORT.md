@@ -1,12 +1,12 @@
 # QA report — Website Engine
 
-## External Core module
+## Core repository layout
 
-`dev_v2` uses Core `v1.1.1`. Core and CDN Go checks, full profile checks,
-architecture lint and 82 Python QA tests passed locally. PostgreSQL and real
-S3 integration require the separate CI environment. See
-[verification scope](../tests/qa/evidence/20261219-external-core.md).
-
+`dev_v2` pins Core `v0.1.0`. Core owns its embedded migrations and centrally
+organized test sources. Local CDN tests, full profile, vet, build and 82 Python
+QA tests passed. Core PostgreSQL integration passed in
+[Core CI](https://github.com/Zubrium/core/actions/runs/50500770336).
+Real S3 was skipped. See [commands and scope](../tests/qa/evidence/20261219-core-layout.md).
 
 ## SQLite Coordinator and upload recovery
 

@@ -30,12 +30,20 @@ class CoreFullAcceptanceEnvironmentTests(unittest.TestCase):
             bin_dir = temp_root / "bin"
             bin_dir.mkdir()
             calls_path = temp_root / "go-calls.jsonl"
+            core = temp_root / "core"
+            (core / "tests/unit").mkdir(parents=True)
+            (core / "tests/unit/example_test.go").write_text("package example\n")
+            (core / "tests/run.py").write_text(
+                "import subprocess, sys\nsubprocess.run(['go', sys.argv[1]], check=True)\n"
+            )
             go_shim = bin_dir / "go"
             go_shim.write_text(
                 "#!/usr/bin/env python3\n"
                 "import json, os, sys\n"
                 "with open(os.environ['GO_CALLS'], 'a', encoding='utf-8') as calls:\n"
-                "    calls.write(json.dumps({'probe': os.environ.get('QA_ENV_PROBE'), 's3': os.environ.get('TEST_CORE_S3_ENDPOINT'), 'platform_s3': os.environ.get('TEST_CORE_PLATFORM_S3_ENDPOINT'), 'args': sys.argv[1:]}) + '\\n')\n",
+                "    calls.write(json.dumps({'probe': os.environ.get('QA_ENV_PROBE'), 's3': os.environ.get('TEST_CORE_S3_ENDPOINT'), 'platform_s3': os.environ.get('TEST_CORE_PLATFORM_S3_ENDPOINT'), 'args': sys.argv[1:]}) + '\\n')\n"
+                "if sys.argv[1:3] == ['mod', 'download']:\n"
+                "    print(json.dumps({'Dir': os.environ['FAKE_CORE_DIR']}))\n",
                 encoding="utf-8",
             )
             go_shim.chmod(0o755)
@@ -44,6 +52,7 @@ class CoreFullAcceptanceEnvironmentTests(unittest.TestCase):
             env.update(
                 {
                     "GO_CALLS": str(calls_path),
+                    "FAKE_CORE_DIR": str(core),
                     "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
                     "QA_ENV_FILE": str(env_file),
                     "TMPDIR": str(temp_root),
@@ -61,7 +70,7 @@ class CoreFullAcceptanceEnvironmentTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn("run-specific-value", result.stdout + result.stderr)
             calls = [json.loads(line) for line in calls_path.read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(len(calls), 3)
+            self.assertEqual(len(calls), 8)
             self.assertEqual({call["probe"] for call in calls}, {"run-specific-value"})
             self.assertEqual({call["s3"] for call in calls}, {None})
             self.assertEqual({call["platform_s3"] for call in calls}, {None})

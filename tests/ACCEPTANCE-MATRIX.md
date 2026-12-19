@@ -1,5 +1,9 @@
 # Acceptance matrix
 
+## Core layout verification
+
+Core layout and CDN integration checks are recorded in [the verification report](qa/evidence/20261219-core-layout.md). PostgreSQL passed in Core CI. Real S3 was not run.
+
 ## Snapshot lifecycle and standalone template library — checkout `7a693c2`
 
 Этот follow-up имеет отдельный знаменатель **5 независимых input/result сценариев** и результат **5/5 PASS**. Он проверяется поверх ранее принятого baseline и не меняет исторический знаменатель 186/186. Свежий evidence для этого checkout: [snapshot/template follow-up](qa/evidence/20261207-snapshot-templates.md).

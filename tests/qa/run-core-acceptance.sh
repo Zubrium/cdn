@@ -15,7 +15,6 @@ fi
 : "${QA_ENV_FILE:?set QA_ENV_FILE to a private environment file}"
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 set -a
 . "$QA_ENV_FILE"
 set +a
@@ -28,7 +27,6 @@ if [ "${CORE_QA_S3_MOCK:-0}" = "1" ]; then
 	unset TEST_CORE_PLATFORM_S3_ACCESS_KEY TEST_CORE_PLATFORM_S3_SECRET_KEY
 fi
 
-cd "$root/main"
-go test -count=1 github.com/Zubrium/core/...
-go vet github.com/Zubrium/core/...
-go build github.com/Zubrium/core/...
+for suite in unit lint e2e build; do
+	"$script_dir/run-core-module-test.sh" "$suite"
+done

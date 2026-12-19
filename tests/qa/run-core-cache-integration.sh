@@ -24,7 +24,7 @@ python3 "$checker" "$ledger" || exit $?
 python3 "$root/tests/go-overlay.py" > "$overlay" || exit $?
 
 printf '%s\n' "==> running Core cache integration scenario: TestDisposableCacheInvalidationReconnect/CACHE-015"
-if ! (cd "$root/main" && go test -count=1 -v -overlay="$overlay" \
+if ! (cd "$root/main" && "$script_dir/run-core-module-test.sh" test -count=1 -v \
 	-run '^TestDisposableCacheInvalidationReconnect$/^CACHE-015$' github.com/Zubrium/core/infrastructure/postgres) > "$log" 2>&1; then
 	cat "$log" >&2
 	exit 1
