@@ -1,5 +1,13 @@
 # QA report — Website Engine
 
+## External Core module
+
+`dev_v2` uses Core `v1.1.1`. Core and CDN Go checks, full profile checks,
+architecture lint and 82 Python QA tests passed locally. PostgreSQL and real
+S3 integration require the separate CI environment. See
+[verification scope](../tests/qa/evidence/20261219-external-core.md).
+
+
 ## SQLite Coordinator and upload recovery
 
 Core contention and interrupted-upload regressions passed 13/13 independent

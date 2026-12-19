@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	contentengine "github.com/Zubrium/cdn/engines/content"
 	contentapi "github.com/Zubrium/cdn/engines/content/presentation"
 	"github.com/Zubrium/cdn/main/internal/bus"

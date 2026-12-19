@@ -3,11 +3,13 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,7 +26,7 @@ func main() {
 		fail(err)
 	}
 
-	modules, err := workspaceModules(root)
+	_, err = workspaceModules(root)
 	if err != nil {
 		fail(err)
 	}
@@ -32,23 +34,20 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	core, ok := moduleAt(modules, filepath.Join(root, "core"))
-	if !ok {
-		fail(fmt.Errorf("core is not listed as a module in go.work"))
+	coreDir, err := coreModuleDirectory(root)
+	if err != nil {
+		fail(err)
 	}
 
 	var violations []string
-	coreMod, err := os.ReadFile(filepath.Join(core.dir, "go.mod"))
+	coreMod, err := os.ReadFile(filepath.Join(coreDir, "go.mod"))
 	if err != nil {
 		fail(err)
 	}
 	coreRequires := goModRequirePaths(coreMod)
 	for _, candidate := range localModules {
-		if candidate.dir == core.dir {
-			continue
-		}
 		if coreRequires[candidate.path] {
-			violations = append(violations, fmt.Sprintf("core/go.mod requires repository module %q", candidate.path))
+			violations = append(violations, fmt.Sprintf("Core requires repository module %q", candidate.path))
 		}
 	}
 	violations = append(violations, checkModuleDependencyAllowlist(root, localModules)...)
@@ -66,6 +65,22 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("Architecture boundaries OK: Core and module dependency graph, runtime bus and compiled profiles checked across %d repository-local Go modules.\n", len(localModules))
+}
+
+// Read the version selected by main from the Go module cache.
+func coreModuleDirectory(root string) (string, error) {
+	command := exec.Command("go", "mod", "download", "-json", "github.com/Zubrium/core")
+	command.Dir = filepath.Join(root, "main")
+	command.Env = append(os.Environ(), "GOWORK=off", "GO111MODULE=on")
+	output, err := command.Output()
+	if err != nil {
+		return "", fmt.Errorf("download pinned Core module: %w", err)
+	}
+	var result struct{ Dir string }
+	if err := json.Unmarshal(output, &result); err != nil || result.Dir == "" {
+		return "", fmt.Errorf("Core module directory unavailable")
+	}
+	return result.Dir, nil
 }
 
 func repositoryRoot() (string, error) {
@@ -196,16 +211,6 @@ func readModule(dir, root string) (module, error) {
 	return module{}, fmt.Errorf("missing module directive in %s/go.mod", relative(root, dir))
 }
 
-func moduleAt(modules []module, dir string) (module, bool) {
-	dir, _ = filepath.Abs(dir)
-	for _, candidate := range modules {
-		if candidate.dir == dir {
-			return candidate, true
-		}
-	}
-	return module{}, false
-}
-
 func isEngineModule(modulePath string) bool {
 	marker := "/engines/"
 	index := strings.LastIndex(modulePath, marker)
@@ -225,7 +230,7 @@ func isWorkerModule(modulePath string) bool {
 func moduleDependencyAllowed(owner, dependency string) bool {
 	const pkgModule = "github.com/Zubrium/cdn/pkg"
 	const mainModule = "github.com/Zubrium/cdn/main"
-	const coreModule = "github.com/Zubrium/cdn/core"
+	const coreModule = "github.com/Zubrium/core"
 	if owner == mainModule {
 		return true
 	}
@@ -257,7 +262,7 @@ func checkModuleDependencyAllowlist(root string, modules []module) []string {
 			continue
 		}
 		for dependency := range goModRequirePaths(data) {
-			if local[dependency] && !moduleDependencyAllowed(owner.path, dependency) {
+			if (local[dependency] || dependency == "github.com/Zubrium/core") && !moduleDependencyAllowed(owner.path, dependency) {
 				violations = append(violations, fmt.Sprintf("%s/go.mod requires forbidden module %q from %q", relative(root, owner.dir), dependency, owner.path))
 			}
 		}
@@ -274,6 +279,9 @@ func checkSourceModuleDependencies(root string, modules []module) []string {
 		}
 		err := walkGoFiles(owner.dir, false, func(path string, file *ast.File, fset *token.FileSet, imports map[string]string) error {
 			for _, importPath := range imports {
+				if hasModulePrefix(importPath, "github.com/Zubrium/core") {
+					violations = append(violations, fmt.Sprintf("%s imports Core directly; use pkg/contracts and DataBus through main", relative(root, path)))
+				}
 				for _, dependency := range modules {
 					if dependency.path != owner.path && hasModulePrefix(importPath, dependency.path) && !moduleDependencyAllowed(owner.path, dependency.path) {
 						violations = append(violations, fmt.Sprintf("%s imports forbidden module %q from %q; use the module's allowed contracts and DataBus boundary", relative(root, path), dependency.path, owner.path))

@@ -47,8 +47,8 @@ module_and_package() {
 		tests/go/presentation/admin/base/transport/*)
 			printf '%s\n' "presentation/admin/base|./transport"
 			;;
-		tests/go/core/infrastructure/postgres/*)
-			printf '%s\n' "core|./infrastructure/postgres"
+		core-module/infrastructure/postgres/*)
+			printf '%s\n' "core|github.com/Zubrium/core/infrastructure/postgres"
 			;;
 		*)
 			printf '%s\n' "unsupported concurrency test file: $1" >&2
@@ -99,7 +99,7 @@ run_target() {
 	fi
 	printf '%s\n' "==> running $test_symbol in $module $package"
 	log="$work_dir/$(printf '%s' "$test_symbol" | tr '/|' '__').log"
-	if ! (cd "$root/$module" && GOTMPDIR="$gotmp" go test $tag_args -count=1 -v -overlay="$overlay" \
+	if ! (cd "$(if [ "$module" = core ]; then printf '%s' "$root/main"; else printf '%s' "$root/$module"; fi)" && GOTMPDIR="$gotmp" go test $tag_args -count=1 -v -overlay="$overlay" \
 		-run "^${top_level}\$/^${subtest}\$" "$package") > "$log" 2>&1; then
 		cat "$log" >&2
 		return 1

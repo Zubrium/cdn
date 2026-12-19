@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
+	core "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
 )

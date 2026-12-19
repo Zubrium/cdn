@@ -149,7 +149,7 @@ func checkIsolationProfiles(root string) []string {
 		if generated.devFixtures != profile.devFixture {
 			violations = append(violations, fmt.Sprintf("%s development fixtures = %t, profile %s = %t", relative(root, outputPath), generated.devFixtures, profileName, profile.devFixture))
 		}
-		wantImports := map[string]bool{"github.com/Zubrium/cdn/core/presentation": true}
+		wantImports := map[string]bool{"github.com/Zubrium/core/presentation": true}
 		for _, component := range plan {
 			if path := isolationGeneratedImports[component]; path != "" {
 				wantImports["github.com/Zubrium/cdn/"+path] = true

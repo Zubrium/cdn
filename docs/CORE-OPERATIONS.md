@@ -1,6 +1,6 @@
 # Core deployment and database operations
 
-Core schema DDL lives in the single Atlas migration directory [`core/infrastructure/postgres/migrations`](../core/infrastructure/postgres/migrations). Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
+Core schema DDL lives in the single Atlas migration directory [`core/infrastructure/postgres/migrations`](https://github.com/Zubrium/core/tree/v1.1.1/infrastructure/postgres/migrations). Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
 
 ## PostgreSQL identities
 

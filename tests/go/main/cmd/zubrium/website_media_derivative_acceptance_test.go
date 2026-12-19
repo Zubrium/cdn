@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
+	core "github.com/Zubrium/core/presentation"
 	websiteengine "github.com/Zubrium/cdn/engines/website"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	featureruntime "github.com/Zubrium/cdn/engines/website/features/runtime"

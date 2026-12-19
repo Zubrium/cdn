@@ -1,5 +1,5 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
-MODULES := core engines/website engines/content engines/forms engines/loader engines/router workers/archive workers/media workers/prerender presentation/router presentation/admin/sites presentation/admin/files presentation/admin/ui presentation/admin/content presentation/admin/forms presentation/admin/router presentation/admin/base presentation/admin/base/notification presentation/httpauth pkg main
+MODULES := engines/website engines/content engines/forms engines/loader engines/router workers/archive workers/media workers/prerender presentation/router presentation/admin/sites presentation/admin/files presentation/admin/ui presentation/admin/content presentation/admin/forms presentation/admin/router presentation/admin/base presentation/admin/base/notification presentation/httpauth pkg main
 PACKAGES := $(addsuffix /...,$(addprefix ./,$(MODULES)))
 
 .PHONY: generate-profiles build build-full build-router build-dev-fixtures test test-full test-router test-dev-fixtures coverage vet lint lint-core-boundary
@@ -26,7 +26,7 @@ test-dev-fixtures: generate-profiles
 	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd main && go test -count=1 -tags=devfixtures -overlay="$$overlay" ./...)
 
 test:
-	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; for module in $(MODULES); do (cd "$$module" && go test -count=1 -overlay="$$overlay" ./...); done; (cd main && go test -count=1 -tags=router -overlay="$$overlay" ./...)
+	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd main && go test -count=1 github.com/Zubrium/core/...); for module in $(MODULES); do (cd "$$module" && go test -count=1 -overlay="$$overlay" ./...); done; (cd main && go test -count=1 -tags=router -overlay="$$overlay" ./...)
 
 test-full: generate-profiles
 	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd main && go test -count=1 -tags=full -overlay="$$overlay" ./...)
@@ -43,11 +43,11 @@ coverage:
 	cover_packages=$$(go list -overlay="$$tmp/overlay.json" -f '{{.ImportPath}}' $(PACKAGES) | grep -v '/testsupport/'); \
 	cover_packages=$$(printf '%s\n' "$$cover_packages" | paste -sd, -); \
 	test -n "$$cover_packages"; \
-	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg="$$cover_packages" -coverprofile="$$tmp/all.out" $(PACKAGES); \
+	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg="$$cover_packages" -coverprofile="$$tmp/all.out" $(PACKAGES) github.com/Zubrium/core/...; \
 	go tool cover -func="$$tmp/all.out" | tee "$$tmp/summary"
 
 vet: lint-core-boundary
-	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; for module in $(MODULES); do (cd "$$module" && go vet -overlay="$$overlay" ./...); done
+	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd main && go vet github.com/Zubrium/core/...); for module in $(MODULES); do (cd "$$module" && go vet -overlay="$$overlay" ./...); done
 
 lint: lint-core-boundary
 

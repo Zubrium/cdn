@@ -484,7 +484,7 @@
     },
     {
       "id": "WEB-038",
-      "source": "spec/engines/website/SPEC-static-site-artifact.md §Восстановление queued build после рестарта; core/application/coordination/runtime.go §FinalActivator",
+      "source": "spec/engines/website/SPEC-static-site-artifact.md §Восстановление queued build после рестарта; core-module/application/coordination/runtime.go §FinalActivator",
       "level": "integration",
       "preconditions": [
         "A disposable full-profile system uses isolated PostgreSQL and S3/Core files, and has a queued Website build without a Coordinator receipt."
@@ -586,7 +586,7 @@
     },
     {
       "id": "WEB-041",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; spec/core/SPEC-core-architecture.md §Atomic record batches; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
+      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; core-module/spec/SPEC-core-architecture.md §Atomic record batches; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
       "level": "integration",
       "preconditions": [
         "Disposable active Website page has a trusted Router route binding and Core PostgreSQL is available."

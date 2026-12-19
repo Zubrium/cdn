@@ -198,9 +198,6 @@ module_for_test_file() {
 		tests/go/main/*)
 			printf '%s\n' "main"
 			;;
-		tests/go/core/*)
-			printf '%s\n' "core"
-			;;
 		tests/go/engines/*)
 			remainder=${1#tests/go/engines/}
 			printf '%s\n' "engines/${remainder%%/*}"

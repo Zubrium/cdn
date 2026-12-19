@@ -21,7 +21,7 @@ import (
 var strictBoundaryBaseline = map[string]bool{}
 
 const (
-	corePresentationImportPath = "github.com/Zubrium/cdn/core/presentation"
+	corePresentationImportPath = "github.com/Zubrium/core/presentation"
 	adminPresentationPrefix    = "github.com/Zubrium/cdn/presentation/admin/"
 	engineImportPrefix         = "github.com/Zubrium/cdn/engines/"
 )

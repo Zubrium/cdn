@@ -4,7 +4,7 @@
 package composition
 
 import (
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	loaderEngine "github.com/Zubrium/cdn/engines/loader/presentation"
 	routerEngine "github.com/Zubrium/cdn/engines/router/presentation"
 	_ "github.com/Zubrium/cdn/presentation/admin/base/transport"

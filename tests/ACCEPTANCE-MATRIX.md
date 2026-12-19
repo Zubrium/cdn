@@ -71,7 +71,7 @@ GiB`; перед integration run capacity нужно проверить повт
 > checkout `b5da106` on `readiness-20261123`; it does not assert that these checks
 > were repeated on the 7 December checkout. The older product-wide results later
 > in this file refer to baseline `451df72` and are reusable only for unchanged code.
-> Contract: [SPEC-local-storage-target.md](../spec/core/SPEC-local-storage-target.md).
+> Contract: [SPEC-local-storage-target.md](https://github.com/Zubrium/core/blob/v1.1.1/spec/SPEC-local-storage-target.md).
 
 ## Feature providers — текущая dev_v2 интеграция
 

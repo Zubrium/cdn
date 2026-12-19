@@ -2,7 +2,7 @@
 
 package composition
 
-import "github.com/Zubrium/cdn/core/presentation"
+import "github.com/Zubrium/core/presentation"
 
 func RegisterProfile(registry *ProfileRegistry) error {
 	return RegisterGeneratedEngines(registry)
