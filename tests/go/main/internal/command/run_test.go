@@ -2,6 +2,7 @@ package command
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,6 +252,41 @@ coordinator:
 	if slices.Contains(composition.BuildPlan().Components, "public.locale-preference") {
 		data = strings.Replace(data, "forms_api:\n", "  locale_preference:\n    enabled: true\n    secure: false\n    max_age: 86400s\nforms_api:\n", 1)
 	}
+	if slices.Contains(composition.BuildPlan().Components, "engine.shop") {
+		fixtureDir := t.TempDir()
+		keyPath := filepath.Join(fixtureDir, "github-app-key")
+		// Check-config only checks that the secret file is readable.
+		if err := os.WriteFile(keyPath, []byte("check-config-fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		data += fmt.Sprintf(`
+feature_import:
+  target_file_set_id: 00000000-0000-4000-8000-000000000000
+  output_groups: [features]
+  staging_directory: %q
+  service_credential_env: TEST_FEATURE_IMPORT_SERVICE
+  max_archive_bytes: 1048576
+  max_entries: 16
+  max_entry_bytes: 65536
+  max_expanded_bytes: 262144
+  max_compression_ratio: 100
+shop:
+  app_id: 12345
+  private_key_file: %q
+  service_credential_env: TEST_SHOP_SERVICE
+  output_groups: [features]
+  timeout: 30s
+  poll_tick: 30s
+  max_preview_pages: 1000
+  max_import_polls: 120
+  max_json_bytes: 1048576
+  max_manifest_bytes: 1048576
+  max_archive_bytes: 67108864
+  max_release_pages: 20
+  max_asset_pages: 10
+  max_redirects: 3
+`, fixtureDir, keyPath)
+	}
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -262,6 +298,8 @@ coordinator:
 	t.Setenv("TEST_FORMS_SERVICE", "test")
 	t.Setenv("TEST_CONTENT_SERVICE", "test")
 	t.Setenv("TEST_WEBSITE_SERVICE", "test")
+	t.Setenv("TEST_FEATURE_IMPORT_SERVICE", "test")
+	t.Setenv("TEST_SHOP_SERVICE", "test")
 	out.Reset()
 	stderr.Reset()
 	if code := Run([]string{"--check-config", path}, &out, &stderr); code != 0 {
