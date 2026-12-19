@@ -1,10 +1,10 @@
 #!/usr/bin/env sh
 # Test the pinned Core in a disposable copy. Go cannot overlay GOMODCACHE.
 set -eu
-[ "$#" -gt 0 ] || { echo "usage: $0 {unit|lint|e2e|build|test} [go test arguments]" >&2; exit 64; }
+[ "$#" -gt 0 ] || { echo "usage: $0 {unit|lint|e2e|build|coverage|test} [arguments]" >&2; exit 64; }
 mode=$1
 shift
-case "$mode" in unit|lint|e2e|build|test) ;; *) echo "unknown mode: $mode" >&2; exit 64 ;; esac
+case "$mode" in unit|lint|e2e|build|coverage|test) ;; *) echo "unknown mode: $mode" >&2; exit 64 ;; esac
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/zubrium-core-test.XXXXXX")
@@ -36,5 +36,12 @@ export GOWORK=off
 case "$mode" in
   unit|lint|e2e) python3 tests/run.py "$mode" "$@" ;;
   build) go build ./... ;;
+  coverage)
+    [ "$#" -eq 1 ] || { echo "coverage requires an output path" >&2; exit 64; }
+    # List packages without the test-source tag so mirrored sources are excluded.
+    packages=$(go list ./...)
+    go test -overlay="$scratch/overlay.json" -tags=core_test_sources -count=1 \
+      -covermode=atomic -coverpkg=github.com/Zubrium/core/... -coverprofile="$1" $packages
+    ;;
   test) go test -overlay="$scratch/overlay.json" -tags=core_test_sources "$@" ;;
 esac

@@ -45,7 +45,7 @@ coverage:
 	test -n "$$cover_packages"; \
 	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg="$$cover_packages" -coverprofile="$$tmp/all.out" $(PACKAGES); \
 	go tool cover -func="$$tmp/all.out" | tee "$$tmp/summary"; \
-	tests/qa/run-core-module-test.sh test -count=1 -covermode=atomic -coverpkg=github.com/Zubrium/core/... -coverprofile="$$tmp/core.out" ./...; \
+	tests/qa/run-core-module-test.sh coverage "$$tmp/core.out"; \
 	go tool cover -func="$$tmp/core.out"
 
 vet: lint-core-boundary
