@@ -39,7 +39,7 @@
     },
     {
       "id": "CONC-008",
-      "source": "spec/architecture/SPEC-concurrency.md §6 class-scoped claim, §11 DB budget; https://github.com/Zubrium/core/blob/v1.1.1/spec/SPEC-core-architecture.md Coordinator",
+      "source": "spec/architecture/SPEC-concurrency.md §6 class-scoped claim, §11 DB budget; https://github.com/Zubrium/core/blob/v1.1.2/spec/SPEC-core-architecture.md Coordinator",
       "level": "e2e",
       "preconditions": [
         "Требуется рабочая топология с насыщенным media pool и активными prerender/publication pools на одной disposable PostgreSQL.",

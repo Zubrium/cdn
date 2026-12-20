@@ -260,8 +260,8 @@ worker:
 ## 14. Связанные документы
 
 - [SPEC-caching.md](SPEC-caching.md) — кэши, HTTP cache policy и прогрев до Ready.
-- [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.1.1/spec/SPEC-core-architecture.md) — границы Core и владение PostgreSQL/S3/cache.
+- [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.1.2/spec/SPEC-core-architecture.md) — границы Core и владение PostgreSQL/S3/cache.
 - [SPEC-router-engine.md](../engines/router/SPEC-router-engine.md) — маршрутизация, один публичный listener и proxy.
-- [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.1.1/spec/SPEC-module-data.md) — CAS revision как основа инвалидации.
+- [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.1.2/spec/SPEC-module-data.md) — CAS revision как основа инвалидации.
 - [SPEC-observability.md](../observability/SPEC-observability.md) — метрики и `/metrics`.
 - [router.yaml](../presentation/openapi/router.yaml) — HTTP-контракт публичного Router.
