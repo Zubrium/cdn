@@ -1216,6 +1216,7 @@ volumes:
     def wait_http(self, path: str, timeout: int = 240) -> tuple[int, str]:
         deadline = time.monotonic() + timeout
         last_error = "not attempted"
+        next_container_check = time.monotonic() + 10
         while time.monotonic() < deadline:
             connection = None
             try:
@@ -1232,6 +1233,15 @@ volumes:
             finally:
                 if connection is not None:
                     connection.close()
+            if time.monotonic() >= next_container_check:
+                container = self.compose("ps", "--all", "--quiet", "zubrium-obs", check=False).stdout.strip()
+                if container:
+                    state = self.command(["docker", "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", container],
+                                         check=False).stdout.strip()
+                    if state.startswith(("exited ", "dead ")):
+                        logs = self.compose("logs", "--no-color", "--tail", "80", "zubrium-obs", check=False).stdout
+                        raise AcceptanceError(f"product container {state}; startup logs:\n{self.redact(logs)[-5000:]}")
+                next_container_check = time.monotonic() + 10
             time.sleep(2)
         raise AcceptanceError(f"{path} did not return 204 within {timeout}s: {last_error}")
 
