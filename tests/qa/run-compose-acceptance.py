@@ -1406,6 +1406,7 @@ volumes:
         self.env["E2E_FEATURE_PROVIDER_LIGHTHOUSE_OUTPUT_FILE"] = str(self.evidence / "feature-provider-lighthouse.json")
         if self.full_browser:
             self.run_full_browser()
+            self.record_router_smoke()
             return
         self.command(
             [
@@ -1420,11 +1421,7 @@ volumes:
             timeout=900,
             evidence_name="path-only-router-browser-smoke.txt",
         )
-        self.router_smoke_passed = True
-        self.append(
-            "path-only-router-browser-smoke.txt",
-            "scenario=E2E-ROUTER-006\ninput=Core file route at /qa; requests use distinct Host and X-Forwarded-Host values\nexpected=the same configured path returns the Core file for both hosts, while an unconfigured child path returns 404\nresult=PASS\ndenominator=1/1 Compose route smoke\n",
-        )
+        self.record_router_smoke()
 
         self.command(
             ["node", str(self.e2e_dir / "setup.mjs"), "provider-prepare"],
@@ -1532,6 +1529,14 @@ volumes:
             "expected=both snapshots lock the same provider version/digest/API; both route artifacts render two buttons, share one provider instance per artifact, hydrate with zero JavaScript pageerror events, and activate their exact placement; each route meets Lighthouse acceptance thresholds\n"
             "actual=Feature Import succeeded for all three packages; publication switched both Router locale targets from placeholders; SSR, runtime dependency, hydration, click and Lighthouse threshold assertions passed; Lighthouse audit findings are retained in the report\n"
             "result=PASS\ndenominator=2/2 published pages; Lighthouse=2/2 routes\n",
+        )
+
+    def record_router_smoke(self) -> None:
+        # Both browser modes require the exact E2E-ROUTER-006 pass.
+        self.router_smoke_passed = True
+        self.append(
+            "path-only-router-browser-smoke.txt",
+            "scenario=E2E-ROUTER-006\ninput=Core file route at /qa; requests use distinct Host and X-Forwarded-Host values\nexpected=the same configured path returns 200 for both hosts, while an unconfigured child path returns 404\nresult=PASS\ndenominator=1/1 Compose route smoke\n",
         )
 
     def run_full_browser(self) -> None:

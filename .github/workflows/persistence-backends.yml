@@ -1,0 +1,48 @@
+name: CDN persistence backends
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev_v2]
+permissions:
+  contents: read
+jobs:
+  native-matrix:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[persistence-qa]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: main/go.mod
+          cache-dependency-path: main/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.23.4
+      - name: Build full product and pinned Core initialization command
+        run: |
+          npm install --global pnpm@10.34.9
+          cd frontend
+          pnpm install --frozen-lockfile
+          pnpm --filter @website-engine/admin build
+          cd ../main
+          go build -tags=full -o "$RUNNER_TEMP/zubrium-qa-product" ./cmd/zubrium
+          go build -o "$RUNNER_TEMP/zubrium-qa-db-init" github.com/Zubrium/core/cmd/core-db-init
+      - name: Install Atlas and QA YAML parser
+        run: |
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/zubrium-qa-atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/zubrium-qa-atlas"
+          python3 -m pip install --user 'PyYAML==6.0.2'
+      - name: Run six disposable native product combinations
+        run: python3 tests/qa/run-persistence-backends.py
+      - name: Upload secret-free evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: persistence-backends-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            output/persistence-${{ github.run_id }}-${{ github.run_attempt }}/manifest.txt
+            output/persistence-${{ github.run_id }}-${{ github.run_attempt }}/results.txt
+            output/persistence-${{ github.run_id }}-${{ github.run_attempt }}/cleanup.txt
+          retention-days: 7
+          if-no-files-found: warn

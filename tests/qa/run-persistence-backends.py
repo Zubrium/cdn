@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Exercise the full CDN binary against six run-owned persistence combinations.
+
+Only GitHub-hosted Linux runners are supported. Credentials never enter evidence.
+"""
+import hashlib
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+DATABASES = ("postgres", "sqlite", "mariadb")
+OBJECTS = ("fs", "s3")
+PORTS = (15432, 13306, 19000, 18080, 18081)
+LABEL = "io.zubrium.persistence-qa.run"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+class Matrix:
+    def __init__(self):
+        run, attempt = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_RUN_ATTEMPT", "")
+        require(os.environ.get("GITHUB_ACTIONS") == "true" and
+                os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
+                os.environ.get("RUNNER_OS") == "Linux" and run.isdigit() and attempt.isdigit(),
+                "requires a GitHub-hosted Linux runner")
+        require(Path(os.environ["GITHUB_WORKSPACE"]).resolve() == ROOT, "checkout mismatch")
+        self.run = f"{run}-{attempt}"
+        self.temp = Path(os.environ["RUNNER_TEMP"]).resolve()
+        require(self.temp.is_dir(), "runner temp missing")
+        self.root = self.temp / f"zubrium-cdn-persistence-{self.run}"
+        self.evidence = ROOT / "output" / f"persistence-{self.run}"
+        self.network = f"zubrium-qa-{self.run}"
+        self.containers = {kind: f"{self.network}-{kind}" for kind in ("postgres", "mariadb", "minio")}
+        self.databases = {f"{db}-{obj}": f"zubrium_qa_{run}_{attempt}_{db}_{obj}"
+                          for db in ("postgres", "mariadb") for obj in OBJECTS}
+        require(all(len(name) <= 63 for name in self.databases.values()), "database name too long")
+        self.bucket = f"zubrium-qa-{self.run}"
+        self.env = os.environ.copy()
+        self.passwords = {key: secrets.token_hex(24) for key in ("pg", "maria", "runtime", "migration", "minio", "bootstrap")}
+        self.redactions = set(self.passwords.values())
+        self.identity = f"persistence-qa-{self.run}"
+        self.process = None
+        self.created_root = False
+        self.results = []
+        self.cleanup_errors = []
+        self.binary = self.temp / "zubrium-qa-product"
+        self.init = self.temp / "zubrium-qa-db-init"
+        self.atlas = self.temp / "zubrium-qa-atlas"
+
+    def command(self, args, *, env=None, data=None, check=True, timeout=180):
+        result = subprocess.run(args, input=data, text=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, env=env or self.env, timeout=timeout)
+        if check and result.returncode:
+            detail = self.redact(result.stdout[-2000:])
+            raise RuntimeError(f"{args[0]} {args[1] if len(args) > 1 else ''} failed (exit {result.returncode}): {detail}")
+        return result
+
+    def redact(self, text):
+        for secret in sorted(self.redactions, key=len, reverse=True):
+            text = text.replace(secret, "[redacted]")
+        return text
+
+    def docker(self, *args, **kwargs):
+        return self.command(["docker", *args], **kwargs)
+
+    def preflight(self):
+        require(not self.root.exists() and not self.root.is_symlink() and not self.evidence.exists(), "QA paths already exist")
+        require(all(p.is_file() for p in (self.binary, self.init, self.atlas)), "QA binaries missing")
+        self.command(["aws", "--version"])
+        for port in PORTS:
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", port))
+        for name in self.containers.values():
+            require(self.docker("container", "inspect", name, check=False).returncode != 0, "container name already exists")
+        require(self.docker("network", "inspect", self.network, check=False).returncode != 0, "network name already exists")
+        self.evidence.mkdir(parents=True, mode=0o700)
+        manifest = [f"run={self.run}", f"checkout={ROOT}", f"sha={self.command(['git', 'rev-parse', 'HEAD']).stdout.strip()}",
+                    f"root={self.root}", f"network={self.network}", f"bucket={self.bucket}",
+                    "ports=" + ",".join(map(str, PORTS)), "volumes=none; database and object data use tmpfs",
+                    "images=postgres:16-alpine,mariadb:11.4,minio/minio:latest",
+                    "containers=" + ",".join(self.containers.values()),
+                    "databases=" + ",".join(self.databases.values()),
+                    "sqlite_and_fs=" + str(self.root / '{sqlite,postgres,mariadb}-{fs,s3}'),
+                    "credentials=random and private; service identity files inside root only"]
+        (self.evidence / "manifest.txt").write_text("\n".join(manifest) + "\n")
+        self.root.mkdir(mode=0o700)
+        self.created_root = True
+        (self.root / ".run").write_text(self.run)
+
+    def start_services(self):
+        self.docker("network", "create", "--label", f"{LABEL}={self.run}", self.network)
+        specs = {
+            "postgres": ("postgres:16-alpine", "5432", "/var/lib/postgresql/data", {"POSTGRES_USER": "qa", "POSTGRES_PASSWORD": self.passwords["pg"]}, []),
+            "mariadb": ("mariadb:11.4", "3306", "/var/lib/mysql", {"MARIADB_ROOT_PASSWORD": self.passwords["maria"]}, []),
+            "minio": ("minio/minio:latest", "9000", "/data", {"MINIO_ROOT_USER": "qa" + self.run.replace("-", ""), "MINIO_ROOT_PASSWORD": self.passwords["minio"]}, ["server", "/data"]),
+        }
+        for (kind, (image, internal, tmpfs, values, tail)), port in zip(specs.items(), PORTS[:3]):
+            env = {**self.env, **values}
+            args = ["run", "--detach", "--name", self.containers[kind], "--label", f"{LABEL}={self.run}",
+                    "--network", self.network, "--tmpfs", tmpfs, "--publish", f"127.0.0.1:{port}:{internal}"]
+            for key in values:
+                args += ["--env", key]
+            self.docker(*args, image, *tail, env=env, timeout=600)
+        for _ in range(90):
+            pg = self.docker("exec", self.containers["postgres"], "pg_isready", "-U", "qa", check=False)
+            maria = self.docker("exec", self.containers["mariadb"], "sh", "-c", 'mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping', check=False)
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:19000/minio/health/ready", timeout=2) as response:
+                    minio = response.status == 200
+            except OSError:
+                minio = False
+            if pg.returncode == 0 and maria.returncode == 0 and minio:
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError("disposable services did not become ready")
+        self.pg("CREATE ROLE zubrium_core_runtime NOLOGIN;\n" +
+                f"CREATE ROLE qa_runtime LOGIN PASSWORD '{self.passwords['runtime']}';\nGRANT zubrium_core_runtime TO qa_runtime;\n")
+        self.maria(f"CREATE USER 'qa_runtime'@'%' IDENTIFIED BY '{self.passwords['runtime']}';\n" +
+                   f"CREATE USER 'qa_migration'@'%' IDENTIFIED BY '{self.passwords['migration']}';\n" +
+                   "".join(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;\nGRANT ALL ON `{name}`.* TO 'qa_migration'@'%';\n"
+                           for key, name in self.databases.items() if key.startswith("mariadb-")))
+        self.pg("".join(f'CREATE DATABASE "{name}";\n' for key, name in self.databases.items() if key.startswith("postgres-")))
+        self.env.update({"AWS_ACCESS_KEY_ID": specs["minio"][3]["MINIO_ROOT_USER"], "AWS_SECRET_ACCESS_KEY": self.passwords["minio"], "AWS_DEFAULT_REGION": "us-east-1"})
+        self.command(["aws", "--endpoint-url", "http://127.0.0.1:19000", "s3api", "create-bucket", "--bucket", self.bucket])
+
+    def pg(self, sql):
+        self.docker("exec", "-i", self.containers["postgres"], "psql", "-U", "qa", "-d", "postgres", "-v", "ON_ERROR_STOP=1", data=sql)
+
+    def maria(self, sql):
+        return self.docker("exec", "-i", self.containers["mariadb"], "sh", "-c", 'exec mariadb -N -uroot -p"$MARIADB_ROOT_PASSWORD"', data=sql).stdout
+
+    def config(self, database, objects):
+        key = f"{database}-{objects}"
+        directory = self.root / key
+        directory.mkdir(mode=0o700)
+        (directory / "objects").mkdir(mode=0o700)
+        cfg = yaml.safe_load((ROOT / "main/config.example.yaml").read_text())
+        core = cfg["core"]
+        core.update(database_type=database, object_store_type=objects, bootstrap_secret_env="ZUBRIUM_BOOTSTRAP_SECRET")
+        env = self.env.copy()
+        env["ZUBRIUM_BOOTSTRAP_SECRET"] = self.passwords["bootstrap"]
+        env["ZUBRIUM_BUILD_IDENTITY"] = self.identity
+        for key_name in ("ZUBRIUM_ROUTER_SERVICE_CREDENTIAL", "ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL", "ZUBRIUM_CONTENT_SERVICE_CREDENTIAL", "ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL"):
+            env[key_name] = self.passwords["bootstrap"]
+        if database == "sqlite":
+            for field in ("database_url_env", "migration_database_url_env", "atlas_binary", "migration_lock_timeout", "connect_timeout", "max_lifetime", "max_idle_time", "health_interval"):
+                core.pop(field)
+            core.update(sqlite_path=str(directory / "core.db"), sqlite_busy_timeout="2s")
+        else:
+            name = self.databases[key]
+            if database == "postgres":
+                env["ZUBRIUM_DATABASE_URL"] = f"postgres://qa_runtime:{self.passwords['runtime']}@127.0.0.1:15432/{name}?sslmode=disable"
+                env["ZUBRIUM_MIGRATION_DATABASE_URL"] = f"postgres://qa:{self.passwords['pg']}@127.0.0.1:15432/{name}?sslmode=disable"
+            else:
+                env["ZUBRIUM_DATABASE_URL"] = f"mariadb://qa_runtime:{self.passwords['runtime']}@127.0.0.1:13306/{name}"
+                env["ZUBRIUM_MIGRATION_DATABASE_URL"] = f"mariadb://qa_migration:{self.passwords['migration']}@127.0.0.1:13306/{name}"
+                core.pop("health_interval")
+            core["atlas_binary"] = str(self.atlas)
+        if objects == "fs":
+            for field in list(core):
+                if field.startswith("s3_"):
+                    del core[field]
+            core["fs_directory"] = str(directory / "objects")
+        else:
+            core.update(s3_endpoint="http://127.0.0.1:19000", s3_bucket=self.bucket)
+            env["ZUBRIUM_S3_ACCESS_KEY"] = self.env["AWS_ACCESS_KEY_ID"]
+            env["ZUBRIUM_S3_SECRET_KEY"] = self.passwords["minio"]
+        config = directory / "config.yaml"
+        config.write_text(yaml.safe_dump(cfg))
+        config.chmod(0o600)
+        if database != "sqlite":
+            init_env = {**env, "QA_INIT_ENDPOINT": json.dumps({"type": database, "url": env["ZUBRIUM_MIGRATION_DATABASE_URL"]})}
+            self.command([str(self.init), "-destination-env", "QA_INIT_ENDPOINT", "-atlas", str(self.atlas), "-timeout", "60s", "-confirm-new-offline"], env=init_env)
+            if database == "mariadb":
+                tables = self.maria(f"SHOW TABLES FROM `{name}`;\n").splitlines()
+                require(tables and all(re.fullmatch(r"[a-z][a-z_]*", table) for table in tables), "invalid MariaDB inventory")
+                readonly = {"atlas_schema_revisions", "core_schema_state", "coordination_transfer_state"}
+                self.maria("".join(f"GRANT {'SELECT' if table in readonly else 'SELECT, INSERT, UPDATE, DELETE'} ON `{name}`.`{table}` TO 'qa_runtime'@'%';\n" for table in tables))
+        return directory, config, env
+
+    def start_product(self, config, env, directory):
+        self.command([str(self.binary), "--check-config", str(config)], env=env)
+        log = (directory / "product.log").open("a")
+        self.process = subprocess.Popen([str(self.binary), "--suppress-bootstrap-secret", "--config", str(config)], env=env, stdout=log, stderr=subprocess.STDOUT)
+        log.close()
+        for _ in range(120):
+            if self.process.poll() is not None:
+                detail = self.redact((directory / "product.log").read_text()[-3000:])
+                raise RuntimeError(f"product exited during startup: {detail}")
+            try:
+                for path in ("/healthz", "/readyz"):
+                    with urllib.request.urlopen("http://127.0.0.1:18080" + path, timeout=2) as response:
+                        require(response.status == 204, "unexpected readiness status")
+                        if path == "/healthz":
+                            require(response.headers.get("X-Zubrium-Build-Identity") == self.identity, "wrong product identity")
+                return
+            except (OSError, urllib.error.HTTPError):
+                time.sleep(1)
+        raise RuntimeError("product readiness timed out")
+
+    def stop_product(self):
+        if self.process is not None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=35)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=10)
+            self.process = None
+
+    def exercise(self, database, objects):
+        directory, config, env = self.config(database, objects)
+        self.start_product(config, env, directory)
+        state = directory / "services.json"
+        setup_env = {**env, "E2E_ADMIN_URL": "http://127.0.0.1:18080", "E2E_PUBLIC_URL": "http://127.0.0.1:18081",
+                     "E2E_BOOTSTRAP_CREDENTIAL": self.passwords["bootstrap"], "E2E_RUN_ID": f"{self.run}-{database}-{objects}", "E2E_STATE_FILE": str(state)}
+        self.command(["node", str(ROOT / "tests/e2e/setup.mjs"), "provision-services"], env=setup_env)
+        services = json.loads(state.read_text())["serviceCredentials"]
+        self.redactions.update(service["credential"] for service in services.values())
+        for key, variable in {"router": "ZUBRIUM_ROUTER_SERVICE_CREDENTIAL", "forms": "ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL", "content": "ZUBRIUM_CONTENT_SERVICE_CREDENTIAL", "website": "ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL"}.items():
+            env[variable] = services[key]["credential"]
+        self.stop_product()
+        self.start_product(config, env, directory)
+        client = AdminClient(self.passwords["bootstrap"])
+        client.login()
+        client.request("PUT", "/api/admin/content/locales", {"expected_revision": 0, "locales": ["en-US"], "default_locale": "en-US"}, key="qa-locales")
+        body = b"disposable persistence file"
+        digest = hashlib.sha256(body).hexdigest()
+        upload = client.request("POST", "/api/files/uploads", {"name": "fixture.txt", "contentType": "text/plain", "size": len(body), "sha256": digest, "groups": ["features"]}, key="qa-upload")
+        client.request("PUT", f"/api/files/uploads/{upload['id']}/parts/1", body, raw=True, extra={"X-Content-SHA256": digest})
+        path = f"/api/files/uploads/{upload['id']}/commit"
+        committed = client.request("POST", path, {})
+        require(client.request("POST", path, {})['id'] == committed['id'], "upload replay changed file ID")
+        file_path = f"/api/files/objects/{committed['id']}/content"
+        require(client.request("GET", file_path, raw=True) == body, "file content mismatch")
+        self.stop_product()
+        self.start_product(config, env, directory)
+        require(client.request("GET", "/api/admin/content/locales")["default_locale"] == "en-US", "locale lost on restart")
+        require(client.request("GET", file_path, raw=True) == body, "file lost on restart")
+        client.request("DELETE", "/api/admin/session")
+        self.stop_product()
+
+    def cleanup(self):
+        self.stop_product()
+        for name in self.containers.values():
+            info = self.docker("container", "inspect", name, check=False)
+            if info.returncode == 0:
+                obj = json.loads(info.stdout)[0]
+                if obj.get("Config", {}).get("Labels", {}).get(LABEL) != self.run:
+                    self.cleanup_errors.append("container ownership mismatch")
+                    continue
+                if self.docker("rm", "--force", obj["Id"], check=False).returncode:
+                    self.cleanup_errors.append("container removal failed")
+        info = self.docker("network", "inspect", self.network, check=False)
+        if info.returncode == 0:
+            obj = json.loads(info.stdout)[0]
+            if obj.get("Labels", {}).get(LABEL) != self.run or self.docker("network", "rm", obj["Id"], check=False).returncode:
+                self.cleanup_errors.append("network removal failed or ownership mismatch")
+        if self.created_root:
+            if self.root.is_symlink() or (self.root / ".run").read_text() != self.run:
+                self.cleanup_errors.append("root ownership mismatch")
+            else:
+                shutil.rmtree(self.root)
+        if any(self.docker("container", "inspect", n, check=False).returncode == 0 for n in self.containers.values()):
+            self.cleanup_errors.append("container remains")
+        if self.docker("network", "inspect", self.network, check=False).returncode == 0 or self.root.exists():
+            self.cleanup_errors.append("network or root remains")
+        for port in PORTS:
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", port)) == 0:
+                    self.cleanup_errors.append(f"port {port} still listening")
+        (self.evidence / "cleanup.txt").write_text("PASS\n" if not self.cleanup_errors else "FAIL\n" + "\n".join(self.cleanup_errors))
+
+
+class AdminClient:
+    def __init__(self, credential):
+        self.credential = credential
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+
+    def request(self, method, path, body=None, *, key=None, raw=False, extra=None):
+        headers = {"Origin": "http://127.0.0.1:18080", **(extra or {})}
+        csrf = next((cookie.value for cookie in self.jar if cookie.name == "zubrium_admin_csrf"), None)
+        if csrf:
+            headers["X-CSRF-Token"] = csrf
+        if key:
+            headers["Idempotency-Key"] = key
+        data = body if raw else (json.dumps(body).encode() if body is not None else None)
+        if data is not None:
+            headers["Content-Type"] = "application/octet-stream" if raw else "application/json"
+        request = urllib.request.Request("http://127.0.0.1:18080" + path, data=data, headers=headers, method=method)
+        try:
+            with self.opener.open(request, timeout=30) as response:
+                content = response.read()
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"{method} {path} returned {error.code}") from None
+        return content if raw else json.loads(content) if content else None
+
+    def login(self):
+        result = self.request("POST", "/api/admin/session", {"credential": self.credential})
+        require(result.get("principal") and any(c.name == "zubrium_admin_csrf" for c in self.jar), "login failed")
+
+
+def main():
+    matrix = Matrix()
+    matrix.preflight()
+    try:
+        matrix.start_services()
+        for database in DATABASES:
+            for objects in OBJECTS:
+                matrix.exercise(database, objects)
+                matrix.results.append(f"{database}/{objects}=PASS")
+        return 0
+    finally:
+        (matrix.evidence / "results.txt").write_text("\n".join(matrix.results) + f"\npassed={len(matrix.results)}/6\n")
+        matrix.cleanup()
+        if matrix.cleanup_errors:
+            raise RuntimeError("cleanup failed")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
