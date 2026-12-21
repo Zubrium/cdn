@@ -92,6 +92,17 @@ class AcceptanceError(RuntimeError):
     pass
 
 
+def browser_ledger_counts(output: str, expected: set[str]) -> tuple[int, list[str]]:
+    """Count independent passes, including the three UI-POL-013 subchecks."""
+    from collections import Counter
+
+    passed = Counter(re.findall(r"(?m)^\s*PASS ([A-Z0-9-]+)\s*$", output))
+    required = {scenario: (3 if scenario == "UI-POL-013" else 1) for scenario in expected}
+    missing = sorted(f"{scenario} ({passed[scenario]}/{count})" for scenario, count in required.items()
+                     if passed[scenario] != count)
+    return sum(min(passed[scenario], count) for scenario, count in required.items()), missing
+
+
 def loopback_port_is_listening(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.settimeout(0.5)
@@ -1571,10 +1582,11 @@ volumes:
              "^(TestLoaderRestart|TestFormsRestartRecovery)$", "./..."],
             cwd=self.e2e_dir, timeout=4300, evidence_name="browser-ledger.txt", check=False,
         )
-        passed = set(re.findall(r"(?m)^\s*PASS ([A-Z0-9-]+)\s*$", result.stdout))
-        missing = sorted(expected - passed)
+        passed, missing = browser_ledger_counts(result.stdout, expected)
+        expected_count = len(expected) + 2
         self.record("browser-scenario-results.txt",
-                    f"expected={len(expected)}\npassed={len(expected & passed)}\n"
+                    f"expected={expected_count}\npassed={passed}\n"
+                    f"unique_scenario_ids={len(expected)}\n"
                     f"missing={','.join(missing) or 'none'}\ngo_test_exit={result.returncode}\n")
         if result.returncode or missing:
             # Report only scenario failure summaries and source locations. Full

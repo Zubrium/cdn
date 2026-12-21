@@ -16,6 +16,13 @@ SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_browser_ledger_requires_every_independent_subcheck(self):
+        expected = {"UI-POL-013", "WEB-030"}
+        output = "PASS WEB-030\nPASS UI-POL-013\nPASS UI-POL-013\n"
+        self.assertEqual(COMPOSE_ACCEPTANCE.browser_ledger_counts(output, expected),
+                         (3, ["UI-POL-013 (2/3)"]))
+        self.assertEqual(COMPOSE_ACCEPTANCE.browser_ledger_counts(output + "PASS UI-POL-013\n", expected), (4, []))
+
     def test_browser_config_binds_only_validated_fixture_targets(self):
         state = {
             "fileSetID": "55555555-5555-4555-8555-555555555555",

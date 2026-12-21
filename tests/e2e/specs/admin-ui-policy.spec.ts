@@ -603,6 +603,7 @@ test("UI-POL-013 does not poll a provisioning snapshot when notifications are di
           sequence: 2,
           revision: 1,
           feature_pins: {},
+          dependency_lock: [],
           state: "provisioning",
         }],
       }),
@@ -639,6 +640,7 @@ test("UI-POL-013 keeps the empty snapshot state until a delivered notification r
     sequence: 2,
     revision: 1,
     feature_pins: {},
+    dependency_lock: [],
     state: "provisioning",
     created_at: "2026-12-04T00:00:00Z",
   };
