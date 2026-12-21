@@ -1306,7 +1306,7 @@ func newMemoryStore() *memoryStore {
 	return &memoryStore{records: map[recorddata.RecordKey]recorddata.Record{}, maxPageSize: 100, maxBatchSize: 100, maxPayload: 16 << 20}
 }
 
-// newGlobalRevisionMemoryStore mirrors Core's engine_data.revision_seq: one
+// newGlobalRevisionMemoryStore mirrors Core's data.revision_seq: one
 // monotonic sequence is shared by every record in the module, so a record's
 // assigned revision cannot be predicted from its own previous revision.
 func newGlobalRevisionMemoryStore() *memoryStore {

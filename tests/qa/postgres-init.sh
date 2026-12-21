@@ -24,7 +24,7 @@ for database in \
   zubrium_core_qa_groups \
   zubrium_core_qa_schema \
   zubrium_core_qa_dirty \
-  zubrium_core_qa_engine_data \
+  zubrium_core_qa_data \
   zubrium_core_qa_runtime_role \
   zubrium_core_qa_cache_invalidation_reconnect \
   zubrium_core_qa_coordinator \

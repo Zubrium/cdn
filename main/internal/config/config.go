@@ -45,6 +45,9 @@ type Core struct {
 	S3SecretKeyEnv           string                           `yaml:"s3_secret_key_env"`
 	S3PathStyle              bool                             `yaml:"s3_path_style"`
 	S3AllowInsecureHTTP      bool                             `yaml:"s3_allow_insecure_http"`
+	S3MultipartPartBytes     int64                            `yaml:"s3_multipart_part_bytes"`
+	S3MultipartAbortTimeout  string                           `yaml:"s3_multipart_abort_timeout"`
+	S3PrivacyPolicy          string                           `yaml:"s3_privacy_policy"`
 	S3InsecureAllowedHosts   []string                         `yaml:"s3_insecure_allowed_hosts"`
 	BootstrapSecretEnv       string                           `yaml:"bootstrap_secret_env"`
 	AtlasBinary              string                           `yaml:"atlas_binary"`
@@ -641,7 +644,13 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	for i, value := range durations {
 		if c.Core.DatabaseType == "sqlite" && i < 5 {
 			if value != "" {
-				return Resolved{}, errors.New("SQLite configuration must not include PostgreSQL pool or Atlas durations")
+				return Resolved{}, errors.New("SQLite configuration must not include server database pool or Atlas durations")
+			}
+			continue
+		}
+		if c.Core.DatabaseType == "mariadb" && i == 3 {
+			if value != "" {
+				return Resolved{}, errors.New("MariaDB does not use a health interval")
 			}
 			continue
 		}
@@ -718,9 +727,9 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		MaxSelectors: c.Core.ModuleData.MaxSelectors, MaxSelectorValues: c.Core.ModuleData.MaxSelectorValues,
 		MaxPageSize: c.Core.ModuleData.MaxPageSize, MaxBatchOperations: c.Core.ModuleData.MaxBatchOperations,
 	}
-	if c.Core.DatabaseType != "postgres" && c.Core.DatabaseType != "sqlite" || c.Core.ObjectStoreType != "s3" && c.Core.ObjectStoreType != "fs" ||
+	if c.Core.DatabaseType != "postgres" && c.Core.DatabaseType != "sqlite" && c.Core.DatabaseType != "mariadb" || c.Core.ObjectStoreType != "s3" && c.Core.ObjectStoreType != "fs" ||
 		c.Core.ObjectStoreType == "fs" && (c.Core.FSDirectory == "" || !filepath.IsAbs(c.Core.FSDirectory) || filepath.Clean(c.Core.FSDirectory) != c.Core.FSDirectory || c.Core.FSDirectory == string(filepath.Separator) ||
-			c.Core.S3Endpoint != "" || c.Core.S3Region != "" || c.Core.S3Bucket != "" || c.Core.S3AccessKeyEnv != "" || c.Core.S3SecretKeyEnv != "" || c.Core.S3PathStyle || c.Core.S3AllowInsecureHTTP || len(c.Core.S3InsecureAllowedHosts) != 0) ||
+			c.Core.S3Endpoint != "" || c.Core.S3Region != "" || c.Core.S3Bucket != "" || c.Core.S3AccessKeyEnv != "" || c.Core.S3SecretKeyEnv != "" || c.Core.S3PathStyle || c.Core.S3AllowInsecureHTTP || len(c.Core.S3InsecureAllowedHosts) != 0 || c.Core.S3MultipartPartBytes != 0 || c.Core.S3MultipartAbortTimeout != "" || c.Core.S3PrivacyPolicy != "") ||
 		c.Core.ObjectStoreType == "s3" && c.Core.FSDirectory != "" ||
 		c.Core.MaxObjectBytes <= 0 || c.Core.MaxObjectBytes > platform.MaxS3PutObjectBytes ||
 		c.Core.MaxMetadataBytes <= 0 || c.Core.MaxMetadataBytes > 16<<20 || c.Core.MaxCachedObjectBytes < 0 || c.Core.MaxCachedObjectBytes > c.Core.MaxObjectBytes ||
@@ -733,11 +742,16 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			c.Core.MinConnections < 0 || c.Core.MaxConnections < platform.MinRuntimeDatabaseConnections || c.Core.MinConnections > c.Core.MaxConnections {
 			return Resolved{}, errors.New("PostgreSQL requires Atlas and explicit pool limits without SQLite settings")
 		}
+	case "mariadb":
+		if c.Core.SQLitePath != "" || c.Core.SQLiteBusyTimeout != "" || c.Core.AtlasBinary == "" ||
+			c.Core.MinConnections != 0 || c.Core.MaxConnections < 1 {
+			return Resolved{}, errors.New("MariaDB requires Atlas and explicit pool limits without SQLite settings")
+		}
 	case "sqlite":
 		if c.Core.DatabaseURLEnv != "" || c.Core.MigrationDatabaseURLEnv != "" || c.Core.AtlasBinary != "" || c.Core.MigrationLockTimeout != "" ||
 			!filepath.IsAbs(c.Core.SQLitePath) || filepath.Clean(c.Core.SQLitePath) != c.Core.SQLitePath || c.Core.SQLitePath == string(filepath.Separator) ||
 			c.Core.MinConnections != 0 || c.Core.MaxConnections < 1 {
-			return Resolved{}, errors.New("SQLite requires a clean absolute path and explicit connection limit without PostgreSQL settings")
+			return Resolved{}, errors.New("SQLite requires a clean absolute path and explicit connection limit without server database settings")
 		}
 		busyTimeout, err := time.ParseDuration(c.Core.SQLiteBusyTimeout)
 		if err != nil || busyTimeout < time.Millisecond {
@@ -745,7 +759,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		}
 		sqliteBusyTimeout = busyTimeout
 	default:
-		return Resolved{}, errors.New("database_type must be postgres or sqlite")
+		return Resolved{}, errors.New("database_type must be postgres, sqlite or mariadb")
 	}
 	accessGroups := make(map[string]platform.AccessLevel, len(c.Core.AccessGroups))
 	for key, configuredLevel := range c.Core.AccessGroups {
@@ -945,16 +959,29 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		return Resolved{}, errors.New("invalid bootstrap environment name")
 	}
 	var dbURL, migrationDBURL string
-	if c.Core.DatabaseType == "postgres" {
+	if c.Core.DatabaseType == "postgres" || c.Core.DatabaseType == "mariadb" {
 		if !envName.MatchString(c.Core.DatabaseURLEnv) || !envName.MatchString(c.Core.MigrationDatabaseURLEnv) {
-			return Resolved{}, errors.New("invalid PostgreSQL secret environment name")
+			return Resolved{}, errors.New("invalid server database secret environment name")
 		}
 		dbURL, migrationDBURL = getenv(c.Core.DatabaseURLEnv), getenv(c.Core.MigrationDatabaseURLEnv)
 		if dbURL == "" || migrationDBURL == "" {
-			return Resolved{}, errors.New("required PostgreSQL secret environment variable is empty")
+			return Resolved{}, errors.New("required server database secret environment variable is empty")
 		}
-		if err := platform.ValidateDatabaseURLs(dbURL, migrationDBURL); err != nil {
+		validateURLs := platform.ValidateDatabaseURLs
+		if c.Core.DatabaseType == "mariadb" {
+			validateURLs = platform.ValidateMariaDBURLs
+		}
+		if err := validateURLs(dbURL, migrationDBURL); err != nil {
 			return Resolved{}, err
+		}
+	}
+	var s3AbortTimeout time.Duration
+	if c.Core.ObjectStoreType == "s3" {
+		var err error
+		s3AbortTimeout, err = time.ParseDuration(c.Core.S3MultipartAbortTimeout)
+		if err != nil || s3AbortTimeout <= 0 || c.Core.S3MultipartPartBytes < 5<<20 || c.Core.S3MultipartPartBytes > platform.MaxS3PutObjectBytes ||
+			(c.Core.S3PrivacyPolicy != "public-access-block" && c.Core.S3PrivacyPolicy != "policy-and-acl") {
+			return Resolved{}, errors.New("invalid S3 multipart or privacy configuration")
 		}
 	}
 	var accessKey, secretKey string
@@ -1103,7 +1130,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	coreConfig := platform.RuntimeConfig{
 		Database:             platform.DatabaseConfig{Type: c.Core.DatabaseType, URL: dbURL, SQLitePath: c.Core.SQLitePath, SQLiteBusyTimeout: sqliteBusyTimeout, MinConnections: c.Core.MinConnections, MaxConnections: c.Core.MaxConnections, ConnectTimeout: parsed[0], MaxLifetime: parsed[1], MaxIdleTime: parsed[2], HealthInterval: parsed[3]},
 		MigrationDatabaseURL: migrationDBURL,
-		ObjectStore:          platform.ObjectStoreConfig{Type: c.Core.ObjectStoreType, Directory: c.Core.FSDirectory, S3: platform.S3Config{Endpoint: c.Core.S3Endpoint, Region: c.Core.S3Region, Bucket: c.Core.S3Bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: c.Core.S3PathStyle, AllowInsecureHTTP: c.Core.S3AllowInsecureHTTP, InsecureAllowedHosts: append([]string(nil), c.Core.S3InsecureAllowedHosts...)}},
+		ObjectStore:          platform.ObjectStoreConfig{Type: c.Core.ObjectStoreType, Directory: c.Core.FSDirectory, S3: platform.S3Config{Endpoint: c.Core.S3Endpoint, Region: c.Core.S3Region, Bucket: c.Core.S3Bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: c.Core.S3PathStyle, AllowInsecureHTTP: c.Core.S3AllowInsecureHTTP, InsecureAllowedHosts: append([]string(nil), c.Core.S3InsecureAllowedHosts...), MultipartPartBytes: c.Core.S3MultipartPartBytes, MultipartAbortTimeout: s3AbortTimeout, PrivacyPolicy: c.Core.S3PrivacyPolicy}},
 		BootstrapSecret:      bootstrap, AtlasBinary: c.Core.AtlasBinary, MigrationLockTimeout: parsed[4], AccessGroups: accessGroups,
 		CacheMaxBytes: c.Core.CacheMaxBytes, CacheTTL: parsed[5], MaxMetadataBytes: c.Core.MaxMetadataBytes,
 		MaxObjectBytes: c.Core.MaxObjectBytes, MaxCachedObjectBytes: c.Core.MaxCachedObjectBytes,
@@ -1416,9 +1443,9 @@ func Load(input io.Reader) (Config, error) {
 		return Config{}, errors.New("expected exactly one YAML document")
 	}
 	switch cfg.Core.DatabaseType {
-	case "postgres":
+	case "postgres", "mariadb":
 		if cfg.Core.SQLitePath != "" || cfg.Core.SQLiteBusyTimeout != "" || !envName.MatchString(cfg.Core.DatabaseURLEnv) || !envName.MatchString(cfg.Core.MigrationDatabaseURLEnv) {
-			return Config{}, errors.New("incomplete or invalid PostgreSQL configuration")
+			return Config{}, errors.New("incomplete or invalid server database configuration")
 		}
 	case "sqlite":
 		busyTimeout, err := time.ParseDuration(cfg.Core.SQLiteBusyTimeout)
@@ -1428,13 +1455,18 @@ func Load(input io.Reader) (Config, error) {
 			return Config{}, errors.New("incomplete or invalid SQLite configuration")
 		}
 	default:
-		return Config{}, errors.New("database_type must be postgres or sqlite")
+		return Config{}, errors.New("database_type must be postgres, sqlite or mariadb")
 	}
 	switch cfg.Core.ObjectStoreType {
 	case "s3":
 		u, err := url.Parse(cfg.Core.S3Endpoint)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || cfg.Core.S3Region == "" || cfg.Core.S3Bucket == "" || !envName.MatchString(cfg.Core.S3AccessKeyEnv) || !envName.MatchString(cfg.Core.S3SecretKeyEnv) || cfg.Core.FSDirectory != "" {
 			return Config{}, errors.New("incomplete or invalid S3 object store configuration")
+		}
+		abortTimeout, parseErr := time.ParseDuration(cfg.Core.S3MultipartAbortTimeout)
+		if parseErr != nil || abortTimeout <= 0 || cfg.Core.S3MultipartPartBytes < 5<<20 || cfg.Core.S3MultipartPartBytes > platform.MaxS3PutObjectBytes ||
+			(cfg.Core.S3PrivacyPolicy != "public-access-block" && cfg.Core.S3PrivacyPolicy != "policy-and-acl") {
+			return Config{}, errors.New("invalid S3 multipart or privacy configuration")
 		}
 		if u.Scheme == "http" && !cfg.Core.S3AllowInsecureHTTP {
 			return Config{}, errors.New("unencrypted S3 endpoints require explicit opt-in")
@@ -1444,7 +1476,7 @@ func Load(input io.Reader) (Config, error) {
 		}
 	case "fs":
 		if cfg.Core.FSDirectory == "" || !filepath.IsAbs(cfg.Core.FSDirectory) || filepath.Clean(cfg.Core.FSDirectory) != cfg.Core.FSDirectory || cfg.Core.FSDirectory == string(filepath.Separator) ||
-			cfg.Core.S3Endpoint != "" || cfg.Core.S3Region != "" || cfg.Core.S3Bucket != "" || cfg.Core.S3AccessKeyEnv != "" || cfg.Core.S3SecretKeyEnv != "" || cfg.Core.S3PathStyle || cfg.Core.S3AllowInsecureHTTP || len(cfg.Core.S3InsecureAllowedHosts) != 0 {
+			cfg.Core.S3Endpoint != "" || cfg.Core.S3Region != "" || cfg.Core.S3Bucket != "" || cfg.Core.S3AccessKeyEnv != "" || cfg.Core.S3SecretKeyEnv != "" || cfg.Core.S3PathStyle || cfg.Core.S3AllowInsecureHTTP || len(cfg.Core.S3InsecureAllowedHosts) != 0 || cfg.Core.S3MultipartPartBytes != 0 || cfg.Core.S3MultipartAbortTimeout != "" || cfg.Core.S3PrivacyPolicy != "" {
 			return Config{}, errors.New("incomplete or invalid filesystem object store configuration")
 		}
 	default:

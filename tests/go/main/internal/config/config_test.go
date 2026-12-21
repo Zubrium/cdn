@@ -16,6 +16,9 @@ const validCoreYAML = `core:
   migration_database_url_env: MIGRATION_DB_URL
   access_groups: {}
   s3_endpoint: http://localhost:9000
+  s3_multipart_part_bytes: 8388608
+  s3_multipart_abort_timeout: 15s
+  s3_privacy_policy: policy-and-acl
   s3_region: local
   s3_bucket: test
   s3_access_key_env: S3_KEY
@@ -445,6 +448,7 @@ func validRuntimeConfig() Config {
 	secureCookie := false
 	return Config{
 		Core: Core{DatabaseType: "postgres", ObjectStoreType: "s3", DatabaseURLEnv: "DB", MigrationDatabaseURLEnv: "MIGRATION_DB", S3AccessKeyEnv: "ACCESS", S3SecretKeyEnv: "SECRET",
+			S3MultipartPartBytes: 8 << 20, S3MultipartAbortTimeout: "15s", S3PrivacyPolicy: "policy-and-acl",
 			S3Endpoint: "http://localhost:9000", S3Region: "local", S3Bucket: "test", S3AllowInsecureHTTP: true,
 			AtlasBinary: "atlas", MigrationLockTimeout: "30s", AccessGroups: map[string]*platform.AccessLevel{"content": &groupWrite, "coordinator_jobs": &groupWrite},
 			ModuleData:    ModuleData{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 16 << 20, MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
@@ -493,7 +497,7 @@ func validRuntimeConfig() Config {
 }
 
 func TestLoadRejectsUnencryptedNonLoopbackS3(t *testing.T) {
-	config := "core:\n  database_type: postgres\n  object_store_type: s3\n  database_url_env: DB_URL\n  migration_database_url_env: MIGRATION_DB_URL\n  s3_endpoint: http://minio.internal:9000\n  s3_region: local\n  s3_bucket: test\n  s3_access_key_env: S3_KEY\n  s3_secret_key_env: S3_SECRET\n  s3_allow_insecure_http: true\n"
+	config := "core:\n  database_type: postgres\n  object_store_type: s3\n  database_url_env: DB_URL\n  migration_database_url_env: MIGRATION_DB_URL\n  s3_endpoint: http://minio.internal:9000\n  s3_multipart_part_bytes: 8388608\n  s3_multipart_abort_timeout: 15s\n  s3_privacy_policy: policy-and-acl\n  s3_region: local\n  s3_bucket: test\n  s3_access_key_env: S3_KEY\n  s3_secret_key_env: S3_SECRET\n  s3_allow_insecure_http: true\n"
 	if _, err := Load(strings.NewReader(config)); err == nil {
 		t.Fatal("unencrypted remote S3 endpoint accepted")
 	}

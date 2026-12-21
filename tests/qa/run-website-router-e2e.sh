@@ -220,7 +220,7 @@ compose_network=website-qa-${resource_run_id}_default
 postgres_container=website-qa-$resource_run_id-postgres-1
 postgres_host=127.0.0.1
 postgres_port=$pg_port
-postgres_databases=postgres,zubrium_core_qa_platform,zubrium_core_qa_core,zubrium_core_qa_bootstrap,zubrium_core_qa_manager_race,zubrium_core_qa_credential_race,zubrium_core_qa_groups,zubrium_core_qa_schema,zubrium_core_qa_dirty,zubrium_core_qa_engine_data,zubrium_core_qa_runtime_role,zubrium_core_qa_cache_invalidation_reconnect,zubrium_core_qa_coordinator,zubrium_core_qa_class_claim,zubrium_core_qa_isolated_pools,zubrium_core_qa_coordinator_workflow,zubrium_core_qa_workflow_race,zubrium_core_qa_children,zubrium_core_qa_cancel,zubrium_core_qa_stale_capability,zubrium_core_qa_retry,zubrium_core_qa_join,zubrium_core_qa_delayed,zubrium_core_qa_restart,zubrium_core_qa_restart_pending,zubrium_core_qa_takeover,zubrium_core_qa_retention,zubrium_core_qa_dependency,zubrium_core_qa_dependency_wait,zubrium_core_qa_exhausted,zubrium_core_qa_coordinator_lifecycle,zubrium_core_qa_owner_result_$run_id
+postgres_databases=postgres,zubrium_core_qa_platform,zubrium_core_qa_core,zubrium_core_qa_bootstrap,zubrium_core_qa_manager_race,zubrium_core_qa_credential_race,zubrium_core_qa_groups,zubrium_core_qa_schema,zubrium_core_qa_dirty,zubrium_core_qa_data,zubrium_core_qa_runtime_role,zubrium_core_qa_cache_invalidation_reconnect,zubrium_core_qa_coordinator,zubrium_core_qa_class_claim,zubrium_core_qa_isolated_pools,zubrium_core_qa_coordinator_workflow,zubrium_core_qa_workflow_race,zubrium_core_qa_children,zubrium_core_qa_cancel,zubrium_core_qa_stale_capability,zubrium_core_qa_retry,zubrium_core_qa_join,zubrium_core_qa_delayed,zubrium_core_qa_restart,zubrium_core_qa_restart_pending,zubrium_core_qa_takeover,zubrium_core_qa_retention,zubrium_core_qa_dependency,zubrium_core_qa_dependency_wait,zubrium_core_qa_exhausted,zubrium_core_qa_coordinator_lifecycle,zubrium_core_qa_owner_result_$run_id
 postgres_data=/var/lib/postgresql/data (tmpfs)
 web038_trigger_schema=qa_${resource_run_id//-/_} (fault-injection schema in zubrium_core_qa_platform; removed before full-profile recovery restart)
 run_directory=$run_dir
@@ -1060,7 +1060,7 @@ PY
 	"$docker_bin" exec -i -e PGPASSWORD "website-qa-$run_id-postgres-1" \
 		psql -X -q -v ON_ERROR_STOP=1 -U core_qa_admin -d zubrium_core_qa_platform <<SQL \
 		>"$evidence_dir/forms-live-010-failure-injection.log" 2>&1 || fail "cannot install scoped Forms failure injection"
-SELECT 'preexisting_submission_rows=' || count(*) FROM engine_data.records
+SELECT 'preexisting_submission_rows=' || count(*) FROM data.records
   WHERE namespace = 'forms/submissions' AND record_key = '$forms_submission_id';
 CREATE FUNCTION public.$forms_failure_function() RETURNS trigger LANGUAGE plpgsql AS \$\$
 BEGIN
@@ -1070,7 +1070,7 @@ BEGIN
   RETURN NEW;
 END;
 \$\$;
-CREATE TRIGGER $forms_trigger BEFORE INSERT ON engine_data.records
+CREATE TRIGGER $forms_trigger BEFORE INSERT ON data.records
   FOR EACH ROW EXECUTE FUNCTION public.$forms_failure_function();
 SELECT 'installed_trigger_rows=' || count(*) FROM pg_trigger
   WHERE tgname = '$forms_trigger' AND NOT tgisinternal;
@@ -1100,9 +1100,9 @@ docker, container, session_id, submission_id, file_id = sys.argv[1:]
 query = (
     "SELECT json_build_object('state',payload->>'state','submission_id',payload->>'submission_id',"
     "'attachments',payload->'submission_attachments','used_upload_ids',payload->'used_upload_ids',"
-    "'submission_record_count',(SELECT count(*)::int FROM engine_data.records "
+    "'submission_record_count',(SELECT count(*)::int FROM data.records "
     f"WHERE engine_id='forms' AND namespace='forms/submissions' AND record_key='{submission_id}'))::text "
-    "FROM engine_data.records WHERE engine_id='forms' AND namespace='forms/sessions' "
+    "FROM data.records WHERE engine_id='forms' AND namespace='forms/sessions' "
     f"AND payload->>'id'='{session_id}'"
 )
 env = {**os.environ, "PGPASSWORD": os.environ["CORE_QA_POSTGRES_PASSWORD"]}
@@ -1132,7 +1132,7 @@ PY
 	"$docker_bin" exec -i -e PGPASSWORD "website-qa-$run_id-postgres-1" \
 		psql -X -q -v ON_ERROR_STOP=1 -U core_qa_admin -d zubrium_core_qa_platform <<SQL \
 		>"$evidence_dir/forms-live-010-failure-removal.log" 2>&1 || fail "cannot remove scoped Forms failure injection"
-DROP TRIGGER $forms_trigger ON engine_data.records;
+DROP TRIGGER $forms_trigger ON data.records;
 DROP FUNCTION public.$forms_failure_function();
 SQL
 	. "$forms_service_env_file"
@@ -1153,6 +1153,25 @@ SQL
 	}
 	grep -qF -- '--- PASS: TestFormsRestartRecovery/FORMS-LIVE-010' "$evidence_dir/forms-live-010.log" ||
 		fail "missing exact PASS for FORMS-LIVE-010"
+	stop_server
+	wait_port_free "$admin_port" || fail "admin port was not released before accepted Forms restart"
+	wait_port_free "$public_port" || fail "public port was not released before accepted Forms restart"
+	. "$forms_service_env_file"
+	start_server "$forms_recovery_config" forms-accepted-restart
+	unset ZUBRIUM_E2E_FORMS_SERVICE_CREDENTIAL
+	(
+		cd "$checkout/tests/e2e"
+		E2E_ADMIN_URL="http://127.0.0.1:$admin_port" \
+		E2E_PUBLIC_URL="http://127.0.0.1:$public_port" \
+		E2E_BOOTSTRAP_CREDENTIAL="$ZUBRIUM_E2E_SERVICE_CREDENTIAL" \
+		E2E_RUN_ID="$run_id" E2E_STATE_FILE="$state_file" E2E_DISPOSABLE=1 \
+			node setup.mjs forms-accepted-assert
+	) >"$evidence_dir/forms-accepted-restart.log" 2>&1 || {
+		cat "$evidence_dir/forms-accepted-restart.log" >&2
+		fail "accepted Forms submission did not survive restart"
+	}
+	grep -qF -- 'PASS FORMS-ACCEPTED-RESTART' "$evidence_dir/forms-accepted-restart.log" ||
+		fail "missing accepted Forms restart evidence"
 fi
 
 printf '==> E2E suite passed (run %s)\n' "$run_id"

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	"github.com/Zubrium/cdn/pkg/render"
 )
 
@@ -26,6 +27,7 @@ func scenarioReadyHTML(t *testing.T, value string) render.ReadyHTML {
 func scenarioPublishedView(t *testing.T) render.PageView {
 	t.Helper()
 	return render.PageView{
+		Shell:       documentshell.Standard(),
 		Title:       `Public <b>title</b>`,
 		Description: `A "quoted" description with 'single'`,
 		Robots:      "index, follow",

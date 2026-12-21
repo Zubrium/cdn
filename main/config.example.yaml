@@ -12,6 +12,9 @@ core:
   s3_bucket: zubrium-private
   s3_access_key_env: ZUBRIUM_S3_ACCESS_KEY
   s3_secret_key_env: ZUBRIUM_S3_SECRET_KEY
+  s3_multipart_part_bytes: 8388608
+  s3_multipart_abort_timeout: 15s
+  s3_privacy_policy: policy-and-acl
   s3_path_style: true
   # Only for a trusted local MinIO. Use HTTPS and false for remote storage.
   s3_allow_insecure_http: true

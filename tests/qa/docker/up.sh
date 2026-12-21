@@ -85,7 +85,7 @@ TEST_CORE_S3_ENDPOINT TEST_CORE_S3_BUCKET TEST_CORE_S3_ACCESS_KEY TEST_CORE_S3_S
 all_env_keys="$all_env_keys TEST_CORE_DATABASE_URL TEST_CORE_BOOTSTRAP_DATABASE_URL \
 TEST_CORE_MANAGER_RACE_DATABASE_URL TEST_CORE_CREDENTIAL_RACE_DATABASE_URL \
 TEST_CORE_GROUPS_DATABASE_URL TEST_CORE_SCHEMA_DATABASE_URL TEST_CORE_DIRTY_DATABASE_URL \
-TEST_CORE_ENGINE_DATA_DATABASE_URL TEST_CORE_RUNTIME_ROLE_DATABASE_URL \
+TEST_CORE_DATA_DATABASE_URL TEST_CORE_RUNTIME_ROLE_DATABASE_URL \
 TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL \
 TEST_COORDINATOR_DATABASE_URL TEST_COORDINATOR_WORKFLOW_DATABASE_URL \
 TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL \
@@ -343,7 +343,7 @@ TEST_CORE_CREDENTIAL_RACE_DATABASE_URL=postgres://core_qa_migrator:$migration_pa
 TEST_CORE_GROUPS_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_groups?sslmode=disable
 TEST_CORE_SCHEMA_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_schema?sslmode=disable
 TEST_CORE_DIRTY_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_dirty?sslmode=disable
-TEST_CORE_ENGINE_DATA_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_engine_data?sslmode=disable
+TEST_CORE_DATA_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_data?sslmode=disable
 TEST_CORE_RUNTIME_ROLE_DATABASE_URL=postgres://core_qa_elevated:$elevated_password@127.0.0.1:$pg_port/zubrium_core_qa_runtime_role?sslmode=disable
 TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_runtime_role?sslmode=disable
 TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL=postgres://core_qa_migrator:$migration_password@127.0.0.1:$pg_port/zubrium_core_qa_cache_invalidation_reconnect?sslmode=disable

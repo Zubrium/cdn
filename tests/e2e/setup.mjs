@@ -11,8 +11,8 @@ const modelEntityID = "d6f6bc4f-7d24-4e6e-8d9c-c80c72cfb6a1";
 const modelTitleFieldID = "eb61e434-98a1-4f2c-a6d0-43a6e25de1cb";
 const modelMediaFieldID = "a070e7f2-b014-4f8c-8d77-079c8f3e16ae";
 const mode = process.argv[2];
-if (!["provision-services", "prepare", "fixtures", "baseline", "loader-resume", "build-recovery-start", "build-recovery-assert", "forms-pending-prepare", "forms-submit-interrupted", "forms-resume", "provider-prepare", "provider-fixtures", "provider-publish", "provider-baseline"].includes(mode)) {
-  throw new Error("usage: setup.mjs provision-services|prepare|fixtures|baseline|loader-resume|build-recovery-start|build-recovery-assert|forms-pending-prepare|forms-submit-interrupted|forms-resume|provider-prepare|provider-fixtures|provider-publish|provider-baseline");
+if (!["provision-services", "prepare", "fixtures", "baseline", "loader-resume", "build-recovery-start", "build-recovery-assert", "forms-pending-prepare", "forms-submit-interrupted", "forms-resume", "forms-accepted-assert", "provider-prepare", "provider-fixtures", "provider-publish", "provider-baseline"].includes(mode)) {
+  throw new Error("usage: setup.mjs provision-services|prepare|fixtures|baseline|loader-resume|build-recovery-start|build-recovery-assert|forms-pending-prepare|forms-submit-interrupted|forms-resume|forms-accepted-assert|provider-prepare|provider-fixtures|provider-publish|provider-baseline");
 }
 
 function required(name) {
@@ -1057,6 +1057,22 @@ if (mode === "forms-pending-prepare") {
     throw new Error("Forms recovery lost the attachment FileSet membership");
   }
   process.stdout.write("PASS FORMS-LIVE-010\n");
+} else if (mode === "forms-accepted-assert") {
+  const { formsRecovery: recovery } = await readState();
+  if (!recovery) throw new Error("Forms recovery fixture is missing");
+  const submission = await client.json("GET", `/api/admin/forms/submissions/${encodeURIComponent(recovery.expectedSubmissionID)}`);
+  const expected = { message: recovery.values.message, document: [recovery.fileID] };
+  if (submission.id !== recovery.expectedSubmissionID || submission.form_id !== recovery.schemaID ||
+      submission.schema_version !== recovery.schemaVersion || canonicalJSON(submission.values) !== canonicalJSON(expected)) {
+    throw new Error("Accepted Forms submission changed after restart");
+  }
+  const submissions = await client.json("GET", `/api/admin/forms/submissions?form_id=${encodeURIComponent(recovery.schemaID)}&limit=10`);
+  const members = await client.json("GET", `/api/files/sets/${encodeURIComponent(recovery.fileSetID)}/files`);
+  if ((submissions.items ?? []).length !== 1 || submissions.items[0].id !== submission.id ||
+      !(members.items ?? []).some((item) => item.id === recovery.fileID)) {
+    throw new Error("Accepted Forms submission or attachment changed after restart");
+  }
+  process.stdout.write("PASS FORMS-ACCEPTED-RESTART\n");
 } else if (mode === "loader-resume") {
   const state = await readState();
   const resumedForm = await fetch(publicURL + state.formSessionPath, {

@@ -34,6 +34,11 @@ import (
 
 type publicationActivationStarter struct{ client *core.WorkflowClient }
 
+func publicationActivationShellDigest() string {
+	digest := sha256.Sum256([]byte("disposable publication document shell"))
+	return hex.EncodeToString(digest[:])
+}
+
 func (starter publicationActivationStarter) Start(ctx context.Context, input contracts.WorkflowStartInput) (contracts.WorkflowStartReceipt, error) {
 	receipt, err := starter.client.Start(ctx, core.WorkflowStartRequest{
 		OperationID: input.OperationID, ContractVersion: input.ContractVersion,
@@ -75,7 +80,7 @@ func TestPublicationActivationDrainsPersistedIntentOnDisposableCore(t *testing.T
 	defer cancel()
 	env, runtimeConfig := publicationActivationEnvironment(t)
 	privateS3Proxy := publicationActivationPrivateS3Proxy(t, env.s3Endpoint, env.s3Bucket)
-	runtimeConfig.S3.Endpoint = privateS3Proxy
+	runtimeConfig.ObjectStore.S3.Endpoint = privateS3Proxy
 	runtime, _, err := core.Start(ctx, runtimeConfig)
 	if err != nil {
 		t.Fatalf("start disposable Core: %v", err)
@@ -179,7 +184,8 @@ func TestPublicationActivationDrainsPersistedIntentOnDisposableCore(t *testing.T
 	if err := bus.Register(dispatcher, publish, func(ctx context.Context, request contracts.PublicationPublishRequest) (contracts.PublicationPublishResponse, error) {
 		result, err := publisher.Publish(ctx, publication.Trigger{Locale: request.Locale,
 			ContentPublicationRevision: request.ContentPublicationRevision,
-			SystemModelRevision:        request.SystemModelRevision, IdempotencyKey: request.IdempotencyKey})
+			SystemModelRevision:        request.SystemModelRevision, IdempotencyKey: request.IdempotencyKey,
+			DocumentShellRevision: 1, DocumentShellDigest: publicationActivationShellDigest()})
 		if err != nil {
 			return contracts.PublicationPublishResponse{}, err
 		}
@@ -224,6 +230,8 @@ func TestPublicationActivationDrainsPersistedIntentOnDisposableCore(t *testing.T
 	})
 	select {
 	case <-retryStarted:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("recovery loop did not retry the failed workflow start (attempts=%d)", starter.starts.Load())
 	case <-ctx.Done():
 		t.Fatal("recovery loop did not retry the failed workflow start")
 	}
@@ -281,7 +289,7 @@ func TestPublicationWithoutLocaleTargetKeepsPersistedContentIntentPending(t *tes
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	env, runtimeConfig := publicationActivationEnvironment(t)
-	runtimeConfig.S3.Endpoint = publicationActivationPrivateS3Proxy(t, env.s3Endpoint, env.s3Bucket)
+	runtimeConfig.ObjectStore.S3.Endpoint = publicationActivationPrivateS3Proxy(t, env.s3Endpoint, env.s3Bucket)
 	runtime, _, err := core.Start(ctx, runtimeConfig)
 	if err != nil {
 		t.Fatalf("start disposable Core: %v", err)
@@ -366,7 +374,8 @@ func TestPublicationWithoutLocaleTargetKeepsPersistedContentIntentPending(t *tes
 	if err := bus.Register(dispatcher, publish, func(ctx context.Context, request contracts.PublicationPublishRequest) (contracts.PublicationPublishResponse, error) {
 		result, err := publisher.Publish(ctx, publication.Trigger{Locale: request.Locale,
 			ContentPublicationRevision: request.ContentPublicationRevision,
-			SystemModelRevision:        request.SystemModelRevision, IdempotencyKey: request.IdempotencyKey})
+			SystemModelRevision:        request.SystemModelRevision, IdempotencyKey: request.IdempotencyKey,
+			DocumentShellRevision: 1, DocumentShellDigest: publicationActivationShellDigest()})
 		if err != nil {
 			return contracts.PublicationPublishResponse{}, err
 		}
@@ -457,7 +466,7 @@ func publicationActivationEnvironment(t *testing.T) (publicationActivationEnv, c
 		Database: core.DatabaseConfig{Type: core.DatabaseTypePostgres, URL: values["runtime"], MinConnections: 1, MaxConnections: 5,
 			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
 		MigrationDatabaseURL: values["migration"],
-		ObjectStore: core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{Endpoint: values["endpoint"], Region: "us-east-1", Bucket: bucket,
+		ObjectStore: core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{MultipartPartBytes: 8 << 20, MultipartAbortTimeout: 15 * time.Second, PrivacyPolicy: "policy-and-acl", Endpoint: values["endpoint"], Region: "us-east-1", Bucket: bucket,
 			AccessKey: values["access"], SecretKey: values["secret"], PathStyle: true, AllowInsecureHTTP: true},
 		},
 		BootstrapSecret: secret, AtlasBinary: atlas, MigrationLockTimeout: 30 * time.Second,
@@ -483,6 +492,10 @@ func publicationActivationPrivateS3Proxy(t *testing.T, endpoint, bucket string) 
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/"+bucket {
+			proxy.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Query().Has("policy") {
 			proxy.ServeHTTP(w, r)
 			return
 		}

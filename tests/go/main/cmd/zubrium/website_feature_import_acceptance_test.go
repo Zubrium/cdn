@@ -22,7 +22,6 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	websiteengine "github.com/Zubrium/cdn/engines/website"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
@@ -31,6 +30,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/workers/archive"
+	core "github.com/Zubrium/core/presentation"
 	"github.com/google/uuid"
 )
 
@@ -904,6 +904,7 @@ func newWeb012S3Handler(bucket string) http.HandlerFunc {
 	mu := &sync.Mutex{}
 	objects := make(map[string][]byte)
 	contentTypes := make(map[string]string)
+	uploads := make(map[string]map[int][]byte)
 	const xmlns = `http://s3.amazonaws.com/doc/2006-03-01/`
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
@@ -920,6 +921,10 @@ func newWeb012S3Handler(bucket string) http.HandlerFunc {
 		case r.URL.Query().Has("policyStatus"):
 			_, _ = fmt.Fprintf(w, `<PolicyStatus xmlns=%q><IsPublic>false</IsPublic></PolicyStatus>`, xmlns)
 			return
+		case r.URL.Query().Has("policy"):
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprint(w, `<Error><Code>NoSuchBucketPolicy</Code></Error>`)
+			return
 		}
 		prefix := "/" + bucket + "/"
 		if !strings.HasPrefix(r.URL.Path, prefix) {
@@ -929,8 +934,54 @@ func newWeb012S3Handler(bucket string) http.HandlerFunc {
 		key := strings.TrimPrefix(r.URL.Path, prefix)
 		mu.Lock()
 		defer mu.Unlock()
+		if r.Method == http.MethodPost && r.URL.Query().Has("uploads") {
+			id := uuid.NewString()
+			uploads[key+"/"+id] = make(map[int][]byte)
+			_, _ = fmt.Fprintf(w, `<InitiateMultipartUploadResult xmlns=%q><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, xmlns, id)
+			return
+		}
+		if id := r.URL.Query().Get("uploadId"); id != "" {
+			parts, ok := uploads[key+"/"+id]
+			if !ok {
+				http.Error(w, `<Error><Code>NoSuchUpload</Code></Error>`, http.StatusNotFound)
+				return
+			}
+			switch r.Method {
+			case http.MethodDelete:
+				delete(uploads, key+"/"+id)
+				w.WriteHeader(http.StatusNoContent)
+			case http.MethodPut:
+				n, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
+				body, readErr := io.ReadAll(r.Body)
+				if err != nil || n < 1 || readErr != nil {
+					http.Error(w, `<Error><Code>InvalidRequest</Code></Error>`, http.StatusBadRequest)
+					return
+				}
+				parts[n] = body
+				w.Header().Set("ETag", `"`+web012Digest(body)+`"`)
+			case http.MethodPost:
+				if _, exists := objects[key]; exists && r.Header.Get("If-None-Match") == "*" {
+					http.Error(w, `<Error><Code>PreconditionFailed</Code></Error>`, http.StatusPreconditionFailed)
+					return
+				}
+				var body []byte
+				for n := 1; n <= len(parts); n++ {
+					body = append(body, parts[n]...)
+				}
+				objects[key] = body
+				delete(uploads, key+"/"+id)
+				_, _ = fmt.Fprintf(w, `<CompleteMultipartUploadResult xmlns=%q><ETag>"test"</ETag></CompleteMultipartUploadResult>`, xmlns)
+			default:
+				http.Error(w, `<Error><Code>MethodNotAllowed</Code></Error>`, http.StatusMethodNotAllowed)
+			}
+			return
+		}
 		switch r.Method {
 		case http.MethodPut:
+			if _, exists := objects[key]; exists && r.Header.Get("If-None-Match") == "*" {
+				http.Error(w, `<Error><Code>PreconditionFailed</Code></Error>`, http.StatusPreconditionFailed)
+				return
+			}
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
 				http.Error(w, `<Error><Code>InvalidRequest</Code></Error>`, http.StatusBadRequest)

@@ -155,6 +155,7 @@ func websiteRuntimeConfig(env websitePersistenceEnv, bootstrapSecret string) cor
 		},
 		MigrationDatabaseURL: env.migrationDSN,
 		ObjectStore: core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{
+			MultipartPartBytes: 8 << 20, MultipartAbortTimeout: 15 * time.Second, PrivacyPolicy: "policy-and-acl",
 			Endpoint: env.s3Endpoint, Region: "us-east-1", Bucket: env.s3Bucket,
 			AccessKey: env.s3AccessKey, SecretKey: env.s3SecretKey,
 			PathStyle: true, AllowInsecureHTTP: env.insecureS3HTTP,
@@ -196,6 +197,9 @@ func websitePrivateS3Handler(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `<AccessControlPolicy xmlns=%q><Owner><ID>test-owner</ID></Owner><AccessControlList><Grant><Grantee><ID>test-owner</ID></Grantee><Permission>FULL_CONTROL</Permission></Grant></AccessControlList></AccessControlPolicy>`, xmlns)
 	case r.URL.Query().Has("policyStatus"):
 		_, _ = fmt.Fprintf(w, `<PolicyStatus xmlns=%q><IsPublic>false</IsPublic></PolicyStatus>`, xmlns)
+	case r.URL.Query().Has("policy"):
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = fmt.Fprint(w, `<Error><Code>NoSuchBucketPolicy</Code></Error>`)
 	default:
 		http.Error(w, `<Error><Code>NotImplemented</Code></Error>`, http.StatusNotImplemented)
 	}

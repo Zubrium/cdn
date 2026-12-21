@@ -13,6 +13,9 @@ func TestLoadAcceptsExplicitMediaPixelStreamAndFrameLimits(t *testing.T) {
   database_url_env: ZUBRIUM_DATABASE_URL
   migration_database_url_env: ZUBRIUM_MIGRATION_DATABASE_URL
   s3_endpoint: https://objects.example.invalid
+  s3_multipart_part_bytes: 8388608
+  s3_multipart_abort_timeout: 15s
+  s3_privacy_policy: policy-and-acl
   s3_region: us-east-1
   s3_bucket: website-engine
   s3_access_key_env: ZUBRIUM_S3_ACCESS_KEY

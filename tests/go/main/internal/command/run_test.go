@@ -42,6 +42,9 @@ func TestCheckConfig(t *testing.T) {
   migration_database_url_env: TEST_MIGRATION_DB
   object_store_type: s3
   s3_endpoint: http://localhost:9000
+  s3_multipart_part_bytes: 8388608
+  s3_multipart_abort_timeout: 15s
+  s3_privacy_policy: policy-and-acl
   s3_region: local
   s3_bucket: test
   s3_access_key_env: TEST_ACCESS

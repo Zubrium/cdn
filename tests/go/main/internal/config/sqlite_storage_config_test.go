@@ -36,6 +36,7 @@ func TestLoadAndResolveSQLiteFilesystemStorageProfile(t *testing.T) {
 	cfg.Core.AtlasBinary = ""
 	cfg.Core.ObjectStoreType = "fs"
 	cfg.Core.FSDirectory = "/var/lib/website-engine/objects"
+	cfg.Core.S3MultipartPartBytes, cfg.Core.S3MultipartAbortTimeout, cfg.Core.S3PrivacyPolicy = 0, "", ""
 	cfg.Core.S3Endpoint = ""
 	cfg.Core.S3Region = ""
 	cfg.Core.S3Bucket = ""
@@ -72,6 +73,7 @@ func TestLoadAndResolveAllIndependentStorageCombinations(t *testing.T) {
 		{name: "postgres+fs", configure: func(cfg *Config) {
 			cfg.Core.ObjectStoreType = "fs"
 			cfg.Core.FSDirectory = "/var/lib/website-engine/objects"
+			cfg.Core.S3MultipartPartBytes, cfg.Core.S3MultipartAbortTimeout, cfg.Core.S3PrivacyPolicy = 0, "", ""
 			cfg.Core.S3Endpoint, cfg.Core.S3Region, cfg.Core.S3Bucket = "", "", ""
 			cfg.Core.S3AccessKeyEnv, cfg.Core.S3SecretKeyEnv = "", ""
 			cfg.Core.S3AllowInsecureHTTP = false
@@ -95,6 +97,7 @@ func TestLoadAndResolveAllIndependentStorageCombinations(t *testing.T) {
 			cfg.Core.MigrationLockTimeout, cfg.Core.AtlasBinary = "", ""
 			cfg.Core.ObjectStoreType = "fs"
 			cfg.Core.FSDirectory = "/var/lib/website-engine/objects"
+			cfg.Core.S3MultipartPartBytes, cfg.Core.S3MultipartAbortTimeout, cfg.Core.S3PrivacyPolicy = 0, "", ""
 			cfg.Core.S3Endpoint, cfg.Core.S3Region, cfg.Core.S3Bucket = "", "", ""
 			cfg.Core.S3AccessKeyEnv, cfg.Core.S3SecretKeyEnv = "", ""
 			cfg.Core.S3AllowInsecureHTTP = false
@@ -137,6 +140,9 @@ func TestLoadRejectsContradictoryBackendFields(t *testing.T) {
   object_store_type: fs
   fs_directory: /var/lib/website-engine/objects
   s3_endpoint: https://objects.example.invalid
+  s3_multipart_part_bytes: 8388608
+  s3_multipart_abort_timeout: 15s
+  s3_privacy_policy: policy-and-acl
 `},
 		{name: "S3 with filesystem directory", yaml: `core:
   database_type: postgres
@@ -144,6 +150,9 @@ func TestLoadRejectsContradictoryBackendFields(t *testing.T) {
   migration_database_url_env: MIGRATION_DATABASE_URL
   object_store_type: s3
   s3_endpoint: https://objects.example.invalid
+  s3_multipart_part_bytes: 8388608
+  s3_multipart_abort_timeout: 15s
+  s3_privacy_policy: policy-and-acl
   s3_region: us-east-1
   s3_bucket: website-engine
   s3_access_key_env: ACCESS
@@ -171,5 +180,29 @@ func TestLoadRejectsContradictoryBackendFields(t *testing.T) {
 				t.Fatal("contradictory or implicit backend selection was accepted")
 			}
 		})
+	}
+}
+
+func TestResolveMariaDBRequiresExplicitSeparateCredentials(t *testing.T) {
+	cfg := validRuntimeConfig()
+	cfg.Core.DatabaseType = "mariadb"
+	cfg.Core.HealthInterval = ""
+	values := map[string]string{
+		"DB":           "mariadb://runtime:secret@127.0.0.1:3306/zubrium_core_qa_test",
+		"MIGRATION_DB": "mariadb://migration:secret@127.0.0.1:3306/zubrium_core_qa_test",
+		"ACCESS":       "access", "SECRET": "secret",
+	}
+	getenv := func(k string) string { return values[k] }
+	if _, err := cfg.Resolve(getenv); err != nil {
+		t.Fatalf("valid MariaDB: %v", err)
+	}
+	cfg.Core.HealthInterval = "30s"
+	if _, err := cfg.Resolve(getenv); err == nil {
+		t.Fatal("accepted PostgreSQL health interval for MariaDB")
+	}
+	cfg.Core.HealthInterval = ""
+	values["MIGRATION_DB"] = values["DB"]
+	if _, err := cfg.Resolve(getenv); err == nil {
+		t.Fatal("accepted identical runtime and migration credentials")
 	}
 }

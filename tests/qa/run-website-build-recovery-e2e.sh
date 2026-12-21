@@ -148,13 +148,13 @@ BEGIN
   RETURN NEW;
 END
 \$\$;
-CREATE TRIGGER $recovery_trigger BEFORE UPDATE ON engine_data.records
+CREATE TRIGGER $recovery_trigger BEFORE UPDATE ON data.records
 FOR EACH ROW EXECUTE FUNCTION $recovery_schema.hold_build_receipt();
 SQL
 trigger_count=$(docker_psql -Atq -c "SELECT count(*) FROM pg_trigger t
 	JOIN pg_class c ON c.oid=t.tgrelid
 	JOIN pg_namespace n ON n.oid=c.relnamespace
-	WHERE NOT t.tgisinternal AND n.nspname='engine_data' AND c.relname='records'
+	WHERE NOT t.tgisinternal AND n.nspname='data' AND c.relname='records'
 	AND t.tgname='$recovery_trigger'")
 [ "$trigger_count" = "1" ] || {
 	printf 'WEB-038: expected one run-scoped PostgreSQL trigger, got %s\n' "$trigger_count" >&2
@@ -178,7 +178,7 @@ sleep_pid=''
 for _ in $(seq 1 240); do
 	sleep_pid=$(docker_psql -Atq -c "SELECT pid FROM pg_stat_activity
 		WHERE datname = current_database() AND state = 'active' AND wait_event = 'PgSleep'
-			AND query ILIKE 'UPDATE engine_data.records%' LIMIT 1" \
+			AND query ILIKE 'UPDATE data.records%' LIMIT 1" \
 		2>>"$evidence_dir/website-build-recovery-trigger-observation.log" || true)
 	if [ -n "$sleep_pid" ]; then
 		printf 'observed_pg_sleep_pid=%s\n' "$sleep_pid" >>"$evidence_dir/website-build-recovery-trigger-observation.log"
@@ -210,7 +210,7 @@ printf 'product_exit=137\nrequest_exit=%s\n' "$request_exit" >"$evidence_dir/web
 backend_terminated=$(docker_psql -Atq -c "SELECT pg_terminate_backend(pid)
 	FROM pg_stat_activity WHERE pid=$sleep_pid AND datname=current_database()
 		AND state='active' AND wait_event='PgSleep'
-		AND query ILIKE 'UPDATE engine_data.records%'" \
+		AND query ILIKE 'UPDATE data.records%'" \
 	2>>"$evidence_dir/website-build-recovery-trigger-observation.log" || true)
 printf 'postgres_backend_terminated=%s\n' "${backend_terminated:-already_closed}" \
 	>>"$evidence_dir/website-build-recovery-initial.txt"
@@ -218,14 +218,14 @@ sleep_count=1
 for _ in $(seq 1 60); do
 	sleep_count=$(docker_psql -Atq -c "SELECT count(*) FROM pg_stat_activity
 		WHERE pid=$sleep_pid AND datname=current_database()
-			AND query ILIKE 'UPDATE engine_data.records%'" \
+			AND query ILIKE 'UPDATE data.records%'" \
 		2>>"$evidence_dir/website-build-recovery-trigger-observation.log" || true)
 	[ "${sleep_count:-1}" = "0" ] && break
 	sleep 0.5
 done
 [ "${sleep_count:-1}" = "0" ] || { printf 'WEB-038: disposable PostgreSQL did not release the crashed process backend\n' >&2; exit 1; }
 recovery_build_id=$(docker_psql -Atq -c "SELECT b.payload->>'id'
-	FROM engine_data.records b
+	FROM data.records b
 	WHERE b.engine_id = 'website' AND b.namespace = 'website/builds'
 		AND b.scope_type = 'job' AND b.scope_id = 'build'
 		AND b.index_data->>'record_type' = 'build' AND b.index_data->>'state' = 'queued'
@@ -234,7 +234,7 @@ recovery_build_id=$(docker_psql -Atq -c "SELECT b.payload->>'id'
 	ORDER BY b.created_at DESC LIMIT 1" 2>>"$evidence_dir/website-build-recovery-trigger-observation.log" || true)
 [[ "$recovery_build_id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || {
 	docker_psql -Atq -c "SELECT engine_id||'|'||record_key||'|'||COALESCE(index_data->>'state','')||'|'||COALESCE(payload->>'id','')||'|'||COALESCE(payload->'trusted_input'->>'route_id','')||'|'||created_at::text
-		FROM engine_data.records WHERE namespace='website/builds' AND scope_type='job' AND scope_id='build'
+		FROM data.records WHERE namespace='website/builds' AND scope_type='job' AND scope_id='build'
 		ORDER BY created_at DESC LIMIT 10" \
 		>>"$evidence_dir/website-build-recovery-trigger-observation.log" 2>&1 || true
 	printf 'WEB-038: no queued Website build with an accepted Coordinator Start survived process termination\n' >&2
@@ -270,7 +270,7 @@ printf 'phase=lost-coordinator-ack\nbuild_id=%s\nworkflow_id=%s\nworkflow_count=
 # The fault-injection objects live only long enough to create the lost ACK.
 # Remove them before product startup so Core's clean-schema guard sees exactly
 # the Atlas-managed schemas and relations it is supposed to see.
-docker_psql -v ON_ERROR_STOP=1 -c "DROP TRIGGER $recovery_trigger ON engine_data.records; DROP SCHEMA $recovery_schema CASCADE" \
+docker_psql -v ON_ERROR_STOP=1 -c "DROP TRIGGER $recovery_trigger ON data.records; DROP SCHEMA $recovery_schema CASCADE" \
 	>"$evidence_dir/website-build-recovery-trigger-cleanup.log" 2>&1
 printf 'phase=removed-before-startup-recovery\ntrigger=%s\nschema=%s\n' \
 	"$recovery_trigger" "$recovery_schema" \
@@ -291,7 +291,7 @@ exec 3>"$recovery_lock_fifo"
 recovery_lock_fd_open=1
 printf '%s\n' \
 	'BEGIN;' \
-	"SELECT record_key FROM engine_data.records WHERE engine_id='website' AND namespace='website/builds' AND scope_type='job' AND scope_id='build' AND record_key='build/$recovery_build_id' FOR UPDATE;" \
+	"SELECT record_key FROM data.records WHERE engine_id='website' AND namespace='website/builds' AND scope_type='job' AND scope_id='build' AND record_key='build/$recovery_build_id' FOR UPDATE;" \
 	'\echo WEB038_ROW_LOCK_ACQUIRED' >&3
 for _ in $(seq 1 100); do
 	grep -qF 'WEB038_ROW_LOCK_ACQUIRED' "$recovery_lock_log" && break
@@ -353,7 +353,7 @@ recovery_lock_observation=''
 for _ in $(seq 1 120); do
 	recovery_lock_observation=$(docker_psql -Atq -c "SELECT concat(pid, '|', COALESCE(wait_event_type,''), '|', COALESCE(wait_event,'')) FROM pg_stat_activity
 		WHERE datname = current_database() AND state = 'active' AND wait_event_type = 'Lock'
-		AND query ILIKE 'UPDATE engine_data.records SET payload=%' LIMIT 1" \
+		AND query ILIKE 'UPDATE data.records SET payload=%' LIMIT 1" \
 		2>>"$evidence_dir/website-build-recovery-trigger-observation.log" || true)
 	[ -n "$recovery_lock_observation" ] && break
 	if ! kill -0 "$product_pid" >/dev/null 2>&1; then
@@ -474,7 +474,7 @@ recovery_final=$(docker_psql -Atq -c "SELECT concat_ws('|',
 	 WHERE w.owner_class_id='engine.website' AND w.idempotency_key='$workflow_key'),
 	(SELECT count(*)::text FROM coordination.workflows w
 	 WHERE w.workflow_id::text = b.payload->>'workflow_id'))
-	FROM engine_data.records b
+	FROM data.records b
 	WHERE b.engine_id='website' AND b.namespace='website/builds'
 	 AND b.scope_type='job' AND b.scope_id='build' AND b.record_key='build/$recovery_build_id'")
 IFS='|' read -r final_workflow_id final_build_state final_workflow_count final_identity_count <<<"$recovery_final"
