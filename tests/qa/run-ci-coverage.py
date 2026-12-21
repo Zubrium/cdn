@@ -11,7 +11,8 @@ def coverage_databases(environment: dict[str, str]) -> tuple[dict[str, str], lis
     result = environment.copy()
     databases: set[str] = set()
     for key, value in environment.items():
-        if not (key.startswith(("TEST_CORE_", "TEST_COORDINATOR_")) and key.endswith("_DATABASE_URL")):
+        if not (key.startswith(("TEST_CORE_", "TEST_COORDINATOR_")) and key.endswith("_DATABASE_URL")
+                or key in ("TEST_SESSION_MODES_DATABASE_URL", "TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL")):
             continue
         url = urlsplit(value)
         name = url.path.removeprefix("/")

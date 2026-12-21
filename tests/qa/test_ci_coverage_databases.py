@@ -14,10 +14,12 @@ class CoverageDatabaseTests(unittest.TestCase):
             "TEST_CORE_PLATFORM_DATABASE_URL": "postgres://runtime:other@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable",
             "TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL": "postgres://qa:secret@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable",
             "TEST_COORDINATOR_DATABASE_URL": "postgres://qa:secret@localhost:5432/zubrium_core_qa_coordinator_ci?sslmode=disable",
+            "TEST_SESSION_MODES_DATABASE_URL": "postgres://qa:secret@localhost:5432/zubrium_core_qa_sessions_ci?sslmode=disable",
+            "TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL": "postgres://qa:secret@localhost:5432/zubrium_core_qa_cache_ci?sslmode=disable",
             "UNRELATED": "unchanged",
         }
         result, databases = coverage_databases(env)
-        self.assertEqual(len(databases), 3)
+        self.assertEqual(len(databases), 5)
         for key in env.keys() - {"UNRELATED"}:
             before, after = urlsplit(env[key]), urlsplit(result[key])
             self.assertEqual(before.netloc, after.netloc)

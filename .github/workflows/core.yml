@@ -27,13 +27,14 @@ jobs:
           --health-retries 20
     env:
       TEST_CORE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_api_ci?sslmode=disable
+      TEST_SESSION_MODES_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_session_modes_ci?sslmode=disable
       TEST_CORE_BOOTSTRAP_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_bootstrap_ci?sslmode=disable
       TEST_CORE_MANAGER_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_manager_race_ci?sslmode=disable
       TEST_CORE_CREDENTIAL_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_credential_race_ci?sslmode=disable
       TEST_CORE_GROUPS_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_groups_ci?sslmode=disable
       TEST_CORE_SCHEMA_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_schema_ci?sslmode=disable
       TEST_CORE_DIRTY_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_dirty_ci?sslmode=disable
-      TEST_CORE_ENGINE_DATA_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_engine_data_ci?sslmode=disable
+      TEST_CORE_DATA_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_data_ci?sslmode=disable
       TEST_CORE_PLATFORM_DATABASE_URL: postgres://core_runtime:runtime-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
       TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
       TEST_CORE_PLATFORM_ADMIN_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
@@ -56,11 +57,20 @@ jobs:
       TEST_COORDINATOR_DEPENDENCY_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_dependency_ci?sslmode=disable
       TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_dependency_wait_ci?sslmode=disable
       TEST_COORDINATOR_EXHAUSTED_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_exhausted_ci?sslmode=disable
+      TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_cache_invalidation_reconnect_ci?sslmode=disable
+      TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_class_claim_ci?sslmode=disable
+      TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_isolated_pools_ci?sslmode=disable
+      TEST_CORE_LOCAL_STORAGE_POSTGRES_DATABASE_URL: postgres://core_runtime:runtime-ci-only@localhost:5432/zubrium_core_qa_local_storage_ci?sslmode=disable
+      TEST_CORE_LOCAL_STORAGE_POSTGRES_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_local_storage_ci?sslmode=disable
+      TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_core_owner_task_result_ci?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: main/go.mod
+          cache-dependency-path: |
+            go.work.sum
+            **/go.sum
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22.23.4
@@ -82,9 +92,26 @@ jobs:
           "$TEST_ATLAS_BINARY" version
       - name: Create isolated integration resources
         run: |
-          for database in zubrium_core_qa_bootstrap_ci zubrium_core_qa_manager_race_ci zubrium_core_qa_credential_race_ci zubrium_core_qa_groups_ci zubrium_core_qa_schema_ci zubrium_core_qa_dirty_ci zubrium_core_qa_engine_data_ci zubrium_core_qa_platform_ci zubrium_core_qa_runtime_role_ci zubrium_core_qa_coordinator_ci zubrium_core_qa_coordinator_workflow_ci zubrium_core_qa_coordinator_workflow_race_ci zubrium_core_qa_coordinator_children_ci zubrium_core_qa_coordinator_cancel_ci zubrium_core_qa_coordinator_stale_capability_ci zubrium_core_qa_coordinator_retry_ci zubrium_core_qa_coordinator_join_ci zubrium_core_qa_coordinator_lifecycle_ci zubrium_core_qa_coordinator_delayed_ci zubrium_core_qa_coordinator_restart_ci zubrium_core_qa_coordinator_restart_pending_ci zubrium_core_qa_coordinator_takeover_ci zubrium_core_qa_coordinator_retention_ci zubrium_core_qa_coordinator_dependency_ci zubrium_core_qa_coordinator_dependency_wait_ci zubrium_core_qa_coordinator_exhausted_ci; do
-            PGPASSWORD=disposable-ci-only createdb -h 127.0.0.1 -U qa "$database"
-          done
+          python3 - <<'PYTHON'
+          import os, re, subprocess
+          from urllib.parse import urlsplit, unquote
+          assert os.environ.get("GITHUB_ACTIONS") == "true"
+          assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+          databases = set()
+          for key, value in os.environ.items():
+              if not (key.startswith(("TEST_CORE_", "TEST_COORDINATOR_")) and key.endswith("_DATABASE_URL")
+                      or key in ("TEST_SESSION_MODES_DATABASE_URL", "TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL")):
+                  continue
+              url = urlsplit(value)
+              name = url.path.removeprefix("/")
+              assert (url.scheme == "postgres" and url.hostname == "localhost" and url.port == 5432
+                      and re.fullmatch(r"zubrium_core_qa_[a-z0-9_]+_ci", name)), key
+              databases.add(name)
+          assert "zubrium_core_qa_api_ci" in databases
+          env = {**os.environ, "PGPASSWORD": unquote(urlsplit(os.environ["TEST_CORE_DATABASE_URL"]).password)}
+          for database in sorted(databases - {"zubrium_core_qa_api_ci"}):
+              subprocess.run(["createdb", "-h", "127.0.0.1", "-U", "qa", database], env=env, check=True)
+          PYTHON
           PGPASSWORD=disposable-ci-only psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c 'CREATE ROLE zubrium_core_runtime NOLOGIN'
           PGPASSWORD=disposable-ci-only psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE core_runtime LOGIN PASSWORD 'runtime-ci-only'"
           PGPASSWORD=disposable-ci-only psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c 'GRANT zubrium_core_runtime TO core_runtime'
