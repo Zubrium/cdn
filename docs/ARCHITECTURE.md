@@ -22,8 +22,8 @@ flowchart TD
     Tasks --> Bus
     Tasks --> Workers[Prerender / Media / Archive]
     Workers --> Bus
-    Core --> Database[(PostgreSQL)]
-    Core --> Objects[(S3 и файловый cache)]
+    Core --> Database[(PostgreSQL / SQLite / MariaDB)]
+    Core --> Objects[(S3 / FS и файловый cache)]
     Coordinator --> Database
 ```
 
@@ -36,8 +36,8 @@ envelope не предназначен для file bodies. Внутренние 
 могут быть прямыми. Проверка соответствия межмодульных границ остаётся частью
 приёмки.
 
-Core владеет PostgreSQL, S3 и общим файловым cache. Engine records размещаются
-в `engine_data.records` в namespace владельца; identity scope задаёт композиция.
+Core владеет выбранной базой, хранилищем S3 или FS и общим файловым cache. Engine records размещаются
+в `data.records` в namespace владельца; identity scope задаёт композиция.
 Coordinator хранит долговечные workflow и задачи. DataBus является локальным
 транспортом процесса и сам не предоставляет долговечность.
 

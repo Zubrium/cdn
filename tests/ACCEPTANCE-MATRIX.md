@@ -1,5 +1,19 @@
 # Acceptance matrix
 
+## Unified persistence — Core v1.4.0-rc.3
+
+| ID | Input and expected result | Observed |
+| --- | --- | --- |
+| CDN-01 | Full profile starts all capabilities | Partial, full-tag native startup only |
+| CDN-02 | Login, revocation, CSRF and restart enforce access | PASS, native SQLite/FS |
+| CDN-03 | Loader upload and Content publication survive restart | Partial, Content restart and publication delivery pass |
+| CDN-04 | Prerender and Router activation complete | Partial, publication recovery only |
+| CDN-05 | Forms submission remains immutable after restart | PASS, SQLite/FS interrupted submission, retry and accepted restart |
+
+Result 2/5 complete. See [commands and limitations](qa/evidence/20261221-unified-persistence.md)
+and the [Core matrix](https://github.com/Zubrium/core/blob/f8093854affafd0ef1ad9be961e66072da6cccb8/tests/PERSISTENCE-ACCEPTANCE.md).
+
+
 ## Module data storage — Core v1.3.1
 
 | ID | Input | Expected and observed |

@@ -1,7 +1,7 @@
 # Website Engine — целевая спецификация
 
 
-Этот документ задаёт контракт Website Engine. Для общих правил Core и хранения engine-данных применяются [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-core-architecture.md) и [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.3.1/spec/SPEC-module-data.md). Нейтральный формат результата статической сборки описан в [SPEC-static-site-artifact.md](SPEC-static-site-artifact.md), публичная маршрутизация — в [SPEC-router-engine.md](../router/SPEC-router-engine.md), границы внешних адаптеров — в [SPEC-engine-apis.md](../../architecture/SPEC-engine-apis.md). Целевой runtime поддерживает только новый ABI с lifecycle `render / hydrate / update / dispose`; ZIP Vitasil адаптируются до импорта. Runtime contract описан в [SPEC-feature-runtime.md](features/SPEC-feature-runtime.md).
+Этот документ задаёт контракт Website Engine. Для общих правил Core и хранения engine-данных применяются [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-core-architecture.md) и [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-module-data.md). Нейтральный формат результата статической сборки описан в [SPEC-static-site-artifact.md](SPEC-static-site-artifact.md), публичная маршрутизация — в [SPEC-router-engine.md](../router/SPEC-router-engine.md), границы внешних адаптеров — в [SPEC-engine-apis.md](../../architecture/SPEC-engine-apis.md). Целевой runtime поддерживает только новый ABI с lifecycle `render / hydrate / update / dispose`; ZIP Vitasil адаптируются до импорта. Runtime contract описан в [SPEC-feature-runtime.md](features/SPEC-feature-runtime.md).
 
 Эта спецификация запрещает прямые зависимости Website от Loader, Router и других движков. Согласованная target-модель отделяет системные данные, страницу, её версии и публичный URL: системные данные общие для всех страниц одной логической системы, у каждой страницы — независимое дерево снапшотов, а URL существует только в Router. Website возвращает готовый page artifact; внешняя Presentation/Coordinator оркестрация связывает его с Router route, не передавая Router `snapshot_id`.
 
@@ -31,7 +31,7 @@ Snapshot-to-route assignment и история таких назначений �
 
 В шаблон не входят page ID, snapshot ID, route/path, route assignment, canonical URL или domain, system-wide `dataModel`, значения records, Content drafts/publications, media bytes или editorial selections. Shell file IDs остаются только ссылками на неизменяемые Core files и повторно проверяются по доступу и MIME при сохранении/миграции/применении шаблона и во время сборки. Для добавления фич используются только поддерживаемые Website/feature placement contracts; шаблон не вводит общие `header`/`footer`/`background` wrappers или новые lifecycle roots.
 
-Отдельный редактор библиотеки создаёт шаблон с нуля, редактирует его и удаляет. Публичная `revision` — монотонная версия конкретного шаблона: создание даёт `1`, каждое успешное изменение увеличивает её на `1`; `expected_revision`, `template_revision`, список и detail используют именно её. Website отдельно передаёт Core фактическую ревизию `engine_data.records` для CAS; глобальная последовательность Core не раскрывается как версия шаблона. Изменение или удаление шаблона никогда не меняет созданные страницы: при применении конфигурация материализуется в page snapshot, а пара `template_id`/`template_revision` сохраняется только как audit provenance, не как runtime-зависимость. В `engine_data.records` template хранится как Website-owned record с отдельным payload version; Core остаётся единственным persistence gateway. Листинг и чтение требуют Website level `1`; создание, редактирование, удаление и применение — level `2`.
+Отдельный редактор библиотеки создаёт шаблон с нуля, редактирует его и удаляет. Публичная `revision` — монотонная версия конкретного шаблона: создание даёт `1`, каждое успешное изменение увеличивает её на `1`; `expected_revision`, `template_revision`, список и detail используют именно её. Website отдельно передаёт Core фактическую ревизию `data.records` для CAS; глобальная последовательность Core не раскрывается как версия шаблона. Изменение или удаление шаблона никогда не меняет созданные страницы: при применении конфигурация материализуется в page snapshot, а пара `template_id`/`template_revision` сохраняется только как audit provenance, не как runtime-зависимость. В `data.records` template хранится как Website-owned record с отдельным payload version; Core остаётся единственным persistence gateway. Листинг и чтение требуют Website level `1`; создание, редактирование, удаление и применение — level `2`.
 
 В Admin библиотека доступна отдельным маршрутом `/site/templates` и пунктом «Шаблоны страниц» в группе «Управление», рядом с редактором страниц. Этот экран не вложен в snapshot workspace, не требует выбранных `snapshot_id`/`page_id` и не наследует их из URL. Создание новой страницы из шаблона также не передаёт snapshot context; применение к существующей странице отдельно требует явного выбора страницы и её ready snapshot и создаёт child по описанному ниже контракту.
 
@@ -65,7 +65,7 @@ flowchart LR
     Website[Website Engine<br/>Website API + workers]
     Router[Router Engine<br/>Settings API + Delivery API]
     Core[Core<br/>единый typed API]
-    ModuleData[(engine_data.records)]
+    ModuleData[(data.records)]
     S3[(S3 через Core)]
     FF[Media worker<br/>registered worker operation]
     Artifact[Static Site Artifact v1]
@@ -100,7 +100,7 @@ flowchart LR
 | Website API | Импортирует фичу по существующему `file_id`, управляет каталогом, динамическими страницами, шаблонами, снапшотами и заданиями сборки. Клиент не выбирает FileSet. |
 | Website workers | Website-owned workflow prepares inputs and verifies outputs; Archive/Media/Prerender worker operations run only when registered in the selected static profile. All file operations go through Core. |
 | `worker.media` | Executes immutable media derivatives from the pinned feature manifest profile; it has no public preset-selection API. |
-| Core | Единственный API доступа к файлам, правам, наборам и module data; единственный владелец PostgreSQL и S3. Не знает терминов «сайт», «фича», «снапшот», «пререндер» и «FFmpeg». |
+| Core | Единственный API доступа к файлам, правам, наборам и module data; единственный владелец базы и object storage. Не знает терминов «сайт», «фича», «снапшот», «пререндер» и «FFmpeg». |
 | Router Settings API | Сохраняет явное соответствие публичного маршрута Core-файлу или статическому артефакту. Не знает, какой движок его создал. |
 | Router Delivery API | Отдаёт только цели, опубликованные в конфигурации Router, используя авторизованную идентичность Core. |
 
@@ -108,7 +108,7 @@ flowchart LR
 
 ## 3. Данные Website
 
-Вся долговременная engine-специфичная информация записывается в `engine_data.records` через capability модуля `website`. PostgreSQL JSONB — физическое хранилище, но модели, версия JSON-контракта, проверка и upcast принадлежат Website. У записей каталога, страниц, шаблонов, снапшотов, импорта, пререндеров и FFmpeg TTL равен `0` (без истечения срока). Временное исполнение worker не является источником истины.
+Вся долговременная engine-специфичная информация записывается в `data.records` через capability модуля `website`. Core хранит JSON в выбранной базе, но модели, версия JSON-контракта, проверка и upcast принадлежат Website. У записей каталога, страниц, шаблонов, снапшотов, импорта, пререндеров и FFmpeg TTL равен `0` (без истечения срока). Временное исполнение worker не является источником истины.
 
 Рекомендуемые типы документов в пространстве Website:
 
@@ -122,7 +122,7 @@ flowchart LR
 - `media-job`: original Core file ID/checksum, pinned feature identity, field path, canonical profile digest and processor version, state, generated rendition file IDs and safe error code;
 - `media-derivative`: source relation, canonical profile digest, rendition name and immutable derivative file ID; derivatives belong to the original's FileSet(s).
 
-Имена ключей и селекторы регистрируются композицией и ограничены namespace/scopes модуля. Клиент не может передать `module_id`, scope другого движка или произвольный selector. CAS, revision, batch и селекторы применяются согласно [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.3.1/spec/SPEC-module-data.md). Идентификаторы генерируются сервером.
+Имена ключей и селекторы регистрируются композицией и ограничены namespace/scopes модуля. Клиент не может передать `module_id`, scope другого движка или произвольный selector. CAS, revision, batch и селекторы применяются согласно [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-module-data.md). Идентификаторы генерируются сервером.
 
 ### 3.1 Файлы и доступ
 
@@ -183,7 +183,7 @@ sequenceDiagram
     participant C as Core
     participant S as Website API
     participant W as Website import worker
-    participant D as engine_data.records
+    participant D as data.records
 
     A->>F: upload ZIP
     F->>L: upload protocol
@@ -229,7 +229,7 @@ queued -> reading -> extracting -> verifying -> source_cleanup_pending -> ready
 
 Повтор с тем же idempotency key и тем же fingerprint возвращает ту же job. Тот же ключ с другим `source_file_id`/fingerprint — конфликт. Одновременно обрабатывает job только один worker lease/revision. Истёкший lease может быть перехвачен; все Core file create/delete операции и обновления module-data обязаны иметь идемпотентный способ сверить уже созданный шаг. При неоднозначном результате операции worker сначала читает её состояние через Core/module data, не создавая копии вслепую.
 
-Регистрация версии и переход job должны использовать atomic batch/CAS внутри `engine_data.records`, где это возможно. Core file operations не транзакционны вместе с module data, поэтому job сохраняет шаги и UUID до перехода дальше. Ошибка записи после создания файла приводит к reconciliation/удалению принадлежащего этой job осиротевшего файла, а не к выдаче частичного feature version.
+Регистрация версии и переход job должны использовать atomic batch/CAS внутри `data.records`, где это возможно. Core file operations не транзакционны вместе с module data, поэтому job сохраняет шаги и UUID до перехода дальше. Ошибка записи после создания файла приводит к reconciliation/удалению принадлежащего этой job осиротевшего файла, а не к выдаче частичного feature version.
 
 ### 5.3 Проверка ZIP и отказоустойчивость
 

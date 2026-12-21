@@ -10,7 +10,7 @@
 - Рост RPS достигается за счёт внутренней конкуренции: параллельных HTTP-goroutine, ограниченного числа in-flight операций, шардированных кэшей, coalescing cold misses, изолированных worker-пулов и корректно спроектированного DB-пула.
 - Реальная конкуренция — goroutine HTTP-серверов, фоновых циклов, `TaskExecutor`-пулов и listen-цикла инвалидации. Число OS-потоков Go runtime не является целевым параметром и не настраивается в YAML.
 - Process-local bus остаётся синхронным: handler вызывается в горутине вызывающего. Добавляется только semaphore конкуренции, но не асинхронная очередь и не client-видимые operation ID.
-- Core остаётся единственным владельцем PostgreSQL, S3 и процессных кэшей. Межпроцессная координация идёт через PostgreSQL и `pg_notify`, а не через общую память.
+- Core остаётся единственным владельцем выбранной базы, object storage и процессных кэшей. Межпроцессная координация идёт через выбранную базу; PostgreSQL использует `pg_notify`, а не через общую память.
 - Публичный Core-контракт, credential-bound session contract и существующие внешние HTTP-пути не меняются. Новые внутренние типы и ограничения не становятся публичным API.
 
 ## 2. Инварианты
@@ -25,7 +25,7 @@
 8. `context` и deadline передаются через все слои. Отмена shutdown прерывает ожидание semaphore, coalescing и worker-задачи.
 9. Метрики имеют низкую кардинальность: `scope`, `pool`, `result`, `reason`. В них нет file ID, principal ID, route ID, URL, query, locale, User-Agent и ключей кэша.
 10. `/healthz` и `/readyz` не являются объектом действия этих лимитов: liveness отвечает всегда, readiness отражает только startup-готовность, но не transient overload.
-11. Один кэш не разделяется между процессами через общую память. Инвалидация приходит через PostgreSQL; при reconnect или переполнении batch кэш очищается целиком.
+11. Один кэш не разделяется между процессами через общую память. Инвалидация использует механизм выбранного backend; при reconnect или переполнении batch кэш очищается целиком.
 12. Ни один новый лимит не меняет публичный HTTP-контракт и не добавляет compatibility aliases.
 
 ## 3. Реестр точек конкуренции
@@ -36,7 +36,7 @@
 | Process-local bus | `Dispatch` вызывает handler в goroutine вызывающего; `active.WaitGroup` только для drain | Semaphore до вызова handler; per-operation overrides только из static allowlist | `bus.concurrency.*` | `ErrOverloaded` → `503` на ingress |
 | `core.bytes` / `core.metadata` | Один `sync.Mutex` на LRU, копия `[]byte` на `Get`/`Put` | Шардированный LRU, RWMutex, sampled promotion, zero-copy `cache.View` для bytes | `core.concurrency.cache.*` | Нет отдельной overload-ошибки; лимиты памяти остаются в `core.cache.*` |
 | Cold misses | Параллельные промахи вызывают независимые чтения | Coalescing по ключу: один fetcher, остальные ожидают с timeout | `core.concurrency.cache.coalesce.*` | При ошибке fetcher все ожидающие получают ошибку; stale не используется |
-| Core storage/auth | Прямые вызовы PostgreSQL, ограничение только размером пула | Semaphores на reads и authorizations + operation timeout | `core.concurrency.storage.*` | `ErrOverloaded` → `503` |
+| Core storage/auth | Прямые вызовы базы, ограничение только размером пула | Semaphores на reads и authorizations + operation timeout | `core.concurrency.storage.*` | `ErrOverloaded` → `503` |
 | Loader | `loader.max_concurrent_commits` ограничивает только commit goroutines | Отдельные лимиты commit/session lookup, fail-fast вместо роста ожидания | `loader.concurrency.*` | `503` |
 | Worker execution | Один `TaskExecutor` с `coordinator.worker_concurrency` | Отдельный `TaskExecutor` на класс: archive, media, prerender, publication | `worker.<class>.concurrency.*` | Класс не получает больше своего `limit`; соседние классы работают |
 | Invalidation listener | Одна goroutine LISTEN, точечные delete, clear на reconnect | Батчинг уведомлений с явным окном и порогом; overflow → полный clear | `core.concurrency.invalidation.*` | Fail-closed: stale запись не используется |
@@ -260,8 +260,8 @@ worker:
 ## 14. Связанные документы
 
 - [SPEC-caching.md](SPEC-caching.md) — кэши, HTTP cache policy и прогрев до Ready.
-- [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-core-architecture.md) — границы Core и владение PostgreSQL/S3/cache.
+- [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-core-architecture.md) — границы Core и владение базой, object storage и cache.
 - [SPEC-router-engine.md](../engines/router/SPEC-router-engine.md) — маршрутизация, один публичный listener и proxy.
-- [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.3.1/spec/SPEC-module-data.md) — CAS revision как основа инвалидации.
+- [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-module-data.md) — CAS revision как основа инвалидации.
 - [SPEC-observability.md](../observability/SPEC-observability.md) — метрики и `/metrics`.
 - [router.yaml](../presentation/openapi/router.yaml) — HTTP-контракт публичного Router.

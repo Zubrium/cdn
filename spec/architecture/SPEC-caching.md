@@ -8,7 +8,7 @@
 
 ## 1. Область и владение
 
-- Core — единственный владелец PostgreSQL, S3 и процессного файлового кэша. Core владеет кэшами `core.bytes`, `core.metadata` и `core.authorization`.
+- Core — единственный владелец выбранной базы, S3 или FS и процессного файлового кэша. Core владеет кэшами `core.bytes`, `core.metadata` и `core.authorization`.
 - Router владеет кэшами `router.manifests` и `router.routes`. Router не кэширует файловые байты Core и не принимает Core ID от посетителя.
 - Loader владеет process-local LRU upload-сессий. Он остаётся подсказкой и проверяет Core revision и fingerprint при каждом попадании.
 - Admin SPA использует TanStack Query в памяти браузера. Не разрешены `persistQueryClient`, service worker, Cache Storage и хранение credentials/session tokens.
@@ -17,7 +17,7 @@
 
 ## 2. Инварианты
 
-1. Кэш — подсказка. Авторитетный источник — PostgreSQL/Core metadata, revision, CAS и file bytes. Кэш никогда не является источником истины для прав или содержимого.
+1. Кэш — подсказка. Авторитетный источник — Core metadata в выбранной базе, revision, CAS и file bytes. Кэш никогда не является источником истины для прав или содержимого.
 2. Авторизация выполняется до использования кэша. Отсутствие свежей проверки прав закрывает доступ, даже при наличии кэшированных байт или метаданных.
 3. Кэш не хранит решение доступа как самостоятельный факт. Запись `core.authorization` содержит revision файла и `access_epoch`; она используется только если оба значения совпадают с актуальным состоянием БД.
 4. Группы фильтруются из того же снимка `Authorize`, что и факт доступа. Разрешения одного principal не попадают в ответ другому.
@@ -134,7 +134,7 @@ Origin и Router обязаны использовать только:
 
 ### 5.6. Инварианты во время прогрева
 
-- При включённой цели `core.authorization` запись содержит `revision` и `access_epoch`. `access_epoch` увеличивается в той же Core транзакции, что и изменение grants, groups или credentials; обычный hit сравнивает epoch с актуальным значением из PostgreSQL. При недоступности проверки epoch запись не используется.
+- При включённой цели `core.authorization` запись содержит `revision` и `access_epoch`. `access_epoch` увеличивается в той же Core транзакции, что и изменение grants, groups или credentials; обычный hit сравнивает epoch с актуальным значением из базы. При недоступности проверки epoch запись не используется.
 - Прогрев `bytes` не обходит `max_object_bytes` и не буферизует весь объект, если он больше лимита.
 - Прогрев `metadata` не сохраняет groups без фильтрации по `visibleGroups` из того же `Authorize`.
 - Router manifest cache принимает запись только после сверки `fileID`, digest, size, `Content-Type` и Core file revision.
@@ -143,7 +143,7 @@ Origin и Router обязаны использовать только:
 
 ### 5.7. Отказные и конкурентные случаи
 
-- Router прогревает локальный кэш для одного публичного listener согласно [SPEC-concurrency.md](SPEC-concurrency.md). Инвалидация приходит через PostgreSQL `pg_notify`.
+- Router прогревает локальный кэш для одного публичного listener согласно [SPEC-concurrency.md](SPEC-concurrency.md). Для PostgreSQL инвалидация приходит через `pg_notify`. MariaDB ограничивает время жизни локального кэша и проверяет актуальные права при обращении. SQLite использует локальную подписку.
 - Если во время прогрева изменился grant, `access_epoch` делает warmed запись непригодной; следующий запрос выполнит полную проверку. При отключённой цели `authorization` гарантию обеспечивает сам обязательный вызов `Authorize` на каждом ключе.
 - Если во время прогрева изменился объект, revision mismatch забрасывает запись и вызывает перечитывание.
 - Если LISTEN-слушатель был отключён, высокий `zubrium_cache_invalidation_lag_seconds` не даёт права использовать старую authorization entry.
@@ -286,8 +286,8 @@ router:
 ## 10. Связанные документы
 
 - [SPEC-concurrency.md](SPEC-concurrency.md) — потокобезопасность, backpressure, coalescing и worker-пулы.
-- [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-core-architecture.md) — границы Core и владение PostgreSQL, S3, cache.
-- [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.3.1/spec/SPEC-module-data.md) — CAS revision как основа инвалидации.
+- [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-core-architecture.md) — границы Core и владение базой, object storage и cache.
+- [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-module-data.md) — CAS revision как основа инвалидации.
 - [SPEC-router-engine.md](../engines/router/SPEC-router-engine.md) — маршрутизация, proxy и fail-closed правила.
 - [SPEC-static-site-artifact.md](../engines/website/SPEC-static-site-artifact.md) — `cache_class` и manifest identity.
 - [SPEC-public-server-rendering.md](../engines/website/SPEC-public-server-rendering.md) и [SPEC-seo.md](../engines/website/SPEC-seo.md) — публичные document/SEO ответы.

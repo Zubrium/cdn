@@ -1,5 +1,16 @@
 # QA report — Website Engine
 
+## Unified persistence — Core v1.4.0-rc.3
+
+Core candidate 3 and the pinned CDN passed the focused checks recorded in
+[verification evidence](../tests/qa/evidence/20261221-unified-persistence.md).
+Core backend runtime matrix 6/6, directed transfer 6/6, interrupted transfer
+6/6, privacy 2/2 and the additional failure matrix 18/18. CDN acceptance is
+2/5 complete. Full isolated worker/browser E2E remains open. The
+[Core report](https://github.com/Zubrium/core/blob/f8093854affafd0ef1ad9be961e66072da6cccb8/docs/PERSISTENCE-VERIFICATION.md)
+records performance regressions and measurement limits.
+
+
 ## Module data storage — Core v1.3.1
 
 All 18 CDN namespaces explicitly use persistent storage. The CDN bus rejects

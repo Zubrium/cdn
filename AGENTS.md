@@ -8,9 +8,9 @@
 
 ## Core и persistence
 
-- Одна PostgreSQL database соответствует одной логической системе. Core — единственный владелец PostgreSQL, S3 и общего файлового cache; потребители используют только `github.com/Zubrium/core/presentation` capabilities.
+- Одна база данных соответствует одной логической системе. Core владеет PostgreSQL, SQLite или MariaDB, S3 или FS и общим файловым cache; потребители используют только `github.com/Zubrium/core/presentation` capabilities.
 - Core содержит `domain`, `application`, `infrastructure`, `presentation` в отдельном репозитории `github.com/Zubrium/core`; локальную копию в CDN не создавай. Политики и use cases относятся к application, SQL/S3/cache адаптеры — к infrastructure.
-- Только Core владеет Atlas migrations. Engines хранят versioned JSON records в scoped `engine_data.records`, не имеют DSN, SQL, собственных схем или миграций. Module identity задаёт composition, не запрос; доступ между namespaces запрещён.
+- Только Core владеет Atlas migrations. Engines хранят versioned JSON records в scoped `data.records`, не имеют DSN, SQL, собственных схем или миграций. Module identity задаёт composition, не запрос; доступ между namespaces запрещён.
 - Пользователь — единая сущность без `kind` и роли. Уровни доступа к статическим YAML-группам: `0` deny, `1` read, `2` read/write. Управление пользователями и credentials требует отдельного `can_manage_administrators`; изменение grant также требует уровня `2` в соответствующей группе.
 - Файлы Core неизменяемы и не имеют владельцев или публичного флага. FileSets — поисковые индексы и не дают доступа к bytes. Loader владеет upload workflow; File API вызывает Loader, а Core выполняет авторизацию и операции хранения.
 - CDN явно выбирает persistent session mode. Core требует положительную настройку `core.ephemeral_session_capacity`. Режим не выбирается через HTTP.

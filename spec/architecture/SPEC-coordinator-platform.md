@@ -23,7 +23,7 @@ Startup выполняется в порядке: проверить YAML и bui
 
 Пулы задаются явными `task_classes` и `class_concurrency`; скрытые concurrency defaults запрещены. Lease, timeout, polling/retry, max attempts, workflow/task limits, retention и administrative group также задаются конфигурацией. Изоляция claim по class обязательна: конкурентные независимые классы не блокируют друг друга.
 
-Реплики одной логической системы используют одну PostgreSQL database и один fingerprint. Отличающийся fingerprint запрещён при живых leases; после остановки всех реплик повышается epoch и fencing tokens старого запуска становятся недействительными.
+Реплики одной логической системы используют одну серверную базу данных (PostgreSQL или MariaDB) и один fingerprint. SQLite использует эксклюзивное владение. Отличающийся fingerprint запрещён при живых leases; после остановки всех реплик повышается epoch и fencing tokens старого запуска становятся недействительными.
 
 ## Runtime DataBus
 
@@ -39,13 +39,13 @@ Coordinator вызывает operation handler через Core-neutral executor 
 
 Operation handler получает durable `Task.ID`, opaque payload и ограниченные runtime capabilities; возвращает JSON result, bounded machine error и ограниченный список дочерних tasks. `Task.ID` — единственный authority для recovery/idempotency. У каждого child уникальный `emission_key`; dependencies внутри того же workflow ссылаются на Task ID либо на sibling emission keys, созданные той же транзакцией. Operation-task без dependencies наследует зависимость от parent; join требует хотя бы одну dependency и не получает handler, lease или попытки.
 
-Фиксация результата в одной PostgreSQL-транзакции закрывает parent lease, сохраняет result, создаёт children и dependency edges. Core отклоняет чужие ссылки, дубликаты, превышение настроенных лимитов и циклы. Join становится succeeded, когда все dependencies succeeded. Ошибка операции после исчерпания attempts переводит workflow в failed и отменяет оставшиеся queued/running tasks. Workflow успешен, когда root и все tasks DAG завершены успешно.
+Фиксация результата в одной транзакции выбранной базы закрывает parent lease, сохраняет result, создаёт children и dependency edges. Core отклоняет чужие ссылки, дубликаты, превышение настроенных лимитов и циклы. Join становится succeeded, когда все dependencies succeeded. Ошибка операции после исчерпания attempts переводит workflow в failed и отменяет оставшиеся queued/running tasks. Workflow успешен, когда root и все tasks DAG завершены успешно.
 
 Повтор idempotency key с тем же fingerprint возвращает прежний workflow; иной input даёт conflict. Семантика at-least-once. Lease и fencing token запрещают позднюю фиксацию старым claim, но не отменяют уже выполненные внешние side effects; их владелец обязан применять idempotency/reconciliation.
 
-PostgreSQL является источником времени для leases. Exponential backoff, pool/class concurrency, timeout, max attempts, payload/result limits, workflow/task/child limits и retention заданы конфигурацией. Отказ durable store, просроченный instance lease или нарушение fencing делает Core unhealthy. Ошибки handler сохраняются только как bounded machine codes; panic изолируется и трактуется как ошибка.
+Время базы является источником времени для leases. Exponential backoff, pool/class concurrency, timeout, max attempts, payload/result limits, workflow/task/child limits и retention заданы конфигурацией. Отказ durable store, просроченный instance lease или нарушение fencing делает Core unhealthy. Ошибки handler сохраняются только как bounded machine codes; panic изолируется и трактуется как ошибка.
 
-Workflow и tasks переживают restart. Result читается через scoped API. Отдельные Promise/Future service, Go channels как источник истины и пользовательский workflow DSL не вводятся. Уведомления — только подсказки; PostgreSQL остаётся источником истины.
+Workflow и tasks переживают restart. Result читается через scoped API. Отдельные Promise/Future service, Go channels как источник истины и пользовательский workflow DSL не вводятся. Уведомления — только подсказки; Выбранная база остаётся источником истины.
 
 ## Административный контроль
 
@@ -59,4 +59,4 @@ Admin не выбирает handler, owner, task class или произволь
 
 Нужны executable сценарии для profile generation/allowlist; отсутствующей operation/версии; lifecycle rollback/readiness; scope spoofing; class-scoped concurrent claims; fingerprint/epoch; idempotent/conflicting start; delayed work; join barriers; sibling references; cycle/foreign-workflow rejection; atomic child commit; cancellation; restart/result recovery; lease takeover/fencing; retry/terminal failure; deadline/retention; store outage; Admin permissions/pagination/privacy/safe errors. Tests доказывают отсутствие Core imports и runtime calls из `engines/`, `workers/`, `presentation/`, а также отсутствие engine/worker classifications и catalogs в Core.
 
-Все integration/E2E acceptance выполняются только на fresh disposable PostgreSQL/S3/Chromium. Подмножество зелёных сценариев не подтверждает release готовность; точные команды и evidence записываются в QA report.
+Все integration/E2E acceptance выполняются только на fresh disposable базе, object store и Chromium. Подмножество зелёных сценариев не подтверждает release готовность; точные команды и evidence записываются в QA report.

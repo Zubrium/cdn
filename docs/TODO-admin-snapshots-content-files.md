@@ -1,5 +1,15 @@
 # Active release blockers
 
+## Unified persistence acceptance
+
+- [ ] Run full Website/Router/worker browser E2E with a dedicated mTLS executor and digest-pinned images.
+- [ ] Complete CDN Loader-to-Content and prerender/Router acceptance on disposable resources.
+- [ ] Verify Core upgrades against a subsequent released Atlas revision and test actual database outages.
+- [ ] Instrument SQL counts and lock waits for comparable sustained performance runs; investigate observed throughput regressions.
+
+See [verification evidence](../tests/qa/evidence/20261221-unified-persistence.md).
+
+
 ## Website snapshots and standalone template library — current checkout
 
 - [x] Prove the snapshot-fork worker authenticates with the dedicated Website service principal (`features:2`) and reaches `ready` on a disposable full-profile system; assert parent immutability, page latest pointer and absence of Content/Router side effects.
