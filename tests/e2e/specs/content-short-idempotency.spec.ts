@@ -123,5 +123,4 @@ test("CONTENT-006 replays a locale publication with a one-character key exactly 
       before.length + 1,
     );
   }
-  console.log("PASS CONTENT-006");
 });
