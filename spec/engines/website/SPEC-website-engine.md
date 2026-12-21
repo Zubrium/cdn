@@ -1,7 +1,7 @@
 # Website Engine — целевая спецификация
 
 
-Этот документ задаёт контракт Website Engine. Для общих правил Core и хранения engine-данных применяются [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-core-architecture.md) и [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-module-data.md). Нейтральный формат результата статической сборки описан в [SPEC-static-site-artifact.md](SPEC-static-site-artifact.md), публичная маршрутизация — в [SPEC-router-engine.md](../router/SPEC-router-engine.md), границы внешних адаптеров — в [SPEC-engine-apis.md](../../architecture/SPEC-engine-apis.md). Целевой runtime поддерживает только новый ABI с lifecycle `render / hydrate / update / dispose`; ZIP Vitasil адаптируются до импорта. Runtime contract описан в [SPEC-feature-runtime.md](features/SPEC-feature-runtime.md).
+Этот документ задаёт контракт Website Engine. Для общих правил Core и хранения engine-данных применяются [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/spec/SPEC-core-architecture.md) и [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/spec/SPEC-module-data.md). Нейтральный формат результата статической сборки описан в [SPEC-static-site-artifact.md](SPEC-static-site-artifact.md), публичная маршрутизация — в [SPEC-router-engine.md](../router/SPEC-router-engine.md), границы внешних адаптеров — в [SPEC-engine-apis.md](../../architecture/SPEC-engine-apis.md). Целевой runtime поддерживает только новый ABI с lifecycle `render / hydrate / update / dispose`; ZIP Vitasil адаптируются до импорта. Runtime contract описан в [SPEC-feature-runtime.md](features/SPEC-feature-runtime.md).
 
 Эта спецификация запрещает прямые зависимости Website от Loader, Router и других движков. Согласованная target-модель отделяет системные данные, страницу, её версии и публичный URL: системные данные общие для всех страниц одной логической системы, у каждой страницы — независимое дерево снапшотов, а URL существует только в Router. Website возвращает готовый page artifact; внешняя Presentation/Coordinator оркестрация связывает его с Router route, не передавая Router `snapshot_id`.
 
@@ -122,7 +122,7 @@ flowchart LR
 - `media-job`: original Core file ID/checksum, pinned feature identity, field path, canonical profile digest and processor version, state, generated rendition file IDs and safe error code;
 - `media-derivative`: source relation, canonical profile digest, rendition name and immutable derivative file ID; derivatives belong to the original's FileSet(s).
 
-Имена ключей и селекторы регистрируются композицией и ограничены namespace/scopes модуля. Клиент не может передать `module_id`, scope другого движка или произвольный selector. CAS, revision, batch и селекторы применяются согласно [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.3/spec/SPEC-module-data.md). Идентификаторы генерируются сервером.
+Имена ключей и селекторы регистрируются композицией и ограничены namespace/scopes модуля. Клиент не может передать `module_id`, scope другого движка или произвольный selector. CAS, revision, batch и селекторы применяются согласно [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/spec/SPEC-module-data.md). Идентификаторы генерируются сервером.
 
 ### 3.1 Файлы и доступ
 

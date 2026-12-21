@@ -1,6 +1,6 @@
 # Acceptance matrix
 
-## Unified persistence — Core v1.4.0-rc.3
+## Unified persistence — Core v1.4.0-rc.4
 
 | ID | Input and expected result | Observed |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | CDN-05 | Forms submission remains immutable after restart | PASS, SQLite/FS interrupted submission, retry and accepted restart |
 
 Result 2/5 complete. See [commands and limitations](qa/evidence/20261221-unified-persistence.md)
-and the [Core matrix](https://github.com/Zubrium/core/blob/f8093854affafd0ef1ad9be961e66072da6cccb8/tests/PERSISTENCE-ACCEPTANCE.md).
+and the [Core matrix](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/tests/PERSISTENCE-ACCEPTANCE.md).
 
 
 ## Module data storage — Core v1.3.1

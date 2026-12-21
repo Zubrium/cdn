@@ -2,9 +2,13 @@
 
 Run `3xnrwugr` tested CDN `dev_v2` against published Core
 `v1.4.0-rc.3` (commit `c29dd4f`). The runtime binary's
-`go version -m` reported the pinned module. No deployed service or participant
-data was used. Core's [verification](https://github.com/Zubrium/core/blob/f8093854affafd0ef1ad9be961e66072da6cccb8/docs/PERSISTENCE-VERIFICATION.md)
-and [scenario ledger](https://github.com/Zubrium/core/blob/f8093854affafd0ef1ad9be961e66072da6cccb8/tests/PERSISTENCE-ACCEPTANCE.md)
+`go version -m` reported rc.3 during native acceptance. No deployed service or participant
+data was used. The current pin is `v1.4.0-rc.4` (commit `1b498e5`).
+Its production source is identical to rc.3. The later release corrects two
+PostgreSQL acceptance assertions and passes [Core integration CI](https://github.com/Zubrium/core/actions/runs/50906694816).
+CDN `make test`, `make vet` and full-profile test/vet/build passed against rc.4.
+Core's [verification](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/docs/PERSISTENCE-VERIFICATION.md)
+and [scenario ledger](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/tests/PERSISTENCE-ACCEPTANCE.md)
 include the detailed backend and performance results.
 
 ## Checks
