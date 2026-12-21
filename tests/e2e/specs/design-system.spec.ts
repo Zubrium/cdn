@@ -47,7 +47,7 @@ test("E2E-DESIGN-001 edits only feature-declared tokens and protects unsaved val
     await value.fill("#765432");
 
     const siteNav = page.getByRole("navigation", { name: "Режим редактора сайта" });
-    await siteNav.getByRole("link", { name: "Настройки", exact: true }).click();
+    await siteNav.getByRole("link", { name: "Страницы", exact: true }).click();
     await expect(page.getByRole("alertdialog", { name: "Есть несохранённые изменения" })).toBeVisible();
     await page.getByRole("button", { name: "Остаться" }).click();
     await expect(value).toHaveValue("#765432");

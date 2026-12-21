@@ -28,7 +28,7 @@ test("UI-POL-004 keeps the authenticated Forms page at perfect Lighthouse scores
     expect(cookies.some(({ name }) => name === "zubrium_admin_session")).toBe(true);
 
     chrome = await chromeLauncher.launch({
-      chromePath: browser.browserType().executablePath(),
+      chromePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || browser.browserType().executablePath(),
       chromeFlags: ["--headless"],
     });
     auditBrowser = await browser.browserType().connectOverCDP(`http://127.0.0.1:${chrome.port}`);

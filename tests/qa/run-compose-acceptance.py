@@ -1577,7 +1577,18 @@ volumes:
                     f"expected={len(expected)}\npassed={len(expected & passed)}\n"
                     f"missing={','.join(missing) or 'none'}\ngo_test_exit={result.returncode}\n")
         if result.returncode or missing:
-            raise AcceptanceError(f"browser ledger failed, missing exact PASS: {missing}")
+            # Report only scenario failure summaries and source locations. Full
+            # Playwright output can contain request headers and session data.
+            diagnostics = []
+            for line in result.stdout.splitlines():
+                if re.match(r"^\s*FAIL [A-Z0-9-]+(?:\s|$)", line) or re.match(
+                    r"^\s*(?:Error:|Expected:|Received:|Locator:|at .*\.spec\.ts:\d+)", line
+                ):
+                    diagnostics.append(self.redact(line.strip())[:400])
+            raise AcceptanceError(
+                f"browser ledger failed, missing exact PASS: {missing}\n"
+                + "\n".join(diagnostics[-60:])
+            )
         self.full_browser_passed = True
 
     def record_runtime_failure(self) -> None:
