@@ -95,7 +95,8 @@ jobs:
       - run: make vet
       - run: make test
       - run: make test-full
-      - run: make coverage
+      - name: Measure coverage with fresh disposable databases
+        run: python3 tests/qa/run-ci-coverage.py
       - run: make build
       - run: make build-full
       - run: make build-dev-fixtures
