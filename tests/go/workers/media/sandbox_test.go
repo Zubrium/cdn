@@ -3,6 +3,7 @@ package media
 import (
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,27 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 )
+
+func TestSandboxUsesPrivateStagingOwner(t *testing.T) {
+	sandbox := &DockerSandbox{config: DockerSandboxConfig{Image: "test-image"}}
+	args := sandbox.containerArgs("/bin/sh", "/private/staging")
+	option := func(name string) string {
+		t.Helper()
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == name {
+				return args[i+1]
+			}
+		}
+		t.Fatalf("missing sandbox option %s", name)
+		return ""
+	}
+	if got, want := option("--user"), strconv.Itoa(os.Geteuid())+":"+strconv.Itoa(os.Getegid()); got != want {
+		t.Fatalf("sandbox user = %q, want staging owner %q", got, want)
+	}
+	if option("--cap-drop") != "ALL" || option("--network") != "none" || option("--volume") != "/private/staging:/work:rw" {
+		t.Fatalf("sandbox isolation options changed: %v", args)
+	}
+}
 
 func TestFFmpegArgsBoundDecoderFilterAndEncoderThreads(t *testing.T) {
 	tests := []struct {

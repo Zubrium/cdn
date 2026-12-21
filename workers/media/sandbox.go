@@ -428,6 +428,10 @@ func (s *DockerSandbox) containerArgs(entrypoint, work string) []string {
 	return []string{
 		"run", "--rm", "--name", name, "--platform", "linux/amd64",
 		"--network", "none", "--read-only",
+		// The private 0700 work directory and 0600 input belong to this
+		// process. Run the sandbox as that identity with all capabilities
+		// dropped so it can access the bind mount without widening permissions.
+		"--user", strconv.Itoa(os.Geteuid()) + ":" + strconv.Itoa(os.Getegid()),
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
 		"--security-opt", "apparmor=docker-default",
 		"--cpus", s.config.CPUs,
