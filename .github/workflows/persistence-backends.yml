@@ -33,6 +33,11 @@ jobs:
           curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/zubrium-qa-atlas" --no-install
           chmod 0755 "$RUNNER_TEMP/zubrium-qa-atlas"
           python3 -m pip install --user 'PyYAML==6.0.2'
+      - name: Download verified MinIO release
+        run: |
+          curl -fsSL --retry 3 https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z -o "$RUNNER_TEMP/zubrium-qa-minio"
+          echo "7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f  $RUNNER_TEMP/zubrium-qa-minio" | sha256sum --check
+          chmod 0755 "$RUNNER_TEMP/zubrium-qa-minio"
       - name: Run six disposable native product combinations
         run: python3 tests/qa/run-persistence-backends.py
       - name: Upload secret-free evidence

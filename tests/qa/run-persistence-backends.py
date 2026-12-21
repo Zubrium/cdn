@@ -22,7 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 DATABASES = ("postgres", "sqlite", "mariadb")
 OBJECTS = ("fs", "s3")
-PORTS = (15432, 13306, 19000, 18080, 18081)
+PORTS = (15432, 13306, 19000, 19001, 18080, 18081)
 LABEL = "io.zubrium.persistence-qa.run"
 
 
@@ -45,7 +45,7 @@ class Matrix:
         self.root = self.temp / f"zubrium-cdn-persistence-{self.run}"
         self.evidence = ROOT / "output" / f"persistence-{self.run}"
         self.network = f"zubrium-qa-{self.run}"
-        self.containers = {kind: f"{self.network}-{kind}" for kind in ("postgres", "mariadb", "minio")}
+        self.containers = {kind: f"{self.network}-{kind}" for kind in ("postgres", "mariadb")}
         self.databases = {f"{db}-{obj}": f"zubrium_qa_{run}_{attempt}_{db}_{obj}"
                           for db in ("postgres", "mariadb") for obj in OBJECTS}
         require(all(len(name) <= 63 for name in self.databases.values()), "database name too long")
@@ -55,12 +55,14 @@ class Matrix:
         self.redactions = set(self.passwords.values())
         self.identity = f"persistence-qa-{self.run}"
         self.process = None
+        self.minio_process = None
         self.created_root = False
         self.results = []
         self.cleanup_errors = []
         self.binary = self.temp / "zubrium-qa-product"
         self.init = self.temp / "zubrium-qa-db-init"
         self.atlas = self.temp / "zubrium-qa-atlas"
+        self.minio = self.temp / "zubrium-qa-minio"
 
     def command(self, args, *, env=None, data=None, check=True, timeout=180):
         result = subprocess.run(args, input=data, text=True, stdout=subprocess.PIPE,
@@ -80,7 +82,7 @@ class Matrix:
 
     def preflight(self):
         require(not self.root.exists() and not self.root.is_symlink() and not self.evidence.exists(), "QA paths already exist")
-        require(all(p.is_file() for p in (self.binary, self.init, self.atlas)), "QA binaries missing")
+        require(all(p.is_file() for p in (self.binary, self.init, self.atlas, self.minio)), "QA binaries missing")
         self.command(["aws", "--version"])
         for port in PORTS:
             with socket.socket() as sock:
@@ -92,7 +94,7 @@ class Matrix:
         manifest = [f"run={self.run}", f"checkout={ROOT}", f"sha={self.command(['git', 'rev-parse', 'HEAD']).stdout.strip()}",
                     f"root={self.root}", f"network={self.network}", f"bucket={self.bucket}",
                     "ports=" + ",".join(map(str, PORTS)), "volumes=none; database and object data use tmpfs",
-                    "images=postgres:16-alpine,mariadb:11.4,minio/minio:latest",
+                    "images=postgres:16-alpine,mariadb:11.4", f"minio_binary={self.minio}; release=2025-09-07T16-13-09Z; sha256=7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f",
                     "containers=" + ",".join(self.containers.values()),
                     "databases=" + ",".join(self.databases.values()),
                     "sqlite_and_fs=" + str(self.root / '{sqlite,postgres,mariadb}-{fs,s3}'),
@@ -107,19 +109,25 @@ class Matrix:
         specs = {
             "postgres": ("postgres:16-alpine", "5432", "/var/lib/postgresql/data", {"POSTGRES_USER": "qa", "POSTGRES_PASSWORD": self.passwords["pg"]}, []),
             "mariadb": ("mariadb:11.4", "3306", "/var/lib/mysql", {"MARIADB_ROOT_PASSWORD": self.passwords["maria"]}, []),
-            "minio": ("minio/minio:latest", "9000", "/data", {"MINIO_ROOT_USER": "qa" + self.run.replace("-", ""), "MINIO_ROOT_PASSWORD": self.passwords["minio"]}, ["server", "/data"]),
         }
-        for (kind, (image, internal, tmpfs, values, tail)), port in zip(specs.items(), PORTS[:3]):
+        for (kind, (image, internal, tmpfs, values, tail)), port in zip(specs.items(), PORTS[:2]):
             env = {**self.env, **values}
             args = ["run", "--detach", "--name", self.containers[kind], "--label", f"{LABEL}={self.run}",
                     "--network", self.network, "--tmpfs", tmpfs, "--publish", f"127.0.0.1:{port}:{internal}"]
             for key in values:
                 args += ["--env", key]
             self.docker(*args, image, *tail, env=env, timeout=600)
+        minio_user = "qa" + self.run.replace("-", "")
+        minio_env = {**self.env, "MINIO_ROOT_USER": minio_user, "MINIO_ROOT_PASSWORD": self.passwords["minio"], "MINIO_BROWSER": "off"}
+        minio_data = self.root / "minio-data"
+        minio_data.mkdir(mode=0o700)
+        with (self.root / "minio.log").open("w") as log:
+            self.minio_process = subprocess.Popen([str(self.minio), "server", str(minio_data), "--address", "127.0.0.1:19000", "--console-address", "127.0.0.1:19001"], env=minio_env, stdout=log, stderr=subprocess.STDOUT)
         for _ in range(90):
             pg = self.docker("exec", self.containers["postgres"], "pg_isready", "-U", "qa", check=False)
             maria = self.docker("exec", self.containers["mariadb"], "sh", "-c", 'mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping', check=False)
             try:
+                require(self.minio_process.poll() is None, "MinIO exited during startup: " + self.redact((self.root / "minio.log").read_text()[-1500:]))
                 with urllib.request.urlopen("http://127.0.0.1:19000/minio/health/ready", timeout=2) as response:
                     minio = response.status == 200
             except OSError:
@@ -136,7 +144,7 @@ class Matrix:
                    "".join(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;\nGRANT ALL ON `{name}`.* TO 'qa_migration'@'%';\n"
                            for key, name in self.databases.items() if key.startswith("mariadb-")))
         self.pg("".join(f'CREATE DATABASE "{name}";\n' for key, name in self.databases.items() if key.startswith("postgres-")))
-        self.env.update({"AWS_ACCESS_KEY_ID": specs["minio"][3]["MINIO_ROOT_USER"], "AWS_SECRET_ACCESS_KEY": self.passwords["minio"], "AWS_DEFAULT_REGION": "us-east-1"})
+        self.env.update({"AWS_ACCESS_KEY_ID": minio_user, "AWS_SECRET_ACCESS_KEY": self.passwords["minio"], "AWS_DEFAULT_REGION": "us-east-1"})
         self.command(["aws", "--endpoint-url", "http://127.0.0.1:19000", "s3api", "create-bucket", "--bucket", self.bucket])
 
     def pg(self, sql):
@@ -258,6 +266,14 @@ class Matrix:
 
     def cleanup(self):
         self.stop_product()
+        if self.minio_process is not None:
+            self.minio_process.terminate()
+            try:
+                self.minio_process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.minio_process.kill()
+                self.minio_process.wait(timeout=10)
+            self.minio_process = None
         for name in self.containers.values():
             info = self.docker("container", "inspect", name, check=False)
             if info.returncode == 0:
