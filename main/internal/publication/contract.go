@@ -77,7 +77,7 @@ func ModuleDataDescriptor() contracts.RecordDescriptor {
 	return contracts.RecordDescriptor{
 		OwnerID: moduleID,
 		Namespaces: []contracts.RecordNamespace{{
-			Name:       namespace,
+			Mode: contracts.RecordStoragePersistent, Name: namespace,
 			ScopeTypes: []string{scopeType},
 			Fields: map[string]contracts.RecordSelectorField{
 				"record_type":             {Type: contracts.RecordSelectorString},

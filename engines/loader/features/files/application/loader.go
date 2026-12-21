@@ -83,7 +83,7 @@ type cleanupRecord = model.CleanupRecord
 // loader-owned namespace and one global scope so lifecycle changes can batch.
 func RecordDescriptor() contracts.RecordDescriptor {
 	return contracts.RecordDescriptor{OwnerID: moduleID, Namespaces: []contracts.RecordNamespace{{
-		Name: "loader", ScopeTypes: []string{"global"}, Fields: map[string]contracts.RecordSelectorField{
+		Mode: contracts.RecordStoragePersistent, Name: "loader", ScopeTypes: []string{"global"}, Fields: map[string]contracts.RecordSelectorField{
 			"kind": {Type: contracts.RecordSelectorString}, "upload_id": {Type: contracts.RecordSelectorString},
 			"principal_id": {Type: contracts.RecordSelectorString}, "state": {Type: contracts.RecordSelectorString},
 		},

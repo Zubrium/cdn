@@ -1,8 +1,19 @@
 # QA report — Website Engine
 
+## Module data storage — Core v1.3.1
+
+All 18 CDN namespaces explicitly use persistent storage. The CDN bus rejects
+other modes and process-local revisions. Core provides bounded ephemeral storage
+for consumers with disposable data. No CDN durable namespace was moved to memory.
+
+The focused acceptance checks passed on disposable SQLite/FS and PostgreSQL
+with an S3 emulator. See [commands, results and limits](../tests/qa/evidence/20261221-module-data-modes.md)
+and the [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#module-data-storage--core-v131).
+Core performance and lock measurements are in the [Core report](https://github.com/Zubrium/core/blob/v1.3.1/docs/MODULE-DATA-PERFORMANCE.md).
+
 ## Credential session storage
 
-Core is pinned to [v1.2.0](https://github.com/Zubrium/core/tree/v1.2.0).
+The session contract was introduced in [v1.2.0](https://github.com/Zubrium/core/tree/v1.2.0). The current pin is v1.3.1.
 CDN uses persistent sessions explicitly. The HTTP API rejects a mode selector.
 The focused disposable SQLite/FS test covered 8/8 input/result checks in
 [the acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#credential-session-storage--core-v120).

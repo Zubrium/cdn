@@ -466,7 +466,7 @@ func publicationActivationEnvironment(t *testing.T) (publicationActivationEnv, c
 		MaxObjectBytes: 16 << 20, MaxCachedObjectBytes: 8,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: 10 * time.Second, PendingTTL: time.Hour,
 		MaintenanceBatchSize: 100, EphemeralSessionCapacity: 1024, SessionIdleTTL: 8 * time.Hour, SessionAbsoluteTTL: 7 * 24 * time.Hour,
-		ModuleData: core.ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16,
+		ModuleData: core.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16,
 			MaxBatchBytes: 8 << 20, MaxPageBytes: 3 << 20, MaxSelectors: 16,
 			MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 	}
@@ -513,7 +513,7 @@ func publicationActivationStore(t *testing.T, runtime *core.Runtime, descriptor 
 		for name, field := range namespace.Fields {
 			fields[name] = core.SelectorField{Type: core.SelectorType(field.Type), MaxValues: field.MaxValues}
 		}
-		dataDescriptor.Namespaces = append(dataDescriptor.Namespaces, core.ModuleDataNamespace{
+		dataDescriptor.Namespaces = append(dataDescriptor.Namespaces, core.ModuleDataNamespace{Mode: core.ModuleDataStorageMode(namespace.Mode),
 			Name: namespace.Name, ScopeTypes: append([]string(nil), namespace.ScopeTypes...), Fields: fields,
 		})
 	}

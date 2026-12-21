@@ -114,6 +114,8 @@ func TestCheckConfig(t *testing.T) {
   session_absolute_ttl: 168h
   maintenance_batch_size: 100
   module_data:
+    max_ephemeral_records: 1024
+    max_ephemeral_bytes: 67108864
     max_payload_bytes: 1048576
     max_index_bytes: 65536
     max_batch_bytes: 8388608

@@ -1,6 +1,6 @@
 # Core deployment and database operations
 
-Core schema DDL lives in the single Atlas migration directory [`github.com/Zubrium/core/migrations`](https://github.com/Zubrium/core/tree/v1.2.0/migrations). Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
+Core schema DDL lives in the single Atlas migration directory [`github.com/Zubrium/core/migrations`](https://github.com/Zubrium/core/tree/v1.3.1/migrations). Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
 
 ## PostgreSQL identities
 
@@ -39,3 +39,20 @@ Each PostgreSQL integration variable must point to a newly created disposable da
 ## Session storage
 
 CDN explicitly creates persistent credential-bound sessions. The HTTP API has no storage-mode selector. Set `core.ephemeral_session_capacity` to a positive integer in every profile. Core checks the current credential and principal on every use. Cookie, Origin and CSRF policy remain in HTTP Presentation. See the [Core session contract](https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-session-storage-modes.md).
+
+
+## Module data storage
+
+Every CDN namespace explicitly declares persistent storage. Content, Website,
+Forms, Router, Loader, publication and retirement workflows, and Archive and
+Media worker recovery records must survive restarts or be visible to replicas.
+None currently qualify for ephemeral storage. Local caches remain derived data.
+
+Set `core.module_data.max_ephemeral_records` and
+`core.module_data.max_ephemeral_bytes` explicitly in every configuration.
+Core allocates a bounded process-local store; no CDN namespace uses it today.
+The CDN record bus currently exposes durable integer revisions only and rejects
+other storage modes at registration. A future ephemeral consumer requires an
+opaque revision contract across its bus and consumers.
+
+See the [Core module data contract](https://github.com/Zubrium/core/blob/v1.3.1/spec/SPEC-module-data.md).

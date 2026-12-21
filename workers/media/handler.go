@@ -44,7 +44,7 @@ func ComponentDescriptor() recorddata.ComponentDescriptor {
 // identity. The namespace is not the Website module's website/media namespace.
 func DataDescriptor() recorddata.RecordDescriptor {
 	return recorddata.RecordDescriptor{OwnerID: DataModuleID, Namespaces: []recorddata.RecordNamespace{{
-		Name: DataNamespace, ScopeTypes: []string{DataScopeType},
+		Mode: recorddata.RecordStoragePersistent, Name: DataNamespace, ScopeTypes: []string{DataScopeType},
 	}}}
 }
 

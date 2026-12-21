@@ -35,7 +35,7 @@ func ComponentDescriptor() recorddata.ComponentDescriptor {
 
 func DataDescriptor() recorddata.RecordDescriptor {
 	return recorddata.RecordDescriptor{OwnerID: DataModuleID, Namespaces: []recorddata.RecordNamespace{{
-		Name: DataNamespace, ScopeTypes: []string{DataScopeType},
+		Mode: recorddata.RecordStoragePersistent, Name: DataNamespace, ScopeTypes: []string{DataScopeType},
 	}}}
 }
 

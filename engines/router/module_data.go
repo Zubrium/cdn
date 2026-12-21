@@ -8,7 +8,7 @@ func RecordDescriptor() recorddata.RecordDescriptor {
 	return recorddata.RecordDescriptor{
 		OwnerID: moduleID,
 		Namespaces: []recorddata.RecordNamespace{{
-			Name:       "router/routes",
+			Mode: recorddata.RecordStoragePersistent, Name: "router/routes",
 			ScopeTypes: []string{"global"},
 			Fields: map[string]recorddata.RecordSelectorField{
 				"record_type": {Type: recorddata.RecordSelectorString},

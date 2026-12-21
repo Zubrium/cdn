@@ -25,6 +25,8 @@ const validCoreYAML = `core:
   session_idle_ttl: 8h
   session_absolute_ttl: 168h
   module_data:
+    max_ephemeral_records: 1024
+    max_ephemeral_bytes: 67108864
     max_payload_bytes: 1048576
     max_index_bytes: 65536
     max_batch_bytes: 8388608
@@ -348,6 +350,25 @@ func TestResolveRequiresBoundedModuleDataBatchBytes(t *testing.T) {
 	}
 }
 
+func TestResolveRequiresExplicitEphemeralLimits(t *testing.T) {
+	values := map[string]string{
+		"DB":           "postgres://runtime:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
+		"MIGRATION_DB": "postgres://migrator:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
+		"ACCESS":       "access", "SECRET": "secret",
+	}
+	for _, field := range []string{"records", "bytes"} {
+		cfg := validRuntimeConfig()
+		if field == "records" {
+			cfg.Core.ModuleData.MaxEphemeralRecords = 0
+		} else {
+			cfg.Core.ModuleData.MaxEphemeralBytes = 0
+		}
+		if _, err := cfg.Resolve(func(key string) string { return values[key] }); err == nil {
+			t.Fatalf("missing ephemeral %s limit was accepted", field)
+		}
+	}
+}
+
 func TestResolveRequiresCapacityForLoaderModuleData(t *testing.T) {
 	values := map[string]string{
 		"DB":           "postgres://runtime:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
@@ -426,7 +447,7 @@ func validRuntimeConfig() Config {
 		Core: Core{DatabaseType: "postgres", ObjectStoreType: "s3", DatabaseURLEnv: "DB", MigrationDatabaseURLEnv: "MIGRATION_DB", S3AccessKeyEnv: "ACCESS", S3SecretKeyEnv: "SECRET",
 			S3Endpoint: "http://localhost:9000", S3Region: "local", S3Bucket: "test", S3AllowInsecureHTTP: true,
 			AtlasBinary: "atlas", MigrationLockTimeout: "30s", AccessGroups: map[string]*platform.AccessLevel{"content": &groupWrite, "coordinator_jobs": &groupWrite},
-			ModuleData:    ModuleData{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 16 << 20, MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
+			ModuleData:    ModuleData{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 16 << 20, MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 			CacheMaxBytes: 1 << 20, CacheTTL: "5m", MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 			Cache: CacheTarget{MaxBytes: 1 << 20, TTL: "5m", MaxObjectBytes: 512,
 				AccessCache: CacheAccessTarget{MaxEntries: 100, MaxBytes: 1 << 16, TTL: "1m"},

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	platform "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/presentation"
 )
 
 var errModuleDataScopeUnavailable = errors.New("module data scope is unavailable")
@@ -19,7 +19,12 @@ func (component *coreComponent) registerModuleData(descriptor contracts.RecordDe
 	}
 	coreDescriptor := platform.ModuleDataDescriptor{ModuleID: descriptor.OwnerID, Namespaces: make([]platform.ModuleDataNamespace, 0, len(descriptor.Namespaces))}
 	for _, namespace := range descriptor.Namespaces {
-		converted := platform.ModuleDataNamespace{Name: namespace.Name, ScopeTypes: append([]string(nil), namespace.ScopeTypes...), Fields: make(map[string]platform.SelectorField, len(namespace.Fields))}
+		// CDN's record contract carries durable integer revisions. A namespace
+		// must explicitly opt into this contract before it can be registered.
+		if namespace.Mode != contracts.RecordStoragePersistent {
+			return nil, errModuleDataScopeUnavailable
+		}
+		converted := platform.ModuleDataNamespace{Mode: platform.ModuleDataPersistent, Name: namespace.Name, ScopeTypes: append([]string(nil), namespace.ScopeTypes...), Fields: make(map[string]platform.SelectorField, len(namespace.Fields))}
 		for field, rule := range namespace.Fields {
 			converted.Fields[field] = platform.SelectorField{Type: platform.SelectorType(rule.Type), MaxValues: rule.MaxValues}
 		}
@@ -76,27 +81,39 @@ type coreRecordDataStore struct{ store *platform.ModuleDataStore }
 
 func (adapter coreRecordDataStore) Get(ctx context.Context, key contracts.RecordKey) (contracts.Record, error) {
 	value, err := adapter.store.Get(ctx, coreRecordKey(key))
-	return contractRecord(value), mapCoreRecordError(err)
+	return contractRecordResult(value, err)
 }
 
 func (adapter coreRecordDataStore) GetExpired(ctx context.Context, key contracts.RecordKey) (contracts.Record, error) {
 	value, err := adapter.store.GetExpired(ctx, coreRecordKey(key))
-	return contractRecord(value), mapCoreRecordError(err)
+	return contractRecordResult(value, err)
 }
 
 func (adapter coreRecordDataStore) Put(ctx context.Context, key contracts.RecordKey, value contracts.RecordValue, revision int64) (contracts.Record, error) {
-	result, err := adapter.store.Put(ctx, coreRecordKey(key), coreRecordValue(value), revision)
-	return contractRecord(result), mapCoreRecordError(err)
+	token, err := platform.PersistentModuleDataRevision(revision)
+	if err != nil {
+		return contracts.Record{}, mapCoreRecordError(err)
+	}
+	result, err := adapter.store.Put(ctx, coreRecordKey(key), coreRecordValue(value), token)
+	return contractRecordResult(result, err)
 }
 
 func (adapter coreRecordDataStore) Delete(ctx context.Context, key contracts.RecordKey, revision int64) error {
-	return mapCoreRecordError(adapter.store.Delete(ctx, coreRecordKey(key), revision))
+	token, err := platform.PersistentModuleDataRevision(revision)
+	if err != nil {
+		return contracts.ErrRecordInvalid
+	}
+	return mapCoreRecordError(adapter.store.Delete(ctx, coreRecordKey(key), token))
 }
 
 func (adapter coreRecordDataStore) Batch(ctx context.Context, mutations []contracts.RecordMutation) error {
 	converted := make([]platform.ModuleDataMutation, len(mutations))
 	for i, mutation := range mutations {
-		converted[i] = platform.ModuleDataMutation{Key: coreRecordKey(mutation.Key), ExpectedRevision: mutation.ExpectedRevision}
+		token, err := platform.PersistentModuleDataRevision(mutation.ExpectedRevision)
+		if err != nil {
+			return contracts.ErrRecordInvalid
+		}
+		converted[i] = platform.ModuleDataMutation{Key: coreRecordKey(mutation.Key), ExpectedRevision: token}
 		if mutation.Value != nil {
 			value := coreRecordValue(*mutation.Value)
 			converted[i].Value = &value
@@ -111,12 +128,26 @@ func (adapter coreRecordDataStore) List(ctx context.Context, namespace, scopeTyp
 		converted[i] = platform.ModuleDataSelector{Field: selector.Field, Operator: platform.SelectorOperator(selector.Operator), Values: selector.Values}
 	}
 	keys, values, cursor, err := adapter.store.List(ctx, namespace, scopeType, scopeID, after, converted, limit)
-	return contractRecordKeys(keys), contractRecords(values), cursor, mapCoreRecordError(err)
+	if err != nil {
+		return nil, nil, "", mapCoreRecordError(err)
+	}
+	records, err := contractRecords(values)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return contractRecordKeys(keys), records, cursor, nil
 }
 
 func (adapter coreRecordDataStore) ListExpired(ctx context.Context, namespace, scopeType, scopeID, after string, limit int) ([]contracts.RecordKey, []contracts.Record, string, error) {
 	keys, values, cursor, err := adapter.store.ListExpired(ctx, namespace, scopeType, scopeID, after, limit)
-	return contractRecordKeys(keys), contractRecords(values), cursor, mapCoreRecordError(err)
+	if err != nil {
+		return nil, nil, "", mapCoreRecordError(err)
+	}
+	records, err := contractRecords(values)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return contractRecordKeys(keys), records, cursor, nil
 }
 
 func mapCoreRecordError(err error) error {
@@ -160,19 +191,32 @@ func contractRecordKeys(keys []platform.ModuleDataKey) []contracts.RecordKey {
 	return result
 }
 
-func contractRecords(values []platform.ModuleDataRecord) []contracts.Record {
+func contractRecords(values []platform.ModuleDataRecord) ([]contracts.Record, error) {
 	result := make([]contracts.Record, len(values))
 	for i, value := range values {
-		result[i] = contractRecord(value)
+		record, err := contractRecordResult(value, nil)
+		if err != nil {
+			return nil, err
+		}
+		result[i] = record
 	}
-	return result
+	return result, nil
 }
 
-func contractRecord(value platform.ModuleDataRecord) contracts.Record {
+// CDN namespaces are persistent. Reject any unexpected process-local token
+// before exposing a record through the durable CDN contract.
+func contractRecordResult(value platform.ModuleDataRecord, err error) (contracts.Record, error) {
+	if err != nil {
+		return contracts.Record{}, mapCoreRecordError(err)
+	}
+	revision, ok := value.Revision.Persistent()
+	if !ok || revision <= 0 {
+		return contracts.Record{}, contracts.ErrRecordUnavailable
+	}
 	return contracts.Record{
 		Payload: value.Payload, PayloadVersion: value.PayloadVersion, IndexData: value.IndexData,
-		Revision: value.Revision, ExpiresAt: value.ExpiresAt, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
-	}
+		Revision: revision, ExpiresAt: value.ExpiresAt, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
+	}, nil
 }
 
 var _ contracts.RecordDataStore = coreRecordDataStore{}

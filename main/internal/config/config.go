@@ -74,14 +74,16 @@ type Core struct {
 }
 
 type ModuleData struct {
-	MaxPayloadBytes    int `yaml:"max_payload_bytes"`
-	MaxIndexBytes      int `yaml:"max_index_bytes"`
-	MaxBatchBytes      int `yaml:"max_batch_bytes"`
-	MaxPageBytes       int `yaml:"max_page_bytes"`
-	MaxSelectors       int `yaml:"max_selectors"`
-	MaxSelectorValues  int `yaml:"max_selector_values"`
-	MaxPageSize        int `yaml:"max_page_size"`
-	MaxBatchOperations int `yaml:"max_batch_operations"`
+	MaxEphemeralRecords int   `yaml:"max_ephemeral_records"`
+	MaxEphemeralBytes   int64 `yaml:"max_ephemeral_bytes"`
+	MaxPayloadBytes     int   `yaml:"max_payload_bytes"`
+	MaxIndexBytes       int   `yaml:"max_index_bytes"`
+	MaxBatchBytes       int   `yaml:"max_batch_bytes"`
+	MaxPageBytes        int   `yaml:"max_page_bytes"`
+	MaxSelectors        int   `yaml:"max_selectors"`
+	MaxSelectorValues   int   `yaml:"max_selector_values"`
+	MaxPageSize         int   `yaml:"max_page_size"`
+	MaxBatchOperations  int   `yaml:"max_batch_operations"`
 }
 
 type Loader struct {
@@ -710,6 +712,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		httpDurations[i] = duration
 	}
 	moduleDataLimits := platform.ModuleDataLimits{
+		MaxEphemeralRecords: c.Core.ModuleData.MaxEphemeralRecords, MaxEphemeralBytes: c.Core.ModuleData.MaxEphemeralBytes,
 		MaxPayloadBytes: c.Core.ModuleData.MaxPayloadBytes, MaxIndexBytes: c.Core.ModuleData.MaxIndexBytes,
 		MaxBatchBytes: c.Core.ModuleData.MaxBatchBytes, MaxPageBytes: c.Core.ModuleData.MaxPageBytes,
 		MaxSelectors: c.Core.ModuleData.MaxSelectors, MaxSelectorValues: c.Core.ModuleData.MaxSelectorValues,

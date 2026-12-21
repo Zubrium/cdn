@@ -1,5 +1,21 @@
 # Acceptance matrix
 
+## Module data storage — Core v1.3.1
+
+| ID | Input | Expected and observed |
+| --- | --- | --- |
+| DATA-CDN-001 | All 9 CDN descriptors | 18 namespaces explicitly persistent |
+| DATA-CDN-002 | Missing, unknown or ephemeral mode | CDN registration rejected |
+| DATA-CDN-003 | Ephemeral revision in durable bus | Rejected; persistent revision round-trips |
+| DATA-CDN-004 | Missing record or byte limit | Configuration rejected |
+| DATA-CDN-005 | Website persistence on PostgreSQL | WEB-018 passes |
+| DATA-CDN-006 | Lost publication start reply, restart | Original workflow and task reused |
+| DATA-CDN-007 | Concurrent later publication | Durable delivery converges |
+| DATA-CDN-008 | Restart and credential revocation | Persistent session survives, revocation denies access |
+
+Result 8/8 focused checks passed. Core shared SQLite/PostgreSQL mode tests
+also passed under the race detector. See [evidence](qa/evidence/20261221-module-data-modes.md).
+
 ## Credential session storage — Core v1.2.0
 
 CDN scope has 8 independent checks, exercised by

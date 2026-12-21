@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	core "github.com/Zubrium/core/presentation"
 )
 
 func websiteCoreRecordDescriptor(descriptor contracts.RecordDescriptor) core.ModuleDataDescriptor {
 	result := core.ModuleDataDescriptor{ModuleID: descriptor.OwnerID, Namespaces: make([]core.ModuleDataNamespace, 0, len(descriptor.Namespaces))}
 	for _, namespace := range descriptor.Namespaces {
-		converted := core.ModuleDataNamespace{Name: namespace.Name, ScopeTypes: append([]string(nil), namespace.ScopeTypes...), Fields: make(map[string]core.SelectorField, len(namespace.Fields))}
+		converted := core.ModuleDataNamespace{Mode: core.ModuleDataStorageMode(namespace.Mode), Name: namespace.Name, ScopeTypes: append([]string(nil), namespace.ScopeTypes...), Fields: make(map[string]core.SelectorField, len(namespace.Fields))}
 		for name, field := range namespace.Fields {
 			converted.Fields[name] = core.SelectorField{Type: core.SelectorType(field.Type), MaxValues: field.MaxValues}
 		}

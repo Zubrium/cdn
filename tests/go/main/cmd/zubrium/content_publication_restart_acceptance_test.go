@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	content "github.com/Zubrium/cdn/engines/content"
 	"github.com/Zubrium/cdn/engines/content/domain"
 	"github.com/Zubrium/cdn/engines/content/repository"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	core "github.com/Zubrium/core/presentation"
 	"github.com/google/uuid"
 )
 
@@ -96,18 +96,26 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 	config := websiteRuntimeConfig(env, websiteRunBootstrapSecret(env.runID))
 	const locale = "en-US"
 	fingerprint := sha256.Sum256([]byte("publication-delivery-" + env.runID))
+	shellHash := sha256.Sum256([]byte("document-shell-" + env.runID))
+	shellDigest := hex.EncodeToString(shellHash[:])
 	routeID, snapshotID := uuid.NewString(), uuid.NewString()
 
-	start := func(loseReply bool) (*core.Runtime, *repository.Repository, *publication.Service, *restartWorkflowStarter, contracts.RecordDataStore) {
+	start := func(loseReply bool) (*core.Runtime, *repository.Repository, *publication.Service, *restartWorkflowStarter, contracts.RecordDataStore, func(context.Context) error) {
 		t.Helper()
 		runtime, _, err := core.Start(ctx, config)
 		if err != nil {
 			t.Fatalf("start disposable Core: %v", err)
 		}
+		var closeOnce sync.Once
+		var closeErr error
+		closeRuntime := func(ctx context.Context) error {
+			closeOnce.Do(func() { closeErr = runtime.CloseContext(ctx) })
+			return closeErr
+		}
 		t.Cleanup(func() {
 			closeCtx, finish := context.WithTimeout(context.Background(), 15*time.Second)
 			defer finish()
-			if err := runtime.CloseContext(closeCtx); err != nil {
+			if err := closeRuntime(closeCtx); err != nil {
 				t.Errorf("close disposable Core: %v", err)
 			}
 		})
@@ -147,10 +155,10 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return runtime, queue, publisher, starter, publicationStore
+		return runtime, queue, publisher, starter, publicationStore, closeRuntime
 	}
 
-	first, queue, publisher, lost, _ := start(true)
+	_, queue, publisher, lost, _, closeFirst := start(true)
 	initial, err := queue.Create(ctx, domain.StoredWorkspace{Aggregate: domain.Aggregate{
 		SnapshotID: domain.GlobalScopeID, Locale: locale, Records: []domain.Record{},
 	}})
@@ -183,17 +191,17 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 		t.Fatalf("commit second Content publication: %v", err)
 	}
 	trigger := publication.Trigger{Locale: intent.Locale, ContentPublicationRevision: intent.ContentRevision,
-		SystemModelRevision: intent.SystemModelRevision, IdempotencyKey: intent.WorkflowKey}
+		SystemModelRevision: intent.SystemModelRevision, DocumentShellRevision: 1, DocumentShellDigest: shellDigest, IdempotencyKey: intent.WorkflowKey}
 	_, err = publisher.Publish(ctx, trigger)
 	lostReceipt, _ := lost.snapshots()
 	if !errors.Is(err, errPublicationStartReplyLost) || !lostReceipt.Created {
 		t.Fatalf("expected persisted workflow and lost reply, got %v (created=%v)", err, lostReceipt.Created)
 	}
-	if err := first.CloseContext(ctx); err != nil {
+	if err := closeFirst(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	_, queue, publisher, recovered, publicationStore := start(false)
+	_, queue, publisher, recovered, publicationStore, _ := start(false)
 	items, _, err := queue.ListPendingPublicationIntents(ctx, "", 8)
 	if err != nil || len(items) != 2 {
 		t.Fatalf("pending after restart: items=%d err=%v", len(items), err)
@@ -211,7 +219,7 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 		t.Fatalf("pending intents were not both preserved: %+v", items)
 	}
 	result, err := publisher.Publish(ctx, publication.Trigger{Locale: item.Intent.Locale, ContentPublicationRevision: item.Intent.ContentRevision,
-		SystemModelRevision: item.Intent.SystemModelRevision, IdempotencyKey: item.Intent.WorkflowKey})
+		SystemModelRevision: item.Intent.SystemModelRevision, DocumentShellRevision: 1, DocumentShellDigest: shellDigest, IdempotencyKey: item.Intent.WorkflowKey})
 	recoveredReceipt, _ := recovered.snapshots()
 	if err != nil || !result.WorkflowStarted || recoveredReceipt.Created ||
 		recoveredReceipt.WorkflowID != lostReceipt.WorkflowID || recoveredReceipt.RootTaskID != lostReceipt.RootTaskID {
@@ -234,7 +242,7 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 	// A concurrent first delivery for a later revision must converge through
 	// the real Core module-data CAS and Coordinator idempotency contract.
 	secondTrigger := publication.Trigger{Locale: locale, ContentPublicationRevision: secondItem.Intent.ContentRevision,
-		SystemModelRevision: secondItem.Intent.SystemModelRevision, IdempotencyKey: secondItem.Intent.WorkflowKey}
+		SystemModelRevision: secondItem.Intent.SystemModelRevision, DocumentShellRevision: 1, DocumentShellDigest: shellDigest, IdempotencyKey: secondItem.Intent.WorkflowKey}
 	barrierStore := &concurrentPublicationGetBarrier{RecordDataStore: publicationStore, ready: make(chan struct{})}
 	concurrentPublisher, err := publication.NewService(publication.Config{
 		Store: barrierStore, Starter: recovered, MaxAttempts: 3,

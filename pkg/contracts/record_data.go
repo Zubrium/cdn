@@ -37,7 +37,15 @@ type RecordSelectorField struct {
 	MaxValues int                `json:"max_values"`
 }
 
+type RecordStorageMode string
+
+const (
+	RecordStoragePersistent RecordStorageMode = "persistent"
+	RecordStorageEphemeral  RecordStorageMode = "ephemeral"
+)
+
 type RecordNamespace struct {
+	Mode       RecordStorageMode              `json:"mode"`
 	Name       string                         `json:"name"`
 	ScopeTypes []string                       `json:"scope_types"`
 	Fields     map[string]RecordSelectorField `json:"fields"`
