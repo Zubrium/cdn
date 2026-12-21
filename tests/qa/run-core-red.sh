@@ -35,8 +35,8 @@ for name in TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL; do
 done
 
 printf '%s\n' "==> running Core integration scenario: TestDisposableOwnerScopedTaskResult/CORE-001"
-if ! (GOCACHE="${GOCACHE:-$work_dir/go-build}" python3 -B "$root/tests/qa/run-pinned-core.py" test -count=1 -v -overlay="$overlay" \
-	-run '^TestDisposableOwnerScopedTaskResult$' ./infrastructure/postgres) > "$log" 2>&1; then
+if ! (cd "$root/main" && GOCACHE="${GOCACHE:-$work_dir/go-build}" "$script_dir/run-core-module-test.sh" test -count=1 -v \
+	-run '^TestDisposableOwnerScopedTaskResult$' github.com/Zubrium/core/infrastructure/postgres) > "$log" 2>&1; then
 	cat "$log" >&2
 	exit 1
 fi

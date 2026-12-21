@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# Run the full Core Go verification set with centralized tests mounted through
-# the standard overlay. Credentials and DSNs are read from QA_ENV_FILE and are
+# Run the pinned Core module’s own verification suite.
+# Credentials and DSNs are read from QA_ENV_FILE and are
 # never printed or stored by this script.
 set -eu
 
@@ -15,7 +15,6 @@ fi
 : "${QA_ENV_FILE:?set QA_ENV_FILE to a private environment file}"
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 set -a
 . "$QA_ENV_FILE"
 set +a
@@ -28,6 +27,6 @@ if [ "${CORE_QA_S3_MOCK:-0}" = "1" ]; then
 	unset TEST_CORE_PLATFORM_S3_ACCESS_KEY TEST_CORE_PLATFORM_S3_SECRET_KEY
 fi
 
-python3 -B "$root/tests/qa/run-pinned-core.py" test -count=1 ./...
-python3 -B "$root/tests/qa/run-pinned-core.py" vet ./...
-python3 -B "$root/tests/qa/run-pinned-core.py" build ./...
+for suite in unit lint e2e vet build; do
+	"$script_dir/run-core-module-test.sh" "$suite"
+done

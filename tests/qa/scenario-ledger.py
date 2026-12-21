@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
+import os
+import subprocess
 import json
 import re
 import sys
@@ -36,6 +39,25 @@ SYMBOL_PATTERN = re.compile(
     r"^(Test[A-Za-z0-9_]+)(?:/((?:[A-Za-z0-9_-]+/)*[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[0-9]{3}))?$"
 )
 SCRIPT_SYMBOL_PATTERN = re.compile(r"^Script/([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[0-9]{3})$")
+
+
+@lru_cache(maxsize=1)
+def core_module_directory(root: Path) -> Path:
+    env = {**os.environ, "GOWORK": "off", "GO111MODULE": "on"}
+    try:
+        result = subprocess.run(
+            ["go", "mod", "download", "-json", "github.com/Zubrium/core"],
+            cwd=root / "main", env=env, check=True, capture_output=True, text=True,
+        )
+        return Path(json.loads(result.stdout)["Dir"])
+    except (OSError, subprocess.CalledProcessError, KeyError, ValueError) as error:
+        raise LedgerError("cannot resolve the pinned Core module") from error
+
+
+def resolve_test_file(root: Path, relative: Path) -> Path:
+    if relative.parts and relative.parts[0] == "core-module":
+        return core_module_directory(root).joinpath(*relative.parts[1:])
+    return root / relative
 
 
 class LedgerError(ValueError):
@@ -581,7 +603,7 @@ def validate_scenarios(scenarios: Iterable[dict[str, Any]], root: Path) -> None:
                 raise LedgerError(f"{scenario_id}: test_file must be a repository-relative path")
             if relative_test_file.suffix != ".sh":
                 raise LedgerError(f"{scenario_id}: script mapping requires a .sh test_file")
-            test_path = root / relative_test_file
+            test_path = resolve_test_file(root, relative_test_file)
             if not test_path.is_file():
                 raise LedgerError(f"{scenario_id}: test_file does not exist: {relative_test_file}")
             try:
@@ -605,13 +627,7 @@ def validate_scenarios(scenarios: Iterable[dict[str, Any]], root: Path) -> None:
         relative_test_file = Path(test_file)
         if relative_test_file.is_absolute() or ".." in relative_test_file.parts:
             raise LedgerError(f"{scenario_id}: test_file must be a repository-relative path")
-        test_path = root / relative_test_file
-        if relative_test_file.parts[0].startswith("core@"):
-            from pinned_core import source
-            label, core_root = source()
-            if relative_test_file.parts[0] != label:
-                raise LedgerError(f"{scenario_id}: Core version differs from main/go.mod")
-            test_path = core_root.joinpath(*relative_test_file.parts[1:])
+        test_path = resolve_test_file(root, relative_test_file)
         if not test_path.is_file():
             raise LedgerError(f"{scenario_id}: test_file does not exist: {relative_test_file}")
         try:

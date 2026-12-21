@@ -47,8 +47,8 @@ module_and_package() {
 		tests/go/presentation/admin/base/transport/*)
 			printf '%s\n' "presentation/admin/base|./transport"
 			;;
-		core@*/tests/e2e/infrastructure/postgres/*)
-			printf '%s\n' "core|./infrastructure/postgres"
+		core-module/tests/*/infrastructure/postgres/*)
+			printf '%s\n' "core|github.com/Zubrium/core/infrastructure/postgres"
 			;;
 		*)
 			printf '%s\n' "unsupported concurrency test file: $1" >&2
@@ -99,14 +99,14 @@ run_target() {
 	fi
 	printf '%s\n' "==> running $test_symbol in $module $package"
 	log="$work_dir/$(printf '%s' "$test_symbol" | tr '/|' '__').log"
-    if [ "$module" = core ]; then
-        GOTMPDIR="$gotmp" python3 -B "$root/tests/qa/run-pinned-core.py" test $tag_args -count=1 -v \
-            -run "^${top_level}\$/^${subtest}\$" "$package" > "$log" 2>&1
-    else
-        (cd "$root/$module" && GOTMPDIR="$gotmp" go test $tag_args -count=1 -v -overlay="$overlay" \
-            -run "^${top_level}\$/^${subtest}\$" "$package") > "$log" 2>&1
-    fi
-    if [ "$?" -ne 0 ]; then
+	if ! (
+		if [ "$module" = core ]; then
+			GOTMPDIR="$gotmp" "$script_dir/run-core-module-test.sh" test -count=1 -v -run "^${top_level}\$/^${subtest}\$" "$package"
+		else
+			cd "$root/$module"
+			GOTMPDIR="$gotmp" go test $tag_args -count=1 -v -overlay="$overlay" -run "^${top_level}\$/^${subtest}\$" "$package"
+		fi
+	) > "$log" 2>&1; then
 		cat "$log" >&2
 		return 1
 	fi

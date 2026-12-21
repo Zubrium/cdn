@@ -13,7 +13,7 @@ The focused disposable SQLite/FS test covered 8/8 input/result checks in
 | Core session race tests | PASS |
 | Core GitHub Actions | [Go](https://github.com/Zubrium/core/actions/runs/50786568801), [integration](https://github.com/Zubrium/core/actions/runs/50786568808), [Atlas](https://github.com/Zubrium/core/actions/runs/50786568647), [load](https://github.com/Zubrium/core/actions/runs/50786568730) PASS |
 | CDN `make lint-core-boundary`, `make vet`, `make test`, `make test-full`, `make test-dev-fixtures` | PASS |
-| CDN `make coverage` | PASS, 52.0% statement coverage |
+| Merged CDN `make coverage` | PASS, CDN 52.0%, Core 74.1% statement coverage |
 | CDN WEB-018 disposable PostgreSQL/S3-mock integration | PASS |
 | CDN `make build`, `make build-full`, `make build-router`, `make build-dev-fixtures` | PASS |
 | CDN `QA_ENV_FILE=<disposable> sh tests/qa/run-core-acceptance.sh run` | PASS, private PostgreSQL 17.5, Atlas 1.3.0, SQLite/FS, S3 mock |
@@ -22,8 +22,19 @@ The focused disposable SQLite/FS test covered 8/8 input/result checks in
 
 The CDN browser transport remains responsible for Origin, CSRF and cookies.
 [Verification details](../tests/qa/evidence/20261221-session-storage.md).
-No real participant data was used. Full Compose/browser acceptance and
+The merged checkout passed the Go profiles, Python QA (82/82), focused race,
+PostgreSQL recovery and WEB-018 checks. The disposable cluster was stopped,
+its port closed and its temporary directory removed. No real participant
+data was used. Full Compose/browser acceptance and
 real-S3 tests were not run for this session change.
+
+## Core repository layout
+
+`dev_v2` pins Core `v1.2.0`. Core owns its embedded migrations and centrally
+organized test sources. Local CDN tests, full profile, vet, build and 82 Python
+QA tests passed. Core PostgreSQL integration passed in
+[Core CI](https://github.com/Zubrium/core/actions/runs/50500770336).
+Real S3 was skipped. See [commands and scope](../tests/qa/evidence/20261219-core-layout.md).
 
 ## SQLite Coordinator and upload recovery
 

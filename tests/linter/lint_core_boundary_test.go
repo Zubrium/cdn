@@ -268,29 +268,46 @@ func TestRuntimeModulesUseDataBusInsteadOfImportingCore(t *testing.T) {
 	}
 }
 
-func TestPublishedCoreBoundaryRejectsPrivateAndRuntimeModuleImports(t *testing.T) {
-	root := t.TempDir()
-	mainDir := filepath.Join(root, "main")
-	engineDir := filepath.Join(root, "engines", "sample")
-	for _, dir := range []string{mainDir, engineDir} {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
+func TestCoreDoesNotModelEngineOrWorkerComponents(t *testing.T) {
+	root, err := repositoryRoot()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for path, source := range map[string]string{
-		filepath.Join(mainDir, "main.go"):     "package main\nimport _ \"github.com/Zubrium/core/infrastructure/sqlite\"\n",
-		filepath.Join(engineDir, "engine.go"): "package sample\nimport _ \"github.com/Zubrium/core/presentation\"\n",
-	} {
-		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
-			t.Fatal(err)
-		}
+	forbidden := map[string]struct{}{
+		"ComponentDescriptor": {}, "ComponentDescriptorProvider": {},
+		"ComponentWorkerSet": {}, "WorkerCatalog": {}, "WorkerHandler": {},
+		"WorkerRef": {}, "EngineIdentityCapability": {}, "EngineFilesCapability": {},
+		"engineIdentityCapability": {}, "engineFilesCapability": {},
 	}
-	modules := []module{{dir: mainDir, path: "github.com/Zubrium/cdn/main"}, {dir: engineDir, path: "github.com/Zubrium/cdn/engines/sample"}}
-	if got := checkPublishedCoreBoundary(root, modules); len(got) != 2 {
-		t.Fatalf("expected private and runtime imports to be rejected, got %v", got)
+	base, err := coreModuleDirectory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = filepath.WalkDir(base, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || filepath.Ext(path) != ".go" {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			identifier, ok := node.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if _, prohibited := forbidden[identifier.Name]; prohibited {
+				t.Errorf("%s models %s; Core must use generic DataBus operation and task contracts", path, identifier.Name)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("scan Core sources: %v", err)
 	}
 }
 

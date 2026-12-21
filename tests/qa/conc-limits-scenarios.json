@@ -39,7 +39,7 @@
     },
     {
       "id": "CONC-008",
-      "source": "spec/architecture/SPEC-concurrency.md §6 class-scoped claim, §11 DB budget; spec/core/SPEC-core-architecture.md Coordinator",
+      "source": "spec/architecture/SPEC-concurrency.md §6 class-scoped claim, §11 DB budget; core-module/spec/SPEC-core-architecture.md Coordinator",
       "level": "e2e",
       "preconditions": [
         "Требуется рабочая топология с насыщенным media pool и активными prerender/publication pools на одной disposable PostgreSQL.",
@@ -49,10 +49,10 @@
       "action": "Проверить, что media задачи ждут lease, соседние классы работают в своих лимитах и суммарные соединения не превышают бюджет.",
       "expected_result": "Только media ожидает lease; чужие задачи не получают handler_unavailable; budget соединений соблюдён.",
       "expected_state": "Активные tasks восстанавливаются после release; публичный Core контракт не меняется.",
-      "test_file": "core@v1.2.0/tests/e2e/infrastructure/postgres/coordinator_test.go",
+      "test_file": "core-module/tests/e2e/infrastructure/postgres/coordinator_test.go",
       "test_symbol": "TestDisposableIsolatedWorkerPoolsRunIndependently/CONC-008",
       "coverage_status": "covered",
-      "execution_status": "pass",
+      "execution_status": "not_run",
       "blocker": null
     },
     {

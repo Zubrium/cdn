@@ -12,8 +12,8 @@ import (
 // final green architecture sweep. These rules are frozen: relaxations or new
 // rules require an explicit decision and a deliberate manifest update.
 var frozenLinterRules = map[string]string{
-	"lint_core_boundary.go":      "9ac412f30ee9d6ad8b089e136a0088d4ab082020b9f4078544d76df71b4fe46c",
-	"lint_core_boundary_test.go": "64ec2d8eec99bbcfd3d7b1374898beb2858bb5f590ae2b64e88ee36fdf9a1b6d",
+	"lint_core_boundary.go":      "57e7c1b225f78d31cf6dfc237e19885170414470d24848c98f3a5b9e2b15428a",
+	"lint_core_boundary_test.go": "5b4a7ffa0c6951760b49a539d2eec63a1bc4d2d827b8ccebe47ba8be71c90416",
 	"presentation_check.go":      "ca0176e8ddbd3ab12f1b599154e52c6a2f18c8bdde9a4613c1098d26801b9176",
 	"profile_check.go":           "caa6de18e8a6734f0af68801f950122467e8c7f7b2e0c6d1e4fe4bde8d03edf8",
 	"runtime_check.go":           "46a557dbdbd6b6d8411f487f86bd7291efca65a4c2485e51804889a896a81080",

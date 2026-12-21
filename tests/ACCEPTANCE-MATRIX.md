@@ -19,7 +19,14 @@ disposable SQLite/FS. Core PostgreSQL and SQLite behavior is verified in the
 | SESSION-CDN-007 | Logout with valid CSRF | HTTP 204, subsequent session request 401 |
 | SESSION-CDN-008 | Revoke exact credential | Previously issued session denied on protected operation |
 
+The merged checkout repeated all 8 checks. PostgreSQL and S3-mock verification
+and cleanup are recorded in [the session verification](qa/evidence/20261221-session-storage.md).
+
 The evidence is in [QA_REPORT.md](../docs/QA_REPORT.md#credential-session-storage).
+
+## Core layout verification
+
+Core layout and CDN integration checks are recorded in [the verification report](qa/evidence/20261219-core-layout.md). PostgreSQL passed in Core CI. Real S3 was not run.
 
 ## Snapshot lifecycle and standalone template library — checkout `7a693c2`
 
@@ -92,7 +99,7 @@ GiB`; перед integration run capacity нужно проверить повт
 > checkout `b5da106` on `readiness-20261123`; it does not assert that these checks
 > were repeated on the 7 December checkout. The older product-wide results later
 > in this file refer to baseline `451df72` and are reusable only for unchanged code.
-> Contract: [SPEC-local-storage-target.md](../spec/core/SPEC-local-storage-target.md).
+> Contract: [SPEC-local-storage-target.md](https://github.com/Zubrium/core/blob/v1.1.1/spec/SPEC-local-storage-target.md).
 
 ## Feature providers — текущая dev_v2 интеграция
 

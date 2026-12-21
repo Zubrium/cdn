@@ -2,19 +2,20 @@
 
 ## Архитектура и приоритеты
 
-`go.work` объединяет engines (`engines/`), Presentation (`presentation/`), workers (`workers/`), независимый модуль контрактов (`pkg/`) и единственную композицию продукта (`main/`). Только `main/` содержит product executable и статическую composition root. Engines, workers и Presentation остаются отдельно собираемыми Go-модулями. Источник целевой архитектуры: `github.com/Zubrium/core` pinned Core specification, `spec/architecture/SPEC-modular-platform.md`, затем спецификации соответствующих модулей и OpenAPI.
+`go.work` объединяет engines (`engines/`), Presentation (`presentation/`), workers (`workers/`), независимый модуль контрактов (`pkg/`) и единственную композицию продукта (`main/`). Только `main/` содержит product executable и статическую composition root. Engines, workers и Presentation остаются отдельно собираемыми Go-модулями. Источник целевой архитектуры: `https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-core-architecture.md`, `spec/architecture/SPEC-modular-platform.md`, затем спецификации соответствующих модулей и OpenAPI.
 
 Соблюдай существующие границы и не переноси слой/ответственность без требования задачи или согласованной спецификации. Все runtime-вызовы между зарегистрированными компонентами проходят через process-local bus в `main` с общим JSON envelope и статическим operation allowlist выбранного profile; HTTP остаётся ingress и не принимает operation ID от клиента. Большие file bodies передаются только через scoped stream capability. Вызовы пакетов и слоёв внутри одного модуля остаются прямыми; durable workflows остаются в Core Coordinator. Не добавляй заглушки, непроверенные fallback-механизмы, зависимости или обратную совместимость без конкретного требования. Сохраняй пользовательские изменения и данные.
 
 ## Core и persistence
 
 - Одна PostgreSQL database соответствует одной логической системе. Core — единственный владелец PostgreSQL, S3 и общего файлового cache; потребители используют только `github.com/Zubrium/core/presentation` capabilities.
-- Core публикуется отдельным Go-модулем с версией, закреплённой в `main/go.mod`. Не добавляй локальную копию или replace для Core. Политики и use cases относятся к application, SQL/S3/cache адаптеры — к infrastructure.
+- Core содержит `domain`, `application`, `infrastructure`, `presentation` в отдельном репозитории `github.com/Zubrium/core`; локальную копию в CDN не создавай. Политики и use cases относятся к application, SQL/S3/cache адаптеры — к infrastructure.
 - Только Core владеет Atlas migrations. Engines хранят versioned JSON records в scoped `engine_data.records`, не имеют DSN, SQL, собственных схем или миграций. Module identity задаёт composition, не запрос; доступ между namespaces запрещён.
 - Пользователь — единая сущность без `kind` и роли. Уровни доступа к статическим YAML-группам: `0` deny, `1` read, `2` read/write. Управление пользователями и credentials требует отдельного `can_manage_administrators`; изменение grant также требует уровня `2` в соответствующей группе.
 - Файлы Core неизменяемы и не имеют владельцев или публичного флага. FileSets — поисковые индексы и не дают доступа к bytes. Loader владеет upload workflow; File API вызывает Loader, а Core выполняет авторизацию и операции хранения.
+- CDN явно выбирает persistent session mode. Core требует положительную настройку `core.ephemeral_session_capacity`. Режим не выбирается через HTTP.
 - Core sessions привязаны к одному credential и хранят digest токена. Cookies, CSRF, Origin и browser transport принадлежат HTTP Presentation. Браузер использует HttpOnly cookie и отдельный CSRF header; отклоняй неоднозначную cookie-plus-Bearer авторизацию. Не сохраняй credentials/session tokens в `localStorage` и не возвращай их в обычных ответах API.
-- Хранилище сессии выбирает composition явно. Пользовательские сессии CDN всегда persistent. Изменения Core выполняются в его отдельном репозитории с regression tests.
+- Core считается замороженным после согласованного credential-bound session контракта. Меняй его только для исправления доказанного нарушения этого контракта и добавляй regression test.
 - Внутренние версии payload/schema, upcasters, feature builds, component contracts, artifacts, snapshots, CAS/revisions и Atlas history являются частью системы. Не удаляй и не переименовывай их при чистке внешних HTTP-путей.
 
 ## HTTP и безопасность

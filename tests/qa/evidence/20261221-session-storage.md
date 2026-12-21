@@ -31,3 +31,29 @@ Core CI: [Go](https://github.com/Zubrium/core/actions/runs/50786568801),
 [integration](https://github.com/Zubrium/core/actions/runs/50786568808),
 [Atlas](https://github.com/Zubrium/core/actions/runs/50786568647),
 [load](https://github.com/Zubrium/core/actions/runs/50786568730).
+
+## Verification after merging the current CDN branch
+
+The merged checkout retains the upstream Core extraction and uses its
+`tests/qa/run-core-module-test.sh` runner with Core v1.2.0.
+
+| Command | Result |
+| --- | --- |
+| `cd main && make vet test test-full test-dev-fixtures build build-full build-router build-dev-fixtures` | PASS |
+| `python3 -B -m unittest discover -s tests/qa -p 'test_*.py'` | 82/82 PASS |
+| `QA_ENV_FILE=<private> sh tests/qa/run-core-acceptance.sh run` | PASS, 197 unit and 63 e2e test entries, lint, vet and build |
+| `sh tests/qa/run-core-red.sh integration` | CORE-001 PASS |
+| `sh tests/qa/run-coordinator-red.sh lifecycle` | PASS |
+| `sh tests/qa/run-core-cache-integration.sh` | CACHE-015 PASS |
+| Core cache, Coordinator and concurrency unit runners | PASS |
+| `go test -tags=full,website_acceptance -overlay=<temporary> -count=1 -run '^TestWebsiteIntegrationPersistenceBoundary$' ./cmd/zubrium` from main | WEB-018 PASS |
+| Focused CDN session and configuration tests with `-race` | PASS |
+| `cd main && make coverage` | CDN 52.0%, Core 74.1% statement coverage |
+
+The [run manifest](20261221-session-merged-manifest.json) lists 88 disposable
+databases on PostgreSQL 17.5, the loopback port and the temporary root.
+Atlas 1.3.0 and in-process S3 mocks were used. No physical buckets, containers
+or volumes were created. Before shutdown, PostgreSQL reported zero other
+client connections. The server stopped, the port was closed, and the
+run-specific directory was removed. Real S3 and full browser/Compose suites
+were outside this verification.

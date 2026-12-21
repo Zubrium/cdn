@@ -4,7 +4,7 @@
 
 ## Структура
 
-- `core/` — идентичности, доступ, файлы, scoped engine data и durable Coordinator.
+- [`Core`](https://github.com/Zubrium/core) — идентичности, доступ, файлы, scoped engine data и durable Coordinator.
 - `engines/` — Website, Loader, Content, Forms и Router workflows.
 - `workers/` — фоновые обработчики.
 - `presentation/` — HTTP adapters и внешние API.

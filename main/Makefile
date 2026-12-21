@@ -26,7 +26,7 @@ test-dev-fixtures: generate-profiles
 	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd main && go test -count=1 -tags=devfixtures -overlay="$$overlay" ./...)
 
 test:
-	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; for module in $(MODULES); do (cd "$$module" && go test -count=1 -overlay="$$overlay" ./...); done; (cd main && go test -count=1 -tags=router -overlay="$$overlay" ./...)
+	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; for suite in unit e2e; do tests/qa/run-core-module-test.sh "$$suite"; done; for module in $(MODULES); do (cd "$$module" && go test -count=1 -overlay="$$overlay" ./...); done; (cd main && go test -count=1 -tags=router -overlay="$$overlay" ./...)
 
 test-full: generate-profiles
 	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; (cd main && go test -count=1 -tags=full -overlay="$$overlay" ./...)
@@ -44,10 +44,12 @@ coverage:
 	cover_packages=$$(printf '%s\n' "$$cover_packages" | paste -sd, -); \
 	test -n "$$cover_packages"; \
 	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg="$$cover_packages" -coverprofile="$$tmp/all.out" $(PACKAGES); \
-	go tool cover -func="$$tmp/all.out" | tee "$$tmp/summary"
+	go tool cover -func="$$tmp/all.out" | tee "$$tmp/summary"; \
+	tests/qa/run-core-module-test.sh coverage "$$tmp/core.out"; \
+	go tool cover -func="$$tmp/core.out"
 
 vet: lint-core-boundary
-	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; for module in $(MODULES); do (cd "$$module" && go vet -overlay="$$overlay" ./...); done
+	@set -eu; cd "$(ROOT)"; overlay=$$(mktemp); trap 'rm -f "$$overlay"' EXIT; python3 tests/go-overlay.py > "$$overlay"; tests/qa/run-core-module-test.sh lint; tests/qa/run-core-module-test.sh vet; for module in $(MODULES); do (cd "$$module" && go vet -overlay="$$overlay" ./...); done
 
 lint: lint-core-boundary
 

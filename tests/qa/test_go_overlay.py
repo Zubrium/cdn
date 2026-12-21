@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,8 +21,8 @@ class GoOverlayPathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir="/tmp") as temporary_directory:
             logical_root = Path(temporary_directory)
             physical_root = logical_root.resolve()
-            (physical_root / "core/example").mkdir(parents=True)
-            source = physical_root / "tests/go/core/example/scenarios_test.go"
+            (physical_root / "main/example").mkdir(parents=True)
+            source = physical_root / "tests/go/main/example/scenarios_test.go"
             source.parent.mkdir(parents=True)
             source.write_text("package example\n", encoding="utf-8")
             script = physical_root / "tests/go-overlay.py"
@@ -38,7 +39,7 @@ class GoOverlayPathTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         mapping = json.loads(result.stdout)["Replace"]
-        expected_target = str(logical_root / "core/example/scenarios_test.go")
+        expected_target = str(logical_root / "main/example/scenarios_test.go")
         self.assertIn(expected_target, mapping)
 
 

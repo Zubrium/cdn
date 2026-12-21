@@ -1,6 +1,6 @@
 # Core deployment and database operations
 
-Core schema DDL lives in the pinned Core module’s [Atlas migration directory](https://github.com/Zubrium/core/tree/v1.2.0/migrations). Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
+Core schema DDL lives in the single Atlas migration directory [`github.com/Zubrium/core/migrations`](https://github.com/Zubrium/core/tree/v1.2.0/migrations). Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
 
 ## PostgreSQL identities
 
@@ -20,10 +20,6 @@ One PostgreSQL database represents one logical system. `coordination.runtime` st
 
 Access group keys are declared in `core.access_groups`. Initial bootstrap assignments apply only when the administrator is first created; subsequent edits made through the Admin API persist across restart. A removed YAML group is inactive and denies access without deleting prior grants or file memberships; restoring the group restores its saved assignments.
 
-## Session storage
-
-CDN creates persistent credential-bound sessions explicitly. The HTTP API has no storage-mode selector. Set `core.ephemeral_session_capacity` to a positive integer in every profile, even though CDN user sessions use persistent storage. Core owns the bounded process-local store and checks the current credential and principal on each use. Cookie, Origin and CSRF policy remain in HTTP Presentation. See the [Core session contract](https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-session-storage-modes.md).
-
 ## Capacity and object storage
 
 `max_cached_object_bytes` must fit within `cache_max_bytes`. The runtime pool keeps one connection for PostgreSQL invalidation notifications and reserves two more per configured concurrent streaming upload commit for staged reads and final object writes. The separate migration pool requires at least two connections.
@@ -39,3 +35,7 @@ The public Router listener has no built-in request-rate or IP-based limiter. Do 
 ## Disposable verification
 
 Each PostgreSQL integration variable must point to a newly created disposable database with a task-specific name under `zubrium_core_qa_*`, provisioned with a distinct runtime and migration login. S3 tests use a loopback mock unless a separately owned private bucket under `zubrium-core-qa-*` is explicitly configured. Before cleanup, verify each exact database/bucket and confirm it has no active users; remove only resources recorded for that QA run.
+
+## Session storage
+
+CDN explicitly creates persistent credential-bound sessions. The HTTP API has no storage-mode selector. Set `core.ephemeral_session_capacity` to a positive integer in every profile. Core checks the current credential and principal on every use. Cookie, Origin and CSRF policy remain in HTTP Presentation. See the [Core session contract](https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-session-storage-modes.md).

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -24,14 +23,19 @@ class CoreAcceptanceRunnerTests(unittest.TestCase):
             bin_dir.mkdir()
             calls_path = temp_root / "go-calls.jsonl"
             requested_cache = temp_root / "shared-go-cache"
+            core_dir = temp_root / "core-module"
+            test_file = core_dir / "tests/e2e/infrastructure/postgres/coordinator_task_result_integration_test.go"
+            test_file.parent.mkdir(parents=True)
+            test_file.write_text('func TestDisposableOwnerScopedTaskResult(t *testing.T) { t.Run("CORE-001", nil) }', encoding="utf-8")
             go_shim = bin_dir / "go"
             go_shim.write_text(
                 "#!/usr/bin/env python3\n"
                 "import json, os, sys\n"
-                "if sys.argv[1:3] == ['mod', 'download']: os.execv(os.environ['REAL_GO'], [os.environ['REAL_GO'], *sys.argv[1:]])\n"
-                "if sys.argv[1] == 'list': print('github.com/Zubrium/core'); sys.exit(0)\n"
                 "with open(os.environ['GO_CALLS'], 'a', encoding='utf-8') as calls:\n"
                 "    calls.write(json.dumps({'cache': os.environ.get('GOCACHE'), 'args': sys.argv[1:]}) + '\\n')\n"
+                "if sys.argv[1:3] == ['mod', 'download']:\n"
+                "    print(json.dumps({'Dir': os.environ['FAKE_CORE_DIR']}))\n"
+                "    sys.exit(0)\n"
                 "print('--- PASS: TestDisposableOwnerScopedTaskResult/CORE-001 (0.00s)')\n"
                 "print('PASS')\n",
                 encoding="utf-8",
@@ -42,7 +46,7 @@ class CoreAcceptanceRunnerTests(unittest.TestCase):
             env.update(
                 {
                     "GO_CALLS": str(calls_path),
-                    "REAL_GO": shutil.which("go"),
+                    "FAKE_CORE_DIR": str(core_dir),
                     "GOCACHE": str(requested_cache),
                     "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
                     "TMPDIR": str(temp_root),
