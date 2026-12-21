@@ -16,6 +16,29 @@ SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_browser_config_binds_only_validated_fixture_targets(self):
+        state = {
+            "fileSetID": "55555555-5555-4555-8555-555555555555",
+            "pageID": "11111111-1111-4111-8111-111111111111",
+            "snapshotID": "22222222-2222-4222-8222-222222222222",
+            "routes": [{"id": "33333333-3333-4333-8333-333333333333"}],
+            "locales": ["en-US", "de-DE"],
+        }
+        source = "service:\n  name: test\n\nhttp:\n  listen_address: 127.0.0.1:8080\n"
+        result = COMPOSE_ACCEPTANCE.inject_browser_config(source, state)
+        self.assertEqual(result.count("route_id:"), 2)
+        self.assertEqual(result.count("page_id:"), 1)
+        self.assertIn("retirement:\n  website_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL", result)
+        self.assertIn("        - 33333333-3333-4333-8333-333333333333", result)
+        for invalid in (
+            {**state, "pageID": "invalid"},
+            {**state, "routes": [state["routes"][0], state["routes"][0]]},
+            {**state, "routes": [{"id": []}]},
+            {**state, "locales": ["invalid locale"]},
+        ):
+            with self.assertRaises(COMPOSE_ACCEPTANCE.AcceptanceError):
+                COMPOSE_ACCEPTANCE.inject_browser_config(source, invalid)
+
     def test_observability_profile_reserves_publication_bridge_capacity(self):
         config = (RUNNER.parents[2] / "main/config.observability.yaml.example").read_text(encoding="utf-8")
         match = re.search(

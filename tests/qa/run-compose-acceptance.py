@@ -169,6 +169,35 @@ def inject_provider_config(
     return source[:marker] + block + source[marker:]
 
 
+def inject_browser_config(source: str, state: dict[str, Any]) -> str:
+    """Configure only the exact page and routes created by this browser run."""
+    page_id = state.get("pageID")
+    snapshot_id = state.get("snapshotID")
+    routes = state.get("routes")
+    locales = state.get("locales")
+    if not isinstance(page_id, str) or not CANONICAL_UUID.fullmatch(page_id) or not isinstance(snapshot_id, str) or not CANONICAL_UUID.fullmatch(snapshot_id):
+        raise AcceptanceError("browser fixture requires canonical page and snapshot IDs")
+    if not isinstance(routes, list) or not routes or not isinstance(locales, list) or not locales:
+        raise AcceptanceError("browser fixture requires explicit routes and locales")
+    route_ids = [route.get("id") for route in routes if isinstance(route, dict)]
+    if len(route_ids) != len(routes) or any(
+        not isinstance(value, str) or not CANONICAL_UUID.fullmatch(value) for value in route_ids
+    ) or len(set(route_ids)) != len(route_ids):
+        raise AcceptanceError("browser fixture requires unique canonical route IDs")
+    bindings = [
+        {"route_id": route, "page_snapshot_id": snapshot_id, "locale": locale}
+        for route in route_ids for locale in locales
+    ]
+    result = inject_provider_config(source, state["fileSetID"], str(PROVIDER_FIXTURE_STAGING), bindings)
+    if re.search(r"(?m)^retirement:", result):
+        raise AcceptanceError("base configuration already contains retirement")
+    lines = ["retirement:", "  website_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL", "  bindings:",
+             f"    - page_id: {page_id}", "      route_ids:"]
+    lines.extend(f"        - {route}" for route in route_ids)
+    marker = result.index("\nhttp:\n") + 1
+    return result[:marker] + "\n".join(lines) + "\n" + result[marker:]
+
+
 def disk_free(path: Path = Path("/")) -> int:
     stats = os.statvfs(path)
     return stats.f_bavail * stats.f_frsize
@@ -397,6 +426,8 @@ class ComposeAcceptance:
         self.failure: str | None = None
         self.router_smoke_passed = False
         self.provider_browser_passed = False
+        self.full_browser_passed = False
+        self.full_browser = os.environ.get("WEBSITE_QA_FULL_BROWSER") == "1"
         self.cleanup_errors: list[str] = []
         self.env = os.environ.copy()
 
@@ -494,6 +525,7 @@ class ComposeAcceptance:
         return "\n".join(
             [
                 f"run_id={self.run_id}",
+                f"browser_mode={'full' if self.full_browser else 'provider'}",
                 f"github_run_url={os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}",
                 f"checkout={self.workspace}",
                 f"checkout_sha={self.checkout_sha or 'not-yet-verified'}",
@@ -552,6 +584,8 @@ class ComposeAcceptance:
     def preflight(self) -> None:
         if os.environ.get("GITHUB_ACTIONS") != "true":
             raise AcceptanceError("refusing to run destructive Compose QA outside a fresh GitHub-hosted Actions VM")
+        if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+            raise AcceptanceError("refusing to run destructive Compose QA on a self-hosted runner")
         if os.environ.get("RUNNER_OS") != "Linux" or os.environ.get("RUNNER_ARCH") != "X64":
             raise AcceptanceError(f"this isolated executor recipe requires the ubuntu-{RUNNER_UBUNTU_VERSION} x64 hosted runner")
         release_version = parse_os_release_version(Path("/etc/os-release").read_text(encoding="utf-8"))
@@ -768,6 +802,17 @@ volumes:
             text, count = re.subn(pattern, lambda match: match.group(1) + replacement, text, count=1)
             if count != 1:
                 raise AcceptanceError(f"cannot set {label} in observability config example")
+        if self.full_browser:
+            for key, value in {
+                "visitor_session_ttl": "1m",
+                "visitor_session_cleanup_interval": "2s",
+                "export_max_concurrent": "1",
+                "export_max_rows": "30",
+                "export_max_bytes": "16384",
+            }.items():
+                text, count = re.subn(rf"(?m)^(\s*{key}:\s*).+$", lambda match: match.group(1) + value, text)
+                if count != 1:
+                    raise AcceptanceError(f"cannot set browser acceptance limit {key}")
         if "- http://127.0.0.1:18080" not in text:
             raise AcceptanceError("Admin Origin does not match the Compose loopback listener")
         if "public_listen_address: 0.0.0.0:8081" not in text:
@@ -802,6 +847,17 @@ volumes:
         evidence_name = "config-provider-publication.yaml" if bindings is not None else "config-provider-import.yaml"
         self.record(evidence_name, text)
         self.compose("config", "--quiet", timeout=60, evidence_name=f"{evidence_name.removesuffix('.yaml')}-validation.txt")
+
+    def install_browser_config(self, state: dict[str, Any]) -> None:
+        text = inject_browser_config(self.base_config_text, state)
+        temporary = self.run_root / "config.browser.yaml.tmp"
+        with temporary.open("x", encoding="utf-8") as output:
+            output.write(text)
+        temporary.chmod(0o400)
+        self.command(["sudo", "chown", "1000:1000", str(temporary)])
+        os.replace(temporary, self.config_file)
+        self.record("config-browser-publication.yaml", text)
+        self.compose("config", "--quiet", timeout=60, evidence_name="config-browser-validation.txt")
 
     def restart_product_with_config(self, phase: str, evidence_name: str) -> None:
         self.compose(
@@ -1296,6 +1352,9 @@ volumes:
         self.env["E2E_STATE_FILE"] = str(provider_state_file)
         self.env["E2E_FEATURE_FIXTURE_ROOT"] = str(self.workspace / "tests" / "fixtures" / "feature-providers")
         self.env["E2E_FEATURE_PROVIDER_LIGHTHOUSE_OUTPUT_FILE"] = str(self.evidence / "feature-provider-lighthouse.json")
+        if self.full_browser:
+            self.run_full_browser()
+            return
         self.command(
             [
                 str(self.e2e_dir / "node_modules/.bin/playwright"),
@@ -1422,6 +1481,63 @@ volumes:
             "actual=Feature Import succeeded for all three packages; publication switched both Router locale targets from placeholders; SSR, runtime dependency, hydration, click and Lighthouse threshold assertions passed; Lighthouse audit findings are retained in the report\n"
             "result=PASS\ndenominator=2/2 published pages; Lighthouse=2/2 routes\n",
         )
+
+    def run_full_browser(self) -> None:
+        state_file = self.run_root / "browser-state.json"
+        identities = json.loads((self.run_root / "service-identities.json").read_text(encoding="utf-8"))
+        forms_id = identities["serviceCredentials"]["forms"]["id"]
+        if not CANONICAL_UUID.fullmatch(forms_id) or state_file.exists() or state_file.is_symlink():
+            raise AcceptanceError("browser state or Forms service identity is invalid")
+        self.env.update({
+            "E2E_STATE_FILE": str(state_file),
+            "E2E_DISPOSABLE": "1",
+            "E2E_FORMS_SERVICE_PRINCIPAL_ID": forms_id,
+            "E2E_LIGHTHOUSE_OUTPUT_FILE": str(self.evidence / "lighthouse-ui-pol-004.json"),
+            "GOWORK": "off",
+        })
+
+        def setup(mode: str) -> None:
+            self.command(["node", "setup.mjs", mode], cwd=self.e2e_dir,
+                         timeout=900, evidence_name=f"browser-setup-{mode}.txt")
+
+        setup("prepare")
+        if not state_file.is_file() or state_file.is_symlink():
+            raise AcceptanceError("browser setup did not create its private state")
+        state_file.chmod(0o600)
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        if state.get("runId") != self.run_id:
+            raise AcceptanceError("browser state belongs to another run")
+        self.install_provider_config(state["fileSetID"])
+        self.restart_product_with_config("browser-import", "browser-import-readiness.txt")
+        setup("fixtures")
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        self.install_browser_config(state)
+        self.restart_product_with_config("browser-publication", "browser-publication-readiness.txt")
+        loader = self.command(["go", "test", "-v", "-count=1", "-run", "^TestLoaderRestart$/^LOADER-005$", "."],
+                              cwd=self.e2e_dir, timeout=300, evidence_name="browser-loader-restart.txt")
+        if "--- PASS: TestLoaderRestart/LOADER-005" not in loader.stdout:
+            raise AcceptanceError("Loader restart did not report its exact PASS")
+        setup("baseline")
+        expected = set("""E2E-PUB-001 WEB-030 CONTENT-005 CONTENT-006 E2E-MEDIA-001
+            E2E-RET-001 E2E-LOC-001 E2E-DESIGN-001 E2E-DESIGN-002 DESIGN-008
+            E2E-ROUTER-006 E2E-ROUTER-PATH-003 E2E-ROUTER-PATH-004
+            E2E-ROUTER-PATH-005 E2E-ROUTER-PATH-006 E2E-FORMS-001
+            FORMS-005 FORMS-LIVE-007 FORMS-LIVE-008 FORMS-LIVE-009
+            UI-POL-001 UI-POL-002 UI-POL-003 UI-POL-004 UI-POL-005 UI-POL-006
+            UI-POL-007 UI-POL-008 UI-POL-010 UI-POL-011 UI-POL-012 UI-POL-013""".split())
+        result = self.command(
+            ["go", "test", "-v", "-count=1", "-timeout=70m", "-skip",
+             "^(TestLoaderRestart|TestFormsRestartRecovery)$", "./..."],
+            cwd=self.e2e_dir, timeout=4300, evidence_name="browser-ledger.txt", check=False,
+        )
+        passed = set(re.findall(r"(?m)^\s*PASS ([A-Z0-9-]+)\s*$", result.stdout))
+        missing = sorted(expected - passed)
+        self.record("browser-scenario-results.txt",
+                    f"expected={len(expected)}\npassed={len(expected & passed)}\n"
+                    f"missing={','.join(missing) or 'none'}\ngo_test_exit={result.returncode}\n")
+        if result.returncode or missing:
+            raise AcceptanceError(f"browser ledger failed, missing exact PASS: {missing}")
+        self.full_browser_passed = True
 
     def record_runtime_failure(self) -> None:
         if not self.context_created or not self.compose_definition_ready:
@@ -1553,6 +1669,7 @@ volumes:
             f"DEPLOY-COMPOSE-001={gate_status}\n"
             f"path-only-router-smoke={'PASS (1/1)' if self.router_smoke_passed else 'NOT PASS'}\n"
             f"feature-provider-browser={'PASS (2/2 pages; 2/2 Lighthouse routes)' if self.provider_browser_passed else 'NOT PASS'}\n"
+            f"full-browser-ledger={'PASS' if self.full_browser_passed else 'NOT PASS' if self.full_browser else 'NOT RUN'}\n"
             f"cleanup={status}\n"
         )
         if self.failure:
