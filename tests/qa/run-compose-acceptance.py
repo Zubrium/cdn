@@ -39,6 +39,8 @@ RUNNER_UBUNTU_VERSION = "22.04"
 DISK_START_BYTES = 14 * 1024**3
 DISK_FLOOR_BYTES = 4 * 1024**3
 DIND_IMAGE = "docker:29.5.2-dind@sha256:6b9cd914eb9c6b342c040a49a27a5eb3804453bae6ecc90f7ff96133595a95e8"
+MEDIA_IMAGE = "jrottenberg/ffmpeg@sha256:8ec1ee1f6a0fcd37c97725827b6b7832795c9596e3439b8da56d7700d61ae778"
+MEDIA_STAGING = STAGING_ROOT / "media"
 HOST_IMAGES = (
     DIND_IMAGE,
     "postgres:16-alpine",
@@ -560,6 +562,8 @@ class ComposeAcceptance:
                 f"container_staging={STAGING_ROOT} (app and executor bind source are identical)",
                 f"prerender_staging={STAGING_CHILD}",
                 f"feature_import_staging={PROVIDER_FIXTURE_STAGING} (same run-owned root, UID/GID 1000 mode 0700)",
+                f"media_staging={MEDIA_STAGING if self.full_browser else 'disabled'}",
+                f"media_executor_image={MEDIA_IMAGE if self.full_browser else 'disabled'} (pulled only in isolated executor)",
                 f"prerender_probe_directory={SANDBOX_PROBE_DIRECTORY} mode={SANDBOX_PROBE_DIRECTORY_MODE} (contains checkout runner.mjs and seccomp.json only)",
                 f"staging_run_sentinel={STAGING_ROOT / '.website-engine-qa-run'}",
                 f"executor_tls_material={self.executor_certs} and {self.client_tls} (private run-only paths)",
@@ -813,6 +817,26 @@ volumes:
                 text, count = re.subn(rf"(?m)^(\s*{key}:\s*).+$", lambda match: match.group(1) + value, text)
                 if count != 1:
                     raise AcceptanceError(f"cannot set browser acceptance limit {key}")
+            if "\nmedia:\n" in text or "\nhttp:\n" not in text:
+                raise AcceptanceError("cannot insert explicit browser media configuration")
+            media = (
+                "media:\n"
+                "  service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL\n"
+                f"  sandbox_image: {json.dumps(MEDIA_IMAGE)}\n"
+                f"  staging_directory: {json.dumps(str(MEDIA_STAGING))}\n"
+                "  processor_version: ffmpeg-7.1-web019\n"
+                '  cpus: "1"\n'
+                "  memory_limit_bytes: 536870912\n"
+                "  pids_limit: 128\n"
+                "  max_input_bytes: 4194304\n"
+                "  max_output_bytes: 8388608\n"
+                "  max_pixels: 16777216\n"
+                "  max_streams: 4\n"
+                "  max_frames: 216000\n"
+                "  max_concurrency: 2\n"
+                "  timeout: 90s\n"
+            )
+            text = text.replace("\nhttp:\n", "\n" + media + "\nhttp:\n", 1)
         if "- http://127.0.0.1:18080" not in text:
             raise AcceptanceError("Admin Origin does not match the Compose loopback listener")
         if "public_listen_address: 0.0.0.0:8081" not in text:
@@ -896,6 +920,9 @@ volumes:
             evidence_name="staging-permissions.txt",
         )
         self.staging_created = True
+        if self.full_browser:
+            self.command(["sudo", "install", "-d", "-o", "1000", "-g", "1000", "-m", "0700",
+                          str(MEDIA_STAGING)], evidence_name="media-staging-permissions.txt")
 
     def compose_config_summary(self) -> dict[str, Any]:
         raw = self.compose("config", "--format", "json", timeout=60).stdout
@@ -1007,6 +1034,10 @@ volumes:
         self.wait_service("obs-postgres", "healthy", timeout=180)
         self.wait_service("obs-minio", "healthy", timeout=180)
         self.append("compose-dependencies-start.txt", "PostgreSQL, Moto S3, OpenObserve, Collector and TLS executor became healthy/started.\n")
+        if self.full_browser:
+            self.command(["docker", "--context", self.context, "exec", executor_id,
+                          "docker", "pull", "--platform", SANDBOX_PLATFORM, MEDIA_IMAGE],
+                         timeout=600, evidence_name="media-executor-image.txt")
 
         self.compose("up", "-d", "obs-minio-init", timeout=120, evidence_name="moto-bucket-init.txt")
         self.wait_service("obs-minio-init", "exited-0", timeout=120)
