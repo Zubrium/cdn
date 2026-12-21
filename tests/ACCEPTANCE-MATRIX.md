@@ -1,5 +1,26 @@
 # Acceptance matrix
 
+## Credential session storage — Core v1.2.0
+
+CDN scope has 8 independent checks, exercised by
+`TestAdminPersistentSessionsAcrossRestartAndRevocation` and
+`TestResolveRequiresExplicitEphemeralSessionCapacity`. Result 8/8 PASS on
+disposable SQLite/FS. Core PostgreSQL and SQLite behavior is verified in the
+[pinned Core release](https://github.com/Zubrium/core/blob/v1.2.0/docs/SESSION-STORAGE-VERIFICATION.md).
+
+| ID | Input | Expected and observed |
+| --- | --- | --- |
+| SESSION-CDN-001 | Missing capacity | Configuration rejected |
+| SESSION-CDN-002 | Login from untrusted Origin | HTTP 403 |
+| SESSION-CDN-003 | Login with client-supplied mode | HTTP 400 |
+| SESSION-CDN-004 | Valid credential | HTTP 201, secure HttpOnly session and separate CSRF cookie |
+| SESSION-CDN-005 | Protected request and logout without CSRF | HTTP 200 and 403 respectively |
+| SESSION-CDN-006 | Restart with existing cookie | Session remains valid and group access works |
+| SESSION-CDN-007 | Logout with valid CSRF | HTTP 204, subsequent session request 401 |
+| SESSION-CDN-008 | Revoke exact credential | Previously issued session denied on protected operation |
+
+The evidence is in [QA_REPORT.md](../docs/QA_REPORT.md#credential-session-storage).
+
 ## Snapshot lifecycle and standalone template library — checkout `7a693c2`
 
 Этот follow-up имеет отдельный знаменатель **5 независимых input/result сценариев** и результат **5/5 PASS**. Он проверяется поверх ранее принятого baseline и не меняет исторический знаменатель 186/186. Свежий evidence для этого checkout: [snapshot/template follow-up](qa/evidence/20261207-snapshot-templates.md).

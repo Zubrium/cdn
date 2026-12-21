@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
 	websiteengine "github.com/Zubrium/cdn/engines/website"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/main/internal/composition"
+	core "github.com/Zubrium/core/presentation"
 	"github.com/google/uuid"
 )
 
@@ -207,7 +207,7 @@ func TestWebsiteIntegrationPersistenceBoundary(t *testing.T) {
 
 		// Session revocation must fail closed for both new authentication and
 		// an already-resolved Website request context.
-		session, err := runtime.Sessions().CreateSession(ctx, credential)
+		session, err := runtime.Sessions().CreateSession(ctx, credential, core.SessionPersistent)
 		if err != nil {
 			t.Fatalf("create disposable Core session: %v", err)
 		}

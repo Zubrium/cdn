@@ -4,7 +4,6 @@
 package composition
 
 import (
-	platform "github.com/Zubrium/cdn/core/presentation"
 	loaderEngine "github.com/Zubrium/cdn/engines/loader/presentation"
 	routerEngine "github.com/Zubrium/cdn/engines/router/presentation"
 	_ "github.com/Zubrium/cdn/presentation/admin/base/transport"
@@ -12,6 +11,7 @@ import (
 	_ "github.com/Zubrium/cdn/presentation/fileapi"
 	_ "github.com/Zubrium/cdn/presentation/router"
 	_ "github.com/Zubrium/cdn/presentation/router/publicupload"
+	platform "github.com/Zubrium/core/presentation"
 )
 
 func RegisterGeneratedEngines(registry *ProfileRegistry) error {

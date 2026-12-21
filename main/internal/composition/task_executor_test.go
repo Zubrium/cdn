@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/google/uuid"

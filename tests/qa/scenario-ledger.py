@@ -606,6 +606,12 @@ def validate_scenarios(scenarios: Iterable[dict[str, Any]], root: Path) -> None:
         if relative_test_file.is_absolute() or ".." in relative_test_file.parts:
             raise LedgerError(f"{scenario_id}: test_file must be a repository-relative path")
         test_path = root / relative_test_file
+        if relative_test_file.parts[0].startswith("core@"):
+            from pinned_core import source
+            label, core_root = source()
+            if relative_test_file.parts[0] != label:
+                raise LedgerError(f"{scenario_id}: Core version differs from main/go.mod")
+            test_path = core_root.joinpath(*relative_test_file.parts[1:])
         if not test_path.is_file():
             raise LedgerError(f"{scenario_id}: test_file does not exist: {relative_test_file}")
         try:

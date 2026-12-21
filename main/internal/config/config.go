@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
 	publicationapp "github.com/Zubrium/cdn/main/internal/publication"
@@ -26,50 +25,52 @@ import (
 	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/Zubrium/cdn/presentation/fileapi"
 	"github.com/Zubrium/cdn/workers/archive"
+	platform "github.com/Zubrium/core/presentation"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 )
 
 type Core struct {
-	DatabaseType            string                           `yaml:"database_type"`
-	DatabaseURLEnv          string                           `yaml:"database_url_env"`
-	MigrationDatabaseURLEnv string                           `yaml:"migration_database_url_env"`
-	SQLitePath              string                           `yaml:"sqlite_path"`
-	SQLiteBusyTimeout       string                           `yaml:"sqlite_busy_timeout"`
-	ObjectStoreType         string                           `yaml:"object_store_type"`
-	FSDirectory             string                           `yaml:"fs_directory"`
-	S3Endpoint              string                           `yaml:"s3_endpoint"`
-	S3Region                string                           `yaml:"s3_region"`
-	S3Bucket                string                           `yaml:"s3_bucket"`
-	S3AccessKeyEnv          string                           `yaml:"s3_access_key_env"`
-	S3SecretKeyEnv          string                           `yaml:"s3_secret_key_env"`
-	S3PathStyle             bool                             `yaml:"s3_path_style"`
-	S3AllowInsecureHTTP     bool                             `yaml:"s3_allow_insecure_http"`
-	S3InsecureAllowedHosts  []string                         `yaml:"s3_insecure_allowed_hosts"`
-	BootstrapSecretEnv      string                           `yaml:"bootstrap_secret_env"`
-	AtlasBinary             string                           `yaml:"atlas_binary"`
-	MigrationLockTimeout    string                           `yaml:"migration_lock_timeout"`
-	AccessGroups            map[string]*platform.AccessLevel `yaml:"access_groups"`
-	MinConnections          int32                            `yaml:"min_connections"`
-	MaxConnections          int32                            `yaml:"max_connections"`
-	ConnectTimeout          string                           `yaml:"connect_timeout"`
-	MaxLifetime             string                           `yaml:"max_lifetime"`
-	MaxIdleTime             string                           `yaml:"max_idle_time"`
-	HealthInterval          string                           `yaml:"health_interval"`
-	CacheMaxBytes           int64                            `yaml:"-"`
-	CacheTTL                string                           `yaml:"-"`
-	MaxMetadataBytes        int64                            `yaml:"max_metadata_bytes"`
-	MaxObjectBytes          int64                            `yaml:"max_object_bytes"`
-	MaxCachedObjectBytes    int64                            `yaml:"-"`
-	Cache                   CacheTarget                      `yaml:"cache"`
-	Concurrency             CoreConcurrency                  `yaml:"concurrency"`
-	MaintenanceInterval     string                           `yaml:"maintenance_interval"`
-	MaintenanceTimeout      string                           `yaml:"maintenance_timeout"`
-	PendingTTL              string                           `yaml:"pending_ttl"`
-	MaintenanceBatchSize    int                              `yaml:"maintenance_batch_size"`
-	SessionIdleTTL          string                           `yaml:"session_idle_ttl"`
-	SessionAbsoluteTTL      string                           `yaml:"session_absolute_ttl"`
-	ModuleData              ModuleData                       `yaml:"module_data"`
+	DatabaseType             string                           `yaml:"database_type"`
+	DatabaseURLEnv           string                           `yaml:"database_url_env"`
+	MigrationDatabaseURLEnv  string                           `yaml:"migration_database_url_env"`
+	SQLitePath               string                           `yaml:"sqlite_path"`
+	SQLiteBusyTimeout        string                           `yaml:"sqlite_busy_timeout"`
+	ObjectStoreType          string                           `yaml:"object_store_type"`
+	FSDirectory              string                           `yaml:"fs_directory"`
+	S3Endpoint               string                           `yaml:"s3_endpoint"`
+	S3Region                 string                           `yaml:"s3_region"`
+	S3Bucket                 string                           `yaml:"s3_bucket"`
+	S3AccessKeyEnv           string                           `yaml:"s3_access_key_env"`
+	S3SecretKeyEnv           string                           `yaml:"s3_secret_key_env"`
+	S3PathStyle              bool                             `yaml:"s3_path_style"`
+	S3AllowInsecureHTTP      bool                             `yaml:"s3_allow_insecure_http"`
+	S3InsecureAllowedHosts   []string                         `yaml:"s3_insecure_allowed_hosts"`
+	BootstrapSecretEnv       string                           `yaml:"bootstrap_secret_env"`
+	AtlasBinary              string                           `yaml:"atlas_binary"`
+	MigrationLockTimeout     string                           `yaml:"migration_lock_timeout"`
+	AccessGroups             map[string]*platform.AccessLevel `yaml:"access_groups"`
+	MinConnections           int32                            `yaml:"min_connections"`
+	MaxConnections           int32                            `yaml:"max_connections"`
+	ConnectTimeout           string                           `yaml:"connect_timeout"`
+	MaxLifetime              string                           `yaml:"max_lifetime"`
+	MaxIdleTime              string                           `yaml:"max_idle_time"`
+	HealthInterval           string                           `yaml:"health_interval"`
+	CacheMaxBytes            int64                            `yaml:"-"`
+	CacheTTL                 string                           `yaml:"-"`
+	MaxMetadataBytes         int64                            `yaml:"max_metadata_bytes"`
+	MaxObjectBytes           int64                            `yaml:"max_object_bytes"`
+	MaxCachedObjectBytes     int64                            `yaml:"-"`
+	Cache                    CacheTarget                      `yaml:"cache"`
+	Concurrency              CoreConcurrency                  `yaml:"concurrency"`
+	MaintenanceInterval      string                           `yaml:"maintenance_interval"`
+	MaintenanceTimeout       string                           `yaml:"maintenance_timeout"`
+	PendingTTL               string                           `yaml:"pending_ttl"`
+	MaintenanceBatchSize     int                              `yaml:"maintenance_batch_size"`
+	EphemeralSessionCapacity int                              `yaml:"ephemeral_session_capacity"`
+	SessionIdleTTL           string                           `yaml:"session_idle_ttl"`
+	SessionAbsoluteTTL       string                           `yaml:"session_absolute_ttl"`
+	ModuleData               ModuleData                       `yaml:"module_data"`
 }
 
 type ModuleData struct {
@@ -648,6 +649,9 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		}
 		parsed[i] = duration
 	}
+	if c.Core.EphemeralSessionCapacity <= 0 {
+		return Resolved{}, errors.New("invalid Core ephemeral session capacity")
+	}
 	if parsed[9] > parsed[10] || parsed[10] > 365*24*time.Hour {
 		return Resolved{}, errors.New("invalid Core session lifetime configuration")
 	}
@@ -1114,7 +1118,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		},
 		ModuleData:          moduleDataLimits,
 		MaintenanceInterval: parsed[6], MaintenanceTimeout: parsed[7], PendingTTL: parsed[8], MaintenanceBatchSize: c.Core.MaintenanceBatchSize,
-		SessionIdleTTL: parsed[9], SessionAbsoluteTTL: parsed[10],
+		EphemeralSessionCapacity: c.Core.EphemeralSessionCapacity, SessionIdleTTL: parsed[9], SessionAbsoluteTTL: parsed[10],
 	}
 	loaderConfig := loaderapp.Config{PartSize: c.Loader.PartSize, MaxFileBytes: c.Loader.MaxFileBytes, MaxPartBytes: c.Loader.MaxPartBytes, MaxParts: c.Loader.MaxParts,
 		MaxConcurrentCommits:        c.Loader.MaxConcurrentCommits,

@@ -24,7 +24,7 @@ func main() {
 		fail(err)
 	}
 
-	modules, err := workspaceModules(root)
+	_, err = workspaceModules(root)
 	if err != nil {
 		fail(err)
 	}
@@ -32,25 +32,8 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	core, ok := moduleAt(modules, filepath.Join(root, "core"))
-	if !ok {
-		fail(fmt.Errorf("core is not listed as a module in go.work"))
-	}
-
 	var violations []string
-	coreMod, err := os.ReadFile(filepath.Join(core.dir, "go.mod"))
-	if err != nil {
-		fail(err)
-	}
-	coreRequires := goModRequirePaths(coreMod)
-	for _, candidate := range localModules {
-		if candidate.dir == core.dir {
-			continue
-		}
-		if coreRequires[candidate.path] {
-			violations = append(violations, fmt.Sprintf("core/go.mod requires repository module %q", candidate.path))
-		}
-	}
+	violations = append(violations, checkPublishedCoreBoundary(root, localModules)...)
 	violations = append(violations, checkModuleDependencyAllowlist(root, localModules)...)
 	violations = append(violations, checkSourceModuleDependencies(root, localModules)...)
 
@@ -225,7 +208,7 @@ func isWorkerModule(modulePath string) bool {
 func moduleDependencyAllowed(owner, dependency string) bool {
 	const pkgModule = "github.com/Zubrium/cdn/pkg"
 	const mainModule = "github.com/Zubrium/cdn/main"
-	const coreModule = "github.com/Zubrium/cdn/core"
+	const coreModule = "github.com/Zubrium/core"
 	if owner == mainModule {
 		return true
 	}
@@ -239,6 +222,36 @@ func moduleDependencyAllowed(owner, dependency string) bool {
 		return dependency == pkgModule || isPresentationModule(dependency)
 	}
 	return false
+}
+
+// Core is an external, version-pinned dependency. Only the composition root
+// may import its public presentation capability.
+func checkPublishedCoreBoundary(root string, modules []module) []string {
+	const core = "github.com/Zubrium/core"
+	const main = "github.com/Zubrium/cdn/main"
+	var violations []string
+	for _, owner := range modules {
+		data, err := os.ReadFile(filepath.Join(owner.dir, "go.mod"))
+		if err != nil {
+			violations = append(violations, err.Error())
+			continue
+		}
+		if owner.path != main && goModRequirePaths(data)[core] {
+			violations = append(violations, fmt.Sprintf("%s/go.mod must access Core through the composition root", relative(root, owner.dir)))
+		}
+		err = walkGoFiles(owner.dir, true, func(path string, _ *ast.File, _ *token.FileSet, imports map[string]string) error {
+			for _, imported := range imports {
+				if hasModulePrefix(imported, core) && (owner.path != main || imported != core+"/presentation") {
+					violations = append(violations, fmt.Sprintf("%s imports private or unscoped Core package %q", relative(root, path), imported))
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			violations = append(violations, err.Error())
+		}
+	}
+	return violations
 }
 
 func checkModuleDependencyAllowlist(root string, modules []module) []string {

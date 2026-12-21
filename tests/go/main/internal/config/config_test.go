@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
+	platform "github.com/Zubrium/core/presentation"
 )
 
 const validCoreYAML = `core:
@@ -21,6 +21,7 @@ const validCoreYAML = `core:
   s3_access_key_env: S3_KEY
   s3_secret_key_env: S3_SECRET
   s3_allow_insecure_http: true
+  ephemeral_session_capacity: 1024
   session_idle_ttl: 8h
   session_absolute_ttl: 168h
   module_data:
@@ -220,6 +221,19 @@ func TestResolveRequiresExplicitOrderedSessionLifetimes(t *testing.T) {
 	resolved, err := config.Resolve(getenv)
 	if err != nil || resolved.Core.SessionIdleTTL != 8*time.Hour || resolved.Core.SessionAbsoluteTTL != 7*24*time.Hour {
 		t.Fatalf("resolve session lifetimes: idle=%s absolute=%s err=%v", resolved.Core.SessionIdleTTL, resolved.Core.SessionAbsoluteTTL, err)
+	}
+}
+
+func TestResolveRequiresExplicitEphemeralSessionCapacity(t *testing.T) {
+	config := validRuntimeConfig()
+	config.Core.EphemeralSessionCapacity = 0
+	values := map[string]string{
+		"DB":           "postgres://runtime:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
+		"MIGRATION_DB": "postgres://migrator:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
+		"ACCESS":       "access", "SECRET": "secret",
+	}
+	if _, err := config.Resolve(func(key string) string { return values[key] }); err == nil {
+		t.Fatal("missing ephemeral session capacity was accepted")
 	}
 }
 
@@ -425,7 +439,7 @@ func validRuntimeConfig() Config {
 				Cache:        CacheConcurrency{Shards: 2, LRUPromotionInterval: 1, Coalesce: CacheCoalesce{Enabled: true, MaxWaiters: 4, Timeout: "1s"}},
 				Invalidation: InvalidationConcurrency{BatchSize: 16, BatchWindow: "1ms"}},
 			MaintenanceInterval: "1m", MaintenanceTimeout: "30s", PendingTTL: "1h", MaintenanceBatchSize: 100,
-			SessionIdleTTL: "8h", SessionAbsoluteTTL: "168h",
+			EphemeralSessionCapacity: 1024, SessionIdleTTL: "8h", SessionAbsoluteTTL: "168h",
 			MinConnections: 0, MaxConnections: 12, ConnectTimeout: "2s", MaxLifetime: "1h", MaxIdleTime: "5m", HealthInterval: "30s"},
 		Loader: Loader{PartSize: 64 << 10, MaxFileBytes: 1 << 20, MaxPartBytes: 64 << 10, MaxParts: 16, MaxConcurrentCommits: 1, SessionTTL: "1h", CommitTimeout: "1m", Mode: "auto",
 			Concurrency:     LoaderConcurrency{MaxConcurrentCommits: 1, MaxConcurrentSessionLookups: 2},

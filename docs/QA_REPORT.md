@@ -1,5 +1,30 @@
 # QA report — Website Engine
 
+## Credential session storage
+
+Core is pinned to [v1.2.0](https://github.com/Zubrium/core/tree/v1.2.0).
+CDN uses persistent sessions explicitly. The HTTP API rejects a mode selector.
+The focused disposable SQLite/FS test covered 8/8 input/result checks in
+[the acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#credential-session-storage--core-v120).
+
+| Check | Result |
+| --- | --- |
+| Core unit, lint, PostgreSQL/SQLite e2e, Go test/vet/build | PASS |
+| Core session race tests | PASS |
+| Core GitHub Actions | [Go](https://github.com/Zubrium/core/actions/runs/50786568801), [integration](https://github.com/Zubrium/core/actions/runs/50786568808), [Atlas](https://github.com/Zubrium/core/actions/runs/50786568647), [load](https://github.com/Zubrium/core/actions/runs/50786568730) PASS |
+| CDN `make lint-core-boundary`, `make vet`, `make test`, `make test-full`, `make test-dev-fixtures` | PASS |
+| CDN `make coverage` | PASS, 52.0% statement coverage |
+| CDN WEB-018 disposable PostgreSQL/S3-mock integration | PASS |
+| CDN `make build`, `make build-full`, `make build-router`, `make build-dev-fixtures` | PASS |
+| CDN `QA_ENV_FILE=<disposable> sh tests/qa/run-core-acceptance.sh run` | PASS, private PostgreSQL 17.5, Atlas 1.3.0, SQLite/FS, S3 mock |
+| CDN focused `go test -race -overlay=<temporary> -run 'TestAdminPersistentSessionsAcrossRestartAndRevocation\|TestResolveRequiresExplicitEphemeralSessionCapacity' ./internal/composition ./internal/config` from `main` | PASS |
+| CDN Python QA tests and Coordinator/cache/concurrency unit runners | PASS |
+
+The CDN browser transport remains responsible for Origin, CSRF and cookies.
+[Verification details](../tests/qa/evidence/20261221-session-storage.md).
+No real participant data was used. Full Compose/browser acceptance and
+real-S3 tests were not run for this session change.
+
 ## SQLite Coordinator and upload recovery
 
 Core contention and interrupted-upload regressions passed 13/13 independent

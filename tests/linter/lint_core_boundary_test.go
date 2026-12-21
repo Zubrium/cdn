@@ -87,18 +87,18 @@ func TestPresentationModuleClassification(t *testing.T) {
 	if !isPresentationModule("github.com/Zubrium/cdn/presentation/admin/content") {
 		t.Fatal("outer presentation module was not classified")
 	}
-	if isPresentationModule("github.com/Zubrium/cdn/core/presentation") {
+	if isPresentationModule("github.com/Zubrium/core/presentation") {
 		t.Fatal("core presentation package must not be classified as an outer module")
 	}
 }
 
 func TestGoModRequireIgnoresReplaceDirectives(t *testing.T) {
-	data := []byte("module example\n\ngo 1.26\n\nrequire github.com/Zubrium/cdn/pkg v0.0.0\n\nreplace (\n\tgithub.com/Zubrium/cdn/core v0.0.0 => ../core\n\tgithub.com/Zubrium/cdn/pkg v0.0.0 => ../pkg\n)\n")
+	data := []byte("module example\n\ngo 1.26\n\nrequire github.com/Zubrium/cdn/pkg v0.0.0\n\nreplace (\n\tgithub.com/Zubrium/core v0.0.0 => ../core\n\tgithub.com/Zubrium/cdn/pkg v0.0.0 => ../pkg\n)\n")
 	paths := goModRequirePaths(data)
 	if !paths["github.com/Zubrium/cdn/pkg"] {
 		t.Fatal("require directive was not parsed")
 	}
-	if paths["github.com/Zubrium/cdn/core"] {
+	if paths["github.com/Zubrium/core"] {
 		t.Fatal("local replace directive was mistaken for a dependency")
 	}
 }
@@ -217,7 +217,7 @@ func TestRuntimeModulesUseDataBusInsteadOfImportingCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coreModule := "github.com/Zubrium/cdn/core"
+	coreModule := "github.com/Zubrium/core"
 	compositionModule := "github.com/Zubrium/cdn/main"
 	for _, owner := range []string{"engines", "workers", "presentation", "pkg"} {
 		base := filepath.Join(root, owner)
@@ -268,43 +268,29 @@ func TestRuntimeModulesUseDataBusInsteadOfImportingCore(t *testing.T) {
 	}
 }
 
-func TestCoreDoesNotModelEngineOrWorkerComponents(t *testing.T) {
-	root, err := repositoryRoot()
-	if err != nil {
-		t.Fatal(err)
+func TestPublishedCoreBoundaryRejectsPrivateAndRuntimeModuleImports(t *testing.T) {
+	root := t.TempDir()
+	mainDir := filepath.Join(root, "main")
+	engineDir := filepath.Join(root, "engines", "sample")
+	for _, dir := range []string{mainDir, engineDir} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	forbidden := map[string]struct{}{
-		"ComponentDescriptor": {}, "ComponentDescriptorProvider": {},
-		"ComponentWorkerSet": {}, "WorkerCatalog": {}, "WorkerHandler": {},
-		"WorkerRef": {}, "EngineIdentityCapability": {}, "EngineFilesCapability": {},
-		"engineIdentityCapability": {}, "engineFilesCapability": {},
+	for path, source := range map[string]string{
+		filepath.Join(mainDir, "main.go"):     "package main\nimport _ \"github.com/Zubrium/core/infrastructure/sqlite\"\n",
+		filepath.Join(engineDir, "engine.go"): "package sample\nimport _ \"github.com/Zubrium/core/presentation\"\n",
+	} {
+		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	base := filepath.Join(root, "core")
-	err = filepath.WalkDir(base, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || filepath.Ext(path) != ".go" {
-			return nil
-		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
-		if err != nil {
-			return err
-		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			identifier, ok := node.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			if _, prohibited := forbidden[identifier.Name]; prohibited {
-				t.Errorf("%s models %s; Core must use generic DataBus operation and task contracts", path, identifier.Name)
-			}
-			return true
-		})
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("scan Core sources: %v", err)
+	modules := []module{{dir: mainDir, path: "github.com/Zubrium/cdn/main"}, {dir: engineDir, path: "github.com/Zubrium/cdn/engines/sample"}}
+	if got := checkPublishedCoreBoundary(root, modules); len(got) != 2 {
+		t.Fatalf("expected private and runtime imports to be rejected, got %v", got)
 	}
 }
 

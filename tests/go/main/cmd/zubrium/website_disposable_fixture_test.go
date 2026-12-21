@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
+	core "github.com/Zubrium/core/presentation"
 )
 
 type websitePersistenceEnv struct {
@@ -165,17 +165,17 @@ func websiteRuntimeConfig(env websitePersistenceEnv, bootstrapSecret string) cor
 		AccessGroups: map[string]core.AccessLevel{
 			"features": core.AccessLevelWrite,
 		},
-		CacheMaxBytes:        1 << 20,
-		CacheTTL:             time.Minute,
-		MaxMetadataBytes:     64 << 10,
-		MaxObjectBytes:       16 << 20,
-		MaxCachedObjectBytes: 8,
-		MaintenanceInterval:  time.Hour,
-		MaintenanceTimeout:   10 * time.Second,
-		PendingTTL:           time.Hour,
-		MaintenanceBatchSize: 100,
-		SessionIdleTTL:       8 * time.Hour,
-		SessionAbsoluteTTL:   7 * 24 * time.Hour,
+		CacheMaxBytes:            1 << 20,
+		CacheTTL:                 time.Minute,
+		MaxMetadataBytes:         64 << 10,
+		MaxObjectBytes:           16 << 20,
+		MaxCachedObjectBytes:     8,
+		MaintenanceInterval:      time.Hour,
+		MaintenanceTimeout:       10 * time.Second,
+		PendingTTL:               time.Hour,
+		MaintenanceBatchSize:     100,
+		EphemeralSessionCapacity: 1024, SessionIdleTTL: 8 * time.Hour,
+		SessionAbsoluteTTL: 7 * 24 * time.Hour,
 		ModuleData: core.ModuleDataLimits{
 			MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20,
 			MaxPageBytes: 3 << 20, MaxSelectors: 16, MaxSelectorValues: 64,

@@ -1,6 +1,6 @@
 # Core deployment and database operations
 
-Core schema DDL lives in the single Atlas migration directory [`core/infrastructure/postgres/migrations`](../core/infrastructure/postgres/migrations). Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
+Core schema DDL lives in the pinned Core module’s [Atlas migration directory](https://github.com/Zubrium/core/tree/v1.2.0/migrations). Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
 
 ## PostgreSQL identities
 
@@ -19,6 +19,10 @@ Go sources must contain no schema `CREATE`, `ALTER`, `DROP` or `GRANT` statement
 One PostgreSQL database represents one logical system. `coordination.runtime` stores one non-secret fingerprint and epoch. All replicas must use matching runtime/build configuration. A changed fingerprint cannot join while old instance leases remain active; stop all instances before switching the YAML/build profile.
 
 Access group keys are declared in `core.access_groups`. Initial bootstrap assignments apply only when the administrator is first created; subsequent edits made through the Admin API persist across restart. A removed YAML group is inactive and denies access without deleting prior grants or file memberships; restoring the group restores its saved assignments.
+
+## Session storage
+
+CDN creates persistent credential-bound sessions explicitly. The HTTP API has no storage-mode selector. Set `core.ephemeral_session_capacity` to a positive integer in every profile, even though CDN user sessions use persistent storage. Core owns the bounded process-local store and checks the current credential and principal on each use. Cookie, Origin and CSRF policy remain in HTTP Presentation. See the [Core session contract](https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-session-storage-modes.md).
 
 ## Capacity and object storage
 

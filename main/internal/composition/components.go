@@ -14,7 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/main/internal/bus"

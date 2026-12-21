@@ -7,11 +7,11 @@ import (
 	"errors"
 	"testing"
 
-	core "github.com/Zubrium/cdn/core/presentation"
 	content "github.com/Zubrium/cdn/engines/content/presentation"
 	forms "github.com/Zubrium/cdn/engines/forms/presentation"
 	website "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	core "github.com/Zubrium/core/presentation"
 )
 
 type fakeCore struct{ access map[string]core.AccessLevel }
@@ -24,7 +24,10 @@ func (f fakeCore) GroupAuthorization() core.GroupAuthorizationCapability {
 func (fakeCore) Authenticate(context.Context, string) (core.Session, core.Principal, error) {
 	return core.Session{}, core.Principal{ID: "principal"}, nil
 }
-func (fakeCore) CreateSession(context.Context, string) (core.CreatedSession, error) {
+func (fakeCore) CreateSession(_ context.Context, _ string, mode core.SessionMode) (core.CreatedSession, error) {
+	if mode != core.SessionPersistent {
+		return core.CreatedSession{}, errors.New("fixture requires persistent session")
+	}
 	return core.CreatedSession{Token: "ss_fixture"}, nil
 }
 func (fakeCore) AuthenticateSession(context.Context, string) (core.Session, core.Principal, error) {

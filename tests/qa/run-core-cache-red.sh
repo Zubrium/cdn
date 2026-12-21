@@ -39,7 +39,7 @@ python3 "$checker" "$ledger" || exit $?
 
 module_and_package_for_test_file() {
 	case "$1" in
-		tests/go/core/infrastructure/cache/*)
+		core@*/tests/unit/infrastructure/cache/*)
 			printf 'core|./infrastructure/cache\n'
 			;;
 		tests/go/main/internal/config/*)
@@ -82,8 +82,14 @@ run_target() {
 	fi
 	printf '%s\n' "==> running $test_symbol in $module $package (race=${race_arg:-off})"
 	log="$work_dir/$(printf '%s' "$test_symbol" | tr '/' '_').log"
-	if ! (cd "$root/$module" && GOTMPDIR="$gotmp" go test $race_arg -count=1 -v -overlay="$overlay" \
-		-run "^${top_level}\$/^${subtest}\$" "$package") > "$log" 2>&1; then
+    if [ "$module" = core ]; then
+        GOTMPDIR="$gotmp" python3 -B "$root/tests/qa/run-pinned-core.py" test $race_arg -count=1 -v \
+            -run "^${top_level}\$/^${subtest}\$" "$package" > "$log" 2>&1
+    else
+        (cd "$root/$module" && GOTMPDIR="$gotmp" go test $race_arg -count=1 -v -overlay="$overlay" \
+            -run "^${top_level}\$/^${subtest}\$" "$package") > "$log" 2>&1
+    fi
+    if [ "$?" -ne 0 ]; then
 		cat "$log" >&2
 		return 1
 	fi

@@ -4,10 +4,10 @@
 package composition
 
 import (
-	platform "github.com/Zubrium/cdn/core/presentation"
 	loaderEngine "github.com/Zubrium/cdn/engines/loader/presentation"
 	_ "github.com/Zubrium/cdn/presentation/admin/base/transport"
 	_ "github.com/Zubrium/cdn/presentation/fileapi"
+	platform "github.com/Zubrium/core/presentation"
 )
 
 func RegisterGeneratedEngines(registry *ProfileRegistry) error {

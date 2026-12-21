@@ -13,7 +13,6 @@ require (
 )
 
 replace (
-	github.com/Zubrium/cdn/core v0.0.0 => ../../../core
 	github.com/Zubrium/cdn/engines/content v0.0.0 => ../../../engines/content
 	github.com/Zubrium/cdn/engines/forms v0.0.0 => ../../../engines/forms
 	github.com/Zubrium/cdn/engines/loader v0.0.0 => ../../../engines/loader

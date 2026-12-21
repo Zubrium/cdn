@@ -109,6 +109,7 @@ func TestCheckConfig(t *testing.T) {
   maintenance_interval: 1m
   maintenance_timeout: 30s
   pending_ttl: 1h
+  ephemeral_session_capacity: 1024
   session_idle_ttl: 8h
   session_absolute_ttl: 168h
   maintenance_batch_size: 100

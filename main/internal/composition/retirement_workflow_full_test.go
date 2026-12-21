@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	routerapi "github.com/Zubrium/cdn/engines/router/presentation"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"

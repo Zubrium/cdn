@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -34,6 +35,8 @@ class CoreFullAcceptanceEnvironmentTests(unittest.TestCase):
             go_shim.write_text(
                 "#!/usr/bin/env python3\n"
                 "import json, os, sys\n"
+                "if sys.argv[1:3] == ['mod', 'download']: os.execv(os.environ['REAL_GO'], [os.environ['REAL_GO'], *sys.argv[1:]])\n"
+                "if sys.argv[1] == 'list': print('github.com/Zubrium/core'); sys.exit(0)\n"
                 "with open(os.environ['GO_CALLS'], 'a', encoding='utf-8') as calls:\n"
                 "    calls.write(json.dumps({'probe': os.environ.get('QA_ENV_PROBE'), 's3': os.environ.get('TEST_CORE_S3_ENDPOINT'), 'platform_s3': os.environ.get('TEST_CORE_PLATFORM_S3_ENDPOINT'), 'args': sys.argv[1:]}) + '\\n')\n",
                 encoding="utf-8",
@@ -44,6 +47,7 @@ class CoreFullAcceptanceEnvironmentTests(unittest.TestCase):
             env.update(
                 {
                     "GO_CALLS": str(calls_path),
+                    "REAL_GO": shutil.which("go"),
                     "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
                     "QA_ENV_FILE": str(env_file),
                     "TMPDIR": str(temp_root),

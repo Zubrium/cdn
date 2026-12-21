@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
+	core "github.com/Zubrium/core/presentation"
 	content "github.com/Zubrium/cdn/engines/content"
 	"github.com/Zubrium/cdn/engines/content/domain"
 	"github.com/Zubrium/cdn/engines/content/repository"

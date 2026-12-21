@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -27,6 +28,8 @@ class CoreAcceptanceRunnerTests(unittest.TestCase):
             go_shim.write_text(
                 "#!/usr/bin/env python3\n"
                 "import json, os, sys\n"
+                "if sys.argv[1:3] == ['mod', 'download']: os.execv(os.environ['REAL_GO'], [os.environ['REAL_GO'], *sys.argv[1:]])\n"
+                "if sys.argv[1] == 'list': print('github.com/Zubrium/core'); sys.exit(0)\n"
                 "with open(os.environ['GO_CALLS'], 'a', encoding='utf-8') as calls:\n"
                 "    calls.write(json.dumps({'cache': os.environ.get('GOCACHE'), 'args': sys.argv[1:]}) + '\\n')\n"
                 "print('--- PASS: TestDisposableOwnerScopedTaskResult/CORE-001 (0.00s)')\n"
@@ -39,6 +42,7 @@ class CoreAcceptanceRunnerTests(unittest.TestCase):
             env.update(
                 {
                     "GO_CALLS": str(calls_path),
+                    "REAL_GO": shutil.which("go"),
                     "GOCACHE": str(requested_cache),
                     "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
                     "TMPDIR": str(temp_root),

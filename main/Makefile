@@ -1,5 +1,5 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
-MODULES := core engines/website engines/content engines/forms engines/loader engines/router workers/archive workers/media workers/prerender presentation/router presentation/admin/sites presentation/admin/files presentation/admin/ui presentation/admin/content presentation/admin/forms presentation/admin/router presentation/admin/base presentation/admin/base/notification presentation/httpauth pkg main
+MODULES := engines/website engines/content engines/forms engines/loader engines/router workers/archive workers/media workers/prerender presentation/router presentation/admin/sites presentation/admin/files presentation/admin/ui presentation/admin/content presentation/admin/forms presentation/admin/router presentation/admin/base presentation/admin/base/notification presentation/httpauth pkg main
 PACKAGES := $(addsuffix /...,$(addprefix ./,$(MODULES)))
 
 .PHONY: generate-profiles build build-full build-router build-dev-fixtures test test-full test-router test-dev-fixtures coverage vet lint lint-core-boundary

@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/cdn/core/infrastructure/localstorage"
-	"github.com/Zubrium/cdn/core/infrastructure/sqlite"
+	platform "github.com/Zubrium/core/presentation"
 )
 
 func TestSQLiteOfflineBackupAndRestoreCommands(t *testing.T) {
@@ -24,58 +23,57 @@ func TestSQLiteOfflineBackupAndRestoreCommands(t *testing.T) {
 		}
 	}
 	source := filepath.Join(root, "source", "core.db")
-	database, err := sqlite.Open(context.Background(), sqlite.Config{Path: source, MaxConnections: 2, BusyTimeout: time.Second})
+	objects := filepath.Join(root, "objects")
+	cfg := platform.RuntimeConfig{
+		Database:      platform.DatabaseConfig{Type: platform.DatabaseTypeSQLite, SQLitePath: source, SQLiteBusyTimeout: time.Second, MaxConnections: 2},
+		ObjectStore:   platform.ObjectStoreConfig{Type: "fs", Directory: objects},
+		AccessGroups:  map[string]platform.AccessLevel{"content": platform.AccessLevelWrite},
+		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute,
+		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
+		MaintenanceInterval: time.Hour, MaintenanceTimeout: time.Second, PendingTTL: time.Hour, MaintenanceBatchSize: 10,
+		EphemeralSessionCapacity: 1024, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
+		ModuleData: platform.ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 2 << 20,
+			MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
+	}
+	ctx := context.Background()
+	runtime, secret, err := platform.Start(ctx, cfg)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := database.SQL.Exec(`INSERT INTO access_users(id,name,active,can_manage_administrators) VALUES(?,?,1,0)`,
-		"cdd46241-c07e-45fd-b8e9-dffac98dd908", "CLI backup operator"); err != nil {
-		_ = database.Close()
-		t.Fatal(err)
-	}
-	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(root, "config.yaml")
-	objectDirectory := filepath.Join(root, "objects")
-	writeSQLiteMaintenanceConfig(t, configPath, source, objectDirectory)
-	objectLock, err := localstorage.Acquire(filepath.Join(objectDirectory, ".website-engine.lock"))
-	if err != nil {
-		t.Fatal(err)
+	writeSQLiteMaintenanceConfig(t, configPath, source, objects)
+	var stdout, stderr strings.Builder
+	if code := Run([]string{"--sqlite-backup", configPath, filepath.Join(root, "backup", "busy.db")}, &stdout, &stderr); code == 0 {
+		_ = runtime.Close()
+		t.Fatal("offline backup proceeded while Core was running")
 	}
-	var busyStdout, busyStderr strings.Builder
-	if code := Run([]string{"--sqlite-backup", configPath, filepath.Join(root, "backup", "busy.db")}, &busyStdout, &busyStderr); code == 0 {
-		_ = objectLock.Close()
-		t.Fatal("offline database backup proceeded while the configured FS object store was open")
-	}
-	if err := objectLock.Close(); err != nil {
+	if err := runtime.Close(); err != nil {
 		t.Fatal(err)
 	}
 	backup := filepath.Join(root, "backup", "core.db")
-	var stdout, stderr strings.Builder
+	stdout.Reset()
+	stderr.Reset()
 	if code := Run([]string{"--sqlite-backup", configPath, backup}, &stdout, &stderr); code != 0 {
-		t.Fatalf("backup command code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf("backup code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	if _, err := os.Stat(backup); err != nil {
-		t.Fatalf("backup command did not publish its output: %v", err)
+		t.Fatal(err)
 	}
-
 	restored := filepath.Join(root, "restore", "core.db")
-	writeSQLiteMaintenanceConfig(t, configPath, restored, objectDirectory)
+	writeSQLiteMaintenanceConfig(t, configPath, restored, objects)
 	stdout.Reset()
 	stderr.Reset()
 	if code := Run([]string{"--sqlite-restore", configPath, backup}, &stdout, &stderr); code != 0 {
-		t.Fatalf("restore command code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf("restore code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	opened, err := sqlite.OpenExisting(context.Background(), sqlite.Config{Path: restored, MaxConnections: 2, BusyTimeout: time.Second})
+	cfg.Database.SQLitePath = restored
+	runtime, _, err = platform.Start(ctx, cfg)
 	if err != nil {
-		t.Fatalf("open restored database: %v", err)
+		t.Fatal(err)
 	}
-	defer opened.Close()
-	var count int
-	if err := opened.SQL.QueryRow(`SELECT count(*) FROM access_users WHERE id=? AND name=?`,
-		"cdd46241-c07e-45fd-b8e9-dffac98dd908", "CLI backup operator").Scan(&count); err != nil || count != 1 {
-		t.Fatalf("restored row count=%d err=%v", count, err)
+	defer runtime.Close()
+	if _, err := runtime.Authenticate(ctx, secret); err != nil {
+		t.Fatalf("restored credential: %v", err)
 	}
 }
 
@@ -85,7 +83,7 @@ func TestSQLiteOfflineCommandsRejectInvalidShapeBeforeOpeningPaths(t *testing.T)
 		t.Fatal("backup command accepted a missing destination")
 	}
 	if !strings.Contains(stderr.String(), "usage") {
-		t.Fatalf("invalid command did not explain required arguments: %q", stderr.String())
+		t.Fatalf("invalid command: %q", stderr.String())
 	}
 }
 

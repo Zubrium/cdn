@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/cdn/core/presentation"
 	content "github.com/Zubrium/cdn/engines/content"
 	"github.com/Zubrium/cdn/engines/content/domain"
 	"github.com/Zubrium/cdn/engines/content/repository"
@@ -29,6 +28,7 @@ import (
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	core "github.com/Zubrium/core/presentation"
 	"github.com/google/uuid"
 )
 
@@ -465,7 +465,7 @@ func publicationActivationEnvironment(t *testing.T) (publicationActivationEnv, c
 		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute, MaxMetadataBytes: 64 << 10,
 		MaxObjectBytes: 16 << 20, MaxCachedObjectBytes: 8,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: 10 * time.Second, PendingTTL: time.Hour,
-		MaintenanceBatchSize: 100, SessionIdleTTL: 8 * time.Hour, SessionAbsoluteTTL: 7 * 24 * time.Hour,
+		MaintenanceBatchSize: 100, EphemeralSessionCapacity: 1024, SessionIdleTTL: 8 * time.Hour, SessionAbsoluteTTL: 7 * 24 * time.Hour,
 		ModuleData: core.ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16,
 			MaxBatchBytes: 8 << 20, MaxPageBytes: 3 << 20, MaxSelectors: 16,
 			MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},

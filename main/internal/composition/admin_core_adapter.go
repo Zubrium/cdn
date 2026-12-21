@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	adminapi "github.com/Zubrium/cdn/presentation/admin/base/admin/main"
+	platform "github.com/Zubrium/core/presentation"
 	"github.com/google/uuid"
 )
 
@@ -250,7 +250,7 @@ func (a coreAdminIdentityOperations) ListAccessGroups(ctx context.Context, subje
 }
 
 func (a coreAdminIdentityOperations) CreateSession(ctx context.Context, credential string) (contracts.CreatedSession, error) {
-	created, err := a.core.runtime.Sessions().CreateSession(ctx, credential)
+	created, err := a.core.runtime.Sessions().CreateSession(ctx, credential, platform.SessionPersistent)
 	if err != nil {
 		return contracts.CreatedSession{}, mapCoreIdentityError(err)
 	}

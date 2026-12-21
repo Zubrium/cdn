@@ -47,7 +47,7 @@ func TestGeneratedProfileSourceIsDeterministicAndImportsOnlySelectedComponents(t
 	if !strings.Contains(text, "github.com/Zubrium/cdn/engines/loader/presentation") || !strings.Contains(text, "github.com/Zubrium/cdn/presentation/fileapi") {
 		t.Fatalf("selected module imports are missing:\n%s", text)
 	}
-	if !strings.Contains(text, "github.com/Zubrium/cdn/core/presentation") || strings.Contains(text, "core/application") || strings.Contains(text, "core/domain") {
+	if !strings.Contains(text, "github.com/Zubrium/core/presentation") || strings.Contains(text, "core/application") || strings.Contains(text, "core/domain") {
 		t.Fatalf("generated profile must use only the public Core facade:\n%s", text)
 	}
 	for _, unselected := range []string{"engines/router/presentation", "workers/prerender", "presentation/admin/forms"} {

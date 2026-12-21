@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 )
 
 func TestResolveMapsLocalePreferenceStartupContract(t *testing.T) {

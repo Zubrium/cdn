@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	platform "github.com/Zubrium/cdn/core/presentation"
+	platform "github.com/Zubrium/core/presentation"
 	contentapi "github.com/Zubrium/cdn/engines/content/presentation"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"

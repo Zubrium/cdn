@@ -8,22 +8,16 @@ import (
 	"testing"
 	"time"
 
-	appcache "github.com/Zubrium/cdn/core/application/cache"
-	platform "github.com/Zubrium/cdn/core/presentation"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/Zubrium/cdn/presentation/router"
+	platform "github.com/Zubrium/core/presentation"
 )
 
 const cacheWarmupRouteID = "01938f7a-68af-7c20-a51d-78b6ca125399"
 
 func resolvedForRouterWarmup() appconfig.Resolved {
-	return appconfig.Resolved{
-		Core: platform.RuntimeConfig{Warmup: appcache.Config{
-			Enabled: true,
-			Mode:    appcache.ModeStrict,
-			Targets: appcache.Targets{RouterManifests: true, RouterRoutes: true},
-		}},
+	resolved := appconfig.Resolved{
 		Scales: appconfig.ResolvedScales{WarmupTimeouts: appconfig.WarmupResolvedTimeouts{
 			Timeout: 30 * time.Second, PerKeyTimeout: 5 * time.Second, RefreshInterval: 2 * time.Second,
 		}},
@@ -37,6 +31,11 @@ func resolvedForRouterWarmup() appconfig.Resolved {
 			}},
 		}},
 	}
+	resolved.Core.Warmup.Enabled = true
+	resolved.Core.Warmup.Mode = "strict"
+	resolved.Core.Warmup.Targets.RouterManifests = true
+	resolved.Core.Warmup.Targets.RouterRoutes = true
+	return resolved
 }
 
 func TestRouterWarmupContractFromResolvedConfig(t *testing.T) {
@@ -62,7 +61,7 @@ func TestRouterWarmupContractFromResolvedConfig(t *testing.T) {
 	if cfg := routerWarmupConfig(resolved); !cfg.Manifests || cfg.Routes {
 		t.Fatalf("disabled router target was not gated: %+v", cfg)
 	}
-	resolved.Core.Warmup.Mode = appcache.ModeOff
+	resolved.Core.Warmup.Mode = "off"
 	if cfg := routerWarmupConfig(resolved); cfg.Manifests || cfg.Routes || cfg.RefreshInterval != 0 {
 		t.Fatalf("off mode still enables router warm-up: %+v", cfg)
 	}
