@@ -40,6 +40,19 @@ validation. Core now checks the policy document. CDN S3 protocol fixtures were
 updated for policy reads and conditional multipart probes. Publication and
 WEB-012 initially failed on stale fixtures, then passed after correction.
 
+## GitHub Actions
+
+Core rc.4 passed [Go](https://github.com/Zubrium/core/actions/runs/50906694825),
+[Atlas](https://github.com/Zubrium/core/actions/runs/50906694955),
+[integration](https://github.com/Zubrium/core/actions/runs/50906694816) and
+[load smoke, 4/4](https://github.com/Zubrium/core/actions/runs/50906694957).
+Real S3 was skipped. CDN commit `870a70d` passed
+[CI](https://github.com/Zubrium/cdn/actions/runs/50908720155), including
+`make vet`, `make test`, `make test-full`, fresh PostgreSQL coverage,
+build profiles and the production image. The first CDN CI run failed because
+the coverage preflight lacked current Core database variables. The workflow
+now provisions and isolates all 33 required database names.
+
 ## Acceptance scope
 
 | Scenario | Expected | Observed |

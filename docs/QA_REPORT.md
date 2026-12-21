@@ -8,7 +8,9 @@ Core backend runtime matrix 6/6, directed transfer 6/6, interrupted transfer
 6/6, privacy 2/2 and the additional failure matrix 18/18. CDN acceptance is
 2/5 complete. Full isolated worker/browser E2E remains open. The
 [Core report](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/docs/PERSISTENCE-VERIFICATION.md)
-records performance regressions and measurement limits.
+records performance regressions and measurement limits. Core integration and
+load smoke passed, as did the [CDN CI run](https://github.com/Zubrium/cdn/actions/runs/50908720155)
+for `870a70d` with fresh PostgreSQL coverage and a production image build.
 
 
 ## Module data storage — Core v1.3.1
