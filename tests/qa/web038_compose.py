@@ -101,7 +101,8 @@ def run_web038(runner, state, state_file):
         if container("zubrium-obs") != product:
             raise RuntimeError("product container changed before crash")
         runner.command(["docker", "--context", context, "kill", "--signal", "KILL", product])
-        request.wait(timeout=30)
+        if request.wait(timeout=30) == 0:
+            raise RuntimeError("WEB-038 request unexpectedly received the acknowledgement")
         sql(f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid={sleeping} "
             "AND datname=current_database() AND wait_event='PgSleep'")
         wait_for(lambda: sql(f"SELECT count(*)=0 FROM pg_stat_activity WHERE pid={sleeping}") == "t",
@@ -121,15 +122,18 @@ def run_web038(runner, state, state_file):
         sql(f"DROP TRIGGER {trigger} ON data.records; DROP SCHEMA {schema} CASCADE")
         gate_removed = True
         lock = subprocess.Popen(psql_args(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, bufsize=1)
+                                stderr=subprocess.STDOUT, text=True, bufsize=1, env=runner.env)
         lock.stdin.write("BEGIN;\n" + f"SELECT record_key FROM data.records WHERE engine_id='website' "
                          "AND namespace='website/builds' AND scope_type='job' AND scope_id='build' "
                          f"AND record_key='build/{build}' FOR UPDATE;\n\\echo WEB038_ROW_LOCK_ACQUIRED\n")
         lock.stdin.flush()
         # Observe the lock through PostgreSQL rather than relying on pipe buffering.
-        wait_for(lambda: sql("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
-                             "AND state='idle in transaction' AND query ILIKE '%FOR UPDATE%'::text") == "1",
-                 20, "recovery row lock")
+        def lock_acquired():
+            if lock.poll() is not None:
+                raise RuntimeError("WEB-038 row-lock client exited: " + lock.stdout.read()[-500:])
+            return sql("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+                       "AND state='idle in transaction' AND query ILIKE '%FOR UPDATE%'::text") == "1"
+        wait_for(lock_acquired, 20, "recovery row lock")
         runner.compose("start", "zubrium-obs")
         lock_observed = wait_for(lambda: sql("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
                                              "AND wait_event_type='Lock' AND query ILIKE 'UPDATE data.records SET payload=%'") != "0",

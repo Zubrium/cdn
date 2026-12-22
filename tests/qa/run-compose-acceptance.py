@@ -1743,6 +1743,7 @@ volumes:
             f"path-only-router-smoke={'PASS (1/1)' if self.router_smoke_passed else 'NOT PASS'}\n"
             f"feature-provider-browser={'PASS (2/2 pages; 2/2 Lighthouse routes)' if self.provider_browser_passed else 'NOT PASS'}\n"
             f"full-browser-ledger={'PASS' if self.full_browser_passed else 'NOT PASS' if self.full_browser else 'NOT RUN'}\n"
+            f"WEB-038={'PASS (1/1)' if self.web038_passed else 'NOT PASS' if self.full_browser else 'NOT RUN'}\n"
             f"cleanup={status}\n"
         )
         if self.failure:
