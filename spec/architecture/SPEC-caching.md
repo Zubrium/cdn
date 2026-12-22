@@ -286,8 +286,8 @@ router:
 ## 10. Связанные документы
 
 - [SPEC-concurrency.md](SPEC-concurrency.md) — потокобезопасность, backpressure, coalescing и worker-пулы.
-- [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/spec/SPEC-core-architecture.md) — границы Core и владение базой, object storage и cache.
-- [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/spec/SPEC-module-data.md) — CAS revision как основа инвалидации.
+- [SPEC-core-architecture.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.6/spec/SPEC-core-architecture.md) — границы Core и владение базой, object storage и cache.
+- [SPEC-module-data.md](https://github.com/Zubrium/core/blob/v1.4.0-rc.6/spec/SPEC-module-data.md) — CAS revision как основа инвалидации.
 - [SPEC-router-engine.md](../engines/router/SPEC-router-engine.md) — маршрутизация, proxy и fail-closed правила.
 - [SPEC-static-site-artifact.md](../engines/website/SPEC-static-site-artifact.md) — `cache_class` и manifest identity.
 - [SPEC-public-server-rendering.md](../engines/website/SPEC-public-server-rendering.md) и [SPEC-seo.md](../engines/website/SPEC-seo.md) — публичные document/SEO ответы.
