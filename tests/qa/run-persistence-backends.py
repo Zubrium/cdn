@@ -207,6 +207,7 @@ class Matrix:
         log = (directory / "product.log").open("a")
         self.process = subprocess.Popen([str(self.binary), "--suppress-bootstrap-secret", "--config", str(config)], env=env, stdout=log, stderr=subprocess.STDOUT)
         log.close()
+        last_status = "no response"
         for _ in range(120):
             if self.process.poll() is not None:
                 detail = self.redact((directory / "product.log").read_text()[-3000:])
@@ -218,9 +219,14 @@ class Matrix:
                         if path == "/healthz":
                             require(response.headers.get("X-Zubrium-Build-Identity") == self.identity, "wrong product identity")
                 return
-            except (OSError, urllib.error.HTTPError):
+            except urllib.error.HTTPError as error:
+                last_status = f"{path} HTTP {error.code}"
                 time.sleep(1)
-        raise RuntimeError("product readiness timed out")
+            except OSError as error:
+                last_status = f"{path} {type(error).__name__}"
+                time.sleep(1)
+        detail = self.redact((directory / "product.log").read_text()[-3000:])
+        raise RuntimeError(f"product readiness timed out ({last_status}): {detail}")
 
     def stop_product(self):
         if self.process is not None:
@@ -233,6 +239,7 @@ class Matrix:
             self.process = None
 
     def exercise(self, database, objects):
+        print(f"Testing {database}/{objects}", flush=True)
         directory, config, env = self.config(database, objects)
         self.start_product(config, env, directory)
         state = directory / "services.json"
