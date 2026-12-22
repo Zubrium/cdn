@@ -285,7 +285,10 @@ class Matrix:
         committed = client.request("POST", path, {})
         require(client.request("POST", path, {})['id'] == committed['id'], "upload replay changed file ID")
         file_path = f"/api/files/objects/{committed['id']}/content"
-        require(client.request("GET", file_path, raw=True) == body, "file content mismatch")
+        # MariaDB's cache invalidation loop can overlap a file read. Exercise
+        # repeated real reads in addition to Core's deterministic race test.
+        for _ in range(30 if database == "mariadb" else 1):
+            require(client.request("GET", file_path, raw=True) == body, "file content mismatch")
         self.stop_product()
         self.start_product(config, env, directory)
         require(client.request("GET", "/api/admin/content/locales")["default_locale"] == "en-US", "locale lost on restart")
