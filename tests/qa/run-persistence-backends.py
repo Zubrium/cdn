@@ -46,6 +46,9 @@ class Matrix:
         self.evidence = ROOT / "output" / f"persistence-{self.run}"
         self.network = f"zubrium-qa-{self.run}"
         self.containers = {kind: f"{self.network}-{kind}" for kind in ("postgres", "mariadb")}
+        self.images = ("postgres:16-alpine", "mariadb:11.4")
+        self.image_before = {}
+        self.owned_images = {}
         self.databases = {f"{db}-{obj}": f"zubrium_qa_{run}_{attempt}_{db}_{obj}"
                           for db in ("postgres", "mariadb") for obj in OBJECTS}
         require(all(len(name) <= 63 for name in self.databases.values()), "database name too long")
@@ -90,11 +93,15 @@ class Matrix:
         for name in self.containers.values():
             require(self.docker("container", "inspect", name, check=False).returncode != 0, "container name already exists")
         require(self.docker("network", "inspect", self.network, check=False).returncode != 0, "network name already exists")
+        for image in self.images:
+            found = self.docker("image", "inspect", "--format", "{{.Id}}", image, check=False)
+            self.image_before[image] = found.stdout.strip() if found.returncode == 0 else None
         self.evidence.mkdir(parents=True, mode=0o700)
         manifest = [f"run={self.run}", f"checkout={ROOT}", f"sha={self.command(['git', 'rev-parse', 'HEAD']).stdout.strip()}",
                     f"root={self.root}", f"network={self.network}", f"bucket={self.bucket}",
                     "ports=" + ",".join(map(str, PORTS)), "volumes=none; database and object data use tmpfs",
-                    "images=postgres:16-alpine,mariadb:11.4", f"minio_binary={self.minio}; release=2025-09-07T16-13-09Z; sha256=7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f",
+                    "images=" + ",".join(self.images), "existing_image_ids=" + json.dumps(self.image_before, sort_keys=True),
+                    f"minio_binary={self.minio}; release=2025-09-07T16-13-09Z; sha256=7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f",
                     "containers=" + ",".join(self.containers.values()),
                     "databases=" + ",".join(self.databases.values()),
                     "sqlite_and_fs=" + str(self.root / '{sqlite,postgres,mariadb}-{fs,s3}'),
@@ -105,6 +112,14 @@ class Matrix:
         (self.root / ".run").write_text(self.run)
 
     def start_services(self):
+        for image in self.images:
+            if self.image_before[image] is None:
+                try:
+                    self.docker("pull", image, timeout=600)
+                finally:
+                    found = self.docker("image", "inspect", "--format", "{{.Id}}", image, check=False)
+                    if found.returncode == 0:
+                        self.owned_images[image] = found.stdout.strip()
         self.docker("network", "create", "--label", f"{LABEL}={self.run}", self.network)
         specs = {
             "postgres": ("postgres:16-alpine", "5432", "/var/lib/postgresql/data", {"POSTGRES_USER": "qa", "POSTGRES_PASSWORD": self.passwords["pg"]}, []),
@@ -112,11 +127,13 @@ class Matrix:
         }
         for (kind, (image, internal, tmpfs, values, tail)), port in zip(specs.items(), PORTS[:2]):
             env = {**self.env, **values}
-            args = ["run", "--detach", "--name", self.containers[kind], "--label", f"{LABEL}={self.run}",
+            args = ["run", "--detach", "--pull=never", "--name", self.containers[kind], "--label", f"{LABEL}={self.run}",
                     "--network", self.network, "--tmpfs", tmpfs, "--publish", f"127.0.0.1:{port}:{internal}"]
             for key in values:
                 args += ["--env", key]
             self.docker(*args, image, *tail, env=env, timeout=600)
+            info = json.loads(self.docker("container", "inspect", self.containers[kind]).stdout)[0]
+            require(not any(mount["Type"] == "volume" for mount in info.get("Mounts", [])), "unexpected Docker volume")
         minio_user = "qa" + self.run.replace("-", "")
         minio_env = {**self.env, "MINIO_ROOT_USER": minio_user, "MINIO_ROOT_PASSWORD": self.passwords["minio"], "MINIO_BROWSER": "off"}
         minio_data = self.root / "minio-data"
@@ -141,7 +158,7 @@ class Matrix:
             raise RuntimeError("disposable services did not become ready")
         self.pg("CREATE ROLE zubrium_core_runtime NOLOGIN;\n" +
                 f"CREATE ROLE qa_runtime LOGIN PASSWORD '{self.passwords['runtime']}';\nGRANT zubrium_core_runtime TO qa_runtime;\n")
-        self.maria(f"CREATE USER 'qa_runtime'@'%' IDENTIFIED BY '{self.passwords['runtime']}';\n" +
+        self.maria("".join(f"CREATE USER 'qa_runtime_{obj}'@'%' IDENTIFIED BY '{self.passwords['runtime']}';\n" for obj in OBJECTS) +
                    f"CREATE USER 'qa_migration'@'%' IDENTIFIED BY '{self.passwords['migration']}';\n" +
                    "".join(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;\nGRANT ALL ON `{name}`.* TO 'qa_migration'@'%';\n"
                            for key, name in self.databases.items() if key.startswith("mariadb-")))
@@ -181,7 +198,7 @@ class Matrix:
                 env["ZUBRIUM_DATABASE_URL"] = f"postgres://qa_runtime:{self.passwords['runtime']}@127.0.0.1:15432/{name}?sslmode=disable"
                 env["ZUBRIUM_MIGRATION_DATABASE_URL"] = f"postgres://qa:{self.passwords['pg']}@127.0.0.1:15432/{name}?sslmode=disable"
             else:
-                env["ZUBRIUM_DATABASE_URL"] = f"mariadb://qa_runtime:{self.passwords['runtime']}@127.0.0.1:13306/{name}"
+                env["ZUBRIUM_DATABASE_URL"] = f"mariadb://qa_runtime_{objects}:{self.passwords['runtime']}@127.0.0.1:13306/{name}"
                 env["ZUBRIUM_MIGRATION_DATABASE_URL"] = f"mariadb://qa_migration:{self.passwords['migration']}@127.0.0.1:13306/{name}"
                 core.pop("health_interval")
             core["atlas_binary"] = str(self.atlas)
@@ -204,7 +221,7 @@ class Matrix:
                 tables = self.maria(f"SHOW TABLES FROM `{name}`;\n").splitlines()
                 require(tables and all(re.fullmatch(r"[a-z][a-z_]*", table) for table in tables), "invalid MariaDB inventory")
                 readonly = {"atlas_schema_revisions", "core_schema_state", "coordination_transfer_state"}
-                self.maria("".join(f"GRANT {'SELECT' if table in readonly else 'SELECT, INSERT, UPDATE, DELETE'} ON `{name}`.`{table}` TO 'qa_runtime'@'%';\n" for table in tables))
+                self.maria("".join(f"GRANT {'SELECT' if table in readonly else 'SELECT, INSERT, UPDATE, DELETE'} ON `{name}`.`{table}` TO 'qa_runtime_{objects}'@'%';\n" for table in tables))
         return directory, config, env
 
     def start_product(self, config, env, directory):
@@ -293,13 +310,23 @@ class Matrix:
                 if obj.get("Config", {}).get("Labels", {}).get(LABEL) != self.run:
                     self.cleanup_errors.append("container ownership mismatch")
                     continue
-                if self.docker("rm", "--force", obj["Id"], check=False).returncode:
+                # No named volumes are passed. Docker removes only anonymous
+                # volumes created for this owned container if an image declares one.
+                if self.docker("rm", "--force", "--volumes", obj["Id"], check=False).returncode:
                     self.cleanup_errors.append("container removal failed")
         info = self.docker("network", "inspect", self.network, check=False)
         if info.returncode == 0:
             obj = json.loads(info.stdout)[0]
             if obj.get("Labels", {}).get(LABEL) != self.run or self.docker("network", "rm", obj["Id"], check=False).returncode:
                 self.cleanup_errors.append("network removal failed or ownership mismatch")
+        for image, image_id in self.owned_images.items():
+            found = self.docker("image", "inspect", "--format", "{{.Id}}", image, check=False)
+            if found.returncode == 0 and found.stdout.strip() != image_id:
+                self.cleanup_errors.append("image ownership mismatch")
+            elif found.returncode == 0 and self.docker("image", "rm", image, check=False).returncode:
+                self.cleanup_errors.append("image removal failed")
+            if self.docker("image", "inspect", image, check=False).returncode == 0:
+                self.cleanup_errors.append("run-owned image remains")
         if self.created_root:
             if self.root.is_symlink() or (self.root / ".run").read_text() != self.run:
                 self.cleanup_errors.append("root ownership mismatch")
