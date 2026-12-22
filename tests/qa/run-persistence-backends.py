@@ -124,8 +124,10 @@ class Matrix:
         with (self.root / "minio.log").open("w") as log:
             self.minio_process = subprocess.Popen([str(self.minio), "server", str(minio_data), "--address", "127.0.0.1:19000", "--console-address", "127.0.0.1:19001"], env=minio_env, stdout=log, stderr=subprocess.STDOUT)
         for _ in range(90):
-            pg = self.docker("exec", self.containers["postgres"], "pg_isready", "-U", "qa", check=False)
-            maria = self.docker("exec", self.containers["mariadb"], "sh", "-c", 'mariadb-admin -uroot -p"$MARIADB_ROOT_PASSWORD" ping', check=False)
+            pg = self.docker("exec", self.containers["postgres"], "pg_isready", "-h", "127.0.0.1", "-U", "qa", "-d", "postgres", check=False)
+            # ping can return success even when authentication fails. Wait for
+            # the final TCP server and an authenticated query instead.
+            maria = self.docker("exec", self.containers["mariadb"], "sh", "-c", 'mariadb --protocol=tcp -h127.0.0.1 -uroot -p"$MARIADB_ROOT_PASSWORD" -e "SELECT 1"', check=False)
             try:
                 require(self.minio_process.poll() is None, "MinIO exited during startup: " + self.redact((self.root / "minio.log").read_text()[-1500:]))
                 with urllib.request.urlopen("http://127.0.0.1:19000/minio/health/ready", timeout=2) as response:
