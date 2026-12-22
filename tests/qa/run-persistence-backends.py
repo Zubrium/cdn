@@ -163,6 +163,7 @@ class Matrix:
         self.pg("CREATE ROLE zubrium_core_runtime NOLOGIN;\n" +
                 f"CREATE ROLE qa_runtime LOGIN PASSWORD '{self.passwords['runtime']}';\nGRANT zubrium_core_runtime TO qa_runtime;\n")
         self.maria("".join(f"CREATE USER 'qa_runtime_{obj}'@'%' IDENTIFIED BY '{self.passwords['runtime']}';\n" for obj in OBJECTS) +
+                   "".join(f"CREATE USER 'qa_core_runtime_{obj}'@'%' IDENTIFIED BY '{self.passwords['runtime']}';\n" for obj in OBJECTS) +
                    f"CREATE USER 'qa_migration'@'%' IDENTIFIED BY '{self.passwords['migration']}';\n" +
                    "".join(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;\nGRANT ALL ON `{name}`.* TO 'qa_migration'@'%';\n"
                            for key, name in self.databases.items() if key.startswith("mariadb-")))
@@ -254,7 +255,7 @@ class Matrix:
                 migration = f"postgres://qa:{self.passwords['pg']}@127.0.0.1:15432/{name}?sslmode=disable"
                 prefix = "PG"
             else:
-                runtime = f"mariadb://qa_runtime_{objects}:{self.passwords['runtime']}@127.0.0.1:13306/{name}"
+                runtime = f"mariadb://qa_core_runtime_{objects}:{self.passwords['runtime']}@127.0.0.1:13306/{name}"
                 migration = f"mariadb://qa_migration:{self.passwords['migration']}@127.0.0.1:13306/{name}"
                 prefix = "MARIA"
             init_env = {**self.env, "QA_INIT_ENDPOINT": json.dumps({"type": database, "url": migration})}
@@ -264,7 +265,7 @@ class Matrix:
                 tables = self.maria(f"SHOW TABLES FROM `{name}`;\n").splitlines()
                 require(tables and all(re.fullmatch(r"[a-z][a-z_]*", table) for table in tables), "invalid MariaDB inventory")
                 readonly = {"atlas_schema_revisions", "core_schema_state", "coordination_transfer_state"}
-                self.maria("".join(f"GRANT {'SELECT' if table in readonly else 'SELECT, INSERT, UPDATE, DELETE'} ON `{name}`.`{table}` TO 'qa_runtime_{objects}'@'%';\n" for table in tables))
+                self.maria("".join(f"GRANT {'SELECT' if table in readonly else 'SELECT, INSERT, UPDATE, DELETE'} ON `{name}`.`{table}` TO 'qa_core_runtime_{objects}'@'%';\n" for table in tables))
             env[f"TEST_CORE_MATRIX_{prefix}_{objects.upper()}_RUNTIME"] = runtime
             env[f"TEST_CORE_MATRIX_{prefix}_{objects.upper()}_MIGRATION"] = migration
         result = self.command(["python3", "tests/run.py", "e2e", "--run", "^TestDisposableBackendRuntimeMatrix$"],
