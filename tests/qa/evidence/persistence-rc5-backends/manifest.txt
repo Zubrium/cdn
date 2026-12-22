@@ -1,0 +1,15 @@
+run=50936165715-1
+checkout=/home/runner/work/cdn/cdn
+sha=daba5af6b2b1494860d7f1d67bdbd4167bec0a9a
+root=/home/runner/work/_temp/zubrium-cdn-persistence-50936165715-1
+network=zubrium-qa-50936165715-1
+bucket=zubrium-qa-50936165715-1
+ports=15432,13306,19000,19001,18080,18081
+volumes=none; database and object data use tmpfs
+images=postgres:16-alpine,mariadb:11.4
+existing_image_ids={"mariadb:11.4": null, "postgres:16-alpine": null}
+minio_binary=/home/runner/work/_temp/zubrium-qa-minio; release=2025-09-07T16-13-09Z; sha256=7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f
+containers=zubrium-qa-50936165715-1-postgres,zubrium-qa-50936165715-1-mariadb
+databases=zubrium_qa_50936165715_1_postgres_fs,zubrium_qa_50936165715_1_postgres_s3,zubrium_qa_50936165715_1_mariadb_fs,zubrium_qa_50936165715_1_mariadb_s3
+sqlite_and_fs=/home/runner/work/_temp/zubrium-cdn-persistence-50936165715-1/{sqlite,postgres,mariadb}-{fs,s3}
+credentials=random and private; service identity files inside root only

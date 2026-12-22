@@ -1,0 +1,369 @@
+{
+  "runId": "r255-compose-50936201986-1",
+  "reports": [
+    {
+      "path": "/qa-feature-provider-r255-compose-50936201986-1-a",
+      "lighthouseVersion": "12.8.2",
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "bestPractices": 0.96,
+        "seo": 1
+      },
+      "failedAudits": {
+        "performance": [
+          {
+            "id": "network-dependency-tree-insight",
+            "score": 0,
+            "title": "Network dependency tree",
+            "displayValue": "",
+            "details": [
+              {
+                "type": "list-section",
+                "value": {
+                  "type": "network-tree",
+                  "chains": {
+                    "77D12E52583EF952364DDC2734F4B903": {
+                      "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a",
+                      "navStartToEndTime": 55,
+                      "transferSize": 1779,
+                      "isLongest": true,
+                      "children": {
+                        "20899.3": {
+                          "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a/assets/hydrate.b2c4b216ca45f9a00d549639d211a6de3bffd1386cef962b1297f516aa070a24.mjs",
+                          "navStartToEndTime": 72,
+                          "transferSize": 934,
+                          "isLongest": true,
+                          "children": {
+                            "20899.4": {
+                              "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a/assets/runtime.b67207dcc02b9b7305b98a4544733338959298aa1b032f4b1d75f3a5919ab5b9.mjs",
+                              "navStartToEndTime": 80,
+                              "transferSize": 4733,
+                              "isLongest": true,
+                              "children": {
+                                "20899.5": {
+                                  "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a/assets/features/a7acaeb5362231690e3d26bc6c5d4342302aa29d3f2cc498f88e514a0fe3eb40/src/feature.mjs",
+                                  "navStartToEndTime": 100,
+                                  "transferSize": 811,
+                                  "isLongest": true,
+                                  "children": {}
+                                },
+                                "20899.6": {
+                                  "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a/assets/features/eba92b24ad433df1e8573dbf190e0d1df4bc39cdbc00730688e499c3d515ed8d/src/provider.mjs",
+                                  "navStartToEndTime": 100,
+                                  "transferSize": 1190,
+                                  "children": {}
+                                },
+                                "20899.7": {
+                                  "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a/assets/features/bc2cb41389de241ddabdc8482204cc54727e938bec4b7c310465230e2b33fd33/src/feature.mjs",
+                                  "navStartToEndTime": 100,
+                                  "transferSize": 811,
+                                  "children": {}
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "20899.2": {
+                          "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a/assets/features/eba92b24ad433df1e8573dbf190e0d1df4bc39cdbc00730688e499c3d515ed8d/src/ui-kit.css",
+                          "navStartToEndTime": 70,
+                          "transferSize": 531,
+                          "children": {}
+                        }
+                      }
+                    }
+                  },
+                  "longestChain": {
+                    "duration": 100
+                  }
+                }
+              },
+              {
+                "type": "list-section",
+                "title": "Preconnected origins",
+                "description": "[preconnect](https://developer.chrome.com/docs/lighthouse/performance/uses-rel-preconnect/) hints help the browser establish a connection earlier in the page load, saving time when the first request for that origin is made. The following are the origins that the page preconnected to.",
+                "value": {
+                  "type": "text",
+                  "value": "no origins were preconnected"
+                }
+              },
+              {
+                "type": "list-section",
+                "title": "Preconnect candidates",
+                "description": "Add [preconnect](https://developer.chrome.com/docs/lighthouse/performance/uses-rel-preconnect/) hints to your most important origins, but try to use no more than 4.",
+                "value": {
+                  "type": "text",
+                  "value": "No additional origins are good candidates for preconnecting"
+                }
+              }
+            ]
+          },
+          {
+            "id": "render-blocking-insight",
+            "score": 0.5,
+            "title": "Render blocking requests",
+            "displayValue": "",
+            "details": [
+              {
+                "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a/assets/features/eba92b24ad433df1e8573dbf190e0d1df4bc39cdbc00730688e499c3d515ed8d/src/ui-kit.css",
+                "totalBytes": 531
+              }
+            ]
+          },
+          {
+            "id": "render-blocking-resources",
+            "score": 0.5,
+            "title": "Eliminate render-blocking resources",
+            "displayValue": "Est savings of 10 ms",
+            "details": [
+              {
+                "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a/assets/features/eba92b24ad433df1e8573dbf190e0d1df4bc39cdbc00730688e499c3d515ed8d/src/ui-kit.css",
+                "totalBytes": 531,
+                "wastedMs": 160
+              }
+            ]
+          },
+          {
+            "id": "bf-cache",
+            "score": 0,
+            "title": "Page prevented back/forward cache restoration",
+            "displayValue": "2 failure reasons",
+            "details": [
+              {
+                "reason": "Pages whose main resource has cache-control:no-store cannot enter back/forward cache.",
+                "failureType": "Not actionable",
+                "subItems": {
+                  "type": "subitems",
+                  "items": [
+                    {
+                      "frameUrl": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a"
+                    }
+                  ]
+                },
+                "protocolReason": "MainResourceHasCacheControlNoStore"
+              },
+              {
+                "reason": "Back/forward cache is disabled because some JavaScript network request received resource with Cache-Control: no-store header.",
+                "failureType": "Not actionable",
+                "subItems": {
+                  "type": "subitems",
+                  "items": [
+                    {
+                      "frameUrl": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-a"
+                    }
+                  ]
+                },
+                "protocolReason": "JsNetworkRequestReceivedCacheControlNoStoreResource"
+              }
+            ]
+          }
+        ],
+        "accessibility": [],
+        "best-practices": [
+          {
+            "id": "errors-in-console",
+            "score": 0,
+            "title": "Browser errors were logged to the console",
+            "displayValue": "",
+            "details": [
+              {
+                "source": "network",
+                "description": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+                "sourceLocation": {
+                  "type": "source-location",
+                  "url": "http://127.0.0.1:18081/favicon.ico",
+                  "urlProvider": "network",
+                  "line": 0,
+                  "column": 0
+                }
+              }
+            ]
+          }
+        ],
+        "seo": []
+      }
+    },
+    {
+      "path": "/qa-feature-provider-r255-compose-50936201986-1-b",
+      "lighthouseVersion": "12.8.2",
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "bestPractices": 0.96,
+        "seo": 1
+      },
+      "failedAudits": {
+        "performance": [
+          {
+            "id": "network-dependency-tree-insight",
+            "score": 0,
+            "title": "Network dependency tree",
+            "displayValue": "",
+            "details": [
+              {
+                "type": "list-section",
+                "value": {
+                  "type": "network-tree",
+                  "chains": {
+                    "6019E7F9C5D6F8C0CE960D2A64FDDFCA": {
+                      "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b",
+                      "navStartToEndTime": 28,
+                      "transferSize": 1778,
+                      "isLongest": true,
+                      "children": {
+                        "21581.3": {
+                          "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b/assets/hydrate.b2c4b216ca45f9a00d549639d211a6de3bffd1386cef962b1297f516aa070a24.mjs",
+                          "navStartToEndTime": 42,
+                          "transferSize": 934,
+                          "isLongest": true,
+                          "children": {
+                            "21581.4": {
+                              "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b/assets/runtime.b67207dcc02b9b7305b98a4544733338959298aa1b032f4b1d75f3a5919ab5b9.mjs",
+                              "navStartToEndTime": 50,
+                              "transferSize": 4733,
+                              "isLongest": true,
+                              "children": {
+                                "21581.6": {
+                                  "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b/assets/features/eba92b24ad433df1e8573dbf190e0d1df4bc39cdbc00730688e499c3d515ed8d/src/provider.mjs",
+                                  "navStartToEndTime": 70,
+                                  "transferSize": 1190,
+                                  "isLongest": true,
+                                  "children": {}
+                                },
+                                "21581.7": {
+                                  "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b/assets/features/bc2cb41389de241ddabdc8482204cc54727e938bec4b7c310465230e2b33fd33/src/feature.mjs",
+                                  "navStartToEndTime": 64,
+                                  "transferSize": 811,
+                                  "children": {}
+                                },
+                                "21581.5": {
+                                  "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b/assets/features/a7acaeb5362231690e3d26bc6c5d4342302aa29d3f2cc498f88e514a0fe3eb40/src/feature.mjs",
+                                  "navStartToEndTime": 63,
+                                  "transferSize": 811,
+                                  "children": {}
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "21581.2": {
+                          "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b/assets/features/eba92b24ad433df1e8573dbf190e0d1df4bc39cdbc00730688e499c3d515ed8d/src/ui-kit.css",
+                          "navStartToEndTime": 41,
+                          "transferSize": 531,
+                          "children": {}
+                        }
+                      }
+                    }
+                  },
+                  "longestChain": {
+                    "duration": 70
+                  }
+                }
+              },
+              {
+                "type": "list-section",
+                "title": "Preconnected origins",
+                "description": "[preconnect](https://developer.chrome.com/docs/lighthouse/performance/uses-rel-preconnect/) hints help the browser establish a connection earlier in the page load, saving time when the first request for that origin is made. The following are the origins that the page preconnected to.",
+                "value": {
+                  "type": "text",
+                  "value": "no origins were preconnected"
+                }
+              },
+              {
+                "type": "list-section",
+                "title": "Preconnect candidates",
+                "description": "Add [preconnect](https://developer.chrome.com/docs/lighthouse/performance/uses-rel-preconnect/) hints to your most important origins, but try to use no more than 4.",
+                "value": {
+                  "type": "text",
+                  "value": "No additional origins are good candidates for preconnecting"
+                }
+              }
+            ]
+          },
+          {
+            "id": "render-blocking-insight",
+            "score": 0.5,
+            "title": "Render blocking requests",
+            "displayValue": "",
+            "details": [
+              {
+                "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b/assets/features/eba92b24ad433df1e8573dbf190e0d1df4bc39cdbc00730688e499c3d515ed8d/src/ui-kit.css",
+                "totalBytes": 531
+              }
+            ]
+          },
+          {
+            "id": "render-blocking-resources",
+            "score": 0.5,
+            "title": "Eliminate render-blocking resources",
+            "displayValue": "Est savings of 10 ms",
+            "details": [
+              {
+                "url": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b/assets/features/eba92b24ad433df1e8573dbf190e0d1df4bc39cdbc00730688e499c3d515ed8d/src/ui-kit.css",
+                "totalBytes": 531,
+                "wastedMs": 158
+              }
+            ]
+          },
+          {
+            "id": "bf-cache",
+            "score": 0,
+            "title": "Page prevented back/forward cache restoration",
+            "displayValue": "2 failure reasons",
+            "details": [
+              {
+                "reason": "Pages whose main resource has cache-control:no-store cannot enter back/forward cache.",
+                "failureType": "Not actionable",
+                "subItems": {
+                  "type": "subitems",
+                  "items": [
+                    {
+                      "frameUrl": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b"
+                    }
+                  ]
+                },
+                "protocolReason": "MainResourceHasCacheControlNoStore"
+              },
+              {
+                "reason": "Back/forward cache is disabled because some JavaScript network request received resource with Cache-Control: no-store header.",
+                "failureType": "Not actionable",
+                "subItems": {
+                  "type": "subitems",
+                  "items": [
+                    {
+                      "frameUrl": "http://127.0.0.1:18081/qa-feature-provider-r255-compose-50936201986-1-b"
+                    }
+                  ]
+                },
+                "protocolReason": "JsNetworkRequestReceivedCacheControlNoStoreResource"
+              }
+            ]
+          }
+        ],
+        "accessibility": [],
+        "best-practices": [
+          {
+            "id": "errors-in-console",
+            "score": 0,
+            "title": "Browser errors were logged to the console",
+            "displayValue": "",
+            "details": [
+              {
+                "source": "network",
+                "description": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+                "sourceLocation": {
+                  "type": "source-location",
+                  "url": "http://127.0.0.1:18081/favicon.ico",
+                  "urlProvider": "network",
+                  "line": 0,
+                  "column": 0
+                }
+              }
+            ]
+          }
+        ],
+        "seo": []
+      }
+    }
+  ]
+}

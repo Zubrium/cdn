@@ -1,0 +1,6 @@
+scenario=WEB-038
+input=lost Coordinator acknowledgement followed by two process restarts
+expected=readiness gated, durable build completes and idempotent replay retains identity
+actual=trigger observed, one workflow retained, startup lock observed, replay and restart passed
+result=PASS
+denominator=1/1

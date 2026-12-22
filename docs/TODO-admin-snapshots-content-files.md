@@ -2,13 +2,19 @@
 
 ## Unified persistence acceptance
 
-- [ ] Run full Website/Router/worker browser E2E with a dedicated mTLS executor and digest-pinned images.
-- [ ] Complete CDN Loader-to-Content and prerender/Router acceptance on disposable resources.
-- [ ] Verify Core upgrades against a subsequent released Atlas revision and test actual database outages.
-- [ ] Instrument SQL counts and lock waits for comparable sustained performance runs; investigate observed throughput regressions.
+- [x] Run full Website/Router/worker browser acceptance with the isolated mTLS executor and pinned worker images.
+- [x] Verify Loader-to-Content, prerender/Router publication and feature-provider browser flows on disposable resources.
+- [x] Verify all six native CDN backend combinations and PostgreSQL connection loss/recovery.
+- [x] Verify WEB-038 crash, gated readiness and idempotent restart recovery on the pinned Core release.
+- [x] Profile individual operations and remove redundant PostgreSQL CAS reads.
 
-See [verification evidence](../tests/qa/evidence/20261221-unified-persistence.md).
+Follow-up investigations beyond the specified S3-compatible and Atlas tests
 
+- [ ] Investigate the remaining 11.3–14.4% mixed PostgreSQL throughput regression. Its cause is still unconfirmed.
+- [ ] Verify a subsequent released Atlas revision when one exists. The synthetic next revision passed on three dialects.
+- [ ] Run an additional AWS S3 interoperability check when a dedicated disposable bucket and credentials are available. The required S3-compatible suite passed on MinIO.
+
+See [verification evidence](../tests/qa/evidence/unified-persistence-rc6.md) and the [Core report](https://github.com/Zubrium/core/blob/main/docs/PERSISTENCE-VERIFICATION.md).
 
 ## Website snapshots and standalone template library — current checkout
 

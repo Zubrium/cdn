@@ -1,17 +1,27 @@
 # QA report — Website Engine
 
-## Unified persistence — Core v1.4.0-rc.4
+## Unified persistence — Core v1.4.0-rc.6
 
-Core candidate 4 and the pinned CDN passed the focused checks recorded in
-[verification evidence](../tests/qa/evidence/20261221-unified-persistence.md).
-Core backend runtime matrix 6/6, directed transfer 6/6, interrupted transfer
-6/6, privacy 2/2 and the additional failure matrix 18/18. CDN acceptance is
-2/5 complete. Full isolated worker/browser E2E remains open. The
-[Core report](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/docs/PERSISTENCE-VERIFICATION.md)
-records performance regressions and measurement limits. Core integration and
-load smoke passed, as did the [CDN CI run](https://github.com/Zubrium/cdn/actions/runs/50908720155)
-for `870a70d` with fresh PostgreSQL coverage and a production image build.
+The [native backend matrix](https://github.com/Zubrium/cdn/actions/runs/50940534380)
+passed 6/6 combinations. The [full browser run](https://github.com/Zubrium/cdn/actions/runs/50942993982)
+passed 34/34 subchecks across 32 unique IDs and WEB-038 crash recovery 1/1.
+The separate [provider run](https://github.com/Zubrium/cdn/actions/runs/50940533792)
+passed 2/2 published pages and Lighthouse routes. Compose verified deployment,
+mTLS workers, path-only routing and cleanup. [CDN CI](https://github.com/Zubrium/cdn/actions/runs/50942993973)
+passed at `be19d56`. Core PostgreSQL outage and module-write race checks passed
+[Core CI](https://github.com/Zubrium/core/actions/runs/50941045812).
 
+Core runtime combinations, directed transfers and interrupted transfers each
+passed 6/6, failure cases 18/18 and synthetic Atlas upgrades 3/3. The
+[Core verification](https://github.com/Zubrium/core/blob/main/docs/PERSISTENCE-VERIFICATION.md)
+records profiling and remaining performance variance. Mixed PostgreSQL throughput
+was 11.3–14.4% below v1.3.1 in three RC6 samples. AWS S3 and a subsequent
+released Atlas revision remain unverified. MinIO is S3-compatible.
+The [published Core race matrix](https://github.com/Zubrium/cdn/actions/runs/50946742839)
+passed 6/6. Individual PostgreSQL samples showed module reads -10.0%, file
+reads -10.4% and sessions +9.7%. Each operation had one sample, so the cause
+remains unconfirmed.
+See [commands and evidence](../tests/qa/evidence/unified-persistence-rc6.md).
 
 ## Module data storage — Core v1.3.1
 

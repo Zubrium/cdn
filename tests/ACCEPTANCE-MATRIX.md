@@ -1,18 +1,22 @@
 # Acceptance matrix
 
-## Unified persistence — Core v1.4.0-rc.4
+## Unified persistence — Core v1.4.0-rc.6
 
 | ID | Input and expected result | Observed |
 | --- | --- | --- |
-| CDN-01 | Full profile starts all capabilities | Partial, full-tag native startup only |
-| CDN-02 | Login, revocation, CSRF and restart enforce access | PASS, native SQLite/FS |
-| CDN-03 | Loader upload and Content publication survive restart | Partial, Content restart and publication delivery pass |
-| CDN-04 | Prerender and Router activation complete | Partial, publication recovery only |
-| CDN-05 | Forms submission remains immutable after restart | PASS, SQLite/FS interrupted submission, retry and accepted restart |
+| CDN-01 | Full profile starts all capabilities | PASS, disposable Compose with mTLS sandbox executor |
+| CDN-02 | Login, revocation, CSRF and restart enforce access | PASS, native six-backend matrix and browser access flows |
+| CDN-03 | Loader upload and Content publication survive restart | PASS, native upload replay/restart and browser Content publication |
+| CDN-04 | Prerender and Router activation complete | PASS, browser publication and separate provider-backed pages |
+| CDN-05 | Immutable Forms submission survives restart | PASS, focused native failure/replay and full browser Forms flows |
+| WEB-038 | Lose Coordinator acknowledgement, crash product, gate readiness during recovery, replay after restart | PASS, one durable workflow and the same ready build after two restarts |
 
-Result 2/5 complete. See [commands and limitations](qa/evidence/20261221-unified-persistence.md)
-and the [Core matrix](https://github.com/Zubrium/core/blob/v1.4.0-rc.4/tests/PERSISTENCE-ACCEPTANCE.md).
-
+Result 6/6 aggregate scenarios. The full browser gate passed 34/34 subchecks
+across 32 unique IDs. Provider-backed publication ran separately for 2/2 pages
+and Lighthouse routes. See [verification](qa/evidence/unified-persistence-rc6.md),
+[full browser and WEB-038](https://github.com/Zubrium/cdn/actions/runs/50942993982),
+[provider run](https://github.com/Zubrium/cdn/actions/runs/50940533792) and the
+[Core matrix](https://github.com/Zubrium/core/blob/v1.4.0-rc.6/tests/PERSISTENCE-ACCEPTANCE.md).
 
 ## Module data storage — Core v1.3.1
 

@@ -1,0 +1,16 @@
+{
+  "url": "http://127.0.0.1:18080/admin/forms",
+  "finalDisplayedPath": "/admin/forms",
+  "lighthouseVersion": "12.8.2",
+  "networkUserAgent": "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36",
+  "scores": {
+    "accessibility": 1,
+    "bestPractices": 1,
+    "seo": 1
+  },
+  "failedAudits": {
+    "accessibility": [],
+    "best-practices": [],
+    "seo": []
+  }
+}

@@ -1,0 +1,6 @@
+$ docker compose --parallel 1 --project-name website-obs-r255-50940533792-1 --project-directory /home/runner/work/cdn/cdn --env-file /home/runner/work/_temp/website-engine-r255-compose-50940533792-1/compose.env --file /home/runner/work/cdn/cdn/compose.yaml --file /home/runner/work/_temp/website-engine-r255-compose-50940533792-1/compose.override.yaml --profile observability port zubrium-obs 8081
+127.0.0.1:18081
+
+exit_code=0
+public_listener_count=1
+path_match=path-only (Host and forwarded host are not part of route identity)

@@ -1,0 +1,11 @@
+$ bash /home/runner/work/cdn/cdn/tests/qa/run-feature-provider-e2e.sh
+
+Running 1 test using 1 worker
+
+
+  ✓  1 specs/feature-providers.spec.ts:21:1 › E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shared UI-kit (32.8s)
+
+  1 passed (34.7s)
+E2E-FEATURE-PROVIDER-001 PASS: two provider-backed pages and Lighthouse on both routes
+
+exit_code=0

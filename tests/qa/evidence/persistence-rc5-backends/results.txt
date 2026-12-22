@@ -1,0 +1,7 @@
+postgres/fs=PASS
+postgres/s3=PASS
+sqlite/fs=PASS
+sqlite/s3=PASS
+mariadb/fs=PASS
+mariadb/s3=PASS
+passed=6/6
