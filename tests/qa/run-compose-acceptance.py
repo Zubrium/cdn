@@ -24,6 +24,7 @@ import sys
 import time
 from typing import Any
 from http.client import HTTPConnection
+from web038_compose import run_web038
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -440,6 +441,7 @@ class ComposeAcceptance:
         self.router_smoke_passed = False
         self.provider_browser_passed = False
         self.full_browser_passed = False
+        self.web038_passed = False
         self.full_browser = os.environ.get("WEBSITE_QA_FULL_BROWSER") == "1"
         self.cleanup_errors: list[str] = []
         self.env = os.environ.copy()
@@ -1575,6 +1577,8 @@ volumes:
         if "--- PASS: TestLoaderRestart/LOADER-005" not in loader.stdout:
             raise AcceptanceError("Loader restart did not report its exact PASS")
         setup("baseline")
+        run_web038(self, state, state_file)
+        self.web038_passed = True
         expected = set("""E2E-PUB-001 WEB-030 CONTENT-005 CONTENT-006 E2E-MEDIA-001
             E2E-RET-001 E2E-LOC-001 E2E-DESIGN-001 E2E-DESIGN-002 DESIGN-008
             E2E-ROUTER-006 E2E-ROUTER-PATH-003 E2E-ROUTER-PATH-004

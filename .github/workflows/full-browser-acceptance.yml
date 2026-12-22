@@ -26,7 +26,7 @@ jobs:
           node-version: 22.23.4
       - name: Run isolated full browser acceptance
         run: |
-          python3 -m unittest tests/qa/test_compose_acceptance_helpers.py
+          python3 -m unittest tests/qa/test_compose_acceptance_helpers.py tests/qa/test_web038_compose.py
           python3 tests/qa/run-compose-acceptance.py
       - name: Upload allowlisted evidence
         if: always()
@@ -39,5 +39,8 @@ jobs:
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/cleanup-verification.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/browser-scenario-results.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/lighthouse-ui-pol-004.json
+            output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/web038-result.txt
+            output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/web038-assert.txt
+            output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/web038-restart-assert.txt
           retention-days: 7
           if-no-files-found: warn

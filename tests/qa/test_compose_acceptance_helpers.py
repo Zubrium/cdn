@@ -6,13 +6,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 RUNNER = Path(__file__).with_name("run-compose-acceptance.py")
 SPEC = importlib.util.spec_from_file_location("compose_acceptance", RUNNER)
 assert SPEC is not None and SPEC.loader is not None
 COMPOSE_ACCEPTANCE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
+with patch.object(sys, "path", [str(RUNNER.parent), *sys.path]):
+    SPEC.loader.exec_module(COMPOSE_ACCEPTANCE)
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
