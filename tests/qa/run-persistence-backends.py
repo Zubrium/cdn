@@ -262,7 +262,7 @@ class Matrix:
         client.request("PUT", "/api/admin/content/locales", {"expected_revision": 0, "locales": ["en-US"], "default_locale": "en-US"}, key="qa-locales")
         body = b"disposable persistence file"
         digest = hashlib.sha256(body).hexdigest()
-        upload = client.request("POST", "/api/files/uploads", {"name": "fixture.txt", "contentType": "text/plain", "size": len(body), "sha256": digest, "groups": ["features"]}, key="qa-upload")
+        upload = client.request("POST", "/api/files/uploads", {"name": "fixture.txt", "contentType": "text/plain", "size": len(body), "sha256": digest, "groups": ["features"]}, key="persistence-qa-upload")
         client.request("PUT", f"/api/files/uploads/{upload['id']}/parts/1", body, raw=True, extra={"X-Content-SHA256": digest})
         path = f"/api/files/uploads/{upload['id']}/commit"
         committed = client.request("POST", path, {})
