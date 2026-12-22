@@ -51,8 +51,10 @@ class Matrix:
         self.owned_images = {}
         self.databases = {f"{db}-{obj}": f"zubrium_qa_{run}_{attempt}_{db}_{obj}"
                           for db in ("postgres", "mariadb") for obj in OBJECTS}
+        self.core_databases = {f"{db}-{obj}": f"zubrium_core_qa_{run}_{attempt}_matrix_{db}_{obj}"
+                               for db in ("postgres", "mariadb") for obj in OBJECTS}
         require(all(len(name) <= 63 for name in self.databases.values()), "database name too long")
-        self.bucket = f"zubrium-qa-{self.run}"
+        self.bucket = f"zubrium-core-qa-{self.run}"
         self.env = os.environ.copy()
         self.passwords = {key: secrets.token_hex(24) for key in ("pg", "maria", "runtime", "migration", "minio", "bootstrap")}
         self.redactions = set(self.passwords.values())
@@ -67,9 +69,9 @@ class Matrix:
         self.atlas = self.temp / "zubrium-qa-atlas"
         self.minio = self.temp / "zubrium-qa-minio"
 
-    def command(self, args, *, env=None, data=None, check=True, timeout=180):
+    def command(self, args, *, env=None, data=None, check=True, timeout=180, cwd=None):
         result = subprocess.run(args, input=data, text=True, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, env=env or self.env, timeout=timeout)
+                                stderr=subprocess.STDOUT, env=env or self.env, timeout=timeout, cwd=cwd)
         if check and result.returncode:
             detail = self.redact(result.stdout[-2000:])
             raise RuntimeError(f"{args[0]} {args[1] if len(args) > 1 else ''} failed (exit {result.returncode}): {detail}")
@@ -104,6 +106,8 @@ class Matrix:
                     f"minio_binary={self.minio}; release=2025-09-07T16-13-09Z; sha256=7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f",
                     "containers=" + ",".join(self.containers.values()),
                     "databases=" + ",".join(self.databases.values()),
+                    "core_matrix_databases=" + ",".join(self.core_databases.values()),
+                    f"core_test_source={self.root / 'core-source'}; version=CDN pinned module; race detector",
                     "sqlite_and_fs=" + str(self.root / '{sqlite,postgres,mariadb}-{fs,s3}'),
                     "credentials=random and private; service identity files inside root only"]
         (self.evidence / "manifest.txt").write_text("\n".join(manifest) + "\n")
@@ -163,6 +167,10 @@ class Matrix:
                    "".join(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;\nGRANT ALL ON `{name}`.* TO 'qa_migration'@'%';\n"
                            for key, name in self.databases.items() if key.startswith("mariadb-")))
         self.pg("".join(f'CREATE DATABASE "{name}";\n' for key, name in self.databases.items() if key.startswith("postgres-")))
+        self.pg("".join(f'CREATE DATABASE "{name}";\n' for key, name in self.core_databases.items() if key.startswith("postgres-")))
+        self.maria("".join(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;\n"
+                           f"GRANT ALL ON `{name}`.* TO 'qa_migration'@'%';\n"
+                           for key, name in self.core_databases.items() if key.startswith("mariadb-")))
         self.env.update({"AWS_ACCESS_KEY_ID": minio_user, "AWS_SECRET_ACCESS_KEY": self.passwords["minio"], "AWS_DEFAULT_REGION": "us-east-1"})
         self.command(["aws", "--endpoint-url", "http://127.0.0.1:19000", "s3api", "create-bucket", "--bucket", self.bucket])
 
@@ -223,6 +231,48 @@ class Matrix:
                 readonly = {"atlas_schema_revisions", "core_schema_state", "coordination_transfer_state"}
                 self.maria("".join(f"GRANT {'SELECT' if table in readonly else 'SELECT, INSERT, UPDATE, DELETE'} ON `{name}`.`{table}` TO 'qa_runtime_{objects}'@'%';\n" for table in tables))
         return directory, config, env
+
+    def exercise_pinned_core_matrix(self):
+        # Go overlays cannot target the module cache. Copy the pinned module
+        # into this run's private directory before running its test overlay.
+        module = json.loads(self.command(["go", "list", "-m", "-json", "github.com/Zubrium/core"],
+                                         env={**self.env, "GOWORK": "off", "GOFLAGS": "-mod=readonly"},
+                                         cwd=ROOT / "main").stdout)
+        require(module.get("Version") and module.get("Dir") and not module.get("Replace"), "Core must be a pinned module")
+        source = self.root / "core-source"
+        shutil.copytree(module["Dir"], source)
+        for directory, _, _ in os.walk(source):
+            Path(directory).chmod(0o700)
+        env = {**self.env, "GOWORK": "off", "GOFLAGS": "-race -mod=readonly -v",
+               "TEST_ATLAS_BINARY": str(self.atlas), "TEST_CORE_S3_ENDPOINT": "http://127.0.0.1:19000",
+               "TEST_CORE_S3_BUCKET": self.bucket, "TEST_CORE_S3_ACCESS_KEY": self.env["AWS_ACCESS_KEY_ID"],
+               "TEST_CORE_S3_SECRET_KEY": self.passwords["minio"]}
+        for key, name in self.core_databases.items():
+            database, objects = key.split("-")
+            if database == "postgres":
+                runtime = f"postgres://qa_runtime:{self.passwords['runtime']}@127.0.0.1:15432/{name}?sslmode=disable"
+                migration = f"postgres://qa:{self.passwords['pg']}@127.0.0.1:15432/{name}?sslmode=disable"
+                prefix = "PG"
+            else:
+                runtime = f"mariadb://qa_runtime_{objects}:{self.passwords['runtime']}@127.0.0.1:13306/{name}"
+                migration = f"mariadb://qa_migration:{self.passwords['migration']}@127.0.0.1:13306/{name}"
+                prefix = "MARIA"
+            init_env = {**self.env, "QA_INIT_ENDPOINT": json.dumps({"type": database, "url": migration})}
+            self.command([str(self.init), "-destination-env", "QA_INIT_ENDPOINT", "-atlas", str(self.atlas),
+                          "-timeout", "60s", "-confirm-new-offline"], env=init_env)
+            if database == "mariadb":
+                tables = self.maria(f"SHOW TABLES FROM `{name}`;\n").splitlines()
+                require(tables and all(re.fullmatch(r"[a-z][a-z_]*", table) for table in tables), "invalid MariaDB inventory")
+                readonly = {"atlas_schema_revisions", "core_schema_state", "coordination_transfer_state"}
+                self.maria("".join(f"GRANT {'SELECT' if table in readonly else 'SELECT, INSERT, UPDATE, DELETE'} ON `{name}`.`{table}` TO 'qa_runtime_{objects}'@'%';\n" for table in tables))
+            env[f"TEST_CORE_MATRIX_{prefix}_{objects.upper()}_RUNTIME"] = runtime
+            env[f"TEST_CORE_MATRIX_{prefix}_{objects.upper()}_MIGRATION"] = migration
+        result = self.command(["python3", "tests/run.py", "e2e", "--run", "^TestDisposableBackendRuntimeMatrix$"],
+                              env=env, cwd=source, timeout=900)
+        expected = [f"{database}-{objects}" for database in ("sqlite", "postgres", "mariadb") for objects in OBJECTS]
+        require(all(re.search(r"--- PASS: TestDisposableBackendRuntimeMatrix/" + re.escape(case) + r"\s", result.stdout)
+                    for case in expected), "Core matrix did not pass all six subtests")
+        (self.evidence / "core-matrix.txt").write_text(f"PASS 6/6; Core {module['Version']}; race detector\n")
 
     def start_product(self, config, env, directory):
         self.command([str(self.binary), "--check-config", str(config)], env=env)
@@ -380,6 +430,7 @@ def main():
     matrix.preflight()
     try:
         matrix.start_services()
+        matrix.exercise_pinned_core_matrix()
         for database in DATABASES:
             for objects in OBJECTS:
                 matrix.exercise(database, objects)

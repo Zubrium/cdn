@@ -48,6 +48,7 @@ jobs:
           path: |
             output/persistence-${{ github.run_id }}-${{ github.run_attempt }}/manifest.txt
             output/persistence-${{ github.run_id }}-${{ github.run_attempt }}/results.txt
+            output/persistence-${{ github.run_id }}-${{ github.run_attempt }}/core-matrix.txt
             output/persistence-${{ github.run_id }}-${{ github.run_attempt }}/cleanup.txt
           retention-days: 7
           if-no-files-found: warn
