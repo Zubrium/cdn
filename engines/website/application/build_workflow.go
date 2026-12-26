@@ -29,7 +29,7 @@ const (
 	buildStateVerifying        = "verifying"
 	buildStateReady            = "ready"
 	buildStateFailed           = "failed"
-	buildRootFormat            = "website.build-root/v3"
+	buildRootFormat            = "website.build-root/v1"
 	buildManifestType          = prerendercontract.ArtifactMediaType
 	buildPrerenderWorker       = "worker.prerender"
 	buildPrerenderOp           = prerendercontract.WorkerOperationID

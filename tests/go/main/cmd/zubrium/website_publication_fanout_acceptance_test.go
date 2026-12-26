@@ -831,7 +831,7 @@ func (w *web021Workflow) Get(_ context.Context, id uuid.UUID) (contracts.Workflo
 		BuildID         string `json:"build_id"`
 		InputDigest     string `json:"input_digest"`
 		PrerenderTaskID string `json:"prerender_task_id"`
-	}{"website.build-root/v3", state.buildID, state.inputDigest, state.taskID.String()})
+	}{"website.build-root/v1", state.buildID, state.inputDigest, state.taskID.String()})
 	if err != nil {
 		return contracts.WorkflowState{}, err
 	}

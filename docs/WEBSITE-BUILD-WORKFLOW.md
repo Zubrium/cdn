@@ -50,7 +50,7 @@
 
 ### 5. Artifact и активация
 
-- Артефактный контракт — `prerender-artifact/v1` (`prerender-result/v1`, `website.build-result/v3`) с одним документом и проверенными assets; worker записывает документы и assets в Core и сохраняет manifest после записи всех файлов.
+- Артефактный контракт — `prerender-artifact/v1` (`prerender-result/v1`, `website.build-result/v1`) с одним документом и проверенными assets; worker записывает документы и assets в Core и сохраняет manifest после записи всех файлов.
 - `ArtifactManifestFileID` фиксируется в job только после успешной проверки checksum/content type/size и manifest-связи с полным trusted input digest.
 - Router activation — отдельный outer orchestration с per-target `(route, locale)` CAS; Website самой активации не выполняет.
 - Ошибка, timeout, cancellation или несовпадение digest сохраняют предыдущий активный artifact и не оставляют частично готовый job.

@@ -27,7 +27,7 @@ import (
 const (
 	buildOperationID    = "engine.website.build-page"
 	buildRouteID        = "11111111-1111-4111-8111-111111111111"
-	buildRootFormat     = "website.build-root/v3"
+	buildRootFormat     = "website.build-root/v1"
 	buildTaskFormat     = prerendercontract.BuildResultFormat
 	buildLocale         = "en-US"
 	buildIdempotencyKey = "web-build-workflow-key-000001"

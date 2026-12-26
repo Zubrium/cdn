@@ -113,11 +113,11 @@ class AdminClient {
   }
 }
 
-async function publicationWorkflowDiagnostics(client) {
+async function workflowDiagnostics(client, owner = "engine.publication") {
   try {
     const page = await client.json("GET", "/api/coordinator/workflows?limit=100");
     const workflows = (page?.items ?? [])
-      .filter((workflow) => workflow.owner_engine_id === "engine.publication")
+      .filter((workflow) => workflow.owner_engine_id === owner)
       .slice(0, 20);
     return await Promise.all(workflows.map(async (workflow) => {
       const detail = await client.json(
@@ -134,7 +134,7 @@ async function publicationWorkflowDiagnostics(client) {
           attempts: task.attempts,
           max_attempts: task.max_attempts,
           error_code: task.error_code,
-          result: task.result,
+          ...(owner === "engine.publication" ? { result: task.result } : {}),
         })),
       };
     }));
@@ -503,7 +503,7 @@ if (mode === "provision-services") {
       "baseline locale publication workflows",
     );
   } catch (error) {
-    const diagnostics = await publicationWorkflowDiagnostics(client);
+    const diagnostics = await workflowDiagnostics(client);
     throw new Error(`${error.message}; publication_workflows=${JSON.stringify(diagnostics).slice(0, 6000)}`);
   }
 
@@ -519,7 +519,7 @@ if (mode === "provision-services") {
   }));
   if (unsettled.length > 0) {
     const workflows = (workflowPage?.items ?? []).filter((workflow) => workflow.owner_engine_id === "engine.publication");
-    const diagnostics = await publicationWorkflowDiagnostics(client);
+    const diagnostics = await workflowDiagnostics(client);
     const message = `baseline publication left route targets unchanged: ${JSON.stringify(unsettled)}; ` +
       `workflow_states=${JSON.stringify(workflows.map(({ id, state }) => ({ id, state })))}; ` +
       `publication_workflows=${JSON.stringify(diagnostics).slice(0, 6000)}`;
@@ -610,7 +610,8 @@ export function dispose() {}
     "feature import",
   );
   if (imported.state !== "succeeded" && imported.state !== "ready") {
-    throw new Error(`feature import failed: ${JSON.stringify(imported).slice(0, 400)}`);
+    const diagnostics = await workflowDiagnostics(client, "engine.website");
+    throw new Error(`feature import failed: ${JSON.stringify(imported).slice(0, 400)}; workflows=${JSON.stringify(diagnostics).slice(0, 6000)}`);
   }
 
   const page = await client.json(
@@ -1346,14 +1347,14 @@ if (mode === "provider-baseline") {
   const workflows = (workflowPage.items ?? []).filter((workflow) =>
     workflow.owner_engine_id === "engine.publication" && !priorWorkflowIDs.has(workflow.id));
   if (workflows.length !== 1 || workflows.some((workflow) => workflow.state !== "succeeded")) {
-    const diagnostics = await publicationWorkflowDiagnostics(client);
+    const diagnostics = await workflowDiagnostics(client);
     throw new Error(`expected exactly one new successful locale publication workflow, got: ${JSON.stringify(workflows).slice(0, 1200)}; diagnostics=${JSON.stringify(diagnostics).slice(0, 5000)}`);
   }
   for (const page of state.providerPages) {
     const route = await client.json("GET", `/api/admin/router/routes/${encodeURIComponent(page.routeID)}`);
     const manifestID = localeManifestFileID(route, "en-US");
     if (!manifestID || manifestID === page.placeholderManifestID) {
-      const diagnostics = await publicationWorkflowDiagnostics(client);
+      const diagnostics = await workflowDiagnostics(client);
       const builds = await Promise.all(state.providerPages.map((candidate) => providerBuildDiagnostic(client, candidate)));
       throw new Error(`provider publication did not activate a new artifact on ${page.path}; route=${JSON.stringify(route).slice(0, 2000)}; workflows=${JSON.stringify(workflows)}; diagnostics=${JSON.stringify(diagnostics).slice(0, 5000)}; route_builds=${JSON.stringify(builds)}`);
     }

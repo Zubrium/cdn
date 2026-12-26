@@ -24,6 +24,9 @@ func (f fakeCore) GroupAuthorization() core.GroupAuthorizationCapability {
 func (fakeCore) Authenticate(context.Context, string) (core.Session, core.Principal, error) {
 	return core.Session{}, core.Principal{ID: "principal"}, nil
 }
+func (fakeCore) CurrentPrincipal(context.Context, core.Session) (core.Principal, error) {
+	return core.Principal{ID: "principal"}, nil
+}
 func (fakeCore) CreateSession(_ context.Context, _ string, mode core.SessionMode) (core.CreatedSession, error) {
 	if mode != core.SessionPersistent {
 		return core.CreatedSession{}, errors.New("fixture requires persistent session")
@@ -108,7 +111,7 @@ func TestFixtureReadsRequireCurrentDirectGroupAccess(t *testing.T) {
 	}
 }
 
-func TestSnapshotDesignSystemFixtureRequiresWriteAccessAndReturnsV2Theme(t *testing.T) {
+func TestSnapshotDesignSystemFixtureRequiresWriteAccessAndReturnsCurrentTheme(t *testing.T) {
 	configured := configuredGroups()
 	configured["features"] = core.AccessLevelWrite
 	fixtures, err := New(fakeCore{access: configured}, Config{ConfiguredGroups: configured})
@@ -123,11 +126,11 @@ func TestSnapshotDesignSystemFixtureRequiresWriteAccessAndReturnsV2Theme(t *test
 	if err != nil {
 		t.Fatalf("get synthetic snapshot design system: %v", err)
 	}
-	if result.Snapshot.ID != syntheticSnapshotID || result.DesignSystem.FormatVersion != 2 ||
+	if result.Snapshot.ID != syntheticSnapshotID || result.DesignSystem.FormatVersion != 1 ||
 		result.DesignSystem.Groups == nil || result.DesignSystem.BaseTokens == nil ||
 		result.DesignSystem.FeatureValues == nil || result.DesignSystem.Breakpoints == nil ||
 		result.DesignSystem.Fonts == nil || result.FeatureTokens == nil {
-		t.Fatalf("design system fixture is not a complete v2 response: %+v", result)
+		t.Fatalf("design system fixture is not a complete current response: %+v", result)
 	}
 	if _, err := fixtures.Website.GetSnapshotDesignSystem(ctx, "missing-snapshot"); !errors.Is(err, website.ErrNotFound) {
 		t.Fatalf("unknown snapshot did not return not found: %v", err)
