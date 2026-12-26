@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/workers/archive"
 	platform "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
@@ -116,6 +118,10 @@ func (executor dataBusTaskExecutor) Execute(ctx context.Context, task platform.T
 	}
 	response, err := executor.dispatcher.Dispatch(ctx, contracts.Envelope{OperationID: key.ID, Version: key.Version, Payload: payload})
 	if err != nil {
+		if task.Operation.ClassID == archive.DataModuleID {
+			stage, reason := archiveDispatchFailure(err)
+			slog.Warn("archive task dispatch failed", "stage", stage, "reason", reason)
+		}
 		return platform.TaskOutcome{}, err
 	}
 	if response.Key() != key {
@@ -148,4 +154,20 @@ func (executor dataBusTaskExecutor) Execute(ctx context.Context, task platform.T
 		})
 	}
 	return outcome, nil
+}
+
+// Archive diagnostics contain only fixed categories, never task payloads or
+// error strings supplied by storage and feature handlers.
+func archiveDispatchFailure(err error) (string, string) {
+	stage, reason := archive.FailureDetails(err)
+	switch {
+	case errors.Is(err, bus.ErrOverloaded):
+		return "dispatch", "overloaded"
+	case errors.Is(err, bus.ErrOperationNotAllowed), errors.Is(err, bus.ErrHandlerNotFound):
+		return "dispatch", "unregistered"
+	case errors.Is(err, contracts.ErrMalformedEnvelope), errors.Is(err, contracts.ErrRequestTypeMismatch):
+		return "decode", "invalid_payload"
+	default:
+		return stage, reason
+	}
 }

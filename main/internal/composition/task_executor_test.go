@@ -37,6 +37,22 @@ func TestDataBusTaskExecutorDispatchesAndValidatesChildren(t *testing.T) {
 	}
 }
 
+func TestArchiveDispatchFailureUsesBoundedReasons(t *testing.T) {
+	for _, tc := range []struct {
+		err           error
+		stage, reason string
+	}{
+		{bus.ErrOverloaded, "dispatch", "overloaded"},
+		{contracts.ErrRequestTypeMismatch, "decode", "invalid_payload"},
+		{errors.New("private storage detail"), "dispatch", "failed"},
+	} {
+		stage, reason := archiveDispatchFailure(tc.err)
+		if stage != tc.stage || reason != tc.reason {
+			t.Fatalf("unexpected diagnostic %q %q", stage, reason)
+		}
+	}
+}
+
 func TestDataBusTaskExecutorRejectsUnknownChildOperationBeforeCommit(t *testing.T) {
 	key := contracts.Key{ID: "inspect", Version: 1}
 	bindings := map[contracts.Key]TaskOperationBinding{
