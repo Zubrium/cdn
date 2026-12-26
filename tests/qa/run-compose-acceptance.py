@@ -1616,12 +1616,17 @@ volumes:
         if not self.context_created or not self.compose_definition_ready:
             return
         try:
-            result = self.compose("logs", "--no-color", timeout=60, check=False)
+            # The exact run-owned product container is sufficient and avoids
+            # Compose configuration parsing while collecting failure evidence.
+            result = self.command(["docker", "--context", self.context, "logs",
+                                   f"{self.project}-zubrium-obs-1"], timeout=60, check=False)
             self.record("compose-runtime-logs.txt", result.stdout)
             # Only the fixed, bounded archive diagnostic is exposed in CI.
             lines = [line[:400] for line in result.stdout.splitlines()
                      if 'msg="archive import failed"' in line or 'msg="archive task dispatch failed"' in line]
-            self.record("archive-diagnostics.txt", "\n".join(lines[-40:]) + "\n")
+            self.record("archive-diagnostics.txt", f"log_capture_exit={result.returncode}\n"
+                        f"log_lines={len(result.stdout.splitlines())}\nmatching_lines={len(lines)}\n"
+                        + "\n".join(lines[-40:]) + "\n")
         except Exception as error:  # evidence collection must not mask cleanup
             self.record("compose-runtime-logs.txt", f"log capture failed: {error}\n")
 
