@@ -225,6 +225,18 @@ def parse_os_release_version(contents: str) -> str:
     return ""
 
 
+def archive_diagnostics(output: str) -> list[str]:
+    # Go's default slog and TextHandler use different message formats.
+    pattern = re.compile(
+        r'(?:WARN |level=WARN msg=")archive (?:import|task dispatch) failed"? '
+        r'stage=(dispatch|decode|load_progress|read_source|inspect|manifest|import_entries|target_set|'
+        r'source_membership|write_output|save_progress|verify_progress|remove_membership|delete_source|complete_progress) '
+        r'reason=(cancelled|deadline|not_found|conflict|forbidden|invalid_record|limit|record_unavailable|'
+        r'failed|overloaded|unregistered|invalid_payload)(?:\s|$)'
+    )
+    return [f"stage={match[1]} reason={match[2]}" for match in pattern.finditer(output)]
+
+
 def make_openobserve_password() -> str:
     return secrets.token_hex(16) + "Aa1!"
 
@@ -1622,8 +1634,7 @@ volumes:
                                    f"{self.project}-zubrium-obs-1"], timeout=60, check=False)
             self.record("compose-runtime-logs.txt", result.stdout)
             # Only the fixed, bounded archive diagnostic is exposed in CI.
-            lines = [line[:400] for line in result.stdout.splitlines()
-                     if 'msg="archive import failed"' in line or 'msg="archive task dispatch failed"' in line]
+            lines = archive_diagnostics(result.stdout)
             self.record("archive-diagnostics.txt", f"log_capture_exit={result.returncode}\n"
                         f"log_lines={len(result.stdout.splitlines())}\nmatching_lines={len(lines)}\n"
                         + "\n".join(lines[-40:]) + "\n")

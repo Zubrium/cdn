@@ -18,6 +18,13 @@ with patch.object(sys, "path", [str(RUNNER.parent), *sys.path]):
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_archive_log_formats_and_redaction(self):
+        logs = ('2026/12/26 WARN archive import failed stage=manifest reason=failed secret=private\n'
+                'level=WARN msg="archive task dispatch failed" stage=decode reason=invalid_payload\n'
+                'WARN archive import failed stage=private reason=failed\n')
+        self.assertEqual(COMPOSE_ACCEPTANCE.archive_diagnostics(logs),
+                         ["stage=manifest reason=failed", "stage=decode reason=invalid_payload"])
+
     def test_browser_ledger_requires_every_independent_subcheck(self):
         expected = {"UI-POL-013", "WEB-030"}
         output = "PASS WEB-030\nPASS UI-POL-013\nPASS UI-POL-013\n"
