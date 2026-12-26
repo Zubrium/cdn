@@ -11,8 +11,8 @@ const modelEntityID = "d6f6bc4f-7d24-4e6e-8d9c-c80c72cfb6a1";
 const modelTitleFieldID = "eb61e434-98a1-4f2c-a6d0-43a6e25de1cb";
 const modelMediaFieldID = "a070e7f2-b014-4f8c-8d77-079c8f3e16ae";
 const mode = process.argv[2];
-if (!["provision-services", "prepare", "fixtures", "baseline", "loader-resume", "build-recovery-start", "build-recovery-assert", "forms-pending-prepare", "forms-submit-interrupted", "forms-resume", "forms-accepted-assert", "provider-prepare", "provider-fixtures", "provider-publish", "provider-baseline"].includes(mode)) {
-  throw new Error("usage: setup.mjs provision-services|prepare|fixtures|baseline|loader-resume|build-recovery-start|build-recovery-assert|forms-pending-prepare|forms-submit-interrupted|forms-resume|forms-accepted-assert|provider-prepare|provider-fixtures|provider-publish|provider-baseline");
+if (!["study", "study-replay", "provision-services", "prepare", "fixtures", "baseline", "loader-resume", "build-recovery-start", "build-recovery-assert", "forms-pending-prepare", "forms-submit-interrupted", "forms-resume", "forms-accepted-assert", "provider-prepare", "provider-fixtures", "provider-publish", "provider-baseline"].includes(mode)) {
+  throw new Error("usage: setup.mjs study|study-replay|provision-services|prepare|fixtures|baseline|loader-resume|build-recovery-start|build-recovery-assert|forms-pending-prepare|forms-submit-interrupted|forms-resume|forms-accepted-assert|provider-prepare|provider-fixtures|provider-publish|provider-baseline");
 }
 
 function required(name) {
@@ -923,13 +923,37 @@ export function dispose() {}
   process.stdout.write(`E2E fixtures complete (run ${runId})\n`);
 }
 
-if (mode === "forms-pending-prepare") {
+async function checkStudy(study) {
+  const response = await fetch(publicURL + study.path, {
+    method: "POST",
+    headers: { Cookie: study.cookie, "Content-Type": "application/json", "Idempotency-Key": study.key },
+    body: JSON.stringify({ values: study.values }),
+  });
+  if (response.status !== 201 || (await response.json()).id !== study.id) {
+    throw new Error(`study submission mismatch HTTP ${response.status}`);
+  }
+  const submissions = await client.json("GET", `/api/admin/forms/submissions?form_id=${study.schema}&limit=10`);
+  if (submissions.items?.length !== 1 || submissions.items[0].id !== study.id) throw new Error("study duplicate or missing");
+  const saved = await client.json("GET", `/api/admin/forms/submissions/${study.id}`);
+  if (saved.values.document.length !== 3) throw new Error("missing study files");
+  return saved.values.document;
+}
+
+if (mode === "study-replay") {
+  const { study } = await readState();
+  if (canonicalJSON(await checkStudy(study)) !== canonicalJSON(study.files)) throw new Error("study files changed");
+}
+
+if (mode === "forms-pending-prepare" || mode === "study") {
   const state = await readState();
+  const study = mode === "study";
+  const maxBytes = study ? 4194304 : 1024;
+  const types = [study ? "video/mp4" : "image/png"];
   const schema = await client.json("PUT", "/api/admin/forms/schemas", {
     key: `forms-${runId}-restart`,
     fields: {
       message: { type: "text", required: true, min_length: 1, max_length: 100 },
-      document: { type: "file", required: true, max_files: 1, max_file_bytes: 1024, allowed_content_types: ["image/png"] },
+      document: { type: "file", required: true, max_files: study ? 3 : 1, max_file_bytes: maxBytes, allowed_content_types: types },
     },
     expected_revision: 0,
   }, { "Idempotency-Key": key("forms-recovery-schema") });
@@ -947,7 +971,7 @@ if (mode === "forms-pending-prepare") {
     ["form-submit", "public.form-submit", binding],
     ["form-upload", "public.form-upload", {
       enabled: true, access_group: "features", file_set_id: recoveryFileSetID,
-      max_bytes: 1024, allowed_content_types: ["image/png"], form: binding,
+      max_bytes: maxBytes, allowed_content_types: types, form: binding,
     }],
   ]) {
     await client.json("POST", "/api/admin/router/routes", {
@@ -962,38 +986,59 @@ if (mode === "forms-pending-prepare") {
   const cookie = (created.headers.get("set-cookie") ?? "").split(";", 1)[0];
   if (!cookie.startsWith("zubrium_form_")) throw new Error("Forms recovery session did not issue its capability cookie");
   const session = await created.json();
-  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+afo0AAAAASUVORK5CYII=", "base64");
-  const attachmentResponse = await fetch(`${publicURL}${prefix}/form-upload?field=document`, {
-    method: "POST",
-    headers: { Cookie: cookie, "Content-Type": "image/png", "Idempotency-Key": key("forms-recovery-upload") },
-    body: bytes,
-  });
-  if (attachmentResponse.status !== 201) {
-    throw new Error(`Forms recovery attachment returned HTTP ${attachmentResponse.status}: ${(await attachmentResponse.text()).slice(0, 200)}`);
+  if (study) {
+    const digests = [];
+    const ids = await Promise.all([0, 1, 2].map(async (index) => {
+      // Synthetic ISO BMFF header and payload. No participant media.
+      const bytes = Buffer.alloc(maxBytes, index);
+      Buffer.from("000000186674797069736f6d0000000069736f6d6d703432", "hex").copy(bytes);
+      digests[index] = sha256(bytes);
+      const response = await fetch(`${publicURL}${prefix}/form-upload?field=document`, {
+        method: "POST", body: bytes,
+        headers: { Cookie: cookie, "Content-Type": types[0], "Idempotency-Key": key(`study-upload-${index}`) },
+      });
+      if (response.status !== 201) throw new Error(`study upload HTTP ${response.status}`);
+      return (await response.json()).attachment_id;
+    }));
+    const submitKey = key("study-submit");
+    const trial = { path: prefix + "/form-submit", cookie, key: submitKey, schema: schema.id,
+      id: deterministicSubmissionID(session.id, submitKey), digests, values: { message: "study", document: ids } };
+    trial.files = await checkStudy(trial);
+    await writeState({ ...state, study: trial });
+  } else {
+    const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+afo0AAAAASUVORK5CYII=", "base64");
+    const attachmentResponse = await fetch(`${publicURL}${prefix}/form-upload?field=document`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "image/png", "Idempotency-Key": key("forms-recovery-upload") },
+      body: bytes,
+    });
+    if (attachmentResponse.status !== 201) {
+      throw new Error(`Forms recovery attachment returned HTTP ${attachmentResponse.status}: ${(await attachmentResponse.text()).slice(0, 200)}`);
+    }
+    const attachment = await attachmentResponse.json();
+    const after = await client.json("GET", fileSetPath);
+    const addedFiles = (after.items ?? []).filter((item) => !previousFileIDs.has(item.id));
+    if (addedFiles.length !== 1) throw new Error(`expected one new Forms attachment in FileSet, got ${addedFiles.length}`);
+    const values = { message: `recover-${runId}`, document: [attachment.attachment_id] };
+    const submissionKey = key("forms-recovery-submit");
+    const formsRecovery = {
+      schemaID: schema.id,
+      schemaVersion: schema.version,
+      schemaKey: `forms-${runId}-restart`,
+      fileSetID: recoveryFileSetID,
+      sessionID: session.id,
+      sessionPath,
+      submitPath: `${prefix}/form-submit`,
+      cookie,
+      submitKey: submissionKey,
+      expectedSubmissionID: deterministicSubmissionID(session.id, submissionKey),
+      attachmentID: attachment.attachment_id,
+      fileID: addedFiles[0].id,
+      values,
+    };
+    await writeState({ ...state, formsRecovery });
+    process.stdout.write("Forms recovery fixture has one Router-uploaded attachment\n");
   }
-  const attachment = await attachmentResponse.json();
-  const after = await client.json("GET", fileSetPath);
-  const addedFiles = (after.items ?? []).filter((item) => !previousFileIDs.has(item.id));
-  if (addedFiles.length !== 1) throw new Error(`expected one new Forms attachment in FileSet, got ${addedFiles.length}`);
-  const values = { message: `recover-${runId}`, document: [attachment.attachment_id] };
-  const submissionKey = key("forms-recovery-submit");
-  const formsRecovery = {
-    schemaID: schema.id,
-    schemaVersion: schema.version,
-    schemaKey: `forms-${runId}-restart`,
-    fileSetID: recoveryFileSetID,
-    sessionID: session.id,
-    sessionPath,
-    submitPath: `${prefix}/form-submit`,
-    cookie,
-    submitKey: submissionKey,
-    expectedSubmissionID: deterministicSubmissionID(session.id, submissionKey),
-    attachmentID: attachment.attachment_id,
-    fileID: addedFiles[0].id,
-    values,
-  };
-  await writeState({ ...state, formsRecovery });
-  process.stdout.write("Forms recovery fixture has one Router-uploaded attachment\n");
 } else if (mode === "forms-submit-interrupted") {
   const { formsRecovery } = await readState();
   if (!formsRecovery) throw new Error("Forms recovery fixture is missing from private E2E state");

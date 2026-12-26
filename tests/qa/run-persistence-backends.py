@@ -193,6 +193,9 @@ class Matrix:
         cfg["router_api"]["public_listen_address"] = "127.0.0.1:18081"
         cfg["admin_api"]["allowed_origins"] = ["http://127.0.0.1:18080"]
         env = self.env.copy()
+        if key == "sqlite-fs":
+            cfg["router_api"]["upload_allowed_content_types"].append("video/mp4")
+            env["GOMAXPROCS"] = "2"
         env["ZUBRIUM_BOOTSTRAP_SECRET"] = self.passwords["bootstrap"]
         env["ZUBRIUM_BUILD_IDENTITY"] = self.identity
         for key_name in ("ZUBRIUM_ROUTER_SERVICE_CREDENTIAL", "ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL", "ZUBRIUM_CONTENT_SERVICE_CREDENTIAL", "ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL"):
@@ -278,7 +281,12 @@ class Matrix:
     def start_product(self, config, env, directory):
         self.command([str(self.binary), "--check-config", str(config)], env=env)
         log = (directory / "product.log").open("a")
-        self.process = subprocess.Popen([str(self.binary), "--suppress-bootstrap-secret", "--config", str(config)], env=env, stdout=log, stderr=subprocess.STDOUT)
+        prefix = []
+        if directory.name == "sqlite-fs":
+            cpus = sorted(os.sched_getaffinity(0))[:2]
+            require(len(cpus) == 2, "study requires two CPUs")
+            prefix = ["taskset", "-c", ",".join(map(str, cpus))]
+        self.process = subprocess.Popen(prefix + [str(self.binary), "--suppress-bootstrap-secret", "--config", str(config)], env=env, stdout=log, stderr=subprocess.STDOUT)
         log.close()
         last_status = "no response"
         for _ in range(120):
@@ -340,10 +348,21 @@ class Matrix:
         # repeated real reads in addition to Core's deterministic race test.
         for _ in range(30 if database == "mariadb" else 1):
             require(client.request("GET", file_path, raw=True) == body, "file content mismatch")
+        study = database == "sqlite" and objects == "fs"
+        if study:
+            study_env = {**setup_env, **env}
+            self.command(["node", str(ROOT / "tests/e2e/setup.mjs"), "study"], env=study_env)
         self.stop_product()
         self.start_product(config, env, directory)
         require(client.request("GET", "/api/admin/content/locales")["default_locale"] == "en-US", "locale lost on restart")
         require(client.request("GET", file_path, raw=True) == body, "file lost on restart")
+        if study:
+            self.command(["node", str(ROOT / "tests/e2e/setup.mjs"), "study-replay"], env=study_env)
+            trial = json.loads(state.read_text())["study"]
+            for file_id, expected in zip(trial["files"], trial["digests"], strict=True):
+                data = client.request("GET", f"/api/files/objects/{file_id}/content", raw=True)
+                require(hashlib.sha256(data).hexdigest() == expected, "study digest mismatch")
+            print("PASS SQLite/FS study 2 CPU, 3 parallel uploads, restart, replay, digests", flush=True)
         client.request("DELETE", "/api/admin/session")
         self.stop_product()
 
