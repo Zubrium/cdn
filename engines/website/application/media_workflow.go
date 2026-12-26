@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -412,19 +413,27 @@ func (s *Service) mediaPlacementFeature(ctx context.Context, snapshotID, placeme
 // GetMediaJob reconciles one durable media job. Outputs are exposed only after
 // every child task has been verified; transient coordinator reads never mutate
 // the job or its previous field value.
-func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.MediaJob, error) {
+func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi.MediaJob, err error) {
+	stage := "media_config"
+	defer func() {
+		if errors.Is(err, websiteapi.ErrUnavailable) {
+			slog.WarnContext(ctx, "media reconciliation failed", "stage", stage, "reason", "failed")
+		}
+	}()
 	if err := s.requireLevel(ctx, platform.AccessLevelRead); err != nil {
 		return websiteapi.MediaJob{}, err
 	}
 	if !validInterface(s.config.MediaWorkflow) || !validInterface(s.config.MediaFiles) {
 		return websiteapi.MediaJob{}, websiteapi.ErrUnavailable
 	}
+	stage = "media_load"
 	state, err := s.loadMediaState(ctx, jobID)
 	if err != nil {
 		return websiteapi.MediaJob{}, err
 	}
 	switch state.record.State {
 	case mediaStateReady:
+		stage = "media_prepared"
 		if err := s.ensurePreparedMedia(ctx, state); err != nil {
 			return websiteapi.MediaJob{}, err
 		}
@@ -433,6 +442,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 		return mediaJobFromRecord(state.record), nil
 	}
 	if state.record.State == mediaStateQueued {
+		stage = "media_start"
 		state, err = s.ensureMediaWorkflowStarted(ctx, state)
 		if err != nil {
 			return websiteapi.MediaJob{}, err
@@ -449,6 +459,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 	if err != nil || rootID == uuid.Nil {
 		return s.failMedia(ctx, state, "invalid_task_identity")
 	}
+	stage = "media_workflow"
 	workflow, err := s.config.MediaWorkflow.Get(ctx, workflowID)
 	if err != nil {
 		return websiteapi.MediaJob{}, mapCoreError(err)
@@ -484,6 +495,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 		// the workflow is queued/running always read the completed root task
 		// directly instead of treating aggregate bytes as a readiness signal.
 		if workflow.State != "succeeded" || len(rootResult) == 0 {
+			stage = "media_root"
 			result, resultErr := s.config.MediaWorkflow.GetTaskResult(ctx, workflowID, rootID)
 			if resultErr != nil {
 				if errors.Is(resultErr, platform.ErrTaskMissing) && workflow.State != "succeeded" {
@@ -520,6 +532,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 			if !ok || emissionKey == "" {
 				return s.failMedia(ctx, state, "invalid_root_result")
 			}
+			stage = "media_resolve"
 			taskID, err := s.config.MediaWorkflow.ResolveTaskID(ctx, workflowID, emissionKey)
 			if err != nil {
 				if errors.Is(err, platform.ErrTaskMissing) && workflow.State != "succeeded" {
@@ -548,6 +561,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 		} else {
 			// Core assigns revisions from a database-wide sequence. Reload the
 			// record before the next CAS instead of reusing the prior revision.
+			stage = "media_reload"
 			state, err = s.loadMediaState(ctx, state.record.ID)
 			if err != nil {
 				return websiteapi.MediaJob{}, err
@@ -568,6 +582,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 		if err != nil || taskID == uuid.Nil {
 			return s.failMedia(ctx, state, "invalid_task_identity")
 		}
+		stage = "media_child"
 		result, err := s.config.MediaWorkflow.GetTaskResult(ctx, workflowID, taskID)
 		if err != nil {
 			if errors.Is(err, platform.ErrTaskMissing) && workflow.State != "succeeded" {
@@ -585,6 +600,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 			}
 			return s.failMedia(ctx, state, "invalid_task_result")
 		}
+		stage = "media_stat"
 		file, err := s.config.MediaFiles.StatFile(ctx, session, decoded.FileID)
 		if err != nil {
 			return websiteapi.MediaJob{}, mapCoreError(err)
@@ -602,6 +618,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 	updated.ErrorCode = ""
 	updated.Revision = state.revision
 	updated.UpdatedAt = time.Now().UTC()
+	stage = "media_publish"
 	if err := s.publishPreparedMedia(ctx, state, updated); err != nil {
 		current, loadErr := s.loadMediaState(ctx, state.record.ID)
 		if loadErr == nil {

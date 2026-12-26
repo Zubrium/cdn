@@ -18,6 +18,11 @@ with patch.object(sys, "path", [str(RUNNER.parent), *sys.path]):
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_media_reconciliation_redaction(self):
+        logs = ("WARN media reconciliation failed stage=media_root reason=failed cookie=private\n"
+                "WARN media reconciliation failed stage=media_secret reason=failed\n")
+        self.assertEqual(COMPOSE_ACCEPTANCE.archive_diagnostics(logs), ["stage=media_root reason=failed"])
+
     def test_archive_log_formats_and_redaction(self):
         logs = ('2026/12/26 WARN archive import failed stage=manifest reason=failed secret=private\n'
                 'level=WARN msg="archive task dispatch failed" stage=decode reason=invalid_payload\n'
