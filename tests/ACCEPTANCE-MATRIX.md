@@ -568,9 +568,9 @@ storage, not the deployed Uspilight HTTP service.
 
 | Input | Expected result | Actual evidence |
 | --- | --- | --- |
-| Core rc.2, PostgreSQL/SQLite/MariaDB × FS/MinIO | Native CDN storage and restart contracts hold | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/51970638154) |
-| CDN Go modules and Admin against rc.2 | Go checks and Admin typecheck, test, build and lint pass | PASS [CI](https://github.com/Zubrium/cdn/actions/runs/51970593234) |
-| Fresh full-profile Compose, feature import, publication and Router browser | Deployment, browser flows and cleanup pass | FAIL [run](https://github.com/Zubrium/cdn/actions/runs/51970634508) at feature import, cleanup PASS; [rerun](https://github.com/Zubrium/cdn/actions/runs/51971564432) pending |
+| Core rc.3, PostgreSQL/SQLite/MariaDB × FS/MinIO | Native CDN storage and restart contracts hold | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/51973832463) |
+| CDN Go modules and Admin against rc.3 | Go checks and Admin typecheck, test, build and lint pass | PASS [CI](https://github.com/Zubrium/cdn/actions/runs/51973792523) |
+| Fresh full-profile Compose, feature import, publication and Router browser | Deployment, browser flows and cleanup pass | FAIL [run](https://github.com/Zubrium/cdn/actions/runs/51975227603) at feature import, cleanup PASS; [rerun](https://github.com/Zubrium/cdn/actions/runs/51991669083) pending |
 | WEB-038 and other browser scenarios | All independent checks pass on the published candidate | Pending full browser run |
 | Stable Core pin | Publish after all Core gates, repeat CDN integration with final tag | Pending |
 

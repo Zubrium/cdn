@@ -2,17 +2,18 @@
 
 ## Core v2 candidate — release gate open
 
-CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.0-rc.2` without a local
-replacement. The [native storage matrix](https://github.com/Zubrium/cdn/actions/runs/51970638154)
-passed 6/6 backend combinations on `810aba5`. The [Go and Admin CI](https://github.com/Zubrium/cdn/actions/runs/51970593234)
-passed. The [full browser run](https://github.com/Zubrium/cdn/actions/runs/51970634508)
-failed during feature import and cleaned up its resources. A
-[diagnostic rerun](https://github.com/Zubrium/cdn/actions/runs/51971564432)
-is in progress at `6b6fc2c`. Do not count deployment or browser scenarios as
-passed on the candidate until that run succeeds.
+CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.0-rc.3` without a local
+replacement. The [native storage matrix](https://github.com/Zubrium/cdn/actions/runs/51973832463)
+passed 6/6 backend combinations on `67f8146`. The [Go and Admin CI](https://github.com/Zubrium/cdn/actions/runs/51973792523)
+passed. The [full browser run](https://github.com/Zubrium/cdn/actions/runs/51975227603)
+failed during feature import and cleaned up its resources. Local validation of the exact setup.mjs manifest with Archive validateManifest
+failed with "runtime requires an origins array" and passed with explicit
+empty origins. The [full rerun](https://github.com/Zubrium/cdn/actions/runs/51991669083)
+on `cc290a2` remains open.
 
-Core release remains blocked by the equal-rate SQLite comparison, the
-SQLite/MinIO peak failure and the outstanding endurance runs. See the
+Core paired comparisons passed at 10 RPS for SQLite and 50 for server databases.
+The first endurance matrix passed 6/6. SQLite/FS peak repeat and PostgreSQL/FS
+endurance at 240 RPS remain open. See the
 [Core acceptance report](https://github.com/Zubrium/core/blob/main/docs/CORE-V2-ACCEPTANCE.md).
 The stable module must be pinned and checked separately after release.
 

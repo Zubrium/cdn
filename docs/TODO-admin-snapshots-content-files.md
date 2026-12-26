@@ -3,7 +3,7 @@
 ## Core v2 release
 
 - [ ] Resolve the full-browser feature import failure and verify the rerun.
-- [ ] Complete Core equal-rate comparison, peak and endurance gates.
+- [ ] Verify SQLite/FS peak repeat and PostgreSQL/FS endurance at 240 RPS.
 - [ ] Pin the stable Core release after acceptance and repeat CDN checks.
 
 See [QA report](QA_REPORT.md) for current evidence.
