@@ -4,12 +4,12 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["frontend/dist/**", "pkg/static/dist/**"],
+    ignores: ["dist/**"],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["frontend/admin/src/**/*.{ts,tsx}"],
+    files: ["admin/src/**/*.{ts,tsx}"],
     languageOptions: {
       globals: {
         window: "readonly",

@@ -9,7 +9,7 @@
     "dev:admin": "pnpm --filter @website-engine/admin dev",
     "build": "pnpm typecheck && pnpm --filter @website-engine/admin build",
     "build:admin": "pnpm --filter @website-engine/admin build",
-    "lint": "cd .. && eslint --config frontend/eslint.config.js frontend/admin --max-warnings=0",
+    "lint": "eslint admin --max-warnings=0",
     "preview": "pnpm --filter @website-engine/admin preview",
     "test": "pnpm --filter @website-engine/admin test",
     "typecheck": "pnpm --filter @website-engine/admin typecheck"
