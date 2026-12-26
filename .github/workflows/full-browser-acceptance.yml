@@ -36,6 +36,7 @@ jobs:
           path: |
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/preflight-manifest.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/status.txt
+            output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/archive-diagnostics.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/cleanup-verification.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/browser-scenario-results.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/lighthouse-ui-pol-004.json

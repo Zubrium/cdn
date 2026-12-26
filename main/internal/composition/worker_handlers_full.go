@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -83,7 +84,12 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 				if configured == nil {
 					return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
 				}
-				return withFeatureImportFinalize(configured.WorkerHandler, config.Coordinator.MaxAttempts)(ctx, task)
+				outcome, err := withFeatureImportFinalize(configured.WorkerHandler, config.Coordinator.MaxAttempts)(ctx, task)
+				if err != nil {
+					stage, reason := archive.FailureDetails(err)
+					slog.Warn("archive import failed", "stage", stage, "reason", reason)
+				}
+				return outcome, err
 			}); err != nil {
 			return nil, err
 		}

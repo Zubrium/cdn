@@ -153,6 +153,54 @@ func (h *Handler) executeWorkerImport(ctx context.Context, request Request) (con
 	return contracts.OperationOutcome{Result: encoded}, nil
 }
 
+// importFailure carries a bounded stage name while preserving the original cause.
+type importFailure struct {
+	stage string
+	cause error
+}
+
+func (e *importFailure) Error() string { return "archive " + e.stage + ": " + e.cause.Error() }
+func (e *importFailure) Unwrap() error { return e.cause }
+func atStage(stage string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var failure *importFailure
+	if errors.As(err, &failure) {
+		return err
+	}
+	return &importFailure{stage: stage, cause: err}
+}
+
+// FailureDetails exposes only fixed stage and cause classes for operational logs.
+func FailureDetails(err error) (string, string) {
+	stage := "dispatch"
+	var failure *importFailure
+	if errors.As(err, &failure) {
+		stage = failure.stage
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		return stage, "cancelled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return stage, "deadline"
+	case errors.Is(err, contracts.ErrRecordNotFound), errors.Is(err, contracts.ErrFileNotFound):
+		return stage, "not_found"
+	case errors.Is(err, contracts.ErrRecordConflict), errors.Is(err, contracts.ErrFileRevisionConflict), errors.Is(err, contracts.ErrFileSetConflict):
+		return stage, "conflict"
+	case errors.Is(err, contracts.ErrFileForbidden):
+		return stage, "forbidden"
+	case errors.Is(err, contracts.ErrRecordInvalid):
+		return stage, "invalid_record"
+	case errors.Is(err, contracts.ErrRecordLimit):
+		return stage, "limit"
+	case errors.Is(err, contracts.ErrRecordUnavailable):
+		return stage, "record_unavailable"
+	default:
+		return stage, "failed"
+	}
+}
+
 // Import spools the source with a strict byte bound, fully verifies all entries
 // and the manifest, then persists progress around idempotent Core writes.
 func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
@@ -164,7 +212,7 @@ func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
 	}
 	state, revision, err := h.loadProgress(ctx, request)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("load_progress", err)
 	}
 	if state.Ready {
 		return h.reconcileReady(ctx, request, state)
@@ -174,7 +222,7 @@ func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
 	}
 	body, source, err := h.files.ReadFile(ctx, request.SourceFileID)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("read_source", err)
 	}
 	if body == nil || source.ID != request.SourceFileID || source.SHA256 == "" {
 		return Result{}, errors.New("Core returned incomplete archive source metadata")
@@ -210,19 +258,20 @@ func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
 	}
 	entries, err := Inspect(ctx, spool, written, h.limits)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("inspect", err)
 	}
 	manifest, err := readManifest(spool, written, h.limits.MaxEntryBytes)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("manifest", err)
 	}
 	if err := validateManifest(manifest, entries); err != nil {
-		return Result{}, err
+		return Result{}, atStage("manifest", err)
 	}
 	if state.SourceFileID != request.SourceFileID {
 		return Result{}, errors.New("archive progress belongs to another source")
 	}
-	return h.importEntries(ctx, request, source, spool, written, entries, state, revision)
+	result, err := h.importEntries(ctx, request, source, spool, written, entries, state, revision)
+	return result, atStage("import_entries", err)
 }
 
 type importProgress struct {
@@ -271,7 +320,7 @@ func (h *Handler) saveProgress(ctx context.Context, request Request, state impor
 
 func (h *Handler) importEntries(ctx context.Context, request Request, source contracts.File, spool *os.File, size int64, entries []File, state importProgress, revision int64) (Result, error) {
 	if _, err := h.index.GetManagedFileSet(ctx, h.targetFileSetID); err != nil {
-		return Result{}, fmt.Errorf("resolve configured archive target set: %w", err)
+		return Result{}, atStage("target_set", err)
 	}
 	verifiedPaths := make(map[string]File, len(entries))
 	for _, entry := range entries {
@@ -292,7 +341,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 	state.SourceRevision = source.Revision
 	state.SourceSHA256 = strings.ToLower(source.SHA256)
 	if err := h.ensureMembership(ctx, request.SourceFileID); err != nil {
-		return Result{}, fmt.Errorf("add archive source to target set: %w", err)
+		return Result{}, atStage("source_membership", err)
 	}
 	archive, err := zip.NewReader(spool, size)
 	if err != nil {
@@ -324,7 +373,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 				&contextReader{ctx: ctx, reader: reader})
 			closeErr := reader.Close()
 			if writeErr != nil {
-				return Result{}, writeErr
+				return Result{}, atStage("write_output", writeErr)
 			}
 			if closeErr != nil || strings.TrimSpace(id) == "" {
 				return Result{}, errors.New("Core returned an invalid archive output")
@@ -333,7 +382,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 			state.EntryFiles[item.Path] = item
 			revision, err = h.saveProgress(ctx, request, state, revision)
 			if err != nil {
-				return Result{}, fmt.Errorf("persist archive output progress: %w", err)
+				return Result{}, atStage("save_progress", err)
 			}
 		}
 	}
@@ -344,7 +393,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 	state.OutputsVerified = true
 	revision, err = h.saveProgress(ctx, request, state, revision)
 	if err != nil {
-		return Result{}, fmt.Errorf("persist verified archive result before source cleanup: %w", err)
+		return Result{}, atStage("verify_progress", err)
 	}
 	return h.finishSourceCleanup(ctx, request, state, revision)
 }
@@ -389,14 +438,14 @@ func (h *Handler) finishSourceCleanup(ctx context.Context, request Request, stat
 		return Result{}, err
 	}
 	if err := h.removeMembership(ctx, request.SourceFileID); err != nil {
-		return Result{}, fmt.Errorf("remove source archive from target set: %w", err)
+		return Result{}, atStage("remove_membership", err)
 	}
 	if err := h.files.DeleteFile(ctx, request.SourceFileID, state.SourceRevision); err != nil && !errors.Is(err, contracts.ErrFileNotFound) {
-		return Result{}, fmt.Errorf("delete source archive after durable output verification: %w", err)
+		return Result{}, atStage("delete_source", err)
 	}
 	state.Ready = true
 	if _, err := h.saveProgress(ctx, request, state, revision); err != nil {
-		return Result{}, fmt.Errorf("persist archive cleanup completion: %w", err)
+		return Result{}, atStage("complete_progress", err)
 	}
 	return Result{Ready: true, FileIDs: ids}, nil
 }
