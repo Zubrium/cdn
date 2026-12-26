@@ -559,7 +559,7 @@ if (mode === "provision-services") {
       { key: "heading-font", label: "Heading font", group: "Typography", kind: "font", default: { font: "system-ui" } },
       { key: "accent", label: "Accent", group: "Color", kind: "color", default: { color: { hex: "#445566", opacity: 100 } } },
     ],
-    runtime: { abi: "static-lifecycle", entry: "assets/app.js", styles: ["assets/feature.css"] },
+    runtime: { abi: "static-lifecycle", origins: [], entry: "assets/app.js", styles: ["assets/feature.css"] },
   };
   const archive = makeZip([
     ["manifest.json", `${JSON.stringify(manifest)}\n`],
