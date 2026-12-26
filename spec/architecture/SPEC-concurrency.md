@@ -65,18 +65,17 @@
 
 ### 6.1. Шардирование
 
-- `core.concurrency.cache.shards` задаёт число независимых LRU-шардов. Глобальный бюджет `core.cache.max_bytes` детерминированно распределяется по шардам; остаток от деления распределяется по порядковому номеру шарда.
-- Каждый шард имеет собственный `sync.RWMutex`. Поиск идёт под `RLock`; повышение записи в LRU требует `Lock`. Чтобы не делать lock upgrade на каждом hit, `lru_promotion_interval` задаёт выборочное повышение (sampled promotion): `1` — каждый hit, `N > 1` — каждый N-й hit в шарде.
-- Вытеснение остаётся bounded и детерминированным: при выборочном повышении порядок LRU приблизительный, но суммарный размер и число записей никогда не превышают бюджет.
-- Шардирование применяется к `core.bytes` и `core.metadata`. `loader.sessions` использует тот же принцип, если включён; его лимиты остаются в `loader.concurrency.*`.
+Core использует независимые LRU-шарды и единый строгий бюджет каждого кеша.
+Бюджет учитывает буфер один раз, включая вытесненные буферы с активными
+читателями. Настройка числа шардов и частоты повышения остаётся в
+`core.concurrency.cache`. При нехватке бюджета объект читается потоком.
 
 ### 6.2. Immutable zero-copy bytes
 
-- `core.bytes` возвращает внутренний тип `cache.View` вместо копии `[]byte`. Вызывающий получает доступ к неизменяемым байтам и обязан не мутировать их и не удерживать после completion operation.
-- `core.metadata` остаётся value-копией небольшой структуры: выгода zero-copy там пренебрежима, а риск гонок выше.
-- `cache.View` не является частью публичного Core HTTP-контракта. Он используется только между внутренними слоями Core и Router adapter, где вызывающий код известен и покрыт тестами.
-- Контракт immutable проверяется статическими тестами и `-race` прогоном: мутация view или удержание после завершения запроса считается дефектом. Возврат сырого `[]byte` наружу адаптера запрещён.
-- Увеличение размера object cache по-прежнему ограничено `core.cache.max_object_bytes`; zero-copy не снимает потоковую выдачу для больших объектов.
+Core возвращает закрываемый reader закреплённого буфера. `Bytes` возвращает
+защитную копию, `Intact` явно проверяет контрольную сумму. Читатель обязан
+закрыть ресурс после передачи, в том числе при отмене. Контрольная сумма
+вычисляется при записи.
 
 ### 6.3. Coalescing cold misses
 
@@ -94,11 +93,12 @@
 
 ## 7. Core storage, DB pool и авторизация
 
-- `core.concurrency.storage.max_concurrent_reads` и `max_concurrent_authorizations` ограничивают число одновременно выполняемых read/authorize операций до обращения к pgxpool. При исчерпании — типизированная overload-ошибка и `503`, а не ожидание свободного соединения.
-- `operation_timeout` задаёт deadline для одной storage/authorization операции. Он меньше general request timeout, чтобы оставался бюджет на response.
-- Авторизация остаётся обязательной и выполняется до кэша. Возможный `core.authorization` cache подчиняется правилам `revision + access_epoch` из [SPEC-caching.md](SPEC-caching.md) и до отдельного согласования замороженного Core остаётся отключённым.
-- Конфигурация валидируется до старта: `core.max_connections` должен быть не меньше `1 + 2 * loader.concurrency.max_concurrent_commits + 2 * sum(worker.<class>.concurrency.limit) + core.concurrency.storage.read_reserve`. Недостаточный пул — fail-fast, а не runtime-деградация.
-- Read semaphores не резервируют отдельные соединения навсегда: они ограничивают число одновременно выполняемых операций внутри уже настроенного pgxpool. `read_reserve` задаёт явный запас для этих операций и maintenance.
+Общий SQL admission и единственный SQLite writer используют классы Critical,
+Interactive и Background. Конфигурация и границы описаны в
+[SPEC-core-v2-adoption.md](SPEC-core-v2-adoption.md). У каждого класса
+ограничены параллелизм, очередь и время ожидания. PostgreSQL LISTEN требует
+отдельного соединения. Переполнение отображается в HTTP 503. Авторитетная
+проверка прав выполняется до выдачи файловых байтов.
 
 ## 8. Loader
 
@@ -168,11 +168,11 @@ core:
   # Бюджет по §7: 1 + 2*4 (loader) + 2*(2+2+1+2) (worker) + 4 (read_reserve) = 27; 32 оставляет запас.
   max_connections: 32
   concurrency:
-    storage:
-      max_concurrent_reads: 16
-      max_concurrent_authorizations: 16
-      operation_timeout: 10s
-      read_reserve: 4
+    resources:
+      total: 24
+      critical: {max_concurrent: 4, reserved: 2, queue: 64, wait: 1s}
+      interactive: {max_concurrent: 20, reserved: 4, queue: 128, wait: 2s}
+      background: {max_concurrent: 8, reserved: 1, queue: 64, wait: 5s}
     cache:
       shards: 8
       lru_promotion_interval: 1
