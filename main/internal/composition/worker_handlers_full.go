@@ -9,7 +9,6 @@ import (
 	"sort"
 	"time"
 
-	platform "github.com/Zubrium/core/presentation"
 	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
@@ -19,6 +18,7 @@ import (
 	"github.com/Zubrium/cdn/workers/archive"
 	"github.com/Zubrium/cdn/workers/media"
 	"github.com/Zubrium/cdn/workers/prerender"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 // isWorkflowOnlyOperation reports operations whose task keys belong to the
@@ -38,14 +38,14 @@ func isWorkflowOnlyOperation(id string) bool {
 	}
 }
 
-func legacyTaskOperations(operations map[contracts.Key]TaskOperationBinding) map[contracts.Key]TaskOperationBinding {
-	legacy := make(map[contracts.Key]TaskOperationBinding, len(operations))
+func componentTaskOperations(operations map[contracts.Key]TaskOperationBinding) map[contracts.Key]TaskOperationBinding {
+	component := make(map[contracts.Key]TaskOperationBinding, len(operations))
 	for key, binding := range operations {
 		if !isWorkflowOnlyOperation(key.ID) {
-			legacy[key] = binding
+			component[key] = binding
 		}
 	}
-	return legacy
+	return component
 }
 
 // Durable workflow tasks are dispatched through a dedicated, sealed bus whose
@@ -73,20 +73,8 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 	}
 
 	if _, compiled := selected[archive.DataModuleID]; compiled {
-		if err := register(archive.DataModuleID, archive.OperationID, 1, config.Scales.WorkerPools.Archive.Enabled, func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
-			if !config.FeatureImport.Enabled {
-				return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
-			}
-			configured := component.archiveHandle.Load()
-			if configured == nil {
-				return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
-			}
-			return configured.WorkerHandler(ctx, task)
-		}); err != nil {
-			return nil, err
-		}
 		_, websiteCompiled := selected[websiteworkflow.ComponentID]
-		if err := register(archive.DataModuleID, archive.OperationID, archive.FeatureImportContractVersionV2,
+		if err := register(archive.DataModuleID, archive.OperationID, archive.FeatureImportContractVersion,
 			config.Scales.WorkerPools.Archive.Enabled && config.FeatureImport.Enabled && websiteCompiled, func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
 				if !config.FeatureImport.Enabled {
 					return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
@@ -95,15 +83,12 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 				if configured == nil {
 					return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
 				}
-				return withFeatureImportFinalize(configured.WorkerHandlerV2, config.Coordinator.MaxAttempts)(ctx, task)
+				return withFeatureImportFinalize(configured.WorkerHandler, config.Coordinator.MaxAttempts)(ctx, task)
 			}); err != nil {
 			return nil, err
 		}
 	}
 	if _, compiled := selected[media.DataModuleID]; compiled {
-		if err := register(media.DataModuleID, media.OperationID, 1, true, failClosedOperation(media.DataModuleID)); err != nil {
-			return nil, err
-		}
 		if err := register(media.DataModuleID, media.OperationID, uint32(mediaprofile.WorkContractVersion), config.Scales.WorkerPools.Media.Enabled, func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
 			configured := component.mediaHandle.Load()
 			if configured == nil {
@@ -176,14 +161,14 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 		}
 	}
 	if config.Scales.Bus.MaxInFlight <= 0 || len(operations) == 0 {
-		return legacyTaskOperations(operations), nil
+		return componentTaskOperations(operations), nil
 	}
 	dispatcher, err := newWorkerTaskDispatcher(bus.ConcurrencyLimits{MaxInFlight: config.Scales.Bus.MaxInFlight}, operations, observer)
 	if err != nil {
 		return nil, err
 	}
 	workflowTaskDispatcher = dispatcher
-	return legacyTaskOperations(operations), nil
+	return componentTaskOperations(operations), nil
 }
 
 func newWorkerTaskDispatcher(limits bus.ConcurrencyLimits, operations map[contracts.Key]TaskOperationBinding, observer *observability.Observer) (*bus.Dispatcher, error) {

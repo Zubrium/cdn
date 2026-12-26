@@ -21,14 +21,13 @@ import (
 const ABI = "static-lifecycle"
 
 const (
-	ManifestFormatVersion       = 3
-	LegacyManifestFormatVersion = 2
-	EngineAPIWithProviders      = "website-runtime-api/v2"
-	maxManifestBytes            = 1 << 20
-	maxOrigins                  = 32
-	maxDependencies             = 128
-	maxDataInputs               = 64
-	maxSlots                    = 32
+	ManifestFormatVersion = 1
+	EngineAPI             = "website-runtime-api/v1"
+	maxManifestBytes      = 1 << 20
+	maxOrigins            = 32
+	maxDependencies       = 128
+	maxDataInputs         = 64
+	maxSlots              = 32
 )
 
 var (
@@ -100,18 +99,6 @@ func ValidateManifest(data []byte, files map[string]struct{}) (Manifest, error) 
 	if err := ensureNoTrailingJSON(decoder); err != nil {
 		return Manifest{}, fmt.Errorf("%w: %v", ErrManifest, err)
 	}
-	if manifest.FormatVersion == LegacyManifestFormatVersion {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(data, &fields) != nil {
-			return Manifest{}, fmt.Errorf("%w: legacy manifest", ErrManifest)
-		}
-		for _, field := range []string{"kind", "apiVersion", "exports", "dependencies"} {
-			if _, present := fields[field]; present {
-				return Manifest{}, fmt.Errorf("%w: %s requires format version %d", ErrManifest, field, ManifestFormatVersion)
-			}
-		}
-		manifest.Kind = ManifestKindPlacement
-	}
 	if err := validateManifestFields(manifest, files); err != nil {
 		return Manifest{}, err
 	}
@@ -123,30 +110,24 @@ func ValidProviderKey(value string) bool { return providerKeyPattern.MatchString
 func ValidSemVerVersion(value string) bool { return semverPattern.MatchString(value) }
 
 func validateManifestFields(manifest Manifest, files map[string]struct{}) error {
-	if (manifest.FormatVersion != LegacyManifestFormatVersion && manifest.FormatVersion != ManifestFormatVersion) ||
+	if manifest.FormatVersion != ManifestFormatVersion ||
 		manifest.Key == "" || strings.TrimSpace(manifest.Key) != manifest.Key ||
 		manifest.Name == "" || strings.TrimSpace(manifest.Name) != manifest.Name ||
 		manifest.Version == "" || !semverPattern.MatchString(manifest.Version) ||
 		manifest.EngineAPI == "" || strings.TrimSpace(manifest.EngineAPI) != manifest.EngineAPI {
 		return fmt.Errorf("%w: mandatory metadata", ErrManifest)
 	}
-	if manifest.FormatVersion == LegacyManifestFormatVersion {
-		if manifest.APIVersion != "" || manifest.Exports != nil || manifest.Dependencies != nil {
-			return fmt.Errorf("%w: provider metadata requires format version %d", ErrManifest, ManifestFormatVersion)
-		}
-	} else {
-		if manifest.EngineAPI != EngineAPIWithProviders || manifest.Dependencies == nil {
-			return fmt.Errorf("%w: provider runtime contract", ErrManifest)
-		}
-		if err := validateManifestKind(manifest); err != nil {
-			return err
-		}
-		if err := validateDependencies(manifest.Dependencies, manifest.Key); err != nil {
-			return err
-		}
-		if manifest.Kind == ManifestKindPlacement && len(manifest.Runtime.Origins) != 0 {
-			return fmt.Errorf("%w: network origins belong to provider packages", ErrManifest)
-		}
+	if manifest.EngineAPI != EngineAPI || manifest.Dependencies == nil {
+		return fmt.Errorf("%w: provider runtime contract", ErrManifest)
+	}
+	if err := validateManifestKind(manifest); err != nil {
+		return err
+	}
+	if err := validateDependencies(manifest.Dependencies, manifest.Key); err != nil {
+		return err
+	}
+	if manifest.Kind == ManifestKindPlacement && len(manifest.Runtime.Origins) != 0 {
+		return fmt.Errorf("%w: network origins belong to provider packages", ErrManifest)
 	}
 	if manifest.Slots == nil || len(manifest.Slots) > maxSlots ||
 		(manifest.Kind == ManifestKindPlacement && len(manifest.Slots) == 0) ||

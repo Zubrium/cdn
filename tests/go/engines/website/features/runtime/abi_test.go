@@ -36,7 +36,7 @@ func TestManifestAcceptsRouteFormatStringArgument(t *testing.T) {
 func TestManifestRejectsDuplicateUnknownAndSecretFields(t *testing.T) {
 	cases := map[string]string{
 		"duplicate key":      `{"formatVersion":2,"formatVersion":2}`,
-		"unknown field":      strings.Replace(string(mustValidManifest(t)), `"engineApi": "v1",`, `"engineApi": "v1", "unexpected": true,`, 1),
+		"unknown field":      strings.Replace(string(mustValidManifest(t)), `"engineApi": "website-runtime-api/v1",`, `"engineApi": "website-runtime-api/v1", "unexpected": true,`, 1),
 		"secret argument":    strings.Replace(string(mustValidManifest(t)), `"title": "text"`, `"api_key": "text"`, 1),
 		"invalid version":    strings.Replace(string(mustValidManifest(t)), `"version": "1.2.3"`, `"version": "v2"`, 1),
 		"invalid data kind":  strings.Replace(string(mustValidManifest(t)), `"kind": "collection"`, `"kind": "relation"`, 1),
@@ -65,29 +65,24 @@ func TestManifestValidatesAssetsOriginsAndSecretFreePublicContract(t *testing.T)
 		t.Fatalf("traversal entry: err=%v", err)
 	}
 	for _, origin := range []string{"http://api.example.com", "https://*", "https://127.0.0.1", "https://localhost", "https://user@api.example.com", "https://api.example.com:443", "https://API.example.com", "https://api.example.com:65536"} {
-		manifest := strings.Replace(string(mustValidManifest(t)), `"https://api.example.com"`, `"`+origin+`"`, 1)
+		manifest := strings.Replace(`{"formatVersion":1,"kind":"provider","key":"ui-kit","name":"UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["render"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[],"sdk":[]}}`, `"origins":[]`, `"origins":["`+origin+`"]`, 1)
 		if _, err := runtime.ValidateManifest([]byte(manifest), files); !errors.Is(err, runtime.ErrOrigin) {
 			t.Fatalf("origin %q: err=%v, want ErrOrigin", origin, err)
 		}
 	}
 }
 
-func TestManifestV2RemainsExplicitlyPlacementOnly(t *testing.T) {
-	manifest, err := runtime.ValidateManifest(mustValidManifest(t), featureFiles())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if manifest.Kind != runtime.ManifestKindPlacement || len(manifest.Dependencies) != 0 || len(manifest.Exports) != 0 {
-		t.Fatalf("v2 manifest was not interpreted as the explicit placement schema: %+v", manifest)
-	}
-	withProviderFields := strings.Replace(string(mustValidManifest(t)), `"runtime":`, `"kind":"provider","apiVersion":"1.0.0","exports":["button"],"runtime":`, 1)
-	if _, err := runtime.ValidateManifest([]byte(withProviderFields), featureFiles()); err == nil {
-		t.Fatal("v2 manifest accepted provider fields")
+func TestManifestRejectsPreviousFormats(t *testing.T) {
+	for _, version := range []string{"2", "3"} {
+		manifest := strings.Replace(string(mustValidManifest(t)), `"formatVersion": 1`, `"formatVersion": `+version, 1)
+		if _, err := runtime.ValidateManifest([]byte(manifest), featureFiles()); err == nil {
+			t.Fatalf("format %s was accepted", version)
+		}
 	}
 }
 
-func TestManifestV3ProviderAndConsumerContracts(t *testing.T) {
-	provider := `{"formatVersion":3,"kind":"provider","key":"ui-kit","name":"UI Kit","version":"1.2.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
+func TestManifestProviderAndConsumerContracts(t *testing.T) {
+	provider := `{"formatVersion":1,"kind":"provider","key":"ui-kit","name":"UI Kit","version":"1.2.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
 	parsed, err := runtime.ValidateManifest([]byte(provider), featureFiles())
 	if err != nil {
 		t.Fatalf("valid provider rejected: %v", err)
@@ -95,7 +90,7 @@ func TestManifestV3ProviderAndConsumerContracts(t *testing.T) {
 	if parsed.Kind != runtime.ManifestKindProvider || parsed.APIVersion != "1.0.0" || len(parsed.Exports) != 2 {
 		t.Fatalf("provider contract lost: %+v", parsed)
 	}
-	consumer := `{"formatVersion":3,"kind":"placement","key":"primary-button","name":"Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
+	consumer := `{"formatVersion":1,"kind":"placement","key":"primary-button","name":"Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v1","dependencies":[{"featureKey":"ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
 	parsed, err = runtime.ValidateManifest([]byte(consumer), featureFiles())
 	if err != nil {
 		t.Fatalf("valid consumer rejected: %v", err)
@@ -105,8 +100,8 @@ func TestManifestV3ProviderAndConsumerContracts(t *testing.T) {
 	}
 }
 
-func TestManifestV3RejectsInvalidProviderAndDependencyContracts(t *testing.T) {
-	validProvider := `{"formatVersion":3,"kind":"provider","key":"ui-kit","name":"UI Kit","version":"1.2.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
+func TestManifestRejectsInvalidProviderAndDependencyContracts(t *testing.T) {
+	validProvider := `{"formatVersion":1,"kind":"provider","key":"ui-kit","name":"UI Kit","version":"1.2.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
 	for name, mutate := range map[string]func(string) string{
 		"provider cannot be placed": func(value string) string { return strings.Replace(value, `"slots":[]`, `"slots":["main"]`, 1) },
 		"provider requires exports": func(value string) string {
@@ -126,7 +121,7 @@ func TestManifestV3RejectsInvalidProviderAndDependencyContracts(t *testing.T) {
 			}
 		})
 	}
-	consumer := `{"formatVersion":3,"kind":"placement","key":"primary-button","name":"Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
+	consumer := `{"formatVersion":1,"kind":"placement","key":"primary-button","name":"Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v1","dependencies":[{"featureKey":"ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
 	for name, mutate := range map[string]func(string) string{
 		"duplicate provider dependency": func(value string) string {
 			return strings.Replace(value, `"dependencies":[`, `"dependencies":[{"featureKey":"ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]},`, 1)
@@ -174,7 +169,7 @@ func TestManifestAcceptsOnlyStructuredDesignTokenDefaults(t *testing.T) {
 		{"duplicate token", `[{"key":"size","label":"One","group":"Layout","kind":"number","default":{"number":2}},{"key":"size","label":"Two","group":"Layout","kind":"number","default":{"number":3}}]`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			manifest := strings.Replace(string(mustValidManifest(t)), `"engineApi": "v1",`, `"engineApi": "v1", "designTokens": `+tc.body+`,`, 1)
+			manifest := strings.Replace(string(mustValidManifest(t)), `"engineApi": "website-runtime-api/v1",`, `"engineApi": "website-runtime-api/v1", "designTokens": `+tc.body+`,`, 1)
 			_, err := runtime.ValidateManifest([]byte(manifest), featureFiles())
 			if (err == nil) != tc.ok {
 				t.Fatalf("manifest validation error = %v, want accepted = %t", err, tc.ok)

@@ -109,6 +109,10 @@ func (s *Service) DeleteSnapshot(ctx context.Context, request websiteapi.DeleteS
 			child.ParentSequence = newParent.Sequence
 		}
 		child.Revision = childRecord.Revision + 1
+		child.Digest, err = snapshotContentDigest(child)
+		if err != nil {
+			return websiteapi.ErrUnavailable
+		}
 		payload, err := json.Marshal(child)
 		if err != nil {
 			return websiteapi.ErrUnavailable
@@ -124,6 +128,10 @@ func (s *Service) DeleteSnapshot(ctx context.Context, request websiteapi.DeleteS
 			if err != nil {
 				return websiteapi.ErrUnavailable
 			}
+		}
+		index["digest"], err = json.Marshal(child.Digest)
+		if err != nil {
+			return websiteapi.ErrUnavailable
 		}
 		index["revision"] = json.RawMessage(strconv.FormatInt(child.Revision, 10))
 		indexPayload, err := json.Marshal(index)

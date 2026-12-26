@@ -10,10 +10,10 @@ describe("page template configuration", () => {
     };
     const template = createBlankPageTemplateConfiguration("Starter page", shell);
     expect(template).toEqual({
-      schema_version: 3,
+      schema_version: 1,
       payload: {
         config: {
-          format_version: 3,
+          format_version: 1,
           pages: [{ id: "template-page", name: "Starter page", placements: [] }],
         },
         metadata: { formatVersion: 1, siteName: "Starter page", pages: {} },

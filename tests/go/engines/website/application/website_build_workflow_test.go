@@ -179,7 +179,7 @@ func (buildPlanResolverFake) ResolveBuildPlan(_ context.Context, _ websiteapi.Sn
 }
 
 func buildFeatureManifest() json.RawMessage {
-	return json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	return json.RawMessage(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 }
 
 func buildFeatureDigests() (string, string) {

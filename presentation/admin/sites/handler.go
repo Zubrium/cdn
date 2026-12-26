@@ -95,7 +95,6 @@ func NewHandler(api website.AdminWebsiteAPI, cfg Config) (*Handler, error) {
 	h.mux.HandleFunc("POST "+apiPrefix+"/templates", h.createPageTemplate)
 	h.mux.HandleFunc("GET "+apiPrefix+"/templates/{templateID}", h.getPageTemplate)
 	h.mux.HandleFunc("PUT "+apiPrefix+"/templates/{templateID}", h.updatePageTemplate)
-	h.mux.HandleFunc("POST "+apiPrefix+"/templates/{templateID}/shell-migrations", h.migratePageTemplateShell)
 	h.mux.HandleFunc("DELETE "+apiPrefix+"/templates/{templateID}", h.deletePageTemplate)
 	h.mux.HandleFunc("POST "+apiPrefix+"/pages/{pageID}/template-applications", h.applyPageTemplate)
 	h.mux.HandleFunc("GET "+apiPrefix+"/snapshots", h.listSnapshots)
@@ -602,51 +601,6 @@ func (h *Handler) updatePageTemplate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, value)
 }
 
-func (h *Handler) migratePageTemplateShell(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	templateID := r.PathValue("templateID")
-	if !validUUID(templateID) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	revision, status := parseIfMatchRevision(r.Header.Values("If-Match"))
-	if status != 0 {
-		writeError(w, status, "invalid_revision")
-		return
-	}
-	var body struct {
-		ExpectedShellDraftRevision *int64 `json:"expected_shell_draft_revision"`
-		ExpectedShellDraftDigest   string `json:"expected_shell_draft_digest"`
-	}
-	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &body); err != nil {
-		writeDecodeError(w, err)
-		return
-	}
-	if body.ExpectedShellDraftRevision == nil || *body.ExpectedShellDraftRevision < 0 || !sha256Pattern.MatchString(body.ExpectedShellDraftDigest) {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	input := website.AdminWebsiteMigratePageTemplateShellRequest{
-		TemplateID: templateID, ExpectedRevision: revision,
-		ExpectedShellDraftRevision: *body.ExpectedShellDraftRevision,
-		ExpectedShellDraftDigest:   body.ExpectedShellDraftDigest,
-	}
-	value, err := h.website.MigratePageTemplateShell(ctx, input)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if !validPageTemplate(value, templateID) || value.Revision != revision+1 || value.Configuration.SchemaVersion != 3 || value.Configuration.DocumentShell == nil {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	setSnapshotETag(w, value.Revision)
-	writeJSON(w, http.StatusOK, value)
-}
-
 func (h *Handler) deletePageTemplate(w http.ResponseWriter, r *http.Request) {
 	ctx, ok := h.authenticate(w, r)
 	if !ok {
@@ -736,16 +690,13 @@ func validPageTemplate(value website.AdminWebsitePageTemplate, templateID string
 }
 
 func validPageTemplateConfiguration(value website.AdminWebsitePageTemplateConfiguration) bool {
-	if value.SchemaVersion != 3 || value.DocumentShell == nil || documentshell.Validate(*value.DocumentShell) != nil {
+	if value.SchemaVersion != 1 || value.DocumentShell == nil || documentshell.Validate(*value.DocumentShell) != nil {
 		return false
 	}
 	return validPageTemplateConfigurationFields(value)
 }
 
 func validStoredPageTemplateConfiguration(value website.AdminWebsitePageTemplateConfiguration) bool {
-	if value.SchemaVersion == 2 {
-		return value.DocumentShell == nil && value.CustomFields != nil && validPageTemplateConfigurationFields(value)
-	}
 	return validPageTemplateConfiguration(value)
 }
 

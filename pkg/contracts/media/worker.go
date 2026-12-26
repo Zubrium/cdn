@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const WorkContractVersion = 2
+const WorkContractVersion = 1
 
 var (
 	ErrInvalidWork        = errors.New("invalid media work contract")

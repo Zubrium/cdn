@@ -11,13 +11,13 @@ import (
 	"reflect"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	content "github.com/Zubrium/cdn/engines/content/presentation"
 	forms "github.com/Zubrium/cdn/engines/forms/presentation"
 	website "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	core "github.com/Zubrium/core/v2/presentation"
 )
 
 const (
@@ -198,9 +198,6 @@ func (a *Website) UpdatePageTemplate(ctx context.Context, _ website.UpdatePageTe
 }
 func (a *Website) DeletePageTemplate(ctx context.Context, _ website.DeletePageTemplateRequest) error {
 	return a.writeUnavailable(ctx)
-}
-func (a *Website) MigratePageTemplateShell(ctx context.Context, _ website.MigratePageTemplateShellRequest) (website.PageTemplate, error) {
-	return website.PageTemplate{}, a.writeUnavailable(ctx)
 }
 func (a *Website) ApplyPageTemplate(ctx context.Context, _ website.ApplyPageTemplateRequest) (website.Snapshot, error) {
 	return website.Snapshot{}, a.writeUnavailable(ctx)
@@ -554,7 +551,7 @@ func demoDocumentShell() (website.DocumentShell, error) {
 func demoSnapshot() website.Snapshot {
 	return website.Snapshot{ID: syntheticSnapshotID, PageID: syntheticPageID, Name: "Synthetic demo", Sequence: 1, Revision: 1,
 		ContentRevision: 1, CreatedAt: demoTime, FeaturePins: map[string]string{syntheticFeatureID: syntheticVersion}, State: "ready",
-		Payload: &website.SnapshotPayload{Config: json.RawMessage(`{"format_version":2,"page":{"id":"7d4e83e2-bb0e-40d8-a8be-2d197e95a003","name":"Synthetic demo","placements":[]}}`), Metadata: json.RawMessage(`{"synthetic":true}`)}}
+		Payload: &website.SnapshotPayload{Config: json.RawMessage(`{"format_version":1,"pages":[{"id":"7d4e83e2-bb0e-40d8-a8be-2d197e95a003","name":"Synthetic demo","placements":[]}]}`), Metadata: json.RawMessage(`{"synthetic":true}`)}}
 }
 
 func demoDataModel() json.RawMessage {

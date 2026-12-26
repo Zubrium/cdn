@@ -53,7 +53,7 @@ describe("Website pagination API", () => {
     expect(new Headers(init.headers).get("Idempotency-Key")).toBe("media-request-1234");
   });
 
-  it("accepts page template configuration schema v2 with typed custom fields", async () => {
+  it("accepts current page template configuration with typed custom fields", async () => {
     const template = {
       id: "55555555-5555-4555-8555-555555555555",
       name: "Landing",
@@ -62,13 +62,16 @@ describe("Website pagination API", () => {
       digest: "a".repeat(64),
       updated_at: "2026-12-07T10:00:00Z",
       configuration: {
-        schema_version: 2,
+        schema_version: 1,
         payload: {
-          config: { format_version: 3, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
+          config: { format_version: 1, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
           metadata: { formatVersion: 1, siteName: "Landing", pages: {} },
         },
         feature_pins: {},
         placement_slots: [],
+        document_shell: { format_version: 1, head: [{ kind: "seo" }], body: [
+          { kind: "element", tag: "main", children: [{ kind: "main_placements" }] }, { kind: "outside_placements" },
+        ] },
         custom_fields: {
           schema: [
             { key: "eyebrow", label: "Надзаголовок", type: "text" },
@@ -84,11 +87,11 @@ describe("Website pagination API", () => {
     })));
 
     await expect(api.website.pageTemplate(template.id)).resolves.toMatchObject({
-      configuration: { schema_version: 2, custom_fields: template.configuration.custom_fields },
+      configuration: { schema_version: 1, custom_fields: template.configuration.custom_fields },
     });
   });
 
-  it("requires a valid complete shell in schema v3 template responses", async () => {
+  it("requires a valid complete shell in template responses", async () => {
     const base = {
       id: "55555555-5555-4555-8555-555555555555",
       name: "Landing",
@@ -97,9 +100,9 @@ describe("Website pagination API", () => {
       digest: "a".repeat(64),
       updated_at: "2026-12-07T10:00:00Z",
       configuration: {
-        schema_version: 3,
+        schema_version: 1,
         payload: {
-          config: { format_version: 3, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
+          config: { format_version: 1, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
           metadata: { formatVersion: 1, siteName: "Landing", pages: {} },
         },
         feature_pins: {},
@@ -119,7 +122,7 @@ describe("Website pagination API", () => {
       ...base, configuration: { ...base.configuration, document_shell: shell },
     }), { status: 200, headers: { "Content-Type": "application/json" } })));
     await expect(api.website.pageTemplate(base.id)).resolves.toMatchObject({
-      configuration: { schema_version: 3, document_shell: shell },
+      configuration: { schema_version: 1, document_shell: shell },
     });
 
     stubAdminBrowser(vi.fn(async () => new Response(JSON.stringify(base), {
@@ -128,47 +131,7 @@ describe("Website pagination API", () => {
     await expect(api.website.pageTemplate(base.id)).rejects.toMatchObject({ status: 502, code: "invalid_response" });
   });
 
-  it("migrates a legacy template with exact template and shell draft pins", async () => {
-    const shell: SiteDocumentShell = {
-      format_version: 1,
-      head: [{ kind: "seo" }],
-      body: [
-        { kind: "element", tag: "main", children: [{ kind: "main_placements" }] },
-        { kind: "outside_placements" },
-      ],
-    };
-    const migrated = {
-      id: "55555555-5555-4555-8555-555555555555",
-      name: "Landing",
-      description: "",
-      revision: 2,
-      digest: "b".repeat(64),
-      updated_at: "2026-12-07T10:00:00Z",
-      configuration: {
-        schema_version: 3,
-        payload: {
-          config: { format_version: 3, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
-          metadata: { formatVersion: 1, siteName: "Landing", pages: {} },
-        },
-        feature_pins: {},
-        placement_slots: [],
-        custom_fields: { schema: [], values: {} },
-        document_shell: shell,
-      },
-    };
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify(migrated), {
-      status: 200, headers: { "Content-Type": "application/json" },
-    }));
-    stubAdminBrowser(fetchMock);
 
-    await expect(api.website.migratePageTemplateShell(migrated.id, 1, 0, "a".repeat(64))).resolves.toMatchObject({ revision: 2 });
-
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`/api/admin/templates/${migrated.id}/shell-migrations`);
-    expect(init.method).toBe("POST");
-    expect(new Headers(init.headers).get("If-Match")).toBe('"1"');
-    expect(JSON.parse(String(init.body))).toEqual({ expected_shell_draft_revision: 0, expected_shell_draft_digest: "a".repeat(64) });
-  });
 });
 
 describe("Website document shell API", () => {
@@ -557,11 +520,12 @@ describe("Website feature catalog API", () => {
 
   function encodedManifest(key: string, name: string, version: string) {
     const manifest = JSON.stringify({
-      formatVersion: 2,
+      formatVersion: 1, kind: "placement", dependencies: [],
       key,
       name,
       version,
-      engineApi: "2",
+      engineApi: "website-runtime-api/v1",
+      runtime: { abi: "static-lifecycle", entry: "src/index.mjs", styles: [], sharedStyles: [], origins: [], sdk: [] },
       slots: ["main"],
       arguments: { type: "object", properties: {} },
       dataInputs: [],
@@ -624,16 +588,16 @@ describe("Website feature catalog API", () => {
     expect(new Headers(secondInit.headers).get("Authorization")).toBeNull();
   });
 
-  it("decodes v3 placement dependencies and provider packages while rejecting invalid runtime metadata", async () => {
+  it("decodes current placement dependencies and provider packages while rejecting invalid runtime metadata", async () => {
     const runtime = { abi: "static-lifecycle", entry: "src/index.mjs", styles: [], sharedStyles: [], origins: [], sdk: [] };
     const provider = {
-      formatVersion: 3, kind: "provider", key: "ui-kit", name: "UI Kit", version: "1.2.0",
-      engineApi: "website-runtime-api/v2", apiVersion: "1.0.0", exports: ["mountButton"], dependencies: [],
+      formatVersion: 1, kind: "provider", key: "ui-kit", name: "UI Kit", version: "1.2.0",
+      engineApi: "website-runtime-api/v1", apiVersion: "1.0.0", exports: ["mountButton"], dependencies: [],
       slots: [], arguments: {}, dataInputs: [], runtime,
     };
     const consumer = {
-      formatVersion: 3, kind: "placement", key: "catalog", name: "Catalog", version: "1.0.0",
-      engineApi: "website-runtime-api/v2", dependencies: [{
+      formatVersion: 1, kind: "placement", key: "catalog", name: "Catalog", version: "1.0.0",
+      engineApi: "website-runtime-api/v1", dependencies: [{
         featureKey: "ui-kit", range: "^1.0.0", apiVersion: "1.0.0", exports: ["mountButton"],
       }], slots: ["main"], arguments: {}, dataInputs: [], runtime,
     };
@@ -834,7 +798,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
       expected_content_revision: 8,
       payload: {
         config: {
-          formatVersion: 3,
+          formatVersion: 1,
           pages: [{ id: "homepage", name: "Homepage", kind: "page", placements: [] }],
           routeTree: { id: "root", type: "site", children: [] },
           dataModel: { formatVersion: 1, entities: [] },
@@ -852,7 +816,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
       page_id: "homepage",
       expected_revision: 4,
       expected_content_revision: 8,
-      payload: { config: { format_version: 3, pages: [{ id: "homepage" }] } },
+      payload: { config: { format_version: 1, pages: [{ id: "homepage" }] } },
     });
     expect(createBody.payload.config).not.toHaveProperty("routeTree");
     expect(createBody.payload.config).not.toHaveProperty("dataModel");
@@ -1180,7 +1144,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("accepts global form bindings and rejects snapshot-scoped route configs", async () => {
     const target = { kind: "registered-operation" as const, operation_id: "public.form-session", operation_config: {
-      enabled: true, form_id: "44444444-4444-4444-8444-444444444444", schema_version: 3,
+      enabled: true, form_id: "44444444-4444-4444-8444-444444444444", schema_version: 1,
     } };
     const route = {
       id: "01938f7a-68af-7c10-a51d-78b6ca125301", path: "/forms/contact",
@@ -1204,7 +1168,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       id: "snapshot-1", page_id: "home", name: "Home", sequence: 1, revision: 1, feature_pins: {}, dependency_lock: [], state: "ready",
       payload: { config: {
-        format_version: 3,
+        format_version: 1,
         pages: [{ id: "home", name: "Home", kind: "page", placements: [{
           id: "placement-1", build: { featureKey: "form", version: "1.0.0" }, slot: "main",
           arguments: { formUrl: { source: "literal", value: "https://forms.example.test/forms/contact" } },
@@ -1217,7 +1181,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
       name: "Home",
       pageID: "home",
       config: {
-        formatVersion: 3,
+        formatVersion: 1,
         pages: [{ id: "home", name: "Home", kind: "page", placements: [{
           id: "placement-1", build: { featureKey: "form", version: "1.0.0" }, slot: "main",
           arguments: { formUrl: { source: "route", route: { mode: "path", path: "/forms/contact", formId: "form-1", schemaVersion: 1 } } },

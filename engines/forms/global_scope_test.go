@@ -29,8 +29,8 @@ func TestFormsGlobalContractHasNoSnapshotScope(t *testing.T) {
 			}
 		}
 	}
-	if schemapkg.PayloadVersion != 2 {
-		t.Errorf("schema payload version = %d, want 2", schemapkg.PayloadVersion)
+	if schemapkg.PayloadVersion != 1 {
+		t.Errorf("schema payload version = %d, want 1", schemapkg.PayloadVersion)
 	}
 	descriptor := forms.RecordDescriptor()
 	for _, namespace := range descriptor.Namespaces {

@@ -6,13 +6,13 @@ import (
 	"context"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/main/internal/retirement"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	core "github.com/Zubrium/core/v2/presentation"
 )
 
 // OrchestrationAcceptance attaches disposable services to the production task

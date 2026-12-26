@@ -62,9 +62,7 @@ func allBusOperationKeys() []contracts.Key {
 	keys = append(keys, bus.AdminIdentityOperationKeys()...)
 	keys = append(keys, contracts.AdminNotificationPublishOperation().Key)
 	return append(keys, []contracts.Key{
-		{ID: archive.OperationID, Version: 1},
-		{ID: archive.OperationID, Version: archive.FeatureImportContractVersionV2},
-		{ID: media.OperationID, Version: 1},
+		{ID: archive.OperationID, Version: archive.FeatureImportContractVersion},
 		{ID: media.OperationID, Version: mediaprofile.WorkContractVersion},
 		{ID: prerender.OperationID, Version: 1},
 		{ID: websiteworkflow.OperationID, Version: 1},

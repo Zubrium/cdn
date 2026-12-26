@@ -171,16 +171,22 @@ type NamedLimit struct {
 }
 
 type CoreConcurrency struct {
-	Storage      StorageConcurrency      `yaml:"storage"`
+	Resources    ResourceLimits          `yaml:"resources"`
 	Cache        CacheConcurrency        `yaml:"cache"`
 	Invalidation InvalidationConcurrency `yaml:"invalidation"`
 }
 
-type StorageConcurrency struct {
-	MaxConcurrentReads          int    `yaml:"max_concurrent_reads"`
-	MaxConcurrentAuthorizations int    `yaml:"max_concurrent_authorizations"`
-	OperationTimeout            string `yaml:"operation_timeout"`
-	ReadReserve                 int    `yaml:"read_reserve"`
+type ResourceLimits struct {
+	Total       int          `yaml:"total"`
+	Critical    ResourceLane `yaml:"critical"`
+	Interactive ResourceLane `yaml:"interactive"`
+	Background  ResourceLane `yaml:"background"`
+}
+type ResourceLane struct {
+	MaxConcurrent int    `yaml:"max_concurrent"`
+	Reserved      int    `yaml:"reserved"`
+	Queue         int    `yaml:"queue"`
+	Wait          string `yaml:"wait"`
 }
 
 type CacheConcurrency struct {
@@ -255,13 +261,12 @@ type ResolvedScales struct {
 }
 
 type WarmupResolvedTimeouts struct {
-	Timeout          time.Duration
-	PerKeyTimeout    time.Duration
-	Backoff          time.Duration
-	RefreshInterval  time.Duration
-	OperationTimeout time.Duration
-	CoalesceTimeout  time.Duration
-	BatchWindow      time.Duration
+	Timeout         time.Duration
+	PerKeyTimeout   time.Duration
+	Backoff         time.Duration
+	RefreshInterval time.Duration
+	CoalesceTimeout time.Duration
+	BatchWindow     time.Duration
 }
 
 func validateScales(c Config) (ResolvedScales, error) {
@@ -396,7 +401,6 @@ func validateScales(c Config) (ResolvedScales, error) {
 		{warmup.PerKeyTimeout, false, &resolved.WarmupTimeouts.PerKeyTimeout},
 		{warmup.Retry.Backoff, false, &resolved.WarmupTimeouts.Backoff},
 		{warmup.RefreshInterval, true, &resolved.WarmupTimeouts.RefreshInterval},
-		{c.Core.Concurrency.Storage.OperationTimeout, false, &resolved.WarmupTimeouts.OperationTimeout},
 		{c.Core.Concurrency.Cache.Coalesce.Timeout, false, &resolved.WarmupTimeouts.CoalesceTimeout},
 		{c.Core.Concurrency.Invalidation.BatchWindow, false, &resolved.WarmupTimeouts.BatchWindow},
 	}
@@ -407,7 +411,7 @@ func validateScales(c Config) (ResolvedScales, error) {
 		}
 		*item.target = value
 	}
-	if resolved.WarmupTimeouts.PerKeyTimeout >= resolved.WarmupTimeouts.Timeout || resolved.WarmupTimeouts.OperationTimeout >= resolved.AdminHTTP.RequestDuration() {
+	if resolved.WarmupTimeouts.PerKeyTimeout >= resolved.WarmupTimeouts.Timeout {
 		return ResolvedScales{}, errors.New("operation timeout must leave budget for the request deadline")
 	}
 
@@ -446,10 +450,23 @@ func validateScales(c Config) (ResolvedScales, error) {
 		return ResolvedScales{}, err
 	}
 	cc := c.Core.Concurrency
-	if cc.Storage.MaxConcurrentReads <= 0 || cc.Storage.MaxConcurrentAuthorizations <= 0 || cc.Storage.ReadReserve <= 0 ||
-		cc.Cache.Shards <= 0 || cc.Cache.LRUPromotionInterval <= 0 || cc.Cache.Coalesce.MaxWaiters <= 0 ||
-		cc.Invalidation.BatchSize <= 0 {
+	if cc.Resources.Total <= 0 || cc.Cache.Shards <= 0 || cc.Cache.LRUPromotionInterval <= 0 ||
+		cc.Cache.Coalesce.MaxWaiters <= 0 || cc.Invalidation.BatchSize <= 0 {
 		return ResolvedScales{}, errors.New("invalid core concurrency limits")
+	}
+	reserved := 0
+	for _, lane := range []ResourceLane{cc.Resources.Critical, cc.Resources.Interactive, cc.Resources.Background} {
+		wait, err := time.ParseDuration(lane.Wait)
+		if err != nil || wait <= 0 || wait >= resolved.AdminHTTP.RequestDuration() || lane.MaxConcurrent <= 0 ||
+			lane.MaxConcurrent > cc.Resources.Total || lane.Reserved < 0 || lane.Reserved > lane.MaxConcurrent ||
+			lane.Queue < 0 || lane.Reserved > cc.Resources.Total-reserved {
+			return ResolvedScales{}, errors.New("invalid core resource lane")
+		}
+		reserved += lane.Reserved
+	}
+	if cc.Resources.Critical.Reserved < 1 || cc.Resources.Interactive.Reserved < 1 ||
+		(cc.Resources.Background.Reserved == 0 && reserved == cc.Resources.Total) {
+		return ResolvedScales{}, errors.New("invalid core resource reservations")
 	}
 	if !cc.Cache.Coalesce.Enabled && cc.Cache.Coalesce.MaxWaiters > 0 {
 		// Disabled coalescing still carries explicit, bounded configuration for
@@ -459,7 +476,6 @@ func validateScales(c Config) (ResolvedScales, error) {
 	if c.Loader.Concurrency.MaxConcurrentCommits <= 0 || c.Loader.Concurrency.MaxConcurrentSessionLookups <= 0 {
 		return ResolvedScales{}, errors.New("invalid loader concurrency limits")
 	}
-	workerSum := 0
 	resolvePool := func(p WorkerPoolConcurrency) (ResolvedWorkerPool, error) {
 		if p.Limit <= 0 || p.Limit > 256 {
 			return ResolvedWorkerPool{}, errors.New("invalid worker pool limit")
@@ -479,7 +495,6 @@ func validateScales(c Config) (ResolvedScales, error) {
 		if poll >= lease {
 			return ResolvedWorkerPool{}, errors.New("worker pool poll interval must be shorter than lease duration")
 		}
-		workerSum += p.Limit
 		return ResolvedWorkerPool{Enabled: p.Enabled, Limit: p.Limit, PollInterval: poll, TaskTimeout: timeout, LeaseDuration: lease}, nil
 	}
 	archive, err := resolvePool(c.Worker.Archive.Concurrency)
@@ -499,9 +514,12 @@ func validateScales(c Config) (ResolvedScales, error) {
 		return ResolvedScales{}, err
 	}
 	resolved.WorkerPools = ResolvedWorkers{Archive: archive, Media: media, Prerender: prerender, Publication: publication}
-	requiredConnections := int64(1 + 2*c.Loader.Concurrency.MaxConcurrentCommits + 2*workerSum + cc.Storage.ReadReserve)
-	if int64(c.Core.MaxConnections) < requiredConnections {
-		return ResolvedScales{}, fmt.Errorf("core.max_connections %d is below required budget %d", c.Core.MaxConnections, requiredConnections)
+	available := int(c.Core.MaxConnections)
+	if c.Core.DatabaseType == "postgres" {
+		available--
+	} // dedicated LISTEN connection
+	if cc.Resources.Total > available {
+		return ResolvedScales{}, fmt.Errorf("core resource total %d exceeds available SQL connections %d", cc.Resources.Total, available)
 	}
 	return resolved, nil
 }

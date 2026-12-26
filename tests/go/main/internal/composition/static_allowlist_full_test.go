@@ -15,9 +15,7 @@ import (
 
 func TestFullProfileStaticAllowlistIsExact(t *testing.T) {
 	assertCompiledDispatcherAllowlist(t, BuildPlan(), []contracts.Key{
-		{ID: archive.OperationID, Version: 1},
-		{ID: archive.OperationID, Version: archive.FeatureImportContractVersionV2},
-		{ID: media.OperationID, Version: 1},
+		{ID: archive.OperationID, Version: archive.FeatureImportContractVersion},
 		{ID: media.OperationID, Version: mediaprofile.WorkContractVersion},
 		{ID: prerender.OperationID, Version: prerender.ContractVersion},
 		{ID: websiteworkflow.OperationID, Version: websiteworkflow.ContractVersion},

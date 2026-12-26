@@ -11,7 +11,7 @@ import (
 	forms "github.com/Zubrium/cdn/engines/forms/presentation"
 	website "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
-	core "github.com/Zubrium/core/presentation"
+	core "github.com/Zubrium/core/v2/presentation"
 )
 
 type fakeCore struct{ access map[string]core.AccessLevel }
@@ -179,9 +179,7 @@ func TestFixtureWritesNeverClaimPersistence(t *testing.T) {
 	if _, err := fixtures.Website.PublishDocumentShell(websiteContext, website.PublishDocumentShellRequest{}); !errors.Is(err, website.ErrUnavailable) {
 		t.Fatalf("Website fixture reported a successful shell publication: %v", err)
 	}
-	if _, err := fixtures.Website.MigratePageTemplateShell(websiteContext, website.MigratePageTemplateShellRequest{}); !errors.Is(err, website.ErrUnavailable) {
-		t.Fatalf("Website fixture reported a successful template migration: %v", err)
-	}
+
 	contentContext, err := fixtures.Content.Authenticate(context.Background(), "valid")
 	if err != nil {
 		t.Fatal(err)

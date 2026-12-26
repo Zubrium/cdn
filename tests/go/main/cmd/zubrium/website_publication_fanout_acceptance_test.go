@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	routerengine "github.com/Zubrium/cdn/engines/router"
 	routesapp "github.com/Zubrium/cdn/engines/router/features/routes/application"
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
@@ -38,6 +37,7 @@ import (
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
 	workerprerender "github.com/Zubrium/cdn/workers/prerender"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -92,13 +92,13 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 			}
 		})
 
-		if err := runtime.Registry.Register(websiteengine.RecordDescriptor().OwnerID); err != nil {
+		if err := runtime.Registry().Register(websiteengine.RecordDescriptor().OwnerID); err != nil {
 			t.Fatalf("register Website module: %v", err)
 		}
-		if err := runtime.Registry.Register(routerengine.RecordDescriptor().OwnerID); err != nil {
+		if err := runtime.Registry().Register(routerengine.RecordDescriptor().OwnerID); err != nil {
 			t.Fatalf("register Router module: %v", err)
 		}
-		if err := runtime.Registry.Register(publication.ModuleDataDescriptor().OwnerID); err != nil {
+		if err := runtime.Registry().Register(publication.ModuleDataDescriptor().OwnerID); err != nil {
 			t.Fatalf("register publication module: %v", err)
 		}
 		websiteData, err := websiteAcceptanceRecordStore(t, runtime, websiteengine.RecordDescriptor())

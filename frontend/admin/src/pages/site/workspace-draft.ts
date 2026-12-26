@@ -35,7 +35,7 @@ export function hasCompetingSiteDraftChange(
 function isSiteEditorDraft(value: unknown): value is SiteEditorDraft {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<SiteEditorDraft>;
-  return (candidate.formatVersion === 2 || candidate.formatVersion === 3)
+  return candidate.formatVersion === 1
     && Array.isArray(candidate.pages) && candidate.routeTree !== null && typeof candidate.routeTree === "object";
 }
 

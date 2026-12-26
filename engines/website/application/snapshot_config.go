@@ -16,7 +16,6 @@ import (
 
 type snapshotConfigProjection struct {
 	FormatVersion int                      `json:"format_version"`
-	Page          *snapshotPageProjection  `json:"page"`
 	Pages         []snapshotPageProjection `json:"pages"`
 	Features      json.RawMessage          `json:"features,omitempty"`
 }
@@ -80,11 +79,8 @@ func snapshotPageFromConfig(raw json.RawMessage) (snapshotPageProjection, error)
 	if !errors.Is(decoder.Decode(&extra), io.EOF) {
 		return snapshotPageProjection{}, websiteapi.ErrInvalid
 	}
-	if config.Page != nil {
-		if len(config.Pages) != 0 {
-			return snapshotPageProjection{}, websiteapi.ErrInvalid
-		}
-		return *config.Page, nil
+	if config.FormatVersion != 1 {
+		return snapshotPageProjection{}, websiteapi.ErrInvalid
 	}
 	if len(config.Pages) != 1 {
 		return snapshotPageProjection{}, websiteapi.ErrInvalid

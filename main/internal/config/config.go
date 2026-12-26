@@ -25,7 +25,7 @@ import (
 	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/Zubrium/cdn/presentation/fileapi"
 	"github.com/Zubrium/cdn/workers/archive"
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 )
@@ -71,6 +71,7 @@ type Core struct {
 	PendingTTL               string                           `yaml:"pending_ttl"`
 	MaintenanceBatchSize     int                              `yaml:"maintenance_batch_size"`
 	EphemeralSessionCapacity int                              `yaml:"ephemeral_session_capacity"`
+	SessionRenewInterval     string                           `yaml:"session_renew_interval"`
 	SessionIdleTTL           string                           `yaml:"session_idle_ttl"`
 	SessionAbsoluteTTL       string                           `yaml:"session_absolute_ttl"`
 	ModuleData               ModuleData                       `yaml:"module_data"`
@@ -638,8 +639,8 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	c.Core.CacheTTL = scales.CoreCache.TTL
 	c.Core.MaxCachedObjectBytes = scales.CoreCache.MaxObjectBytes
 	c.Loader.MaxConcurrentCommits = scales.LoaderConcurrency.MaxConcurrentCommits
-	durations := []string{c.Core.ConnectTimeout, c.Core.MaxLifetime, c.Core.MaxIdleTime, c.Core.HealthInterval, c.Core.MigrationLockTimeout, c.Core.CacheTTL, c.Core.MaintenanceInterval, c.Core.MaintenanceTimeout, c.Core.PendingTTL, c.Core.SessionIdleTTL, c.Core.SessionAbsoluteTTL}
-	var parsed [11]time.Duration
+	durations := []string{c.Core.ConnectTimeout, c.Core.MaxLifetime, c.Core.MaxIdleTime, c.Core.HealthInterval, c.Core.MigrationLockTimeout, c.Core.CacheTTL, c.Core.MaintenanceInterval, c.Core.MaintenanceTimeout, c.Core.PendingTTL, c.Core.SessionIdleTTL, c.Core.SessionAbsoluteTTL, c.Core.SessionRenewInterval}
+	var parsed [12]time.Duration
 	var sqliteBusyTimeout time.Duration
 	for i, value := range durations {
 		if c.Core.DatabaseType == "sqlite" && i < 5 {
@@ -663,7 +664,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	if c.Core.EphemeralSessionCapacity <= 0 {
 		return Resolved{}, errors.New("invalid Core ephemeral session capacity")
 	}
-	if parsed[9] > parsed[10] || parsed[10] > 365*24*time.Hour {
+	if parsed[9] > parsed[10] || parsed[10] > 365*24*time.Hour || parsed[11] >= parsed[9] {
 		return Resolved{}, errors.New("invalid Core session lifetime configuration")
 	}
 	loaderDurationValues := []string{c.Loader.SessionTTL, c.Loader.CommitTimeout, c.Loader.SessionCacheTTL, c.Loader.CleanupInterval}
@@ -1132,23 +1133,22 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		MigrationDatabaseURL: migrationDBURL,
 		ObjectStore:          platform.ObjectStoreConfig{Type: c.Core.ObjectStoreType, Directory: c.Core.FSDirectory, S3: platform.S3Config{Endpoint: c.Core.S3Endpoint, Region: c.Core.S3Region, Bucket: c.Core.S3Bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: c.Core.S3PathStyle, AllowInsecureHTTP: c.Core.S3AllowInsecureHTTP, InsecureAllowedHosts: append([]string(nil), c.Core.S3InsecureAllowedHosts...), MultipartPartBytes: c.Core.S3MultipartPartBytes, MultipartAbortTimeout: s3AbortTimeout, PrivacyPolicy: c.Core.S3PrivacyPolicy}},
 		BootstrapSecret:      bootstrap, AtlasBinary: c.Core.AtlasBinary, MigrationLockTimeout: parsed[4], AccessGroups: accessGroups,
-		CacheMaxBytes: c.Core.CacheMaxBytes, CacheTTL: parsed[5], MaxMetadataBytes: c.Core.MaxMetadataBytes,
-		MaxObjectBytes: c.Core.MaxObjectBytes, MaxCachedObjectBytes: c.Core.MaxCachedObjectBytes,
-		CacheShards: scales.CoreConcurrency.Cache.Shards, CachePromotionInterval: scales.CoreConcurrency.Cache.LRUPromotionInterval,
-		CoalesceEnabled: scales.CoreConcurrency.Cache.Coalesce.Enabled, CoalesceMaxWaiters: scales.CoreConcurrency.Cache.Coalesce.MaxWaiters,
-		CoalesceTimeout: resolvedScalesTimeout(scales, "coalesce"), InvalidationBatchSize: scales.CoreConcurrency.Invalidation.BatchSize,
+		MaxMetadataBytes: c.Core.MaxMetadataBytes,
+		MaxObjectBytes:   c.Core.MaxObjectBytes, MaxCachedObjectBytes: c.Core.MaxCachedObjectBytes,
+		InvalidationBatchSize:   scales.CoreConcurrency.Invalidation.BatchSize,
 		InvalidationBatchWindow: resolvedScalesTimeout(scales, "invalidation"),
 		CacheEnabled:            true,
 		CacheStore:              coreCacheStore,
 		Warmup:                  coreWarmup,
-		StorageConcurrency: platform.StorageConcurrencyRuntime{
-			Enabled: true, MaxConcurrentReads: scales.CoreConcurrency.Storage.MaxConcurrentReads,
-			MaxConcurrentAuthorizations: scales.CoreConcurrency.Storage.MaxConcurrentAuthorizations,
-			OperationTimeout:            scales.WarmupTimeouts.OperationTimeout,
+		Resources: platform.ResourceConfig{
+			Total:       scales.CoreConcurrency.Resources.Total,
+			Critical:    resolveResourceLane(scales.CoreConcurrency.Resources.Critical),
+			Interactive: resolveResourceLane(scales.CoreConcurrency.Resources.Interactive),
+			Background:  resolveResourceLane(scales.CoreConcurrency.Resources.Background),
 		},
 		ModuleData:          moduleDataLimits,
 		MaintenanceInterval: parsed[6], MaintenanceTimeout: parsed[7], PendingTTL: parsed[8], MaintenanceBatchSize: c.Core.MaintenanceBatchSize,
-		EphemeralSessionCapacity: c.Core.EphemeralSessionCapacity, SessionIdleTTL: parsed[9], SessionAbsoluteTTL: parsed[10],
+		EphemeralSessionCapacity: c.Core.EphemeralSessionCapacity, SessionIdleTTL: parsed[9], SessionAbsoluteTTL: parsed[10], SessionRenewInterval: parsed[11],
 	}
 	loaderConfig := loaderapp.Config{PartSize: c.Loader.PartSize, MaxFileBytes: c.Loader.MaxFileBytes, MaxPartBytes: c.Loader.MaxPartBytes, MaxParts: c.Loader.MaxParts,
 		MaxConcurrentCommits:        c.Loader.MaxConcurrentCommits,
@@ -1624,4 +1624,10 @@ func validAdminOrigins(values []string) bool {
 		seen[value] = struct{}{}
 	}
 	return true
+}
+
+// resolveResourceLane is called after validateScales validates the duration.
+func resolveResourceLane(lane ResourceLane) platform.ResourceLane {
+	wait, _ := time.ParseDuration(lane.Wait)
+	return platform.ResourceLane{MaxConcurrent: lane.MaxConcurrent, Reserved: lane.Reserved, Queue: lane.Queue, Wait: wait}
 }

@@ -1,12 +1,15 @@
 {
-  "formatVersion": 3,
+  "formatVersion": 1,
   "kind": "provider",
   "key": "qa-ui-kit",
   "name": "QA UI Kit",
   "version": "1.0.0",
-  "engineApi": "website-runtime-api/v2",
+  "engineApi": "website-runtime-api/v1",
   "apiVersion": "1.0.0",
-  "exports": ["mountButton", "hydrateButton"],
+  "exports": [
+    "mountButton",
+    "hydrateButton"
+  ],
   "dependencies": [],
   "slots": [],
   "arguments": {},
@@ -15,7 +18,9 @@
     "abi": "static-lifecycle",
     "entry": "src/provider.mjs",
     "styles": [],
-    "sharedStyles": ["src/ui-kit.css"],
+    "sharedStyles": [
+      "src/ui-kit.css"
+    ],
     "origins": [],
     "sdk": []
   }

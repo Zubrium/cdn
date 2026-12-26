@@ -21,12 +21,12 @@ func TestConcurrencyBudgetScenario(t *testing.T) {
 		if _, err := config.Resolve(getenv); err != nil {
 			t.Fatalf("valid connection budget rejected: %v", err)
 		}
-		config.Core.MaxConnections = 11
+		config.Core.MaxConnections = 8
 		_, err := config.Resolve(getenv)
 		if err == nil {
 			t.Fatal("connection pool below the configured concurrency budget was accepted")
 		}
-		if !strings.Contains(err.Error(), "core.max_connections 11 is below required budget 12") {
+		if !strings.Contains(err.Error(), "core resource total 8 exceeds available SQL connections 7") {
 			t.Fatalf("unexpected budget error: %v", err)
 		}
 	})

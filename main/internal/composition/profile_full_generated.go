@@ -25,7 +25,7 @@ import (
 	archive "github.com/Zubrium/cdn/workers/archive"
 	media "github.com/Zubrium/cdn/workers/media"
 	prerender "github.com/Zubrium/cdn/workers/prerender"
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func RegisterGeneratedEngines(registry *ProfileRegistry) error {

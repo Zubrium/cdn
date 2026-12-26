@@ -8,12 +8,12 @@ import (
 )
 
 const (
-	DataModuleID                   = "worker.archive"
-	DataNamespace                  = "imports"
-	DataScopeType                  = "task"
-	DataPayloadVersion             = 2
-	OperationID                    = "feature-import"
-	FeatureImportContractVersionV2 = 2
+	DataModuleID                 = "worker.archive"
+	DataNamespace                = "imports"
+	DataScopeType                = "task"
+	DataPayloadVersion           = 1
+	OperationID                  = "feature-import"
+	FeatureImportContractVersion = 1
 )
 
 type Descriptor struct{}
@@ -28,8 +28,7 @@ var (
 func ComponentDescriptor() recorddata.ComponentDescriptor {
 	return recorddata.ComponentDescriptor{ID: DataModuleID, Kind: "worker", Version: 1,
 		Operations: []recorddata.ComponentOperation{
-			{ID: OperationID, ContractVersion: 1},
-			{ID: OperationID, ContractVersion: FeatureImportContractVersionV2},
+			{ID: OperationID, ContractVersion: FeatureImportContractVersion},
 		}}
 }
 
@@ -42,13 +41,13 @@ func DataDescriptor() recorddata.RecordDescriptor {
 // Request contains opaque Core identifiers prepared by trusted composition.
 // It never accepts access groups, filenames, or storage paths from visitors.
 type Request struct {
-	TaskID       string `json:"job_id"` // The v1 wire key is retained; Task.ID is authoritative.
+	TaskID       string `json:"job_id"` // Task.ID is authoritative.
 	SourceFileID string `json:"source_file_id"`
 }
 
-// RequestV2 adds an opaque caller-owned correlation ID. Archive does not
+// ImportRequest carries an opaque caller-owned correlation ID. Archive does not
 // interpret it; composition uses it to complete the Website import record.
-type RequestV2 struct {
+type ImportRequest struct {
 	CorrelationID string `json:"correlation_id"`
 	SourceFileID  string `json:"source_file_id"`
 }

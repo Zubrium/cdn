@@ -6,7 +6,7 @@ import (
 	"time"
 
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 const validCoreYAML = `core:
@@ -25,6 +25,7 @@ const validCoreYAML = `core:
   s3_secret_key_env: S3_SECRET
   s3_allow_insecure_http: true
   ephemeral_session_capacity: 1024
+  session_renew_interval: 5m
   session_idle_ttl: 8h
   session_absolute_ttl: 168h
   module_data:
@@ -327,16 +328,13 @@ func TestResolveRequiresPoolCapacityForCoordinatorWorkersAndLoaderCommits(t *tes
 		_, err := cfg.Resolve(func(key string) string { return values[key] })
 		return err
 	}
+	cfg.Core.MaxConnections = 8
 	if resolve() == nil {
-		t.Fatal("pool below the target budget was accepted")
+		t.Fatal("pool below the explicit resource budget was accepted")
 	}
-	cfg.Core.MaxConnections = 13
-	if resolve() == nil {
-		t.Fatal("pool below the worker/loader budget was accepted")
-	}
-	cfg.Core.MaxConnections = 14
+	cfg.Core.MaxConnections = 9
 	if err := resolve(); err != nil {
-		t.Fatalf("pool at the target budget was rejected: %v", err)
+		t.Fatalf("pool at the explicit resource budget was rejected: %v", err)
 	}
 }
 
@@ -460,11 +458,11 @@ func validRuntimeConfig() Config {
 					Sources: WarmupSourcesTarget{PublishedArtifacts: true}, Targets: WarmupTargetsTarget{Metadata: true, Bytes: true},
 					PublishedArtifacts: []PublishedArtifactTarget{}}},
 			Concurrency: CoreConcurrency{
-				Storage:      StorageConcurrency{MaxConcurrentReads: 2, MaxConcurrentAuthorizations: 2, OperationTimeout: "5s", ReadReserve: 1},
+				Resources:    ResourceLimits{Total: 8, Critical: ResourceLane{3, 1, 16, "1s"}, Interactive: ResourceLane{6, 1, 32, "2s"}, Background: ResourceLane{3, 1, 16, "3s"}},
 				Cache:        CacheConcurrency{Shards: 2, LRUPromotionInterval: 1, Coalesce: CacheCoalesce{Enabled: true, MaxWaiters: 4, Timeout: "1s"}},
 				Invalidation: InvalidationConcurrency{BatchSize: 16, BatchWindow: "1ms"}},
 			MaintenanceInterval: "1m", MaintenanceTimeout: "30s", PendingTTL: "1h", MaintenanceBatchSize: 100,
-			EphemeralSessionCapacity: 1024, SessionIdleTTL: "8h", SessionAbsoluteTTL: "168h",
+			EphemeralSessionCapacity: 1024, SessionRenewInterval: "5m", SessionIdleTTL: "8h", SessionAbsoluteTTL: "168h",
 			MinConnections: 0, MaxConnections: 12, ConnectTimeout: "2s", MaxLifetime: "1h", MaxIdleTime: "5m", HealthInterval: "30s"},
 		Loader: Loader{PartSize: 64 << 10, MaxFileBytes: 1 << 20, MaxPartBytes: 64 << 10, MaxParts: 16, MaxConcurrentCommits: 1, SessionTTL: "1h", CommitTimeout: "1m", Mode: "auto",
 			Concurrency:     LoaderConcurrency{MaxConcurrentCommits: 1, MaxConcurrentSessionLookups: 2},
@@ -575,8 +573,8 @@ func TestResolveMapsCoreCacheAndStorageConcurrencyContracts(t *testing.T) {
 		store.Shards != config.Core.Concurrency.Cache.Shards {
 		t.Fatalf("resolved Core cache store bounds = %+v", store)
 	}
-	limits := resolved.Core.StorageConcurrency
-	if !limits.Enabled || limits.MaxConcurrentReads != 2 || limits.MaxConcurrentAuthorizations != 2 || limits.OperationTimeout <= 0 {
-		t.Fatalf("resolved Core storage concurrency = %+v", limits)
+	limits := resolved.Core.Resources
+	if limits.Total != 8 || limits.Critical.Reserved != 1 || limits.Interactive.Wait != 2*time.Second || resolved.Core.SessionRenewInterval != 5*time.Minute {
+		t.Fatalf("resolved Core resource/session configuration = %+v", limits)
 	}
 }

@@ -304,13 +304,6 @@ type AdminWebsiteUpdatePageTemplateRequest struct {
 	Configuration    AdminWebsitePageTemplateConfiguration `json:"configuration"`
 }
 
-type AdminWebsiteMigratePageTemplateShellRequest struct {
-	TemplateID                 string `json:"-"`
-	ExpectedRevision           int64  `json:"-"`
-	ExpectedShellDraftRevision int64  `json:"expected_shell_draft_revision"`
-	ExpectedShellDraftDigest   string `json:"expected_shell_draft_digest"`
-}
-
 type AdminWebsiteDeletePageTemplateRequest struct {
 	TemplateID       string `json:"-"`
 	ExpectedRevision int64  `json:"-"`
@@ -419,7 +412,6 @@ type AdminWebsiteAPI interface {
 	GetPageTemplate(context.Context, string) (AdminWebsitePageTemplate, error)
 	CreatePageTemplate(context.Context, AdminWebsiteCreatePageTemplateRequest) (AdminWebsitePageTemplate, error)
 	UpdatePageTemplate(context.Context, AdminWebsiteUpdatePageTemplateRequest) (AdminWebsitePageTemplate, error)
-	MigratePageTemplateShell(context.Context, AdminWebsiteMigratePageTemplateShellRequest) (AdminWebsitePageTemplate, error)
 	DeletePageTemplate(context.Context, AdminWebsiteDeletePageTemplateRequest) error
 	ApplyPageTemplate(context.Context, AdminWebsiteApplyPageTemplateRequest) (AdminWebsiteSnapshot, error)
 	GetContentModel(context.Context) (AdminWebsiteContentModel, error)
@@ -670,10 +662,6 @@ func AdminWebsiteUpdatePageTemplateOperation() Operation[AdminWebsiteMessageRequ
 	return adminOperation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse]("admin.website.template.update", validAdminWebsiteMessage)
 }
 
-func AdminWebsiteMigratePageTemplateShellOperation() Operation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse] {
-	return adminOperation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse]("admin.website.template.shell.migrate", validAdminWebsiteMessage)
-}
-
 func AdminWebsiteDeletePageTemplateOperation() Operation[AdminWebsiteMessageRequest, AdminEmptyResponse] {
 	return adminOperation[AdminWebsiteMessageRequest, AdminEmptyResponse]("admin.website.template.delete", validAdminWebsiteMessage)
 }
@@ -772,7 +760,6 @@ func AdminWebsiteOperationKeys() []Key {
 		AdminWebsiteGetPageTemplateOperation().Key,
 		AdminWebsiteCreatePageTemplateOperation().Key,
 		AdminWebsiteUpdatePageTemplateOperation().Key,
-		AdminWebsiteMigratePageTemplateShellOperation().Key,
 		AdminWebsiteDeletePageTemplateOperation().Key,
 		AdminWebsiteApplyPageTemplateOperation().Key,
 		AdminWebsiteGetContentModelOperation().Key,

@@ -26,7 +26,7 @@ describe("local site drafts", () => {
     expect(clean).toEqual({ formatVersion: 1, siteName: "Website", pages: { home: { siteName: "Home" } } });
   });
   it("rejects malformed or incompatible storage while preserving valid drafts", () => {
-    const config = { formatVersion: 3, pages: [], routeTree: { id: "root", type: "site" } };
+    const config = { formatVersion: 1, pages: [], routeTree: { id: "root", type: "site" } };
     expect(parseSiteDraft("{" )).toBeNull();
     expect(parseSiteDraft(JSON.stringify({ version: 2, baseline: config, config }))).toBeNull();
     expect(parseSiteDraft(JSON.stringify({ version: 1, baseline: config, config }))?.config).toEqual(config);

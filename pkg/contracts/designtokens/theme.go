@@ -51,7 +51,7 @@ type Font struct {
 
 func EmptyTheme() Theme {
 	return Theme{
-		FormatVersion: 2, Groups: []Group{}, BaseTokens: []BaseToken{},
+		FormatVersion: 1, Groups: []Group{}, BaseTokens: []BaseToken{},
 		FeatureValues: map[string]Value{}, Breakpoints: []Breakpoint{}, Fonts: []Font{},
 	}
 }
@@ -62,9 +62,9 @@ func (theme *Theme) UnmarshalJSON(data []byte) error {
 	if err := decodeStrict(data, &value); err != nil {
 		return err
 	}
-	if value.FormatVersion != 2 || value.Groups == nil || value.BaseTokens == nil ||
+	if value.FormatVersion != 1 || value.Groups == nil || value.BaseTokens == nil ||
 		value.FeatureValues == nil || value.Breakpoints == nil || value.Fonts == nil {
-		return errors.New("design system requires formatVersion 2 and all collections")
+		return errors.New("design system requires formatVersion 1 and all collections")
 	}
 	*theme = Theme(value)
 	return nil

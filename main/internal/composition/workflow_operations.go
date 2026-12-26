@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	platform "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -29,7 +29,7 @@ func (adapter coreWorkflowOperations) client() (*platform.WorkflowClient, error)
 	if runtime == nil || adapter.owner == "" {
 		return nil, contracts.ErrWorkflowUnavailable
 	}
-	client, err := runtime.NewWorkflowClient(adapter.owner)
+	client, err := runtime.Coordinator().WorkflowClient(adapter.owner)
 	if err != nil {
 		return nil, mapWorkflowError(err)
 	}
@@ -90,7 +90,7 @@ func (adapter coreWorkflowOperations) ResolveTaskID(ctx context.Context, workflo
 	if runtime == nil || adapter.owner == "" {
 		return uuid.Nil, contracts.ErrWorkflowUnavailable
 	}
-	control, err := runtime.NewWorkflowControl()
+	control, err := runtime.Coordinator().WorkflowControl()
 	if err != nil {
 		return uuid.Nil, mapWorkflowError(err)
 	}

@@ -41,8 +41,6 @@ type TemplateDraft = {
   configuration: WebsitePageTemplateConfiguration | null;
 };
 
-type ShellMigrationPreview = { template: WebsitePageTemplate; source: WebsiteDocumentShell | null };
-type ShellMigrationOutcome = { templateID: string; state: "migrated" | "failed"; revision?: number; digest?: string; error?: string };
 type ShellPromotionPreview = { template: WebsitePageTemplate; current: WebsiteDocumentShell };
 
 type ApplicationPreview = {
@@ -102,7 +100,7 @@ function copySnapshotConfiguration(
   const customFields: PageCustomFields = cloneValue(pageMetadata?.customFields ?? emptyPageCustomFields());
 
   return {
-    schema_version: 3,
+    schema_version: 1,
     payload: { config, metadata },
     feature_pins: featurePinsForConfig(config),
     custom_fields: customFields,
@@ -142,7 +140,7 @@ function createPageURL(templateID: string): string {
 }
 
 function templateHasShell(configuration: WebsitePageTemplateStoredConfiguration): configuration is WebsitePageTemplateConfiguration {
-  return configuration.schema_version === 3 && configuration.document_shell !== undefined;
+  return configuration.schema_version === 1 && configuration.document_shell !== undefined;
 }
 
 export default function PageTemplatesPage() {
@@ -159,10 +157,6 @@ export default function PageTemplatesPage() {
   const [editorTab, setEditorTab] = useState<"page" | "shell" | "fields">("page");
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState("");
-  const [migrationPreview, setMigrationPreview] = useState<ShellMigrationPreview | null>(null);
-  const [migrationLoading, setMigrationLoading] = useState(false);
-  const [migrationError, setMigrationError] = useState("");
-  const [migrationOutcome, setMigrationOutcome] = useState<ShellMigrationOutcome | null>(null);
   const [promotionPreview, setPromotionPreview] = useState<ShellPromotionPreview | null>(null);
   const [promotionLoading, setPromotionLoading] = useState(false);
   const [promotionSaving, setPromotionSaving] = useState(false);
@@ -218,7 +212,7 @@ export default function PageTemplatesPage() {
 
   const openEdit = (template: WebsitePageTemplate) => {
     if (!templateHasShell(template.configuration)) {
-      toast.error("Сначала добавьте к legacy-шаблону снимок текущей оболочки.");
+      toast.error("Шаблон не содержит корректного снимка оболочки.");
       return;
     }
     let pageName = "Новая страница";
@@ -380,44 +374,6 @@ export default function PageTemplatesPage() {
     }
   };
 
-  const openMigrationPreview = async (template: WebsitePageTemplate) => {
-    setMigrationLoading(true);
-    setMigrationError("");
-    setMigrationOutcome(null);
-    try {
-      const source = await api.website.documentShell();
-      setMigrationPreview({ template, source });
-    } catch (error) {
-      setMigrationError(errorMessage(error));
-      setMigrationPreview({ template, source: null });
-    } finally {
-      setMigrationLoading(false);
-    }
-  };
-
-  const migrateTemplateShell = async () => {
-    if (!migrationPreview || !migrationPreview.source || migrationLoading) return;
-    setMigrationLoading(true);
-    setMigrationError("");
-    try {
-      const migrated = await api.website.migratePageTemplateShell(
-        migrationPreview.template.id,
-        migrationPreview.template.revision,
-        migrationPreview.source.draft_revision,
-        migrationPreview.source.draft_digest,
-      );
-      setMigrationOutcome({ templateID: migrated.id, state: "migrated", revision: migrated.revision, digest: migrated.digest });
-      await queryClient.invalidateQueries({ queryKey: ["site", "website-page-templates"] });
-    } catch (error) {
-      const message = errorMessage(error);
-      setMigrationError(message);
-      setMigrationOutcome({ templateID: migrationPreview.template.id, state: "failed", error: message });
-      void queryClient.invalidateQueries({ queryKey: ["site", "website-page-templates"] });
-    } finally {
-      setMigrationLoading(false);
-    }
-  };
-
   const openShellPromotionPreview = async (template: WebsitePageTemplate) => {
     if (!templateHasShell(template.configuration)) return;
     setPromotionLoading(true);
@@ -478,10 +434,11 @@ export default function PageTemplatesPage() {
           throw new Error(`Последний снапшот страницы «${page.name}» изменился или не готов. Обновите список страниц.`);
         }
         const beforeConfiguration: WebsitePageTemplateStoredConfiguration = {
-          schema_version: 2,
+          schema_version: 1,
           payload: { config: detail.payload.config, metadata: detail.payload.metadata ?? { formatVersion: 1, siteName: page.name } },
           feature_pins: featurePinsForConfig(detail.payload.config),
           custom_fields: cloneValue(detail.payload.metadata?.pages?.[page.id]?.customFields ?? emptyPageCustomFields()),
+          document_shell: cloneValue(template.configuration.document_shell),
         };
         if (!templateHasShell(template.configuration)) throw new Error("Перед применением страницы добавьте шаблону снимок оболочки.");
         const afterConfiguration = cloneValue(template.configuration);
@@ -550,7 +507,7 @@ export default function PageTemplatesPage() {
 
   const openApplication = (template: WebsitePageTemplate) => {
     if (!templateHasShell(template.configuration)) {
-      toast.error("Сначала добавьте к legacy-шаблону снимок текущей оболочки.");
+      toast.error("Шаблон не содержит корректного снимка оболочки.");
       return;
     }
     setApplyingTemplateID(template.id);
@@ -620,7 +577,7 @@ export default function PageTemplatesPage() {
           return <article key={template.id} className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><LayoutTemplate className="size-4" /></span>
-              <div className="min-w-0"><h2 className="truncate text-sm font-semibold">{template.name}</h2><p className="mt-1 line-clamp-2 text-sm leading-5 text-muted-foreground">{template.description || "Описание не задано."}</p><p className="mt-2 text-xs text-muted-foreground">Страница «{pageName}» · {featureCount} фич · {placementCount} размещений · ревизия {template.revision}</p><p className={hasShell ? "mt-1 text-xs text-muted-foreground" : "mt-1 text-xs font-medium text-warning"}>{hasShell ? "Независимый снимок оболочки сохранён" : "Legacy: требуется добавить снимок оболочки"}</p></div>
+              <div className="min-w-0"><h2 className="truncate text-sm font-semibold">{template.name}</h2><p className="mt-1 line-clamp-2 text-sm leading-5 text-muted-foreground">{template.description || "Описание не задано."}</p><p className="mt-2 text-xs text-muted-foreground">Страница «{pageName}» · {featureCount} фич · {placementCount} размещений · ревизия {template.revision}</p><p className={hasShell ? "mt-1 text-xs text-muted-foreground" : "mt-1 text-xs font-medium text-warning"}>{hasShell ? "Независимый снимок оболочки сохранён" : "Некорректный снимок оболочки"}</p></div>
             </div>
             {canEdit && <div className="flex flex-wrap gap-2 sm:shrink-0">
               {hasShell ? <>
@@ -628,7 +585,7 @@ export default function PageTemplatesPage() {
                 <Button type="button" variant="outline" className="min-h-10" onClick={() => openApplication(template)}><Copy />Применить к странице</Button>
                 <Button type="button" variant="outline" className="min-h-10" onClick={() => openEdit(template)}><Pencil />Изменить</Button>
                 <Button type="button" variant="outline" className="min-h-10" disabled={promotionLoading} onClick={() => void openShellPromotionPreview(template)}>Взять оболочку сайта</Button>
-              </> : <Button type="button" variant="outline" className="min-h-10" disabled={migrationLoading} onClick={() => void openMigrationPreview(template)}>Добавить снимок оболочки</Button>}
+              </> : null}
               <Button type="button" variant="destructive" className="min-h-10" onClick={() => void deleteTemplate(template)} aria-label={`Удалить шаблон ${template.name}`}><Trash2 /><span className="hidden sm:inline">Удалить</span></Button>
             </div>}
           </article>;
@@ -680,30 +637,6 @@ export default function PageTemplatesPage() {
             <Button type="submit" className="min-h-11" disabled={saving || sourceLoading || shellLoading || Boolean(sourceError) || (draft.sourcePageID !== "" && draft.sourceSnapshotID === "") || !draft.name.trim() || !draft.pageName.trim() || Boolean(editingConfigurationError) || !draft.configuration || !shellValidation?.success || Boolean(pageCustomFieldsError(draft.customFields))} loading={saving}>{draft.id ? "Сохранить шаблон" : "Создать шаблон"}</Button>
           </DialogFooter>
         </form>
-      </DialogContent>
-    </Dialog>
-
-    <Dialog open={migrationPreview !== null} onOpenChange={(open) => {
-      if (migrationLoading) return;
-      if (!open) { setMigrationPreview(null); setMigrationError(""); setMigrationOutcome(null); }
-    }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader><DialogTitle>Добавить снимок оболочки</DialogTitle><DialogDescription>{migrationPreview ? `Шаблон «${migrationPreview.template.name}» сохранён без оболочки. Операция сохранит его страницу и custom fields, добавит копию текущего global draft и повысит ревизию шаблона.` : "Загрузите текущий global draft для preview."}</DialogDescription></DialogHeader>
-        {migrationPreview?.source && <div className="space-y-3">
-          <div className="rounded-md border border-border bg-muted/40 p-3 text-sm"><p>Шаблон: ревизия {migrationPreview.template.revision} · {migrationPreview.template.digest}</p><p className="mt-1">Источник: global draft #{migrationPreview.source.draft_revision} · {migrationPreview.source.draft_digest}</p></div>
-          <section aria-label="Снимок оболочки для миграции"><h3 className="mb-1 text-sm font-medium">Оболочка, которая будет скопирована</h3><pre className="max-h-64 overflow-auto rounded-md border border-border bg-background p-3 text-xs"><code>{JSON.stringify(migrationPreview.source.configuration, null, 2)}</code></pre></section>
-          <p className="text-xs leading-5 text-muted-foreground">Проверяются текущая ревизия шаблона и revision/digest draft. При конфликте шаблон не меняется. Старые страницы останутся независимыми.</p>
-        </div>}
-        {migrationLoading && <p role="status" className="text-sm text-muted-foreground">Проверяем текущую оболочку и мигрируем шаблон…</p>}
-        {migrationError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{migrationError}</p>}
-        {migrationOutcome && <div className={migrationOutcome.state === "migrated" ? "rounded-md border border-success/30 bg-success/5 p-3 text-sm" : "rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm"} role={migrationOutcome.state === "migrated" ? "status" : "alert"}>
-          {migrationOutcome.state === "migrated" ? <p>Миграция завершена: ревизия {migrationOutcome.revision}, digest {migrationOutcome.digest}.</p> : <p>Миграция не выполнена: {migrationOutcome.error}</p>}
-        </div>}
-        <DialogFooter>
-          <Button type="button" variant="outline" className="min-h-11" disabled={migrationLoading} onClick={() => { setMigrationPreview(null); setMigrationError(""); setMigrationOutcome(null); }}>Закрыть</Button>
-          {migrationOutcome?.state === "failed" && migrationPreview && <Button type="button" variant="outline" className="min-h-11" disabled={migrationLoading} onClick={() => void openMigrationPreview(migrationPreview.template)}>Обновить preview</Button>}
-          {migrationPreview?.source && !migrationOutcome && <Button type="button" className="min-h-11" disabled={migrationLoading} loading={migrationLoading} onClick={() => void migrateTemplateShell()}>Подтвердить миграцию</Button>}
-        </DialogFooter>
       </DialogContent>
     </Dialog>
 

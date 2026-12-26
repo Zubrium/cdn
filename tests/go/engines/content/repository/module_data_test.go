@@ -98,54 +98,6 @@ func TestPageSelectionsUseStablePageIDScope(t *testing.T) {
 	}
 }
 
-func TestResetLegacySnapshotSelectionsPreservesGlobalContentAndUnrelatedRecords(t *testing.T) {
-	ctx := context.Background()
-	store := newMemoryStore()
-	repo, err := repository.New(store)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	if _, err := repo.Create(ctx, domain.StoredWorkspace{Aggregate: domain.Aggregate{
-		SnapshotID: domain.GlobalScopeID, Locale: "en-US", Records: []domain.Record{},
-	}}); err != nil {
-		t.Fatalf("create global workspace: %v", err)
-	}
-	pageSnapshotID := "11111111-1111-4111-8111-111111111111"
-	indexKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "global", ScopeID: "global", RecordKey: "page-index/en-US/" + pageSnapshotID}
-	selectionKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "page_snapshot", ScopeID: pageSnapshotID, RecordKey: "page-selections/en-US"}
-	if _, err := store.Put(ctx, indexKey, recorddata.RecordValue{PayloadVersion: domain.PayloadVersion,
-		Payload:   json.RawMessage(`{"page_snapshot_id":"` + pageSnapshotID + `","locale":"en-US"}`),
-		IndexData: json.RawMessage(`{"record_type":"page-index","content_revision":0,"locale":"en-US"}`)}, 0); err != nil {
-		t.Fatalf("create legacy page index: %v", err)
-	}
-	if _, err := store.Put(ctx, selectionKey, recorddata.RecordValue{PayloadVersion: domain.PayloadVersion,
-		Payload:   json.RawMessage(`{"draft":[],"published":[]}`),
-		IndexData: json.RawMessage(`{"record_type":"page-selections","content_revision":0,"page_snapshot_id":"` + pageSnapshotID + `","locale":"en-US"}`)}, 0); err != nil {
-		t.Fatalf("create legacy selection: %v", err)
-	}
-	unrelatedKey := recorddata.RecordKey{Namespace: "content/workspaces", ScopeType: "page_snapshot", ScopeID: pageSnapshotID, RecordKey: "unrelated"}
-	if _, err := store.Put(ctx, unrelatedKey, recorddata.RecordValue{PayloadVersion: domain.PayloadVersion,
-		Payload: json.RawMessage(`{}`), IndexData: json.RawMessage(`{"record_type":"other"}`)}, 0); err != nil {
-		t.Fatalf("create unrelated record: %v", err)
-	}
-	removed, err := repo.ResetLegacySnapshotSelections(ctx)
-	if err != nil || removed != 1 {
-		t.Fatalf("ResetLegacySnapshotSelections() = %d, %v", removed, err)
-	}
-	if _, exists := store.rows[indexKey]; exists {
-		t.Fatal("legacy page index survived migration")
-	}
-	if _, exists := store.rows[selectionKey]; exists {
-		t.Fatal("legacy page selection survived migration")
-	}
-	if _, exists := store.rows[unrelatedKey]; !exists {
-		t.Fatal("unrelated record was deleted")
-	}
-	if _, err := repo.Get(ctx, "en-US"); err != nil {
-		t.Fatalf("global content workspace was not preserved: %v", err)
-	}
-}
-
 type failPublicationBatchStore struct {
 	*memoryStore
 	fail bool

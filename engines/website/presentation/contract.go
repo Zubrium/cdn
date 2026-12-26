@@ -52,7 +52,6 @@ type PageAPI interface {
 	GetPageTemplate(context.Context, string) (PageTemplate, error)
 	CreatePageTemplate(context.Context, CreatePageTemplateRequest) (PageTemplate, error)
 	UpdatePageTemplate(context.Context, UpdatePageTemplateRequest) (PageTemplate, error)
-	MigratePageTemplateShell(context.Context, MigratePageTemplateShellRequest) (PageTemplate, error)
 	DeletePageTemplate(context.Context, DeletePageTemplateRequest) error
 	ApplyPageTemplate(context.Context, ApplyPageTemplateRequest) (Snapshot, error)
 }
@@ -124,7 +123,6 @@ type PageTemplate = contracts.AdminWebsitePageTemplate
 type PageTemplatePage = contracts.AdminWebsitePageTemplatePage
 type CreatePageTemplateRequest = contracts.AdminWebsiteCreatePageTemplateRequest
 type UpdatePageTemplateRequest = contracts.AdminWebsiteUpdatePageTemplateRequest
-type MigratePageTemplateShellRequest = contracts.AdminWebsiteMigratePageTemplateShellRequest
 type DeletePageTemplateRequest = contracts.AdminWebsiteDeletePageTemplateRequest
 type ApplyPageTemplateRequest = contracts.AdminWebsiteApplyPageTemplateRequest
 type CreateSnapshotRequest = contracts.AdminWebsiteCreateSnapshotRequest

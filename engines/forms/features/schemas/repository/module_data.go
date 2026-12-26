@@ -208,7 +208,7 @@ func dataKey(recordKey string) recorddata.RecordKey {
 }
 
 func encode(schema model.Schema) (recorddata.RecordValue, error) {
-	payload, err := json.Marshal(schemapkg.PayloadV2{ID: schema.ID, Key: schema.Key, Version: schema.Version, Fields: schema.Fields})
+	payload, err := json.Marshal(schemapkg.Payload{ID: schema.ID, Key: schema.Key, Version: schema.Version, Fields: schema.Fields})
 	if err != nil {
 		return recorddata.RecordValue{}, recorddata.ErrRecordInvalid
 	}
@@ -220,7 +220,7 @@ func encode(schema model.Schema) (recorddata.RecordValue, error) {
 }
 
 func encodeKeyIndex(schema model.Schema) (recorddata.RecordValue, error) {
-	payload, err := json.Marshal(schemapkg.KeyIndexV2{ID: schema.ID})
+	payload, err := json.Marshal(schemapkg.KeyIndex{ID: schema.ID})
 	if err != nil {
 		return recorddata.RecordValue{}, recorddata.ErrRecordInvalid
 	}
@@ -231,14 +231,14 @@ func encodeKeyIndex(schema model.Schema) (recorddata.RecordValue, error) {
 	return recorddata.RecordValue{Payload: payload, PayloadVersion: schemapkg.PayloadVersion, IndexData: index}, nil
 }
 
-func decodeKeyIndex(record recorddata.Record) (schemapkg.KeyIndexV2, error) {
-	var index schemapkg.KeyIndexV2
+func decodeKeyIndex(record recorddata.Record) (schemapkg.KeyIndex, error) {
+	var index schemapkg.KeyIndex
 	if record.PayloadVersion != schemapkg.PayloadVersion {
 		return index, recorddata.ErrRecordUnavailable
 	}
 	decoder := json.NewDecoder(bytes.NewReader(record.Payload))
 	if err := decoder.Decode(&index); err != nil || index.ID == "" {
-		return schemapkg.KeyIndexV2{}, recorddata.ErrRecordUnavailable
+		return schemapkg.KeyIndex{}, recorddata.ErrRecordUnavailable
 	}
 	return index, nil
 }
@@ -255,7 +255,7 @@ func decode(record recorddata.Record) (model.Schema, error) {
 	if record.PayloadVersion != schemapkg.PayloadVersion {
 		return model.Schema{}, recorddata.ErrRecordUnavailable
 	}
-	var payload schemapkg.PayloadV2
+	var payload schemapkg.Payload
 	decoder := json.NewDecoder(bytes.NewReader(record.Payload))
 	decoder.UseNumber()
 	if err := decoder.Decode(&payload); err != nil || payload.ID == "" || payload.Key == "" || payload.Version < 1 || payload.Fields == nil {

@@ -5,9 +5,9 @@ export function createBlankPageTemplateConfiguration(pageName: string, documentS
   const cleanName = pageName.trim();
   const metadata: SiteMetadata = { formatVersion: 1, siteName: cleanName, pages: {} };
   return {
-    schema_version: 3,
+    schema_version: 1,
     payload: {
-      config: { format_version: 3, pages: [{ id: "template-page", name: cleanName, placements: [] }] },
+      config: { format_version: 1, pages: [{ id: "template-page", name: cleanName, placements: [] }] },
       metadata,
     },
     feature_pins: {},

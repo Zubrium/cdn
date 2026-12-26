@@ -22,7 +22,7 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/main/internal/composition"
-	core "github.com/Zubrium/core/presentation"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -72,7 +72,7 @@ func TestWebsiteIntegrationPersistenceBoundary(t *testing.T) {
 		})
 
 		// Core exposes only registered modules to the data-capability factory.
-		if err := runtime.Registry.Register(websiteengine.RecordDescriptor().OwnerID); err != nil {
+		if err := runtime.Registry().Register(websiteengine.RecordDescriptor().OwnerID); err != nil {
 			t.Fatalf("register Website module in disposable Core registry: %v", err)
 		}
 		store, err := websiteAcceptanceRecordStore(t, runtime, websiteengine.RecordDescriptor())
@@ -111,7 +111,7 @@ func TestWebsiteIntegrationPersistenceBoundary(t *testing.T) {
 		pageName := "WEB-018 " + env.runID
 		pageID := uuid.NewString()
 		rootID := uuid.NewString()
-		config := []byte(`{"format_version":3,"page":{"id":"` + pageID + `","name":"WEB-018","placements":[]}}`)
+		config := []byte(`{"format_version":1,"pages":[{"id":"` + pageID + `","name":"WEB-018","placements":[]}]}`)
 		pageKey := websiterepo.PageKey(pageID)
 		rootKey := websiteSnapshotKey(pageID, rootID)
 		owned.add(pageKey, rootKey, websiteSnapshotRegistryKey(pageID))

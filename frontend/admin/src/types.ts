@@ -162,16 +162,11 @@ interface WebsitePageTemplateConfigurationFields {
 }
 
 export interface WebsitePageTemplateConfiguration extends WebsitePageTemplateConfigurationFields {
-  schema_version: 3;
+  schema_version: 1;
   document_shell: SiteDocumentShell;
 }
 
-export interface WebsitePageTemplateLegacyConfiguration extends WebsitePageTemplateConfigurationFields {
-  schema_version: 2;
-  document_shell?: never;
-}
-
-export type WebsitePageTemplateStoredConfiguration = WebsitePageTemplateConfiguration | WebsitePageTemplateLegacyConfiguration;
+export type WebsitePageTemplateStoredConfiguration = WebsitePageTemplateConfiguration;
 
 export type PageCustomFieldKind = "text" | "textarea" | "number" | "boolean" | "select" | "url";
 
@@ -548,7 +543,7 @@ export type MediaSort = "new" | "old" | "name" | "size_desc" | "size_asc";
 
 export interface FeatureManifest {
   designTokens?: FeatureTokenDefinition[];
-  formatVersion: 2 | 3;
+  formatVersion: 1;
   kind: "placement" | "provider";
   apiVersion?: string;
   exports?: string[];
@@ -704,7 +699,7 @@ export interface RouteTreeNode {
 
 /** Wire contract for one immutable Website page snapshot. */
 export interface SiteConfig {
-  format_version: 2 | 3;
+  format_version: 1;
   pages: [SitePage];
 }
 
@@ -712,7 +707,7 @@ export interface SiteConfig {
 export interface SiteEditorDraft {
   features?: { featureKey: string; version: string }[];
   systemPages?: Record<string, string>;
-  formatVersion: 2 | 3;
+  formatVersion: 1;
   pages: SitePage[];
   routeTree: RouteTreeNode;
 }

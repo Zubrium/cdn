@@ -15,7 +15,7 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/workers/archive"
 	"github.com/Zubrium/cdn/workers/media"
-	core "github.com/Zubrium/core/presentation"
+	core "github.com/Zubrium/core/v2/presentation"
 )
 
 func TestCDNModuleDataStorageDeclarations(t *testing.T) {

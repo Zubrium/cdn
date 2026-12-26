@@ -94,7 +94,7 @@ func TestSnapshotRejectsUnresolvedProviderBeforeWritingSnapshot(t *testing.T) {
 }
 
 func createProviderSnapshotRequest(pageID, parentID string, expectedRevision int64, idempotencyKey string) websiteapi.CreateSnapshotRequest {
-	config := json.RawMessage(fmt.Sprintf(`{"format_version":3,"page":{"id":%q,"name":"Provider page","placements":[{"id":"consumer","slot":"main","build":{"featureKey":"landing-feature","version":"1.0.0"}}]}}`, pageID))
+	config := json.RawMessage(fmt.Sprintf(`{"format_version":1,"pages":[{"id":%q,"name":"Provider page","placements":[{"id":"consumer","slot":"main","build":{"featureKey":"landing-feature","version":"1.0.0"}}]}]}`, pageID))
 	return websiteapi.CreateSnapshotRequest{PageID: pageID, ParentID: parentID, ExpectedRevision: expectedRevision,
 		Name: "Provider page", IdempotencyKey: idempotencyKey,
 		Payload: websiteapi.SnapshotPayload{Config: config, Metadata: json.RawMessage(`{}`)}}
@@ -108,15 +108,15 @@ func providerManifestWithOrigins(key, version string, dependencies []map[string]
 	if dependencies == nil {
 		dependencies = []map[string]any{}
 	}
-	return manifestBytes(map[string]any{"formatVersion": 3, "kind": "provider", "key": key, "name": key, "version": version,
-		"engineApi": "website-runtime-api/v2", "apiVersion": "1.0.0", "exports": exports, "dependencies": dependencies,
+	return manifestBytes(map[string]any{"formatVersion": 1, "kind": "provider", "key": key, "name": key, "version": version,
+		"engineApi": "website-runtime-api/v1", "apiVersion": "1.0.0", "exports": exports, "dependencies": dependencies,
 		"slots": []string{}, "arguments": map[string]any{}, "dataInputs": []any{},
 		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}, "sharedStyles": []any{}, "origins": origins, "sdk": []any{}}})
 }
 
 func placementManifest(key, version string, dependencies []map[string]any) []byte {
-	return manifestBytes(map[string]any{"formatVersion": 3, "kind": "placement", "key": key, "name": key, "version": version,
-		"engineApi": "website-runtime-api/v2", "dependencies": dependencies,
+	return manifestBytes(map[string]any{"formatVersion": 1, "kind": "placement", "key": key, "name": key, "version": version,
+		"engineApi": "website-runtime-api/v1", "dependencies": dependencies,
 		"slots": []string{"main"}, "arguments": map[string]any{}, "dataInputs": []any{},
 		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}, "sharedStyles": []any{}, "origins": []any{}, "sdk": []any{}}})
 }

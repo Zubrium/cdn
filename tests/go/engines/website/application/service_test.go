@@ -481,13 +481,17 @@ func TestPagePlacementProjectionIsScopedToExactPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := websiteapi.Snapshot{ID: snapshotA, PageID: pageA, Name: "Home", Sequence: 1, FeaturePins: map[string]string{"hero": "1.2.0"}, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, State: "ready",
-		Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Home","placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"},"dataBindings":[{"inputKey":"items","entityId":"66666666-6666-4666-8666-666666666666","fields":[{"inputPath":"/title","fieldId":"77777777-7777-4777-8777-777777777777"}]}]}]}}`), Metadata: json.RawMessage(`{}`)}}
+		Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":1,"pages":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Home","placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"},"dataBindings":[{"inputKey":"items","entityId":"66666666-6666-4666-8666-666666666666","fields":[{"inputPath":"/title","fieldId":"77777777-7777-4777-8777-777777777777"}]}]}]}]}`), Metadata: json.RawMessage(`{}`)}}
+	snapshot.Digest, err = websiteapp.SnapshotDigestForTest(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := snapshotRecordKey(snapshotA)
-	store.records[key] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: mustJSON(map[string]any{"record_type": "snapshot", "snapshot_id": snapshotA, "page_id": pageA, "state": "ready", "revision": float64(1), "parent_id": ""}), Revision: 1, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	store.records[key] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: mustJSON(map[string]any{"record_type": "snapshot", "snapshot_id": snapshotA, "page_id": pageA, "state": "ready", "revision": float64(1), "parent_id": "", "digest": snapshot.Digest}), Revision: 1, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
 	putPageRecord(t, store, websiteapi.Page{ID: pageA, Name: "Home", LatestSnapshotID: snapshotA, LatestSnapshotState: "ready", CreatedAt: snapshot.CreatedAt})
 	readCtx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
@@ -745,7 +749,7 @@ func TestCreateSnapshotRejectsConflictingPlacementVersionsWithoutWrites(t *testi
 	}
 	request := createSnapshotRequest("Invalid root", "idempotency-conflict-001")
 	request.ParentID, request.ExpectedRevision = snapshotA, 1
-	request.Payload.Config = json.RawMessage(`{"format_version":3,"page":{"placements":[{"id":"p1","build":{"featureKey":"hero","version":"1.0.0"}},{"id":"p2","build":{"featureKey":"hero","version":"2.0.0"}}]}}`)
+	request.Payload.Config = json.RawMessage(`{"format_version":1,"pages":[{"placements":[{"id":"p1","build":{"featureKey":"hero","version":"1.0.0"}},{"id":"p2","build":{"featureKey":"hero","version":"2.0.0"}}]}]}`)
 	if _, err := service.CreateSnapshot(ctx, request); !errors.Is(err, websiteapi.ErrInvalid) {
 		t.Fatalf("conflicting placement versions error = %v, want invalid", err)
 	}
@@ -764,7 +768,7 @@ func TestCreateSnapshotRejectsContentModelInsidePageConfig(t *testing.T) {
 	}
 	request := createSnapshotRequest("Invalid model placement", "idempotency-invalid-model-page-01")
 	request.ParentID, request.ExpectedRevision = snapshotA, 1
-	request.Payload.Config = json.RawMessage(`{"format_version":3,"dataModel":{"formatVersion":1,"entities":[]},"page":{"placements":[]}}`)
+	request.Payload.Config = json.RawMessage(`{"format_version":1,"dataModel":{"formatVersion":1,"entities":[]},"pages":[{"placements":[]}]}`)
 	if _, err := service.CreateSnapshot(ctx, request); !errors.Is(err, websiteapi.ErrInvalid) {
 		t.Fatalf("page config with content model error = %v, want invalid", err)
 	}
@@ -904,8 +908,8 @@ func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 		},
 	}
 	documentShell := documentshell.Standard()
-	configuration := websiteapi.PageTemplateConfiguration{SchemaVersion: 3, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: templateFields,
-		Payload: websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"name":"Starter","placements":[]}}`), Metadata: json.RawMessage(`{}`)}}
+	configuration := websiteapi.PageTemplateConfiguration{SchemaVersion: 1, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: templateFields,
+		Payload: websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":1,"pages":[{"name":"Starter","placements":[]}]}`), Metadata: json.RawMessage(`{}`)}}
 	createdTemplate, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Starter template", Description: "Reusable layout", Configuration: configuration, IdempotencyKey: "idempotency-template-create-001"})
 	if err != nil {
 		t.Fatal(err)
@@ -933,12 +937,12 @@ func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rootConfig struct {
-		Page struct {
+		Pages []struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
-		} `json:"page"`
+		} `json:"pages"`
 	}
-	if json.Unmarshal(root.Payload.Config, &rootConfig) != nil || rootConfig.Page.ID != page.ID || rootConfig.Page.Name != "Custom landing" {
+	if json.Unmarshal(root.Payload.Config, &rootConfig) != nil || len(rootConfig.Pages) != 1 || rootConfig.Pages[0].ID != page.ID || rootConfig.Pages[0].Name != "Custom landing" {
 		t.Fatalf("template root did not preserve generated page identity/name override: %s", root.Payload.Config)
 	}
 	var rootMetadata struct {
@@ -961,7 +965,7 @@ func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 		t.Fatalf("non-current template revision create error = %v, want conflict", err)
 	}
 
-	configuration.Payload.Config = json.RawMessage(`{"format_version":3,"page":{"name":"Updated starter","placements":[]}}`)
+	configuration.Payload.Config = json.RawMessage(`{"format_version":1,"pages":[{"name":"Updated starter","placements":[]}]}`)
 	configuration.CustomFields.Values["eyebrow"] = json.RawMessage(`"Updated template"`)
 	updated, err := service.UpdatePageTemplate(ctx, websiteapi.UpdatePageTemplateRequest{TemplateID: createdTemplate.ID, ExpectedRevision: 1, Name: "Updated template", Description: "Updated layout", Configuration: configuration})
 	if err != nil {
@@ -989,11 +993,11 @@ func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 		t.Fatalf("template child snapshot = %#v", child)
 	}
 	var childPage struct {
-		Page struct {
+		Pages []struct {
 			Name string `json:"name"`
-		} `json:"page"`
+		} `json:"pages"`
 	}
-	if json.Unmarshal(child.Payload.Config, &childPage) != nil || childPage.Page.Name != "Updated starter" {
+	if json.Unmarshal(child.Payload.Config, &childPage) != nil || len(childPage.Pages) != 1 || childPage.Pages[0].Name != "Updated starter" {
 		t.Fatalf("applied template config = %s", child.Payload.Config)
 	}
 	var childMetadata map[string]map[string]any
@@ -1034,7 +1038,7 @@ func createSnapshotRequest(name, idempotencyKey string) websiteapi.CreateSnapsho
 	return websiteapi.CreateSnapshotRequest{
 		PageID: pageA, Name: name, IdempotencyKey: idempotencyKey,
 		Payload: websiteapi.SnapshotPayload{
-			Config:   json.RawMessage(`{"format_version":3,"page":{"placements":[]}}`),
+			Config:   json.RawMessage(`{"format_version":1,"pages":[{"placements":[]}]}`),
 			Metadata: json.RawMessage(`{}`),
 		},
 	}
@@ -1135,9 +1139,9 @@ func putFeatureVersionRecord(t *testing.T, store *memoryStore, featureID, versio
 	t.Helper()
 	createdAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	manifest, err := json.Marshal(map[string]any{
-		"formatVersion": 2, "key": featureID, "name": "Test feature", "version": version,
-		"engineApi": "v1", "slots": []string{"main"}, "arguments": map[string]any{}, "dataInputs": []any{},
-		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}},
+		"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": featureID, "name": "Test feature", "version": version,
+		"engineApi": "website-runtime-api/v1", "slots": []string{"main"}, "arguments": map[string]any{}, "dataInputs": []any{},
+		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}, "origins": []any{}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1184,14 +1188,19 @@ func putSnapshotForPageWithState(t *testing.T, store *memoryStore, pageID, id st
 	now := time.Now().UTC()
 	snapshot := websiteapi.Snapshot{
 		ID: id, PageID: pageID, Name: "Home", Sequence: 7, FeaturePins: map[string]string{}, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, State: state, CreatedAt: now,
-		Payload: &websiteapi.SnapshotPayload{Config: mustJSON(map[string]any{"format_version": 3, "page": map[string]any{"id": pageID, "name": "Home", "placements": []any{}}}), Metadata: json.RawMessage(`{}`)},
+		Payload: &websiteapi.SnapshotPayload{Config: mustJSON(map[string]any{"format_version": 1, "pages": []any{map[string]any{"id": pageID, "name": "Home", "placements": []any{}}}}), Metadata: json.RawMessage(`{}`)},
+	}
+	var err error
+	snapshot.Digest, err = websiteapp.SnapshotDigestForTest(snapshot)
+	if err != nil {
+		t.Fatal(err)
 	}
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := snapshotRecordKeyForPage(pageID, id)
-	store.records[key] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: mustJSON(map[string]any{"record_type": "snapshot", "snapshot_id": id, "page_id": pageID, "state": state, "revision": revision, "parent_id": ""}), Revision: revision, CreatedAt: now, UpdatedAt: now}
+	store.records[key] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: mustJSON(map[string]any{"record_type": "snapshot", "snapshot_id": id, "page_id": pageID, "state": state, "revision": revision, "parent_id": "", "digest": snapshot.Digest}), Revision: revision, CreatedAt: now, UpdatedAt: now}
 	putPageRecord(t, store, websiteapi.Page{ID: pageID, Name: snapshot.Name, LatestSnapshotID: id, LatestSnapshotState: state, CreatedAt: now})
 }
 
@@ -1226,14 +1235,18 @@ func setSnapshotParent(t *testing.T, store *memoryStore, id, parentID, parentNam
 	snapshot.ParentID = parentID
 	snapshot.ParentName = parentName
 	snapshot.ParentSequence = parentSequence
-	snapshot.Digest = "" // recomputed by application on read; avoid stale fixture digest
+	var err error
+	snapshot.Digest, err = websiteapp.SnapshotDigestForTest(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
 	record.Payload = mustJSON(snapshot)
 	var index map[string]any
 	if err := json.Unmarshal(record.IndexData, &index); err != nil {
 		t.Fatal(err)
 	}
 	index["parent_id"] = parentID
-	delete(index, "digest")
+	index["digest"] = snapshot.Digest
 	record.IndexData = mustJSON(index)
 	store.records[key] = record
 }

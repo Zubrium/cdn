@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	routerengine "github.com/Zubrium/cdn/engines/router"
 	routesapp "github.com/Zubrium/cdn/engines/router/features/routes/application"
 	routesrepo "github.com/Zubrium/cdn/engines/router/features/routes/repository"
@@ -24,6 +23,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -51,7 +51,7 @@ func TestRouterLegacyDispositionAcceptance(t *testing.T) {
 				}
 			})
 			descriptor := routerengine.RecordDescriptor()
-			if err := runtime.Registry.Register(descriptor.OwnerID); err != nil {
+			if err := runtime.Registry().Register(descriptor.OwnerID); err != nil {
 				t.Fatal(err)
 			}
 			data, err := websiteAcceptanceRecordStore(t, runtime, descriptor)

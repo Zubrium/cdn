@@ -34,7 +34,7 @@ func TestFormsScenario(t *testing.T) {
 		TestPublicFormSubmissionPinsSchemaKeyDuringConcurrentRename(t)
 	})
 	t.Run("FORMS-007", func(t *testing.T) {
-		TestPublicFormSessionV2PayloadUpcastsOnSubmit(t)
+		TestPublicFormSessionRejectsLegacyPayloadOnSubmit(t)
 	})
 	t.Run("FORMS-008", func(t *testing.T) {
 		TestPublicFormSessionV2PendingRecoveryFailsClosedAfterSchemaRename(t)

@@ -17,7 +17,7 @@ func TestContentDescriptorDeclaresItsOperationsAndData(t *testing.T) {
 		t.Fatalf("invalid Content module-data descriptor: %#v", descriptor)
 	}
 	fields := descriptor.Namespaces[0].Fields
-	for name, wantType := range map[string]string{"record_type": "string", "content_revision": "number", "locale": "string", "page_snapshot_id": "string"} {
+	for name, wantType := range map[string]string{"record_type": "string", "content_revision": "number", "locale": "string", "page_id": "string"} {
 		if field, ok := fields[name]; !ok || string(field.Type) != wantType {
 			t.Errorf("Content module-data descriptor field %q = %#v, want type %q", name, field, wantType)
 		}

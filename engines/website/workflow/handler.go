@@ -20,7 +20,7 @@ const (
 	ComponentID      = "engine.website"
 	OperationID      = "build-page"
 	ContractVersion  = prerendercontract.BuildContractVersion
-	RootFormat       = "website.build-root/v3"
+	RootFormat       = "website.build-root/v1"
 	RenderPlanFormat = prerendercontract.PlanVersion
 
 	prerenderOperationID     = prerendercontract.WorkerOperationID

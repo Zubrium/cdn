@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	platform "github.com/Zubrium/core/presentation"
 	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 

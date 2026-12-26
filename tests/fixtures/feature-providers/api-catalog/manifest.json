@@ -1,18 +1,29 @@
 {
-  "formatVersion": 3,
+  "formatVersion": 1,
   "kind": "placement",
   "key": "qa-api-catalog",
   "name": "QA API Catalog",
   "version": "1.0.0",
-  "engineApi": "website-runtime-api/v2",
-  "dependencies": [{
-    "featureKey": "qa-public-api",
-    "range": "^1.0.0",
-    "apiVersion": "1.0.0",
-    "exports": ["getJSON"]
-  }],
-  "slots": ["main"],
-  "arguments": {"endpoint": {"type": "string", "default": "https://api.example.test/v1/items"}},
+  "engineApi": "website-runtime-api/v1",
+  "dependencies": [
+    {
+      "featureKey": "qa-public-api",
+      "range": "^1.0.0",
+      "apiVersion": "1.0.0",
+      "exports": [
+        "getJSON"
+      ]
+    }
+  ],
+  "slots": [
+    "main"
+  ],
+  "arguments": {
+    "endpoint": {
+      "type": "string",
+      "default": "https://api.example.test/v1/items"
+    }
+  },
   "dataInputs": [],
   "runtime": {
     "abi": "static-lifecycle",

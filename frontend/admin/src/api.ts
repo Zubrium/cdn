@@ -506,7 +506,7 @@ function snapshotPayloadFromWebsite(payload: { config: unknown; metadata: unknow
   }
   const config = resolveSiteConfigRouteArguments(rawConfig, invalid) as Record<string, unknown>;
   const formatVersion = config.format_version ?? (request ? config.formatVersion : undefined);
-  if (![2, 3].includes(Number(formatVersion)) || (!request && (("dataModel" in config) || ("routeTree" in config)))) {
+  if (formatVersion !== 1 || (!request && (("dataModel" in config) || ("routeTree" in config)))) {
     return invalid("Конфигурация снапшота должна соответствовать page-snapshot контракту и не содержать dataModel или маршруты");
   }
   if (config.page !== undefined && config.pages !== undefined) return invalid("Снапшот должен содержать одну страницу");
@@ -541,7 +541,7 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
     const binary = atob(encoded);
     const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!isRecord(value) || (value.formatVersion !== 2 && value.formatVersion !== 3) ||
+    if (!isRecord(value) || value.formatVersion !== 1 ||
       typeof value.key !== "string" || !value.key ||
       typeof value.name !== "string" ||
       typeof value.version !== "string" ||
@@ -549,13 +549,6 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
       !Array.isArray(value.slots) || !value.slots.every((slot) => typeof slot === "string") ||
       !isRecord(value.arguments) || !Array.isArray(value.dataInputs)) {
       throw invalidFeatureCatalog();
-    }
-    if (value.formatVersion === 2) {
-      if (Object.hasOwn(value, "kind") || Object.hasOwn(value, "apiVersion") ||
-        Object.hasOwn(value, "exports") || Object.hasOwn(value, "dependencies")) {
-        throw invalidFeatureCatalog();
-      }
-      return { ...value, kind: "placement", dependencies: [] } as unknown as FeatureManifest;
     }
     const runtime = isRecord(value.runtime) ? value.runtime : null;
     const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -591,7 +584,7 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
       dependencyKeys.add(dependency.featureKey);
       return true;
     });
-    if (value.engineApi !== "website-runtime-api/v2" ||
+    if (value.engineApi !== "website-runtime-api/v1" ||
       (value.kind !== "placement" && value.kind !== "provider") || !validDependencies || !validRuntime ||
       (value.kind === "provider" && (typeof value.apiVersion !== "string" || !semver.test(value.apiVersion) ||
         !validExports(value.exports) || value.slots.length !== 0 || runtimeOrigins.length > 32)) ||
@@ -1119,18 +1112,14 @@ function parseWebsitePageTemplate(value: unknown): WebsitePageTemplate {
   if (!isRecord(value) || typeof value.id !== "string" || !uuidValuePattern.test(value.id) ||
     typeof value.name !== "string" || typeof value.description !== "string" || !Number.isSafeInteger(value.revision) ||
     (value.revision as number) < 1 || typeof value.digest !== "string" || !/^[a-f0-9]{64}$/i.test(value.digest) ||
-    typeof value.updated_at !== "string" || !isRecord(value.configuration) || ![2, 3].includes(Number(value.configuration.schema_version)) ||
+    typeof value.updated_at !== "string" || !isRecord(value.configuration) || value.configuration.schema_version !== 1 ||
     !isRecord(value.configuration.payload) || !isRecord(value.configuration.payload.config) || !isRecord(value.configuration.payload.metadata) ||
     !isRecord(value.configuration.feature_pins) || !isPageCustomFields(value.configuration.custom_fields) ||
     (value.configuration.placement_slots !== undefined && !Array.isArray(value.configuration.placement_slots))) {
     throw new ApiError(502, "invalid_response", "Сервер вернул некорректный шаблон страницы");
   }
-  if (value.configuration.schema_version === 2) {
-    if (value.configuration.document_shell !== undefined) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный legacy-шаблон страницы");
-  } else {
-    const shell = documentShellSchema.safeParse(value.configuration.document_shell);
-    if (!shell.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный снимок оболочки в шаблоне");
-  }
+  const shell = documentShellSchema.safeParse(value.configuration.document_shell);
+  if (!shell.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный снимок оболочки в шаблоне");
   return value as unknown as WebsitePageTemplate;
 }
 
@@ -1230,16 +1219,6 @@ export const api = {
     async updatePageTemplate(templateID: string, revision: number, input: { name: string; description: string; configuration: WebsitePageTemplateConfiguration }): Promise<WebsitePageTemplate> {
       return parseWebsitePageTemplate(await request<unknown>(`${ADMIN_ROOT}/templates/${encoded(templateID)}`, {
         method: "PUT", headers: { "If-Match": `"${revision}"` }, body: input,
-      }));
-    },
-    async migratePageTemplateShell(templateID: string, revision: number, shellDraftRevision: number, shellDraftDigest: string): Promise<WebsitePageTemplate> {
-      if (!Number.isSafeInteger(revision) || revision < 1 || !Number.isSafeInteger(shellDraftRevision) || shellDraftRevision < 0 || !/^[a-f0-9]{64}$/.test(shellDraftDigest)) {
-        throw new ApiError(400, "invalid_request", "Для миграции нужны актуальные ревизии и digest оболочки");
-      }
-      return parseWebsitePageTemplate(await request<unknown>(`${ADMIN_ROOT}/templates/${encoded(templateID)}/shell-migrations`, {
-        method: "POST",
-        headers: { "If-Match": `"${revision}"` },
-        body: { expected_shell_draft_revision: shellDraftRevision, expected_shell_draft_digest: shellDraftDigest },
       }));
     },
     deletePageTemplate(templateID: string, revision: number): Promise<void> {

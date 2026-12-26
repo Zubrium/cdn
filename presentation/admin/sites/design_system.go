@@ -25,7 +25,7 @@ func (h *Handler) getSnapshotDesignSystem(w http.ResponseWriter, r *http.Request
 	snapshot := workspace.Snapshot
 	if snapshot.ID != id || !validPageID(snapshot.PageID) || !validSnapshotName(snapshot.Name) ||
 		snapshot.Revision < 1 || !validSnapshotState(snapshot.State) || snapshot.Payload == nil ||
-		!validSnapshotPayload(*snapshot.Payload) || workspace.DesignSystem.FormatVersion != 2 || workspace.FeatureTokens == nil {
+		!validSnapshotPayload(*snapshot.Payload) || workspace.DesignSystem.FormatVersion != 1 || workspace.FeatureTokens == nil {
 		writeError(w, http.StatusBadGateway, "unavailable")
 		return
 	}

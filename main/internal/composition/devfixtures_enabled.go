@@ -5,9 +5,9 @@ package composition
 import (
 	"errors"
 
-	platform "github.com/Zubrium/core/presentation"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/devfixtures"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func createDevelopmentFixtures(runtime *platform.Runtime, config appconfig.Resolved) (*developmentFixtureAPIs, error) {

@@ -47,7 +47,7 @@ func TestThemeCSSReferencesAndBreakpointOrder(t *testing.T) {
 }
 
 func TestThemeRejectsLegacyAndNameCollisions(t *testing.T) {
-	const empty = `{"formatVersion":2,"groups":[],"baseTokens":[],"featureValues":{},"breakpoints":[],"fonts":[]}`
+	const empty = `{"formatVersion":1,"groups":[],"baseTokens":[],"featureValues":{},"breakpoints":[],"fonts":[]}`
 	var theme designtokens.Theme
 	if err := json.Unmarshal([]byte(empty), &theme); err != nil {
 		t.Fatal(err)

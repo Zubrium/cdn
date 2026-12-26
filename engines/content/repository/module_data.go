@@ -367,75 +367,6 @@ func (repo *Repository) CommitPageSelections(ctx context.Context, pageID, locale
 	return domain.StoredPageSelections{Draft: actualDraft, Published: actualPublished, StoreRevision: stored.Revision, LastMutation: actualReceipt}, nil
 }
 
-// ResetLegacySnapshotSelections removes only the former page-snapshot selection
-// records and their global page-index rows. The old index was written atomically
-// with every legacy selection, so it is the bounded discovery set for the clean
-// transition. Locale workspaces, history, publications, and delivery intents are
-// never selected for deletion.
-func (repo *Repository) ResetLegacySnapshotSelections(ctx context.Context) (int, error) {
-	if repo == nil || repo.store == nil || ctx == nil {
-		return 0, domain.ErrInvalid
-	}
-	removed := 0
-	after := ""
-	for {
-		keys, records, next, err := repo.store.List(ctx, namespace, scopeType, globalScopeID, after,
-			[]recorddata.RecordSelector{{Field: "record_type", Operator: recorddata.RecordSelectorEqual, Values: []any{"page-index"}}}, repo.MaxPageSize())
-		if err != nil {
-			return removed, mapStoreError(err)
-		}
-		if len(keys) != len(records) {
-			return removed, domain.ErrUnavailable
-		}
-		for i, key := range keys {
-			if err := ctx.Err(); err != nil {
-				return removed, err
-			}
-			var legacy struct {
-				PageSnapshotID string `json:"page_snapshot_id"`
-				Locale         string `json:"locale"`
-			}
-			var index recordIndex
-			if decodeStrict(records[i].Payload, &legacy) != nil || legacy.PageSnapshotID == "" {
-				// New page-ID indexes use `page_id`; leave them untouched.
-				continue
-			}
-			if json.Unmarshal(records[i].IndexData, &index) != nil || index.RecordType != "page-index" || index.ContentRevision != 0 || index.Locale != legacy.Locale {
-				return removed, domain.ErrUnavailable
-			}
-			canonical, localeErr := domain.CanonicalLocale(legacy.Locale)
-			prefix := "page-index/" + legacy.Locale + "/"
-			if localeErr != nil || canonical != legacy.Locale || key.RecordKey != prefix+legacy.PageSnapshotID || !domain.ValidID(legacy.PageSnapshotID) {
-				return removed, domain.ErrUnavailable
-			}
-			selectionKey := recorddata.RecordKey{Namespace: namespace, ScopeType: "page_snapshot", ScopeID: legacy.PageSnapshotID, RecordKey: "page-selections/" + legacy.Locale}
-			mutations := make([]recorddata.RecordMutation, 0, 2)
-			selection, getErr := repo.store.Get(ctx, selectionKey)
-			if getErr == nil {
-				var selectionIndex recordIndex
-				if json.Unmarshal(selection.IndexData, &selectionIndex) != nil || selectionIndex.RecordType != "page-selections" {
-					return removed, domain.ErrUnavailable
-				}
-				mutations = append(mutations, recorddata.RecordMutation{Key: selectionKey, ExpectedRevision: selection.Revision})
-			} else if !errors.Is(getErr, recorddata.ErrRecordNotFound) {
-				return removed, mapStoreError(getErr)
-			}
-			mutations = append(mutations, recorddata.RecordMutation{Key: key, ExpectedRevision: records[i].Revision})
-			if err := repo.store.Batch(ctx, mutations); err != nil {
-				return removed, mapStoreError(err)
-			}
-			removed++
-		}
-		if next == "" {
-			return removed, nil
-		}
-		if next == after {
-			return removed, domain.ErrUnavailable
-		}
-		after = next
-	}
-}
-
 func (repo *Repository) GetHistoryByID(ctx context.Context, locale, historyID string) (domain.Publication, error) {
 	after := ""
 	for {
@@ -790,23 +721,15 @@ func decodeAggregate(record recorddata.Record) (domain.Aggregate, error) {
 	if record.PayloadVersion != domain.PayloadVersion {
 		return domain.Aggregate{}, domain.ErrUnavailable
 	}
-	// Legacy workspace payloads also carried page-scoped fields. They are
-	// intentionally ignored here: those values now live in dedicated records.
-	var payload struct {
-		domain.Aggregate
-		Selections              json.RawMessage `json:"selections,omitempty"`
-		PageSelections          json.RawMessage `json:"page_selections,omitempty"`
-		PublishedPageSelections json.RawMessage `json:"published_page_selections,omitempty"`
-		PageSelectionIDs        json.RawMessage `json:"page_selection_ids,omitempty"`
-	}
-	if err := decodeStrict(record.Payload, &payload); err != nil || !validAggregate(payload.Aggregate) || payload.SnapshotID != globalScopeID {
+	var payload domain.Aggregate
+	if err := decodeStrict(record.Payload, &payload); err != nil || !validAggregate(payload) || payload.SnapshotID != globalScopeID {
 		return domain.Aggregate{}, domain.ErrUnavailable
 	}
 	var index recordIndex
 	if err := json.Unmarshal(record.IndexData, &index); err != nil || index.RecordType != "workspace" || index.ContentRevision != payload.PublishedRevision || index.Locale != payload.Locale {
 		return domain.Aggregate{}, domain.ErrUnavailable
 	}
-	return payload.Aggregate, nil
+	return payload, nil
 }
 
 func encodePublication(publication domain.Publication) (recorddata.RecordValue, error) {

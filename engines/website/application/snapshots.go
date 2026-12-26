@@ -289,39 +289,14 @@ func decodeSnapshotRecord(key recorddata.RecordKey, record recorddata.Record) (w
 			return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
 		}
 	}
-	if hasDependencyLock {
-		if snapshot.DependencyLock == nil || !validFeatureDependencyLock(snapshot.DependencyLock) {
-			return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
-		}
-	} else {
-		// Snapshot payloads created before provider support have no lock field.
-		// Their original digest is validated with the original canonical shape;
-		// the explicit upcast is an empty provider lock.
-		legacyDigest, err := snapshotContentDigestLegacy(snapshot)
-		if err != nil || (snapshot.Digest != "" && snapshot.Digest != legacyDigest) ||
-			(index.Digest != "" && index.Digest != legacyDigest) {
-			return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
-		}
-		snapshot.DependencyLock = []recorddata.AdminWebsiteFeatureDependencyLockEntry{}
-		snapshot.Digest = legacyDigest
-		snapshot.Revision = record.Revision
-		if snapshot.CreatedAt.IsZero() {
-			snapshot.CreatedAt = record.CreatedAt
-		}
-		return snapshot, nil
+	if !hasDependencyLock || snapshot.DependencyLock == nil || !validFeatureDependencyLock(snapshot.DependencyLock) {
+		return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
 	}
 	digest, err := snapshotContentDigest(snapshot)
 	if err != nil {
 		return websiteapi.Snapshot{}, err
 	}
-	if snapshot.Digest == digest && (index.Digest == "" || index.Digest == digest) {
-		snapshot.Digest = digest
-	} else if snapshot.Digest == "" && index.Digest == "" {
-		snapshot.Digest = digest
-	} else if index.Digest == "" && snapshot.Digest != digest {
-		// Legacy fixture/store payload may carry stale digest when index omitted.
-		snapshot.Digest = digest
-	} else {
+	if snapshot.Digest != digest || index.Digest != digest {
 		return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
 	}
 	snapshot.Digest = digest

@@ -28,7 +28,7 @@ import (
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	core "github.com/Zubrium/core/presentation"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -93,7 +93,7 @@ func TestPublicationActivationDrainsPersistedIntentOnDisposableCore(t *testing.T
 		}
 	}()
 	for _, owner := range []string{"coordinator", content.RecordDescriptor().OwnerID, publication.ModuleDataDescriptor().OwnerID} {
-		if err := runtime.Registry.Register(owner); err != nil {
+		if err := runtime.Registry().Register(owner); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -104,7 +104,7 @@ func TestPublicationActivationDrainsPersistedIntentOnDisposableCore(t *testing.T
 	}
 	publicationStore := publicationActivationStore(t, runtime, publication.ModuleDataDescriptor())
 	fingerprint := sha256.Sum256([]byte("publication-activation-coordinator-" + env.runID))
-	if err := runtime.StartCoordinator(ctx, core.CoordinatorRuntimeConfig{
+	if err := runtime.Coordinator().Start(ctx, core.CoordinatorRuntimeConfig{
 		Fingerprint: hex.EncodeToString(fingerprint[:]), InstanceLease: 30 * time.Second,
 		HeartbeatInterval: 5 * time.Second, RetryBase: time.Second, RetryMaximum: 2 * time.Second,
 		MaxAttempts: 3, MaxWorkflowTasks: 32, MaxChildrenPerTask: 8,
@@ -112,7 +112,7 @@ func TestPublicationActivationDrainsPersistedIntentOnDisposableCore(t *testing.T
 	}); err != nil {
 		t.Fatalf("start disposable Coordinator: %v", err)
 	}
-	workflowClient, err := runtime.NewWorkflowClient("engine.publication")
+	workflowClient, err := runtime.Coordinator().WorkflowClient("engine.publication")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestPublicationWithoutLocaleTargetKeepsPersistedContentIntentPending(t *tes
 		}
 	}()
 	for _, owner := range []string{"coordinator", content.RecordDescriptor().OwnerID, publication.ModuleDataDescriptor().OwnerID} {
-		if err := runtime.Registry.Register(owner); err != nil {
+		if err := runtime.Registry().Register(owner); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -470,9 +470,9 @@ func publicationActivationEnvironment(t *testing.T) (publicationActivationEnv, c
 			AccessKey: values["access"], SecretKey: values["secret"], PathStyle: true, AllowInsecureHTTP: true},
 		},
 		BootstrapSecret: secret, AtlasBinary: atlas, MigrationLockTimeout: 30 * time.Second,
-		AccessGroups:  map[string]core.AccessLevel{"content": core.AccessLevelWrite, "features": core.AccessLevelWrite},
-		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute, MaxMetadataBytes: 64 << 10,
-		MaxObjectBytes: 16 << 20, MaxCachedObjectBytes: 8,
+		AccessGroups:     map[string]core.AccessLevel{"content": core.AccessLevelWrite, "features": core.AccessLevelWrite},
+		MaxMetadataBytes: 64 << 10,
+		MaxObjectBytes:   16 << 20, MaxCachedObjectBytes: 8,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: 10 * time.Second, PendingTTL: time.Hour,
 		MaintenanceBatchSize: 100, EphemeralSessionCapacity: 1024, SessionIdleTTL: 8 * time.Hour, SessionAbsoluteTTL: 7 * 24 * time.Hour,
 		ModuleData: core.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16,
@@ -530,7 +530,7 @@ func publicationActivationStore(t *testing.T, runtime *core.Runtime, descriptor 
 			Name: namespace.Name, ScopeTypes: append([]string(nil), namespace.ScopeTypes...), Fields: fields,
 		})
 	}
-	store, err := runtime.RegisterDataModule(dataDescriptor)
+	store, err := runtime.Data().RegisterDataModule(dataDescriptor)
 	if err != nil {
 		t.Fatalf("register Core-owned module data for %s: %v", descriptor.OwnerID, err)
 	}

@@ -96,7 +96,7 @@ function editorDraftFromConfig(config: SiteConfig): SiteEditorDraft {
 function emptyConfig(): SiteEditorDraft {
   const pageId = crypto.randomUUID();
   return {
-    formatVersion: 3,
+    formatVersion: 1,
     pages: [{ id: pageId, name: "Главная", kind: "page", placements: [] }],
     routeTree: { id: `site-${pageId}`, type: "site", children: [] },
   };

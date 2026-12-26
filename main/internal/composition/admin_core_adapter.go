@@ -7,7 +7,7 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	adminapi "github.com/Zubrium/cdn/presentation/admin/base/admin/main"
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -321,7 +321,7 @@ func (c adminWorkflowControl) control() (*platform.WorkflowControl, error) {
 	if c.core == nil || c.core.runtime == nil {
 		return nil, contracts.ErrWorkflowUnavailable
 	}
-	control, err := c.core.runtime.NewWorkflowControl()
+	control, err := c.core.runtime.Coordinator().WorkflowControl()
 	if err != nil {
 		return nil, mapCoreWorkflowControlError(err)
 	}

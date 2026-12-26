@@ -369,14 +369,10 @@ func snapshotContentDigest(snapshot websiteapi.Snapshot) (string, error) {
 	if snapshot.DependencyLock == nil {
 		snapshot.DependencyLock = []recorddata.AdminWebsiteFeatureDependencyLockEntry{}
 	}
-	return snapshotContentDigestVersion(snapshot, true)
+	return snapshotContentDigestVersion(snapshot)
 }
 
-func snapshotContentDigestLegacy(snapshot websiteapi.Snapshot) (string, error) {
-	return snapshotContentDigestVersion(snapshot, false)
-}
-
-func snapshotContentDigestVersion(snapshot websiteapi.Snapshot, includeDependencyLock bool) (string, error) {
+func snapshotContentDigestVersion(snapshot websiteapi.Snapshot) (string, error) {
 	if snapshot.Payload == nil {
 		return "", websiteapi.ErrInvalid
 	}
@@ -413,7 +409,7 @@ func snapshotContentDigestVersion(snapshot websiteapi.Snapshot, includeDependenc
 		}{Config: config, Metadata: metadata, DesignSystem: snapshot.Payload.DesignSystem},
 	}
 	var encoded []byte
-	if includeDependencyLock {
+	{
 		value := struct {
 			ID             string                                              `json:"id"`
 			PageID         string                                              `json:"page_id"`
@@ -440,8 +436,6 @@ func snapshotContentDigestVersion(snapshot websiteapi.Snapshot, includeDependenc
 			}{Config: config, Metadata: metadata, DesignSystem: snapshot.Payload.DesignSystem},
 		}
 		encoded, err = json.Marshal(value)
-	} else {
-		encoded, err = json.Marshal(base)
 	}
 	if err != nil {
 		return "", err

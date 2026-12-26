@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	platform "github.com/Zubrium/core/presentation"
 	contentapi "github.com/Zubrium/cdn/engines/content/presentation"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 const contentTestSnapshotID = "11111111-1111-4111-8111-111111111111"
@@ -135,11 +135,11 @@ func contentTestFixture() *fakeContentProjectionWebsite {
 
 func contentTestManifest() []byte {
 	return []byte(`{
-		"formatVersion": 2,
+		"formatVersion": 1, "kind":"placement", "dependencies":[],
 		"key": "hero",
 		"name": "Hero",
 		"version": "1.2.3",
-		"engineApi": "v1",
+		"engineApi": "website-runtime-api/v1",
 		"slots": ["main"],
 		"arguments": {},
 		"dataInputs": [

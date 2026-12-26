@@ -121,7 +121,7 @@ func TestBeginVisitorUploadChecksCurrentFileServiceGrantBeforeReservation(t *tes
 	}
 }
 
-func TestPublicFormSessionV2PayloadUpcastsOnSubmit(t *testing.T) {
+func TestPublicFormSessionRejectsLegacyPayloadOnSubmit(t *testing.T) {
 	api, data, _, _ := newEngine(t, recorddata.AccessLevelWrite, nil)
 	schema, err := api.SaveSchema(authenticatedContext(t, api), formapi.SaveSchemaRequest{
 		Key: "contact", Fields: map[string]any{"email": map[string]any{"type": "email", "required": true}},
@@ -168,21 +168,14 @@ func TestPublicFormSessionV2PayloadUpcastsOnSubmit(t *testing.T) {
 
 	if _, err := api.SubmitVisitorResponse(context.Background(), formapi.SubmitVisitorResponseRequest{
 		PublicFormBinding: formapi.PublicFormBinding{FormID: schema.ID, SchemaVersion: schema.Version},
-		Token:             session.Token, IdempotencyKey: "submission-key-v2-upcast",
+		Token:             session.Token, IdempotencyKey: "submission-key-legacy",
 		Values: map[string]any{"email": "visitor@example.test"},
-	}); err != nil {
-		t.Fatalf("submit from legacy version 2 session: %v", err)
+	}); err == nil {
+		t.Fatal("legacy session was accepted")
 	}
 	stored, err := data.Get(context.Background(), sessionKey)
-	if err != nil || stored.PayloadVersion != 3 {
-		t.Fatalf("updated session payload = version %d, %v; want v3", stored.PayloadVersion, err)
-	}
-	var payload struct {
-		State             string `json:"state"`
-		SubmissionFormKey string `json:"submission_form_key"`
-	}
-	if err := json.Unmarshal(stored.Payload, &payload); err != nil || payload.State != "submitted" || payload.SubmissionFormKey != schema.Key {
-		t.Fatalf("upcast submission payload = %#v, %v; want submitted with key %q", payload, err, schema.Key)
+	if err != nil || stored.PayloadVersion != 2 {
+		t.Fatalf("legacy session changed: version=%d err=%v", stored.PayloadVersion, err)
 	}
 }
 

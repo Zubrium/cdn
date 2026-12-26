@@ -215,7 +215,7 @@ func TestWebsiteScenarioTemplateMaterialization(t *testing.T) {
 	t.Run("WEB-008", func(t *testing.T) {
 		store, service, ctx := newWebsiteScenarioService(t)
 		var configuration websiteapi.PageTemplateConfiguration
-		configurationJSON := json.RawMessage(`{"schema_version":3,"payload":{"config":{"format_version":3,"page":{"id":"template-page","name":"Template title","placements":[]}},"metadata":{"formatVersion":1,"siteName":"Template title","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"eyebrow","label":"Надзаголовок","type":"text"},{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"eyebrow":"Лето","show_cta":false}},"document_shell":{"format_version":1,"head":[{"kind":"seo"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}}`)
+		configurationJSON := json.RawMessage(`{"schema_version":1,"payload":{"config":{"format_version":1,"pages":[{"id":"template-page","name":"Template title","placements":[]}]},"metadata":{"formatVersion":1,"siteName":"Template title","pages":{}}},"feature_pins":{},"placement_slots":[],"custom_fields":{"schema":[{"key":"eyebrow","label":"Надзаголовок","type":"text"},{"key":"show_cta","label":"Показывать кнопку","type":"boolean","required":true}],"values":{"eyebrow":"Лето","show_cta":false}},"document_shell":{"format_version":1,"head":[{"kind":"seo"}],"body":[{"kind":"element","tag":"main","children":[{"kind":"main_placements"}]},{"kind":"outside_placements"}]}}`)
 		if err := json.Unmarshal(configurationJSON, &configuration); err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +261,7 @@ func TestWebsiteScenarioTemplateMaterialization(t *testing.T) {
 		}
 
 		invalidConfig := configuration
-		invalidConfig.Payload.Config = json.RawMessage(`{"format_version":3,"route":"/must-not-enter-template","page":{"name":"Invalid","placements":[]}}`)
+		invalidConfig.Payload.Config = json.RawMessage(`{"format_version":1,"route":"/must-not-enter-template","pages":[{"name":"Invalid","placements":[]}]}`)
 		before := len(store.records)
 		if _, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Invalid", Description: "Must fail", Configuration: invalidConfig, IdempotencyKey: "scenario-template-invalid-001"}); !errors.Is(err, websiteapi.ErrInvalid) {
 			t.Fatalf("template with route contract field = %v, want invalid", err)
@@ -362,12 +362,13 @@ func newWebsiteScenarioService(t *testing.T) (*memoryStore, interface {
 func putScenarioCatalogFeature(t *testing.T, store *memoryStore) {
 	t.Helper()
 	manifest := mustJSON(map[string]any{
-		"formatVersion": 2,
-		"key":           "catalog",
-		"name":          "Scenario catalog",
-		"version":       "1.2.0",
-		"engineApi":     "website-runtime-api/v1",
-		"slots":         []string{"main"},
+		"formatVersion": 1,
+		"kind":          "placement", "dependencies": []any{},
+		"key":       "catalog",
+		"name":      "Scenario catalog",
+		"version":   "1.2.0",
+		"engineApi": "website-runtime-api/v1",
+		"slots":     []string{"main"},
 		"arguments": map[string]any{"type": "object", "properties": map[string]any{
 			"label": map[string]any{"type": "string"},
 		}},
@@ -421,7 +422,7 @@ func scenarioSnapshotRequest(t *testing.T, pageID, parentID string, revision int
 
 func scenarioPagePayload(t *testing.T, pageID, name string, placements []any) websiteapi.SnapshotPayload {
 	t.Helper()
-	config, err := json.Marshal(map[string]any{"format_version": 3, "page": map[string]any{"id": pageID, "name": name, "placements": placements}})
+	config, err := json.Marshal(map[string]any{"format_version": 1, "pages": []any{map[string]any{"id": pageID, "name": name, "placements": placements}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +479,7 @@ func scenarioArchive(t *testing.T, entries []scenarioArchiveEntry) []byte {
 func scenarioManifest(t *testing.T, abi string) []byte {
 	t.Helper()
 	manifest, err := json.Marshal(map[string]any{
-		"formatVersion": 2,
+		"formatVersion": 1,
 		"key":           "hero",
 		"name":          "Hero",
 		"version":       "1.0.0",

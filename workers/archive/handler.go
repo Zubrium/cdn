@@ -36,9 +36,8 @@ var (
 )
 
 const (
-	manifestFormatV2        = 2
-	manifestFormatV3        = 3
-	providerEngineAPI       = "website-runtime-api/v2"
+	manifestFormatVersion   = 1
+	providerEngineAPI       = "website-runtime-api/v1"
 	maxProviderDependencies = 128
 )
 
@@ -109,35 +108,16 @@ func NewHandler(files CoreFiles, config Config) (*Handler, error) {
 		targetFileSetID: config.TargetFileSetID, outputGroups: groups}, nil
 }
 
-// WorkerHandler adapts one registered Coordinator task to the Archive operation.
+// WorkerHandler accepts the versioned opaque correlation ID consumed by
+// static composition. Archive still scopes durable progress by Coordinator
+// Task.ID and treats the correlation ID as uninterpreted metadata.
 func (h *Handler) WorkerHandler(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
 	if h == nil || task.TaskID == "" || len(task.Payload) == 0 || len(task.Payload) > 16<<10 {
 		return contracts.OperationOutcome{}, errors.New("invalid archive task")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(task.Payload))
 	decoder.DisallowUnknownFields()
-	var request Request
-	if err := decoder.Decode(&request); err != nil {
-		return contracts.OperationOutcome{}, errors.New("invalid archive task")
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) || (request.TaskID != "" && request.TaskID != task.TaskID) {
-		return contracts.OperationOutcome{}, errors.New("invalid archive task")
-	}
-	request.TaskID = task.TaskID
-	return h.executeWorkerImport(ctx, request)
-}
-
-// WorkerHandlerV2 accepts the versioned opaque correlation ID consumed by
-// static composition. Archive still scopes durable progress by Coordinator
-// Task.ID and treats the correlation ID as uninterpreted metadata.
-func (h *Handler) WorkerHandlerV2(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
-	if h == nil || task.TaskID == "" || len(task.Payload) == 0 || len(task.Payload) > 16<<10 {
-		return contracts.OperationOutcome{}, errors.New("invalid archive task")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(task.Payload))
-	decoder.DisallowUnknownFields()
-	var request RequestV2
+	var request ImportRequest
 	if err := decoder.Decode(&request); err != nil {
 		return contracts.OperationOutcome{}, errors.New("invalid archive task")
 	}
@@ -579,19 +559,12 @@ func validateManifest(data []byte, files []File) error {
 	}
 	decoderTop := json.NewDecoder(bytes.NewReader(data))
 	decoderTop.DisallowUnknownFields()
-	if decoderTop.Decode(&base) != nil || (base.FormatVersion != manifestFormatV2 && base.FormatVersion != manifestFormatV3) || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
+	if decoderTop.Decode(&base) != nil || base.FormatVersion != manifestFormatVersion || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
 		base.Name == "" || base.Version == "" || !semverPattern.MatchString(base.Version) || base.EngineAPI == "" || base.Slots == nil ||
 		base.Arguments == nil || base.DataInputs == nil || (len(base.Content) > 0 && string(base.Content) != "null") {
 		return errors.New("manifest is not a valid target feature manifest")
 	}
-	if base.FormatVersion == manifestFormatV2 {
-		for _, field := range []string{"kind", "apiVersion", "exports", "dependencies"} {
-			if _, present := manifest[field]; present {
-				return errors.New("format-2 manifests cannot declare provider metadata")
-			}
-		}
-		base.Kind = "placement"
-	} else if err := validateV3PackageContract(base.Key, base.Kind, base.EngineAPI, base.APIVersion, base.Exports, base.Dependencies, base.Slots, manifest); err != nil {
+	if err := validateV3PackageContract(base.Key, base.Kind, base.EngineAPI, base.APIVersion, base.Exports, base.Dependencies, base.Slots, manifest); err != nil {
 		return err
 	}
 	for _, slot := range base.Slots {
@@ -661,13 +634,13 @@ func validateManifest(data []byte, files []File) error {
 		!validPath(runtime.Entry) || (path.Ext(runtime.Entry) != ".js" && path.Ext(runtime.Entry) != ".mjs") {
 		return errors.New("manifest runtime must use static-lifecycle and a local ESM entry")
 	}
-	if base.FormatVersion == manifestFormatV3 {
+	{
 		var runtimeFields map[string]json.RawMessage
 		if json.Unmarshal(base.Runtime, &runtimeFields) != nil || runtime.Origins == nil {
-			return errors.New("format-3 runtime requires an origins array")
+			return errors.New("runtime requires an origins array")
 		}
 		if base.Kind == "placement" && len(runtime.Origins) != 0 {
-			return errors.New("format-3 placement packages cannot declare runtime origins")
+			return errors.New("placement packages cannot declare runtime origins")
 		}
 	}
 	for _, origin := range runtime.Origins {
@@ -718,13 +691,13 @@ func validateV3PackageContract(
 	switch kind {
 	case "placement":
 		if len(slots) == 0 || apiVersion != "" || len(exports) != 0 {
-			return errors.New("format-3 placement package has provider-only metadata or no slots")
+			return errors.New("placement package has provider-only metadata or no slots")
 		}
 		if _, present := fields["apiVersion"]; present {
-			return errors.New("format-3 placement package cannot declare apiVersion")
+			return errors.New("placement package cannot declare apiVersion")
 		}
 		if _, present := fields["exports"]; present {
-			return errors.New("format-3 placement package cannot declare exports")
+			return errors.New("placement package cannot declare exports")
 		}
 	case "provider":
 		if len(slots) != 0 || !semverPattern.MatchString(apiVersion) || len(exports) == 0 {

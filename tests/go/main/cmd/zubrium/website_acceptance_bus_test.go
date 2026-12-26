@@ -10,7 +10,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	core "github.com/Zubrium/core/presentation"
+	core "github.com/Zubrium/core/v2/presentation"
 )
 
 func websiteCoreRecordDescriptor(descriptor contracts.RecordDescriptor) core.ModuleDataDescriptor {
@@ -36,7 +36,7 @@ func websiteAcceptancePools(t *testing.T, dispatcher *bus.Dispatcher, bindings m
 
 func websiteAcceptanceRecordStore(t *testing.T, runtime *core.Runtime, descriptor contracts.RecordDescriptor) (contracts.RecordDataStore, error) {
 	t.Helper()
-	coreStore, err := runtime.RegisterDataModule(websiteCoreRecordDescriptor(descriptor))
+	coreStore, err := runtime.Data().RegisterDataModule(websiteCoreRecordDescriptor(descriptor))
 	if err != nil {
 		return nil, err
 	}

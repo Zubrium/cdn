@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	platform "github.com/Zubrium/core/presentation"
 	routerengine "github.com/Zubrium/cdn/engines/router"
 	routesapp "github.com/Zubrium/cdn/engines/router/features/routes/application"
 	routesrepo "github.com/Zubrium/cdn/engines/router/features/routes/repository"
@@ -20,6 +19,7 @@ import (
 	"github.com/Zubrium/cdn/presentation/router/publiccontentruntime"
 	"github.com/Zubrium/cdn/presentation/router/publicforms"
 	"github.com/Zubrium/cdn/presentation/router/publicupload"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 type routerEngineComponent struct {

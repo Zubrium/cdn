@@ -37,7 +37,7 @@ func completePlan(t *testing.T) prerender.Plan {
 		RuntimeAPIVersion: prerender.RuntimeAPIVersion,
 		RouteID:           "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog", RouteRevision: 3,
 	}
-	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	plan := prerender.Plan{
 		Version: prerender.PlanVersion, Input: input,
 		Page: prerender.PagePlan{Title: "Catalog", Description: "Items", DocumentShell: shell, Placements: []prerender.PlacementPlan{{
@@ -98,12 +98,12 @@ func completePlan(t *testing.T) prerender.Plan {
 func completeProviderPlan(t *testing.T) prerender.Plan {
 	t.Helper()
 	plan := completePlan(t)
-	plan.Features[0].Manifest = json.RawMessage(`{"formatVersion":3,"kind":"placement","key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	plan.Features[0].Manifest = json.RawMessage(`{"formatVersion":1,"kind":"placement","key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","dependencies":[{"featureKey":"ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	providerEntry := []byte("export function createProvider() { return { mountButton() {} }; }\n")
 	providerSum := sha256.Sum256(providerEntry)
 	plan.Features = append(plan.Features, prerender.FeaturePackage{
 		Key: "ui-kit", Version: "1.2.0", Digest: strings.Repeat("9", 64),
-		Manifest: json.RawMessage(`{"formatVersion":3,"kind":"provider","key":"ui-kit","name":"UI kit","version":"1.2.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"provider.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`),
+		Manifest: json.RawMessage(`{"formatVersion":1,"kind":"provider","key":"ui-kit","name":"UI kit","version":"1.2.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"provider.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`),
 		Files:    []prerender.FeatureFile{{Path: "provider.mjs", FileID: "55555555-5555-4555-8555-555555555555", MediaType: "text/javascript", SHA256: hex.EncodeToString(providerSum[:]), Size: int64(len(providerEntry))}},
 	})
 	refreshPlanDigests(t, &plan)

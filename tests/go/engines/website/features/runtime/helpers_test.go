@@ -12,11 +12,11 @@ import (
 )
 
 const validFeatureManifest = `{
-  "formatVersion": 2,
+  "formatVersion": 1, "kind":"placement", "dependencies":[],
   "key": "hero",
   "name": "Hero",
   "version": "1.2.3",
-  "engineApi": "v1",
+  "engineApi": "website-runtime-api/v1",
   "slots": ["main"],
   "arguments": {"title": "text"},
   "dataInputs": [{"key": "items", "kind": "collection", "type": "text", "fields": [{"path": "/title", "type": "text"}]}],
@@ -24,7 +24,7 @@ const validFeatureManifest = `{
     "abi": "static-lifecycle",
     "entry": "assets/app.js",
     "styles": ["assets/app.css"],
-    "origins": ["https://api.example.com"],
+    "origins": [],
     "sdk": ["api"]
   }
 }`

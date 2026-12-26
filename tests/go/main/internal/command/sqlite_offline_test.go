@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func TestSQLiteOfflineBackupAndRestoreCommands(t *testing.T) {
@@ -25,13 +25,13 @@ func TestSQLiteOfflineBackupAndRestoreCommands(t *testing.T) {
 	source := filepath.Join(root, "source", "core.db")
 	objects := filepath.Join(root, "objects")
 	cfg := platform.RuntimeConfig{
-		Database:      platform.DatabaseConfig{Type: platform.DatabaseTypeSQLite, SQLitePath: source, SQLiteBusyTimeout: time.Second, MaxConnections: 2},
-		ObjectStore:   platform.ObjectStoreConfig{Type: "fs", Directory: objects},
-		AccessGroups:  map[string]platform.AccessLevel{"content": platform.AccessLevelWrite},
-		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute,
+		Resources:        platform.ResourceConfig{Total: 3, Critical: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Interactive: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Background: platform.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		Database:         platform.DatabaseConfig{Type: platform.DatabaseTypeSQLite, SQLitePath: source, SQLiteBusyTimeout: time.Second, MaxConnections: 4},
+		ObjectStore:      platform.ObjectStoreConfig{Type: "fs", Directory: objects},
+		AccessGroups:     map[string]platform.AccessLevel{"content": platform.AccessLevelWrite},
 		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: time.Second, PendingTTL: time.Hour, MaintenanceBatchSize: 10,
-		EphemeralSessionCapacity: 1024, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
+		SessionRenewInterval: time.Minute, EphemeralSessionCapacity: 1024, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
 		ModuleData: platform.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 2 << 20,
 			MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 	}
@@ -72,7 +72,7 @@ func TestSQLiteOfflineBackupAndRestoreCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	if _, err := runtime.Authenticate(ctx, secret); err != nil {
+	if _, _, err := runtime.Identity().Authenticate(ctx, secret); err != nil {
 		t.Fatalf("restored credential: %v", err)
 	}
 }
@@ -89,7 +89,7 @@ func TestSQLiteOfflineCommandsRejectInvalidShapeBeforeOpeningPaths(t *testing.T)
 
 func writeSQLiteMaintenanceConfig(t *testing.T, path, databasePath, objectDirectory string) {
 	t.Helper()
-	content := fmt.Sprintf("core:\n  database_type: sqlite\n  sqlite_path: %q\n  sqlite_busy_timeout: 1s\n  max_connections: 2\n  object_store_type: fs\n  fs_directory: %q\n", databasePath, objectDirectory)
+	content := fmt.Sprintf("core:\n  database_type: sqlite\n  sqlite_path: %q\n  sqlite_busy_timeout: 1s\n  max_connections: 4\n  object_store_type: fs\n  fs_directory: %q\n", databasePath, objectDirectory)
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}

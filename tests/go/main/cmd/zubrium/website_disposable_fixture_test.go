@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
+	core "github.com/Zubrium/core/v2/presentation"
 )
 
 type websitePersistenceEnv struct {
@@ -166,8 +166,6 @@ func websiteRuntimeConfig(env websitePersistenceEnv, bootstrapSecret string) cor
 		AccessGroups: map[string]core.AccessLevel{
 			"features": core.AccessLevelWrite,
 		},
-		CacheMaxBytes:            1 << 20,
-		CacheTTL:                 time.Minute,
 		MaxMetadataBytes:         64 << 10,
 		MaxObjectBytes:           16 << 20,
 		MaxCachedObjectBytes:     8,

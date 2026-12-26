@@ -65,7 +65,6 @@ type AdminWebsiteEngine interface {
 	GetPageTemplate(context.Context, string) (contracts.AdminWebsitePageTemplate, error)
 	CreatePageTemplate(context.Context, contracts.AdminWebsiteCreatePageTemplateRequest) (contracts.AdminWebsitePageTemplate, error)
 	UpdatePageTemplate(context.Context, contracts.AdminWebsiteUpdatePageTemplateRequest) (contracts.AdminWebsitePageTemplate, error)
-	MigratePageTemplateShell(context.Context, contracts.AdminWebsiteMigratePageTemplateShellRequest) (contracts.AdminWebsitePageTemplate, error)
 	DeletePageTemplate(context.Context, contracts.AdminWebsiteDeletePageTemplateRequest) error
 	ApplyPageTemplate(context.Context, contracts.AdminWebsiteApplyPageTemplateRequest) (contracts.AdminWebsiteSnapshot, error)
 	GetContentModel(context.Context) (contracts.AdminWebsiteContentModel, error)
@@ -790,31 +789,7 @@ func registerAdminWebsiteEngine(dispatcher *Dispatcher, resolve func() AdminWebs
 	}); err != nil {
 		return err
 	}
-	if err := Register(dispatcher, contracts.AdminWebsiteMigratePageTemplateShellOperation(), func(ctx context.Context, request contracts.AdminWebsiteMessageRequest) (response contracts.AdminWebsiteTemplateResponse, err error) {
-		var body struct {
-			ExpectedShellDraftRevision *int64 `json:"expected_shell_draft_revision"`
-			ExpectedShellDraftDigest   string `json:"expected_shell_draft_digest"`
-		}
-		if decodeErr := decodeAdminEngineJSON(request.Request, &body); decodeErr != nil {
-			return response, decodeErr
-		}
-		if body.ExpectedShellDraftRevision == nil || *body.ExpectedShellDraftRevision < 0 {
-			return response, contracts.ErrAdminWebsiteInvalid
-		}
-		input := contracts.AdminWebsiteMigratePageTemplateShellRequest{
-			TemplateID: request.PathID, ExpectedRevision: request.ExpectedRevision,
-			ExpectedShellDraftRevision: *body.ExpectedShellDraftRevision,
-			ExpectedShellDraftDigest:   body.ExpectedShellDraftDigest,
-		}
-		err = call(ctx, request.Subject, func(authCtx context.Context, service AdminWebsiteEngine) error {
-			template, callErr := service.MigratePageTemplateShell(authCtx, input)
-			response.Template = template
-			return callErr
-		})
-		return response, err
-	}); err != nil {
-		return err
-	}
+
 	if err := Register(dispatcher, contracts.AdminWebsiteDeletePageTemplateOperation(), func(ctx context.Context, request contracts.AdminWebsiteMessageRequest) (contracts.AdminEmptyResponse, error) {
 		var input contracts.AdminWebsiteDeletePageTemplateRequest
 		if decodeErr := decodeAdminEngineJSON(request.Request, &input); decodeErr != nil {

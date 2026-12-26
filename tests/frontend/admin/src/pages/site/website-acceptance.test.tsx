@@ -51,7 +51,7 @@ describe("Website contract acceptance", () => {
       expected_revision: 1,
       payload: {
         config: {
-          formatVersion: 3,
+          formatVersion: 1,
           pages: [{ id: "22222222-2222-4222-8222-222222222222", name: "Home", kind: "page", placements: [] }],
           routeTree: { id: "root", type: "site", children: [] },
           dataModel: { formatVersion: 1, entities: [] },
@@ -67,7 +67,7 @@ describe("Website contract acceptance", () => {
     expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("a".repeat(43));
     expect(new Headers(init.headers).get("Authorization")).toBeNull();
     const body = JSON.parse(String(init.body));
-    expect(body.payload.config).toMatchObject({ format_version: 3, pages: [{ id: "22222222-2222-4222-8222-222222222222" }] });
+    expect(body.payload.config).toMatchObject({ format_version: 1, pages: [{ id: "22222222-2222-4222-8222-222222222222" }] });
     for (const forbidden of ["route", "routeTree", "dataModel", "records", "module_id", "scope"]) {
       expect(body.payload.config).not.toHaveProperty(forbidden);
     }

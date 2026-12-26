@@ -5,8 +5,8 @@ import (
 	"errors"
 	"io"
 
-	platform "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 type coreSessionFileAdapter struct {

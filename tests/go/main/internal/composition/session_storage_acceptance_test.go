@@ -15,7 +15,7 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts"
 	adminapi "github.com/Zubrium/cdn/presentation/admin/base/admin/main"
 	adminhttp "github.com/Zubrium/cdn/presentation/httpauth"
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func TestAdminPersistentSessionsAcrossRestartAndRevocation(t *testing.T) {
@@ -28,13 +28,13 @@ func TestAdminPersistentSessionsAcrossRestartAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := platform.RuntimeConfig{
-		Database:      platform.DatabaseConfig{Type: platform.DatabaseTypeSQLite, SQLitePath: filepath.Join(root, "core.db"), SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 4},
-		ObjectStore:   platform.ObjectStoreConfig{Type: "fs", Directory: objects},
-		AccessGroups:  map[string]platform.AccessLevel{"content": platform.AccessLevelWrite},
-		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute,
+		Resources:        platform.ResourceConfig{Total: 3, Critical: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Interactive: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Background: platform.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		Database:         platform.DatabaseConfig{Type: platform.DatabaseTypeSQLite, SQLitePath: filepath.Join(root, "core.db"), SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 4},
+		ObjectStore:      platform.ObjectStoreConfig{Type: "fs", Directory: objects},
+		AccessGroups:     map[string]platform.AccessLevel{"content": platform.AccessLevelWrite},
 		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: time.Second, PendingTTL: time.Hour, MaintenanceBatchSize: 10,
-		EphemeralSessionCapacity: 32, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
+		SessionRenewInterval: time.Minute, EphemeralSessionCapacity: 32, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
 		ModuleData: platform.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 2 << 20,
 			MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 	}

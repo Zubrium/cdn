@@ -170,7 +170,7 @@ func TestModuleBuildInputResolverRejectsStalePinnedContentRevision(t *testing.T)
 
 	featureID, featureVersion := "feature", "1.0.0"
 	featureFileID := "55555555-5555-4555-8555-555555555555"
-	featureManifest := []byte(`{"formatVersion":2,"key":"feature","name":"Feature","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	featureManifest := []byte(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"feature","name":"Feature","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	feature := featureVersionRecord{RecordType: "feature_version", FeatureID: featureID, Version: featureVersion,
 		Manifest: featureManifest, FileSetID: "66666666-6666-4666-8666-666666666666", Files: map[string]string{"entry.mjs": featureFileID},
 		Digest: strings.Repeat("b", 64), ArtifactSize: int64(len(featureManifest)), State: importStateReady, CreatedAt: time.Unix(1, 0).UTC()}
@@ -245,7 +245,7 @@ func TestQueuedBuildRecoversLostWorkflowAcknowledgement(t *testing.T) {
 		Locale: "en-US", LocaleCatalogRevision: 1, DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
 		RuntimeABI: prerendercontract.RuntimeABI, RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
 		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog/item", RouteRevision: 1}
-	manifest := json.RawMessage(`{"formatVersion":2,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	input.FeaturePackageDigest, input.DependencyLockDigest = buildPlanFeatureDigests(manifest, "33333333-3333-4333-8333-333333333333")
 	input.LocaleSelectionDigest, _ = recorddata.ContentSelectionDigest([]recorddata.PublishedContentSelection{})
 	input.ContentDataDigest, _ = recorddata.ContentDataDigest([]recorddata.PublishedContentRecord{}, []recorddata.PublishedContentSelection{})
@@ -267,7 +267,7 @@ func TestQueuedBuildRecoversLostWorkflowAcknowledgement(t *testing.T) {
 	store := &globalRevisionBuildStore{records: map[recorddata.RecordKey]recorddata.Record{key: {Payload: payload, IndexData: index, PayloadVersion: 1, Revision: 7}}, nextRevision: 20}
 	workflow := &recoverBuildWorkflow{fail: true}
 	service := &Service{store: store, config: Config{BuildWorkflow: workflow, BuildOperationID: "build", BuildContractVersion: 1}}
-	snapshot := websiteapi.Snapshot{ID: id, State: "ready", Digest: input.SnapshotDigest, Revision: 1, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"id":"page-1","name":"Catalog","placements":[]}}`)}}
+	snapshot := websiteapi.Snapshot{ID: id, State: "ready", Digest: input.SnapshotDigest, Revision: 1, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":1,"pages":[{"id":"page-1","name":"Catalog","placements":[]}]}`)}}
 	state, err := service.loadBuildState(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)

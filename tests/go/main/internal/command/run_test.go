@@ -94,11 +94,11 @@ func TestCheckConfig(t *testing.T) {
         router_routes: false
       keys: []
   concurrency:
-    storage:
-      max_concurrent_reads: 2
-      max_concurrent_authorizations: 2
-      operation_timeout: 5s
-      read_reserve: 1
+    resources:
+      total: 8
+      critical: {max_concurrent: 3, reserved: 1, queue: 16, wait: 1s}
+      interactive: {max_concurrent: 6, reserved: 1, queue: 32, wait: 2s}
+      background: {max_concurrent: 3, reserved: 1, queue: 16, wait: 3s}
     cache:
       shards: 2
       lru_promotion_interval: 1
@@ -113,6 +113,7 @@ func TestCheckConfig(t *testing.T) {
   maintenance_timeout: 30s
   pending_ttl: 1h
   ephemeral_session_capacity: 1024
+  session_renew_interval: 5m
   session_idle_ttl: 8h
   session_absolute_ttl: 168h
   maintenance_batch_size: 100

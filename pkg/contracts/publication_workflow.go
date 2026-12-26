@@ -16,11 +16,11 @@ const (
 	PublicationActivateOperationID = "publication.publish.activate"
 	PublicationFinalizeOperationID = "publication.publish.finalize"
 
-	PublicationStartContractVersion = 3
-	PublicationChildContractVersion = 3
+	PublicationStartContractVersion = 1
+	PublicationChildContractVersion = 1
 
-	PublicationWorkflowFormat       = "publication.publish/v2"
-	PublicationBuildResultFormat    = "publication.publish.build/v2"
+	PublicationWorkflowFormat       = "publication.publish/v1"
+	PublicationBuildResultFormat    = "publication.publish.build/v1"
 	PublicationActivateResultFormat = "publication.publish.activate/v1"
 	PublicationFinalizeResultFormat = "publication.publish.finalize/v1"
 )

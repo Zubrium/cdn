@@ -24,8 +24,7 @@ import (
 const (
 	pageRecordVersion         = 1
 	pageTemplateRecordVersion = 1
-	pageTemplateConfigVersion = 3
-	pageTemplateLegacyVersion = 2
+	pageTemplateConfigVersion = 1
 	pageCursorVersion         = 1
 	maxPageNameRunes          = 120
 	maxTemplateDescription    = 1000
@@ -368,7 +367,7 @@ func pageCreateFingerprint(request websiteapi.CreatePageRequest) (string, error)
 
 func emptyPagePayload(pageID, name string) websiteapi.SnapshotPayload {
 	return websiteapi.SnapshotPayload{
-		Config:   json.RawMessage(`{"format_version":3,"page":{"id":"` + pageID + `","name":"` + jsonEscape(name) + `","placements":[]}}`),
+		Config:   json.RawMessage(`{"format_version":1,"pages":[{"id":"` + pageID + `","name":"` + jsonEscape(name) + `","placements":[]}]}`),
 		Metadata: json.RawMessage(`{"formatVersion":1,"siteName":"` + jsonEscape(name) + `"}`),
 	}
 }
@@ -646,23 +645,7 @@ func decodePageTemplate(key recorddata.RecordKey, record recorddata.Record) (web
 	if err != nil || digest != value.Digest {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 	}
-	if value.Configuration.SchemaVersion == 1 {
-		if value.Configuration.CustomFields != nil {
-			return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
-		}
-		value.Configuration.SchemaVersion = pageTemplateLegacyVersion
-		value.Configuration.CustomFields = emptyPageCustomFields()
-		value.Digest, err = pageTemplateDigest(value)
-		if err != nil {
-			return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
-		}
-	}
-	var canonical websiteapi.PageTemplateConfiguration
-	if value.Configuration.SchemaVersion == pageTemplateLegacyVersion {
-		canonical, err = validateLegacyPageTemplateConfiguration(value.Configuration)
-	} else {
-		canonical, err = validatePageTemplateConfiguration(value.Configuration)
-	}
+	canonical, err := validatePageTemplateConfiguration(value.Configuration)
 	if err != nil {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 	}
@@ -728,13 +711,6 @@ func (s *Service) validateTemplateConfiguration(ctx context.Context, configurati
 
 func validatePageTemplateConfiguration(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
 	if configuration.SchemaVersion != pageTemplateConfigVersion || configuration.DocumentShell == nil || documentshell.Validate(*configuration.DocumentShell) != nil {
-		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
-	}
-	return canonicalPageTemplateFields(configuration)
-}
-
-func validateLegacyPageTemplateConfiguration(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
-	if configuration.SchemaVersion != pageTemplateLegacyVersion || configuration.DocumentShell != nil {
 		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
 	}
 	return canonicalPageTemplateFields(configuration)

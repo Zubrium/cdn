@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	V2RunPayloadVersion = 2
+	V2RunPayloadVersion = 1
 	v2StateQueued       = "queued"
 	v2StateProcessing   = "processing"
 	v2StateStoring      = "storing"

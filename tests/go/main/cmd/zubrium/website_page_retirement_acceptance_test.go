@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	contentengine "github.com/Zubrium/cdn/engines/content"
 	formsengine "github.com/Zubrium/cdn/engines/forms"
 	routerengine "github.com/Zubrium/cdn/engines/router"
@@ -31,6 +30,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/retirement"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -76,7 +76,7 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 			formsengine.RecordDescriptor().OwnerID,
 			retirement.ModuleDataDescriptor().OwnerID,
 		} {
-			if err := runtime.Registry.Register(moduleID); err != nil {
+			if err := runtime.Registry().Register(moduleID); err != nil {
 				t.Fatalf("register %s data module: %v", moduleID, err)
 			}
 		}

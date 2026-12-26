@@ -222,7 +222,7 @@ func manifestZIPFixture(t *testing.T, manifest string) []byte {
 }
 
 func TestHandlerValidatesThenStoresAndReconcilesIdempotently(t *testing.T) {
-	manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[]}}`
 	archiveBytes := manifestZIPFixture(t, manifest)
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, archiveBytes)
@@ -257,11 +257,11 @@ func TestHandlerImportsFormatV3ProviderAndPlacementPackages(t *testing.T) {
 	}{
 		{
 			name:     "provider",
-			manifest: `{"formatVersion":3,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`,
+			manifest: `{"formatVersion":1,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`,
 		},
 		{
 			name:     "placement with provider dependency",
-			manifest: `{"formatVersion":3,"kind":"placement","key":"qa-primary-button","name":"QA Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"qa-ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`,
+			manifest: `{"formatVersion":1,"kind":"placement","key":"qa-primary-button","name":"QA Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v1","dependencies":[{"featureKey":"qa-ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`,
 		},
 	}
 	for _, tc := range cases {
@@ -281,7 +281,7 @@ func TestHandlerImportsFormatV3ProviderAndPlacementPackages(t *testing.T) {
 }
 
 func TestHandlerResumesSourceCleanupWithoutRereadingArchive(t *testing.T) {
-	manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[]}}`
 	files := &fakeCoreFiles{deleteFailures: 1}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
 	request := Request{TaskID: "task-cleanup", SourceFileID: "source-cleanup"}
@@ -323,10 +323,10 @@ func TestHandlerResumesSourceCleanupWithoutRereadingArchive(t *testing.T) {
 }
 
 func TestWorkerHandlerDispatchesOnlyRegisteredArchiveOperation(t *testing.T) {
-	manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[]}}`
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
-	task := contracts.OperationTask{TaskID: uuid.New().String(), Payload: json.RawMessage(`{"source_file_id":"source-1"}`)}
+	task := contracts.OperationTask{TaskID: uuid.New().String(), Payload: json.RawMessage(`{"source_file_id":"source-1","correlation_id":"job-1"}`)}
 	outcome, err := handler.WorkerHandler(context.Background(), task)
 	if err != nil {
 		t.Fatal(err)
@@ -342,15 +342,15 @@ func TestWorkerHandlerDispatchesOnlyRegisteredArchiveOperation(t *testing.T) {
 	}
 }
 
-func TestWorkerHandlerV2AcceptsOpaqueCorrelationID(t *testing.T) {
-	manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
+func TestWorkerHandlerAcceptsOpaqueCorrelationID(t *testing.T) {
+	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[]}}`
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
 	task := contracts.OperationTask{
 		TaskID:  uuid.New().String(),
 		Payload: json.RawMessage(`{"source_file_id":"source-v2","correlation_id":"opaque-website-job"}`),
 	}
-	outcome, err := handler.WorkerHandlerV2(context.Background(), task)
+	outcome, err := handler.WorkerHandler(context.Background(), task)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func TestWorkerHandlerV2AcceptsOpaqueCorrelationID(t *testing.T) {
 		t.Fatalf("archive source = %q, want source-v2", files.sourceID)
 	}
 	invalid := contracts.OperationTask{TaskID: uuid.New().String(), Payload: json.RawMessage(`{"source_file_id":"source-v2"}`)}
-	if _, err := handler.WorkerHandlerV2(context.Background(), invalid); err == nil {
+	if _, err := handler.WorkerHandler(context.Background(), invalid); err == nil {
 		t.Fatal("accepted v2 archive request without an explicit correlation ID")
 	}
 }
@@ -379,7 +379,7 @@ func TestHandlerRejectsInvalidArchiveBeforeAnyWrite(t *testing.T) {
 }
 
 func TestHandlerRejectsUnsupportedManifestBeforeAnyWrite(t *testing.T) {
-	manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-module-v1","entry":"assets/app.js"}}`
+	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-module-v1","entry":"assets/app.js"}}`
 	files := &fakeCoreFiles{}
 	_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-1", SourceFileID: "source-1"})
 	if err == nil {
@@ -391,7 +391,7 @@ func TestHandlerRejectsUnsupportedManifestBeforeAnyWrite(t *testing.T) {
 }
 
 func TestHandlerRejectsRetiredVersionedABIBeforeAnyWrite(t *testing.T) {
-	manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle-v2","entry":"assets/app.js"}}`
+	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle-v2","entry":"assets/app.js"}}`
 	files := &fakeCoreFiles{}
 	_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-retired-abi", SourceFileID: "source-1"})
 	if err == nil || files.creates != 0 {
@@ -401,10 +401,10 @@ func TestHandlerRejectsRetiredVersionedABIBeforeAnyWrite(t *testing.T) {
 
 func TestHandlerRejectsUnknownManifestFieldsBeforeAnyWrite(t *testing.T) {
 	cases := []string{
-		`{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"unexpected":true}`,
-		`{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[{"key":"x","kind":"record","unknown":true}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
-		`{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"form":{"submissionSchema":{"type":"object"},"unknown":true},"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
-		`{"formatVersion":2,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
+		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]},"unexpected":true}`,
+		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[{"key":"x","kind":"record","unknown":true}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]}}`,
+		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"form":{"submissionSchema":{"type":"object"},"unknown":true},"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]}}`,
+		`{"formatVersion":1,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton"],"unexpected":true,"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]}}`,
 	}
 	for _, manifest := range cases {
 		files := &fakeCoreFiles{}
@@ -416,8 +416,8 @@ func TestHandlerRejectsUnknownManifestFieldsBeforeAnyWrite(t *testing.T) {
 }
 
 func TestHandlerRejectsMalformedFormatV3PackageContractsBeforeAnyWrite(t *testing.T) {
-	validProvider := `{"formatVersion":3,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
-	validPlacement := `{"formatVersion":3,"kind":"placement","key":"qa-primary-button","name":"QA Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"qa-ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
+	validProvider := `{"formatVersion":1,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
+	validPlacement := `{"formatVersion":1,"kind":"placement","key":"qa-primary-button","name":"QA Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v1","dependencies":[{"featureKey":"qa-ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
 	cases := []struct {
 		name     string
 		manifest string
@@ -484,7 +484,7 @@ func TestHandlerValidatesDesignTokensBeforeWritingArchive(t *testing.T) {
 		{"invalid CSS", `{"number":2,"unit":"url(example)"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			manifest := `{"formatVersion":2,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"designTokens":[{"key":"gap","label":"Gap","group":"Layout","kind":"length","default":` + tc.value + `}]}`
+			manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]},"designTokens":[{"key":"gap","label":"Gap","group":"Layout","kind":"length","default":` + tc.value + `}]}`
 			files := &fakeCoreFiles{}
 			_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-design-tokens", SourceFileID: "source-1"})
 			if (err == nil) != tc.ok || (files.creates > 0) != tc.ok {

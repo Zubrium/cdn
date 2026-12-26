@@ -68,9 +68,6 @@ func New(dependencies Dependencies) (*Engine, error) {
 	if err != nil {
 		return nil, mapError(err)
 	}
-	if _, err := repo.ResetLegacySnapshotSelections(context.Background()); err != nil {
-		return nil, mapError(err)
-	}
 	service, err := contentapp.New(repo, dependencies.Files)
 	if err != nil {
 		return nil, mapError(err)

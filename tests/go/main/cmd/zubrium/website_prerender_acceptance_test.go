@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	routerengine "github.com/Zubrium/cdn/engines/router"
 	routesapp "github.com/Zubrium/cdn/engines/router/features/routes/application"
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
@@ -38,6 +37,7 @@ import (
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
 	"github.com/Zubrium/cdn/workers/prerender"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -101,16 +101,16 @@ func TestWebsitePrerenderAcceptance(t *testing.T) {
 			}
 		})
 
-		if err := runtime.Registry.Register("coordinator"); err != nil {
+		if err := runtime.Registry().Register("coordinator"); err != nil {
 			t.Fatalf("register disposable Coordinator: %v", err)
 		}
-		if err := runtime.Registry.Register(websiteengine.RecordDescriptor().OwnerID); err != nil {
+		if err := runtime.Registry().Register(websiteengine.RecordDescriptor().OwnerID); err != nil {
 			t.Fatalf("register Website module: %v", err)
 		}
-		if err := runtime.Registry.Register(routerengine.RecordDescriptor().OwnerID); err != nil {
+		if err := runtime.Registry().Register(routerengine.RecordDescriptor().OwnerID); err != nil {
 			t.Fatalf("register Router module: %v", err)
 		}
-		if err := runtime.Registry.Register(prerender.DataModuleID); err != nil {
+		if err := runtime.Registry().Register(prerender.DataModuleID); err != nil {
 			t.Fatalf("register prerender worker module: %v", err)
 		}
 		websiteData, err := websiteAcceptanceRecordStore(t, runtime, websiteengine.RecordDescriptor())
@@ -437,7 +437,7 @@ export function dispose() {}
 		}
 		dispatcher := websiteAcceptanceExecutor(t, bindings)
 		fingerprint := sha256.Sum256([]byte("web020-" + scenarioID))
-		if err := runtime.StartCoordinator(ctx, core.CoordinatorRuntimeConfig{
+		if err := runtime.Coordinator().Start(ctx, core.CoordinatorRuntimeConfig{
 			Fingerprint: hex.EncodeToString(fingerprint[:]), InstanceLease: 30 * time.Second,
 			HeartbeatInterval: 5 * time.Second,
 			RetryBase:         50 * time.Millisecond, RetryMaximum: 250 * time.Millisecond,
@@ -453,18 +453,18 @@ export function dispose() {}
 		t.Cleanup(func() {
 			stopCtx, stopCancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer stopCancel()
-			if err := runtime.StopCoordinator(stopCtx); err != nil {
+			if err := runtime.Coordinator().Stop(stopCtx); err != nil {
 				t.Errorf("stop disposable Coordinator: %v", err)
 			}
 		})
-		if err := runtime.ActivateCoordinator(ctx); err != nil {
+		if err := runtime.Coordinator().Activate(ctx); err != nil {
 			t.Fatalf("activate disposable Coordinator: %v", err)
 		}
-		workflowClient, err := runtime.NewWorkflowClient(websiteworkflow.ComponentID)
+		workflowClient, err := runtime.Coordinator().WorkflowClient(websiteworkflow.ComponentID)
 		if err != nil {
 			t.Fatalf("issue owner-scoped Website workflow client: %v", err)
 		}
-		workflowControl, err := runtime.NewWorkflowControl()
+		workflowControl, err := runtime.Coordinator().WorkflowControl()
 		if err != nil {
 			t.Fatalf("issue workflow task-graph capability: %v", err)
 		}

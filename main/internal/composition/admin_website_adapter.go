@@ -253,20 +253,6 @@ func (adapter *adminWebsiteAdapter) UpdatePageTemplate(ctx context.Context, requ
 	return response.Template, nil
 }
 
-func (adapter *adminWebsiteAdapter) MigratePageTemplateShell(ctx context.Context, request contracts.AdminWebsiteMigratePageTemplateShellRequest) (contracts.AdminWebsitePageTemplate, error) {
-	message, err := adapter.message(ctx, request)
-	if err != nil {
-		return contracts.AdminWebsitePageTemplate{}, err
-	}
-	message.PathID = request.TemplateID
-	message.ExpectedRevision = request.ExpectedRevision
-	response, err := contracts.Call(ctx, adapter.dispatcher, contracts.AdminWebsiteMigratePageTemplateShellOperation(), message)
-	if err != nil {
-		return contracts.AdminWebsitePageTemplate{}, err
-	}
-	return response.Template, nil
-}
-
 func (adapter *adminWebsiteAdapter) DeletePageTemplate(ctx context.Context, request contracts.AdminWebsiteDeletePageTemplateRequest) error {
 	message, err := adapter.message(ctx, request)
 	if err != nil {

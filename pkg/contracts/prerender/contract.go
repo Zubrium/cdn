@@ -25,19 +25,19 @@ import (
 )
 
 const (
-	BuildContractVersion  = 3
-	BuildPayloadVersion   = 4
-	WorkerContractVersion = 4
+	BuildContractVersion  = 1
+	BuildPayloadVersion   = 1
+	WorkerContractVersion = 1
 	WorkerOperationID     = "render-page"
 
 	// TrustedInputVersion pins the semantic meaning of every digest input.
-	TrustedInputVersion = "trusted-build-input/v3"
+	TrustedInputVersion = "trusted-build-input/v1"
 	// PlanVersion is the exact render-plan wire format accepted by this build.
-	PlanVersion = "render-plan/v6"
+	PlanVersion = "render-plan/v1"
 	// ResultFormat and ArtifactFormat pin the packaging contract.
 	ResultFormat      = "prerender-result/v1"
 	ArtifactFormat    = "prerender-artifact/v1"
-	BuildResultFormat = "website.build-result/v4"
+	BuildResultFormat = "website.build-result/v1"
 	// ArtifactMediaType is the only manifest media type accepted by Core.
 	ArtifactMediaType = "application/vnd.zubrium.website.prerender+json"
 	// HTMLMediaType is the rendered document media type.
@@ -45,7 +45,7 @@ const (
 	// RuntimeABI is the only feature runtime ABI that may enter a render plan.
 	RuntimeABI = "static-lifecycle"
 	// RuntimeAPIVersion pins the browser-side runtime API surface.
-	RuntimeAPIVersion = "website-runtime-api/v2"
+	RuntimeAPIVersion = "website-runtime-api/v1"
 	MaxManifestFiles  = 4097
 )
 
@@ -582,28 +582,16 @@ type featureDependencyProjection struct {
 func validateFeatureManifest(feature FeaturePackage) (featureManifestProjection, error) {
 	var manifest featureManifestProjection
 	decoder := json.NewDecoder(bytes.NewReader(feature.Manifest))
-	if decoder.Decode(&manifest) != nil || (manifest.FormatVersion != 2 && manifest.FormatVersion != 3) || manifest.Key != feature.Key || manifest.Version != feature.Version ||
+	if decoder.Decode(&manifest) != nil || manifest.FormatVersion != 1 || manifest.Key != feature.Key || manifest.Version != feature.Version ||
 		manifest.Runtime.ABI != RuntimeABI || !validRelativePath(manifest.Runtime.Entry) {
 		return featureManifestProjection{}, ErrInvalidPlan
 	}
-	if manifest.FormatVersion == 2 {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(feature.Manifest, &fields) != nil {
-			return featureManifestProjection{}, ErrInvalidPlan
-		}
-		for _, key := range []string{"kind", "apiVersion", "exports", "dependencies"} {
-			if _, present := fields[key]; present {
-				return featureManifestProjection{}, ErrInvalidPlan
-			}
-		}
-		manifest.Kind = "placement"
-		manifest.Dependencies = []featureDependencyProjection{}
-	} else if manifest.EngineAPI != "website-runtime-api/v2" || manifest.Dependencies == nil {
+	if manifest.EngineAPI != RuntimeAPIVersion || manifest.Dependencies == nil {
 		return featureManifestProjection{}, ErrInvalidPlan
 	}
 	if manifest.Kind == "placement" {
 		if len(manifest.Slots) == 0 || manifest.APIVersion != "" || manifest.Exports != nil ||
-			(manifest.FormatVersion == 3 && len(manifest.Runtime.Origins) != 0) {
+			len(manifest.Runtime.Origins) != 0 {
 			return featureManifestProjection{}, ErrInvalidPlan
 		}
 	} else if manifest.Kind == "provider" {

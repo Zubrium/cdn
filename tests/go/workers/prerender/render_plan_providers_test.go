@@ -18,11 +18,11 @@ func TestPrepareRenderIncludesPinnedProvidersForSSRAndHydration(t *testing.T) {
 	plan := planWithInputFiles(t, consumerBytes, logo)
 	consumer := &plan.Features[0]
 	consumer.Key = "catalog-card"
-	consumer.Manifest = json.RawMessage(`{"formatVersion":3,"kind":"placement","key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v2","dependencies":[{"featureKey":"api-client","range":"^1.0.0","apiVersion":"1.0.0","exports":["getJSON"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	consumer.Manifest = json.RawMessage(`{"formatVersion":1,"kind":"placement","key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","dependencies":[{"featureKey":"api-client","range":"^1.0.0","apiVersion":"1.0.0","exports":["getJSON"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	providerSum := sha256.Sum256(providerBytes)
 	provider := wire.FeaturePackage{
 		Key: "api-client", Version: "1.2.0", Digest: strings.Repeat("9", 64),
-		Manifest: json.RawMessage(`{"formatVersion":3,"kind":"provider","key":"api-client","name":"Public API client","version":"1.2.0","engineApi":"website-runtime-api/v2","apiVersion":"1.0.0","exports":["getJSON"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"provider.mjs","styles":[],"sharedStyles":[],"origins":["https://api.example.test"],"sdk":[]}}`),
+		Manifest: json.RawMessage(`{"formatVersion":1,"kind":"provider","key":"api-client","name":"Public API client","version":"1.2.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["getJSON"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"provider.mjs","styles":[],"sharedStyles":[],"origins":["https://api.example.test"],"sdk":[]}}`),
 		Files:    []wire.FeatureFile{{Path: "provider.mjs", FileID: "55555555-5555-4555-8555-555555555555", MediaType: "text/javascript", SHA256: hex.EncodeToString(providerSum[:]), Size: int64(len(providerBytes))}},
 	}
 	plan.Features = append(plan.Features, provider)

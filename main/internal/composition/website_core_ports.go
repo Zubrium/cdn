@@ -1,11 +1,11 @@
 package composition
 
 import (
-	platform "github.com/Zubrium/core/presentation"
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	websiteplatform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 // NewCoreAccess binds the neutral identity/group-access port to a module-scoped

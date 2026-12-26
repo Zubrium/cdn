@@ -34,7 +34,7 @@ core:
     router_routes: 2
     coordinator_jobs: 2
   min_connections: 0
-  # Budget: 1 + 2 * loader commits + 2 * sum(worker limits) + storage read_reserve.
+  # SQL admission plus one PostgreSQL LISTEN connection.
   max_connections: 40
   connect_timeout: 10s
   max_lifetime: 1h
@@ -73,11 +73,11 @@ core:
       published_artifacts: []
       keys: []
   concurrency:
-    storage:
-      max_concurrent_reads: 16
-      max_concurrent_authorizations: 16
-      operation_timeout: 10s
-      read_reserve: 4
+    resources:
+      total: 24
+      critical: {max_concurrent: 4, reserved: 2, queue: 64, wait: 1s}
+      interactive: {max_concurrent: 20, reserved: 4, queue: 128, wait: 2s}
+      background: {max_concurrent: 8, reserved: 1, queue: 64, wait: 5s}
     cache:
       shards: 8
       lru_promotion_interval: 1
@@ -93,6 +93,7 @@ core:
   pending_ttl: 1h
   maintenance_batch_size: 100
   ephemeral_session_capacity: 1024
+  session_renew_interval: 5m
   session_idle_ttl: 8h
   session_absolute_ttl: 168h
   module_data:

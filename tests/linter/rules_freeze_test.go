@@ -12,12 +12,12 @@ import (
 // final green architecture sweep. These rules are frozen: relaxations or new
 // rules require an explicit decision and a deliberate manifest update.
 var frozenLinterRules = map[string]string{
-	"lint_core_boundary.go":      "57e7c1b225f78d31cf6dfc237e19885170414470d24848c98f3a5b9e2b15428a",
-	"lint_core_boundary_test.go": "5b4a7ffa0c6951760b49a539d2eec63a1bc4d2d827b8ccebe47ba8be71c90416",
-	"presentation_check.go":      "ca0176e8ddbd3ab12f1b599154e52c6a2f18c8bdde9a4613c1098d26801b9176",
-	"profile_check.go":           "caa6de18e8a6734f0af68801f950122467e8c7f7b2e0c6d1e4fe4bde8d03edf8",
+	"lint_core_boundary.go":      "7c0c262630acfaaae45fe061204332687549d29b900144f7a8dd5759326da439",
+	"lint_core_boundary_test.go": "236274382ecb76dfb78e86c436a733677487e1b69e8cf0d400f2b2d5f0f11a84",
+	"presentation_check.go":      "2602ac8db4cc6d55049e2add3dac125650bf4b9bfcd29ce02fa07900890b5bd6",
+	"profile_check.go":           "72517319360c0fb6cd2d0b2bf03f96605ed9164e360df6b385defe4965ff1844",
 	"runtime_check.go":           "46a557dbdbd6b6d8411f487f86bd7291efca65a4c2485e51804889a896a81080",
-	"strict_boundary_check.go":   "3012eaad4568a0c25b9fef2c00947c652e84eb557c800d39e86277d6529270c3",
+	"strict_boundary_check.go":   "87666cf88d4287f93f27c64d0851f4938b395d56e3392eff565ac7605a1deed0",
 }
 
 func TestLinterRulesAreFrozenAfterFinalSweep(t *testing.T) {

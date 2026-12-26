@@ -143,7 +143,7 @@ func encode(session model.Session) (recorddata.RecordValue, error) {
 			Deleting: upload.Deleting,
 		}
 	}
-	payload, err := json.Marshal(sessionpkg.PayloadV3{
+	payload, err := json.Marshal(sessionpkg.Payload{
 		ID: session.ID, FormID: session.FormID, SchemaVersion: session.SchemaVersion, State: session.State,
 		CreatedAt: session.CreatedAt.UTC(), ExpiresAt: session.ExpiresAt.UTC(), Uploads: uploads,
 		SubmissionID: session.SubmissionID, SubmissionKeyHash: session.SubmissionKeyHash,
@@ -166,25 +166,13 @@ func encode(session model.Session) (recorddata.RecordValue, error) {
 }
 
 func decode(recordKey string, record recorddata.Record) (model.Stored, error) {
-	if recordKey == "" || (record.PayloadVersion != sessionpkg.PayloadV2Version && record.PayloadVersion != sessionpkg.PayloadVersion) {
+	if recordKey == "" || record.PayloadVersion != sessionpkg.PayloadVersion {
 		return model.Stored{}, recorddata.ErrRecordUnavailable
 	}
-	var payload sessionpkg.PayloadV3
+	var payload sessionpkg.Payload
 	decoder := json.NewDecoder(bytes.NewReader(record.Payload))
-	if record.PayloadVersion == sessionpkg.PayloadV2Version {
-		var previous sessionpkg.PayloadV2
-		if err := decoder.Decode(&previous); err != nil {
-			return model.Stored{}, recorddata.ErrRecordUnavailable
-		}
-		payload = sessionpkg.PayloadV3{
-			ID: previous.ID, FormID: previous.FormID, SchemaVersion: previous.SchemaVersion, State: previous.State,
-			CreatedAt: previous.CreatedAt, ExpiresAt: previous.ExpiresAt, Uploads: previous.Uploads,
-			SubmissionID: previous.SubmissionID, SubmissionKeyHash: previous.SubmissionKeyHash,
-			SubmissionFingerprint: previous.SubmissionFingerprint, SubmissionValues: previous.SubmissionValues,
-			SubmissionAttachments: previous.SubmissionAttachments, SubmissionCreatedAt: previous.SubmissionCreatedAt,
-			UsedUploadIDs: previous.UsedUploadIDs,
-		}
-	} else if err := decoder.Decode(&payload); err != nil {
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&payload); err != nil {
 		return model.Stored{}, recorddata.ErrRecordUnavailable
 	}
 	if payload.ID == "" || payload.FormID == "" || payload.SchemaVersion < 1 ||
@@ -223,8 +211,7 @@ func decode(recordKey string, record recorddata.Record) (model.Stored, error) {
 			payload.SubmissionValues == nil || payload.SubmissionCreatedAt.IsZero()) {
 		return model.Stored{}, recorddata.ErrRecordUnavailable
 	}
-	if record.PayloadVersion == sessionpkg.PayloadVersion &&
-		(payload.State == model.StateSubmitting || payload.State == model.StateSubmitted) && payload.SubmissionFormKey == "" {
+	if (payload.State == model.StateSubmitting || payload.State == model.StateSubmitted) && payload.SubmissionFormKey == "" {
 		return model.Stored{}, recorddata.ErrRecordUnavailable
 	}
 	if payload.State == model.StateSubmitting || payload.State == model.StateSubmitted {

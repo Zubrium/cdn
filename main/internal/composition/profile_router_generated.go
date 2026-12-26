@@ -11,7 +11,7 @@ import (
 	_ "github.com/Zubrium/cdn/presentation/fileapi"
 	_ "github.com/Zubrium/cdn/presentation/router"
 	_ "github.com/Zubrium/cdn/presentation/router/publicupload"
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func RegisterGeneratedEngines(registry *ProfileRegistry) error {

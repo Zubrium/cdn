@@ -50,7 +50,7 @@ func web016Manifest(t *testing.T, origins []string, requests []any) []byte {
 		"key":           "hero",
 		"name":          "Hero",
 		"version":       "1.2.3",
-		"engineApi":     runtime.EngineAPIWithProviders,
+		"engineApi":     runtime.EngineAPI,
 		"apiVersion":    "1.0.0",
 		"exports":       []string{"render"},
 		"dependencies":  []any{},

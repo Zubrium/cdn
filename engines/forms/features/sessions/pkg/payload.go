@@ -2,56 +2,12 @@ package pkg
 
 import "time"
 
-// PayloadV3 is the current global-scope session format. Version 2 sessions
-// are upcast without guessing a key; an accepted submission pins its key in
-// the session before materialization.
-const (
-	PayloadLegacySnapshotVersion = 1
-	PayloadV2Version             = 2
-	PayloadVersion               = 3
-)
+// PayloadVersion identifies the current session document format.
+const PayloadVersion = 1
 
-// PayloadV1 stores one resumable visitor session; only the digest of its
-// bearer token is included in the record key.
-type PayloadV1 struct {
-	ID                    string         `json:"id"`
-	SnapshotID            string         `json:"snapshot_id"`
-	FormID                string         `json:"form_id"`
-	SchemaVersion         int64          `json:"schema_version"`
-	State                 string         `json:"state"`
-	CreatedAt             time.Time      `json:"created_at"`
-	ExpiresAt             time.Time      `json:"expires_at"`
-	Uploads               []Upload       `json:"uploads"`
-	SubmissionID          string         `json:"submission_id,omitempty"`
-	SubmissionKeyHash     string         `json:"submission_key_hash,omitempty"`
-	SubmissionFingerprint string         `json:"submission_fingerprint,omitempty"`
-	SubmissionValues      map[string]any `json:"submission_values,omitempty"`
-	SubmissionAttachments []string       `json:"submission_attachments,omitempty"`
-	SubmissionCreatedAt   time.Time      `json:"submission_created_at,omitempty"`
-	UsedUploadIDs         []string       `json:"used_upload_ids,omitempty"`
-}
-
-// PayloadV2 stores the previous global-scope session format.
-type PayloadV2 struct {
-	ID                    string         `json:"id"`
-	FormID                string         `json:"form_id"`
-	SchemaVersion         int64          `json:"schema_version"`
-	State                 string         `json:"state"`
-	CreatedAt             time.Time      `json:"created_at"`
-	ExpiresAt             time.Time      `json:"expires_at"`
-	Uploads               []Upload       `json:"uploads"`
-	SubmissionID          string         `json:"submission_id,omitempty"`
-	SubmissionKeyHash     string         `json:"submission_key_hash,omitempty"`
-	SubmissionFingerprint string         `json:"submission_fingerprint,omitempty"`
-	SubmissionValues      map[string]any `json:"submission_values,omitempty"`
-	SubmissionAttachments []string       `json:"submission_attachments,omitempty"`
-	SubmissionCreatedAt   time.Time      `json:"submission_created_at,omitempty"`
-	UsedUploadIDs         []string       `json:"used_upload_ids,omitempty"`
-}
-
-// PayloadV3 stores the global-scope session format and the form key pinned
+// Payload stores the global-scope session format and the form key pinned
 // when a submission is reserved.
-type PayloadV3 struct {
+type Payload struct {
 	ID                    string         `json:"id"`
 	FormID                string         `json:"form_id"`
 	SchemaVersion         int64          `json:"schema_version"`

@@ -30,7 +30,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/workers/archive"
-	core "github.com/Zubrium/core/presentation"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -70,13 +70,13 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			}
 		})
 
-		if err := runtime.Registry.Register("coordinator"); err != nil {
+		if err := runtime.Registry().Register("coordinator"); err != nil {
 			t.Fatalf("register disposable Coordinator: %v", err)
 		}
-		if err := runtime.Registry.Register(websiteengine.RecordDescriptor().OwnerID); err != nil {
+		if err := runtime.Registry().Register(websiteengine.RecordDescriptor().OwnerID); err != nil {
 			t.Fatalf("register Website module: %v", err)
 		}
-		if err := runtime.Registry.Register(archive.DataModuleID); err != nil {
+		if err := runtime.Registry().Register(archive.DataModuleID); err != nil {
 			t.Fatalf("register Archive module: %v", err)
 		}
 		websiteData, err := websiteAcceptanceRecordStore(t, runtime, websiteengine.RecordDescriptor())
@@ -132,7 +132,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		}
 		var serviceHandle atomic.Pointer[websiteapp.Service]
 		archiveHandler := func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
-			request, err := contracts.DecodePayload[archive.RequestV2](task.Payload)
+			request, err := contracts.DecodePayload[archive.ImportRequest](task.Payload)
 			if err != nil {
 				return contracts.OperationOutcome{}, err
 			}
@@ -140,7 +140,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			if err != nil {
 				return contracts.OperationOutcome{}, err
 			}
-			outcome, err := handler.WorkerHandlerV2(ctx, task)
+			outcome, err := handler.WorkerHandler(ctx, task)
 			if err != nil {
 				return contracts.OperationOutcome{}, err
 			}
@@ -175,7 +175,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			}
 			return contracts.OperationOutcome{Result: result}, nil
 		}
-		operationKey := contracts.Key{ID: archive.OperationID, Version: archive.FeatureImportContractVersionV2}
+		operationKey := contracts.Key{ID: archive.OperationID, Version: archive.FeatureImportContractVersion}
 		finalizeKey := contracts.Key{ID: websiteworkflow.FeatureImportFinalizeOperationID, Version: websiteworkflow.FeatureImportFinalizeVersion}
 		bindings := map[contracts.Key]composition.TaskOperationBinding{
 			operationKey: {TaskClass: archive.DataModuleID, Handler: archiveHandler},
@@ -194,17 +194,17 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 				composition.TaskPoolSpec{ClassID: archive.DataModuleID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond},
 				composition.TaskPoolSpec{ClassID: websiteworkflow.ComponentID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond}),
 		}
-		if err := runtime.StartCoordinator(ctx, coordinatorConfig); err != nil {
+		if err := runtime.Coordinator().Start(ctx, coordinatorConfig); err != nil {
 			t.Fatalf("start disposable Coordinator: %v", err)
 		}
 		t.Cleanup(func() {
 			stopCtx, stopCancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer stopCancel()
-			if err := runtime.StopCoordinator(stopCtx); err != nil {
+			if err := runtime.Coordinator().Stop(stopCtx); err != nil {
 				t.Errorf("stop disposable Coordinator: %v", err)
 			}
 		})
-		if err := runtime.ActivateCoordinator(ctx); err != nil {
+		if err := runtime.Coordinator().Activate(ctx); err != nil {
 			t.Fatalf("activate disposable Coordinator: %v", err)
 		}
 		ports, err := composition.NewWebsiteCorePorts(runtime, credential, []string{"features"})
@@ -215,7 +215,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		service, err := websiteapp.NewService(websiteapp.Config{
 			AccessGroup: "features", CoordinatorAccessGroup: "features",
 			Files: ports.Files, Workflow: workflow, Sessions: ports.Sessions,
-			FeatureImportOperationID: archive.OperationID, FeatureImportContractVersion: archive.FeatureImportContractVersionV2,
+			FeatureImportOperationID: archive.OperationID, FeatureImportContractVersion: archive.FeatureImportContractVersion,
 			FeatureImportFileSetID: fileSet.ID,
 		}, websiteData, ports.Authority, ports.Sessions)
 		if err != nil {
@@ -411,7 +411,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 				t.Fatal("Archive worker did not enter the controlled source read")
 			}
 			stopCtx, stopCancel := context.WithTimeout(context.Background(), 20*time.Second)
-			if err := runtime.StopCoordinator(stopCtx); err != nil {
+			if err := runtime.Coordinator().Stop(stopCtx); err != nil {
 				stopCancel()
 				t.Fatalf("stop Coordinator during Archive extraction: %v", err)
 			}
@@ -435,10 +435,10 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 				leaseTimer.Stop()
 				t.Fatalf("wait for the durable Archive task lease to expire: %v", ctx.Err())
 			}
-			if err := runtime.StartCoordinator(ctx, coordinatorConfig); err != nil {
+			if err := runtime.Coordinator().Start(ctx, coordinatorConfig); err != nil {
 				t.Fatalf("restart disposable Coordinator: %v", err)
 			}
-			if err := runtime.ActivateCoordinator(ctx); err != nil {
+			if err := runtime.Coordinator().Activate(ctx); err != nil {
 				t.Fatalf("reactivate durable workers after Coordinator restart: %v", err)
 			}
 			restartedImport := web012AwaitImport(t, ctx, service, writeCtx, restartJob.ID)
@@ -832,7 +832,7 @@ func web012CreateSource(t *testing.T, ctx context.Context, files core.FilesCapab
 
 func web012FeatureZIP(t *testing.T, featureID, version string) []byte {
 	t.Helper()
-	manifest := fmt.Sprintf(`{"formatVersion":2,"key":%q,"name":"WEB-012 Feature","version":%q,"engineApi":"v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`, featureID, version)
+	manifest := fmt.Sprintf(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":%q,"name":"WEB-012 Feature","version":%q,"engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`, featureID, version)
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
 	writeEntry := func(name, body string) {

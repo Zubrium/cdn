@@ -8,13 +8,13 @@ import (
 	"errors"
 	"testing"
 
-	platform "github.com/Zubrium/core/presentation"
 	routerapi "github.com/Zubrium/cdn/engines/router/presentation"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/main/internal/retirement"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 

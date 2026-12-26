@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	buildPayloadVersion        = 2
+	buildPayloadVersion        = 1
 	buildReceiptPayloadVersion = 1
 	workflowPayloadVersion     = prerendercontract.BuildPayloadVersion
 	buildStateQueued           = "queued"
@@ -616,7 +616,7 @@ func (s *Service) loadBuildState(ctx context.Context, buildID string) (buildStat
 		}
 		return buildState{}, mapCoreError(err)
 	}
-	if (record.PayloadVersion != buildPayloadVersion && record.PayloadVersion != 1) || record.Revision < 1 {
+	if record.PayloadVersion != buildPayloadVersion || record.Revision < 1 {
 		return buildState{}, websiteapi.ErrUnavailable
 	}
 	var stored buildRecord
@@ -638,8 +638,6 @@ func (s *Service) loadBuildState(ctx context.Context, buildID string) (buildStat
 			return buildState{}, websiteapi.ErrUnavailable
 		}
 	} else if stored.State == buildStateQueued {
-		// A legacy queued build cannot be replayed safely: its complete plan was
-		// not persisted, and current mutable projections cannot reconstruct it.
 		return buildState{}, websiteapi.ErrUnavailable
 	}
 	return buildState{record: stored, key: key, revision: record.Revision}, nil

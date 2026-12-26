@@ -434,7 +434,7 @@ func TestCleanupRetriesExpiredSubmittedSessionAndPreservesUsedAttachment(t *test
 		if key.Namespace != "forms/sessions" {
 			continue
 		}
-		var payload sessionpkg.PayloadV3
+		var payload sessionpkg.Payload
 		if err := json.Unmarshal(record.Payload, &payload); err != nil {
 			data.mu.Unlock()
 			t.Fatalf("decode submitted session: %v", err)
@@ -581,11 +581,11 @@ func (fakeSessions) AuthenticateSession(context.Context, string) (recorddata.Aut
 func (fakeSessions) RevokeSession(context.Context, string) error { return nil }
 
 type fakeAuthorization struct {
-	level         recorddata.AccessLevel
-	levels        map[string]recorddata.AccessLevel
+	level          recorddata.AccessLevel
+	levels         map[string]recorddata.AccessLevel
 	checkedSubject recorddata.AuthorizationSubject
-	checkedGroups []string
-	checkedLevel  recorddata.AccessLevel
+	checkedGroups  []string
+	checkedLevel   recorddata.AccessLevel
 }
 
 func (authorization *fakeAuthorization) Authenticate(context.Context, string) (recorddata.AuthorizationSubject, recorddata.Principal, error) {

@@ -27,8 +27,8 @@ func TestExternalPackagesUseOnlyPublicCoreFacade(t *testing.T) {
 			}
 			for _, imported := range file.Imports {
 				value := strings.Trim(imported.Path.Value, "\"")
-				if (value == "github.com/Zubrium/core" || strings.HasPrefix(value, "github.com/Zubrium/core/")) && value != "github.com/Zubrium/core/presentation" {
-					t.Errorf("%s imports Core implementation package %s; use github.com/Zubrium/core/presentation", path, value)
+				if (value == "github.com/Zubrium/core/v2" || strings.HasPrefix(value, "github.com/Zubrium/core/v2/")) && value != "github.com/Zubrium/core/v2/presentation" {
+					t.Errorf("%s imports Core implementation package %s; use github.com/Zubrium/core/v2/presentation", path, value)
 				}
 			}
 			return nil

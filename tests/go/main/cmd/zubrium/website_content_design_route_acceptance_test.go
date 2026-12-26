@@ -23,7 +23,6 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	contentengine "github.com/Zubrium/cdn/engines/content"
 	contentapp "github.com/Zubrium/cdn/engines/content/application"
 	contentdomain "github.com/Zubrium/cdn/engines/content/domain"
@@ -46,6 +45,7 @@ import (
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
 	workerMedia "github.com/Zubrium/cdn/workers/media"
 	prerender "github.com/Zubrium/cdn/workers/prerender"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -84,7 +84,7 @@ func web031Run(t *testing.T, ctx context.Context, runtime *core.Runtime, credent
 	}
 	pageID, snapshotID := uuid.NewString(), uuid.NewString()
 
-	if err := runtime.Registry.Register(contentengine.RecordDescriptor().OwnerID); err != nil {
+	if err := runtime.Registry().Register(contentengine.RecordDescriptor().OwnerID); err != nil {
 		t.Fatalf("register Content module for WEB-031: %v", err)
 	}
 	contentData, err := websiteAcceptanceRecordStore(t, runtime, contentengine.RecordDescriptor())

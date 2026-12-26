@@ -26,10 +26,10 @@ const template: WebsitePageTemplate = {
   revision: 1,
   digest: "sha256:test",
   configuration: {
-    schema_version: 2,
+    schema_version: 1,
     payload: {
       config: {
-        format_version: 3,
+        format_version: 1,
         pages: [{ id: "template-page", name: "Страница", placements: [] }],
       },
       metadata: { formatVersion: 1, siteName: "Страница" },
@@ -67,7 +67,7 @@ describe("page template workspace", () => {
     mocks.api.website.pages.mockReset();
   });
 
-  it("shows legacy templates as requiring explicit migration", () => {
+  it("marks a template without a shell as invalid", () => {
     const markup = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/site/templates?snapshot=old&page_id=page-1"] },
       createElement(Routes, null,
         createElement(Route, { path: "/site/templates", element: createElement(PageTemplatesPage) }),
@@ -75,15 +75,15 @@ describe("page template workspace", () => {
     ));
 
     expect(markup).toContain("Шаблоны страниц");
-    expect(markup).toContain("Legacy: требуется добавить снимок оболочки");
-    expect(markup).toContain("Добавить снимок оболочки");
+    expect(markup).toContain("Некорректный снимок оболочки");
+    expect(markup).not.toContain("Добавить снимок оболочки");
     expect(markup).not.toContain('href="/site/pages?create=1&amp;template_id=template-1"');
   });
 
   it("offers page materialization and shell promotion only for a current template snapshot", () => {
     selectedTemplate = {
       ...template,
-      configuration: { ...template.configuration, schema_version: 3, document_shell: shell },
+      configuration: { ...template.configuration, schema_version: 1, document_shell: shell },
     };
     const markup = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/site/templates?snapshot=old&page_id=page-1"] },
       createElement(Routes, null,

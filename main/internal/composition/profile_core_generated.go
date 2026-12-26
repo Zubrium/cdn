@@ -7,7 +7,7 @@ import (
 	loaderEngine "github.com/Zubrium/cdn/engines/loader/presentation"
 	_ "github.com/Zubrium/cdn/presentation/admin/base/transport"
 	_ "github.com/Zubrium/cdn/presentation/fileapi"
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func RegisterGeneratedEngines(registry *ProfileRegistry) error {

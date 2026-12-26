@@ -14,7 +14,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	platform "github.com/Zubrium/core/presentation"
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/main/internal/bus"
@@ -28,6 +27,7 @@ import (
 	"github.com/Zubrium/cdn/workers/archive"
 	"github.com/Zubrium/cdn/workers/media"
 	"github.com/Zubrium/cdn/workers/prerender"
+	platform "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -60,6 +60,7 @@ func (o cacheObserver) ObserveHistogram(ctx context.Context, name string, value 
 type coreComponent struct {
 	config          appconfig.Resolved
 	observer        platform.CacheObserver
+	telemetry       platform.TelemetryObserver
 	runtime         *platform.Runtime
 	secret          string
 	operations      map[contracts.Key]TaskOperationBinding
@@ -151,16 +152,17 @@ func (c *coreComponent) Start(ctx context.Context) error {
 	}
 	coreConfig.CacheStore.Observer = c.observer
 	coreConfig.CacheObserver = c.observer
+	coreConfig.Telemetry = c.telemetry
 	runtime, secret, err := platform.Start(ctx, coreConfig)
 	if err != nil {
 		return err
 	}
 	c.runtime, c.secret = runtime, secret
-	if err := RegisterProfile(NewProfileRegistry(runtime.Registry)); err != nil {
+	if err := RegisterProfile(NewProfileRegistry(runtime.Registry())); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("register compiled profile: %w", err)
 	}
-	if err := runtime.Registry.Register("coordinator"); err != nil {
+	if err := runtime.Registry().Register("coordinator"); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("register Coordinator capability: %w", err)
 	}
@@ -192,7 +194,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		return fmt.Errorf("configure isolated worker pools: %w", err)
 	}
 	settings := c.config.Coordinator
-	if err := runtime.StartCoordinator(ctx, platform.CoordinatorRuntimeConfig{
+	if err := runtime.Coordinator().Start(ctx, platform.CoordinatorRuntimeConfig{
 		Fingerprint:   c.config.CoordinatorFingerprint,
 		InstanceLease: settings.InstanceLease, HeartbeatInterval: settings.HeartbeatInterval,
 		RetryBase: settings.RetryBase, RetryMaximum: settings.RetryMaximum,
@@ -204,7 +206,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		_ = runtime.Close()
 		return fmt.Errorf("start Core Coordinator: %w", err)
 	}
-	if err := bus.RegisterCoreReadiness(c.dispatcher, runtime.CoordinatorStartupReady); err != nil {
+	if err := bus.RegisterCoreReadiness(c.dispatcher, runtime.Coordinator().CheckStartup); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("register Core readiness operation: %w", err)
 	}
@@ -249,7 +251,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		}
 	}
 	if _, selected := c.selected["admin.coordinator"]; selected {
-		if _, err := runtime.NewWorkflowControl(); err != nil {
+		if _, err := runtime.Coordinator().WorkflowControl(); err != nil {
 			_ = runtime.Close()
 			return fmt.Errorf("configure workflow control operation: %w", err)
 		}
@@ -513,14 +515,14 @@ func (c *coreComponent) ActivateAfterComponents(ctx context.Context) error {
 	if c == nil || c.runtime == nil {
 		return contracts.ErrWorkflowUnavailable
 	}
-	return c.runtime.ActivateCoordinator(ctx)
+	return c.runtime.Coordinator().Activate(ctx)
 }
 
 func (c *coreComponent) QuiesceBeforeComponents(ctx context.Context) error {
 	if c == nil || c.runtime == nil {
 		return nil
 	}
-	return c.runtime.StopCoordinator(ctx)
+	return c.runtime.Coordinator().Stop(ctx)
 }
 
 func (c *coreComponent) Stop(ctx context.Context) error {
@@ -544,14 +546,14 @@ func (c *coreComponent) Stop(ctx context.Context) error {
 }
 
 func (c *coreComponent) IsReady() bool {
-	return c != nil && c.runtime != nil && c.runtime.CoordinatorReady()
+	return c != nil && c.runtime != nil && c.runtime.Coordinator().Ready()
 }
 
 func (c *coreComponent) Errors() <-chan error {
 	if c == nil || c.runtime == nil {
 		return idleFailureStream()
 	}
-	return c.runtime.CoordinatorErrors()
+	return c.runtime.Coordinator().Errors()
 }
 
 // idleFailureStream satisfies the Coordinator's failure-source contract for
@@ -703,7 +705,7 @@ func (c *fileAPIComponent) Start(ctx context.Context) error {
 			c.config.Coordinator.WorkflowAccessGroup, level)
 	}
 	dependencies := transport.AdminDependencies{
-		CoreReady: c.core.runtime.CoordinatorReady, AuthorizeWorkflowSession: authorizeWorkflowSession,
+		CoreReady: c.core.runtime.Coordinator().Ready, AuthorizeWorkflowSession: authorizeWorkflowSession,
 	}
 	sources := adminMountSources{
 		config: adminConfig, files: c.loader.service,
@@ -911,6 +913,9 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		coreObserver = cacheObserver{observer: observer}
 	}
 	core := &coreComponent{config: resolved, selected: selected, dispatcher: nil, observer: coreObserver}
+	if observer != nil {
+		core.telemetry = coreTelemetry{observer: observer}
+	}
 	operations, err := registerWorkerHandlers(selected, resolved, core, observer)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("register worker handlers: %w", err)

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
-	platform "github.com/Zubrium/core/presentation"
 	formsengine "github.com/Zubrium/cdn/engines/forms"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 type formsEngineComponent struct {

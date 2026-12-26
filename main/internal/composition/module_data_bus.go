@@ -6,7 +6,7 @@ import (
 
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 var errModuleDataScopeUnavailable = errors.New("module data scope is unavailable")
@@ -30,7 +30,7 @@ func (component *coreComponent) registerModuleData(descriptor contracts.RecordDe
 		}
 		coreDescriptor.Namespaces = append(coreDescriptor.Namespaces, converted)
 	}
-	store, err := component.runtime.RegisterDataModule(coreDescriptor)
+	store, err := component.runtime.Data().RegisterDataModule(coreDescriptor)
 	if err != nil {
 		return nil, err
 	}

@@ -153,9 +153,8 @@ func prepareRender(plan wire.Plan, inputs ResolvedPlanInputs, sandbox DockerSand
 		if err := json.Unmarshal(feature.Manifest, &manifest); err != nil {
 			return renderInput{}, render.PageView{}, ErrInvalidPlan
 		}
-		if manifest.FormatVersion == 2 {
-			manifest.Kind = "placement"
-			manifest.Dependencies = []runtimeDependency{}
+		if manifest.FormatVersion != 1 {
+			return renderInput{}, render.PageView{}, ErrInvalidPlan
 		}
 		if manifest.Kind != "placement" && manifest.Kind != "provider" || manifest.Dependencies == nil {
 			return renderInput{}, render.PageView{}, ErrInvalidPlan

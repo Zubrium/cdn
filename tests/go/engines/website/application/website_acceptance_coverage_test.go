@@ -247,7 +247,7 @@ func TestWebsiteScenarioTemplateApplicationCoverage(t *testing.T) {
 		}
 		documentShell := documentshell.Standard()
 		configuration := websiteapi.PageTemplateConfiguration{
-			SchemaVersion: 3, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: &websiteapi.PageCustomFields{Schema: []websiteapi.PageCustomField{}, Values: map[string]json.RawMessage{}},
+			SchemaVersion: 1, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: &websiteapi.PageCustomFields{Schema: []websiteapi.PageCustomField{}, Values: map[string]json.RawMessage{}},
 			Payload: scenarioPagePayload(t, "", "Replacement", nil),
 		}
 		template, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{
@@ -377,7 +377,7 @@ func TestWebsiteScenarioStructuralBoundaryCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		beforeInvalid := len(store.records)
-		leakingConfig := json.RawMessage(`{"format_version":3,"route":"/public","url":"https://example.test","dataModel":{"formatVersion":1,"entities":[]},"records":[{"id":"record-1"}],"page":{"id":"` + page.ID + `","name":"Boundary","placements":[]}}`)
+		leakingConfig := json.RawMessage(`{"format_version":1,"route":"/public","url":"https://example.test","dataModel":{"formatVersion":1,"entities":[]},"records":[{"id":"record-1"}],"pages":[{"id":"` + page.ID + `","name":"Boundary","placements":[]}]}`)
 		request := scenarioSnapshotRequest(t, page.ID, root.ID, root.Revision, "Invalid boundary", "web010-boundary-snap-0001", websiteapi.SnapshotPayload{Config: leakingConfig, Metadata: json.RawMessage(`{}`)})
 		if _, err := service.CreateSnapshot(ctx, request); !errors.Is(err, websiteapi.ErrInvalid) {
 			t.Fatalf("snapshot with Router/record fields = %v, want invalid", err)

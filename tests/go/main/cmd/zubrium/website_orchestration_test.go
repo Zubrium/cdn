@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	core "github.com/Zubrium/core/v2/presentation"
 )
 
 func websiteStartOrchestration(t *testing.T, ctx context.Context, runtime *core.Runtime, scenarioID string,
 	bindings map[contracts.Key]composition.TaskOperationBinding, rootClass string,
 ) {
 	t.Helper()
-	if err := runtime.Registry.Register("coordinator"); err != nil {
+	if err := runtime.Registry().Register("coordinator"); err != nil {
 		t.Fatalf("register Coordinator: %v", err)
 	}
 	dispatcher := websiteAcceptanceExecutor(t, bindings)
@@ -29,7 +29,7 @@ func websiteStartOrchestration(t *testing.T, ctx context.Context, runtime *core.
 			LeaseDuration: 20 * time.Second, TaskTimeout: 90 * time.Second, PollInterval: 25 * time.Millisecond})
 	}
 	fingerprint := sha256.Sum256([]byte(scenarioID))
-	if err := runtime.StartCoordinator(ctx, core.CoordinatorRuntimeConfig{
+	if err := runtime.Coordinator().Start(ctx, core.CoordinatorRuntimeConfig{
 		Fingerprint: hex.EncodeToString(fingerprint[:]), InstanceLease: 30 * time.Second, HeartbeatInterval: 5 * time.Second,
 		RetryBase: 50 * time.Millisecond, RetryMaximum: 250 * time.Millisecond,
 		MaxAttempts: 3, MaxWorkflowTasks: 32, MaxChildrenPerTask: 8,
@@ -41,11 +41,11 @@ func websiteStartOrchestration(t *testing.T, ctx context.Context, runtime *core.
 	t.Cleanup(func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if err := runtime.StopCoordinator(shutdown); err != nil {
+		if err := runtime.Coordinator().Stop(shutdown); err != nil {
 			t.Errorf("stop disposable Coordinator: %v", err)
 		}
 	})
-	if err := runtime.ActivateCoordinator(ctx); err != nil {
+	if err := runtime.Coordinator().Activate(ctx); err != nil {
 		t.Fatalf("activate disposable Coordinator: %v", err)
 	}
 }

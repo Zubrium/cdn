@@ -35,7 +35,6 @@ var (
 func ComponentDescriptor() recorddata.ComponentDescriptor {
 	return recorddata.ComponentDescriptor{ID: DataModuleID, Kind: "worker", Version: 1,
 		Operations: []recorddata.ComponentOperation{
-			{ID: OperationID, ContractVersion: 1},
 			{ID: OperationID, ContractVersion: mediaprofile.WorkContractVersion},
 		}}
 }

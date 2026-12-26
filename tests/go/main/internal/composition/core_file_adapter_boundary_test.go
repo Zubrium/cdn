@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	platform "github.com/Zubrium/core/presentation"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func TestCoreFileAdapterMapsForbiddenToNeutralContractError(t *testing.T) {

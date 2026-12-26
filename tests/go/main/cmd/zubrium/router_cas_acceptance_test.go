@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
 	routerengine "github.com/Zubrium/cdn/engines/router"
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
 	routesrepo "github.com/Zubrium/cdn/engines/router/features/routes/repository"
 	"github.com/Zubrium/cdn/pkg/contracts"
+	core "github.com/Zubrium/core/v2/presentation"
 	"github.com/google/uuid"
 )
 
@@ -44,7 +44,7 @@ func TestRouterCASAcceptance(t *testing.T) {
 		})
 
 		moduleID := routerengine.RecordDescriptor().OwnerID
-		if err := runtime.Registry.Register(moduleID); err != nil {
+		if err := runtime.Registry().Register(moduleID); err != nil {
 			t.Fatalf("register Router module: %v", err)
 		}
 		store, err := websiteAcceptanceRecordStore(t, runtime, routerengine.RecordDescriptor())
@@ -59,7 +59,7 @@ func TestRouterCASAcceptance(t *testing.T) {
 			committed:       make(chan struct{}),
 			release:         make(chan struct{}),
 		}
-	t.Cleanup(ambiguous.unblock)
+		t.Cleanup(ambiguous.unblock)
 		repository, err := routesrepo.NewModuleDataRepository(ambiguous)
 		if err != nil {
 			t.Fatalf("construct Router repository: %v", err)
@@ -81,10 +81,10 @@ func TestRouterCASAcceptance(t *testing.T) {
 		if _, err := repository.Create(ctx, route, createKey, "router-cas-create-fingerprint"); err != nil {
 			t.Fatalf("create disposable route: %v", err)
 		}
-	owned.add(
-		routerCASRouteKey(path), routerCASIdempotencyKey(createKey),
-		contracts.RecordKey{Namespace: "router/routes", ScopeType: "global", ScopeID: "global", RecordKey: "state:route-set"},
-	)
+		owned.add(
+			routerCASRouteKey(path), routerCASIdempotencyKey(createKey),
+			contracts.RecordKey{Namespace: "router/routes", ScopeType: "global", ScopeID: "global", RecordKey: "state:route-set"},
+		)
 
 		original := routesrepo.LocaleTargetUpdate{
 			Locale: "en-US", ArtifactManifestFileID: firstManifest,

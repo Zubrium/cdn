@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func TestObservabilityExampleResolves(t *testing.T) {
