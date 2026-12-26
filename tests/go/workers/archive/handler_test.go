@@ -401,6 +401,9 @@ func TestHandlerRejectsRetiredVersionedABIBeforeAnyWrite(t *testing.T) {
 
 func TestHandlerRejectsUnknownManifestFieldsBeforeAnyWrite(t *testing.T) {
 	cases := []string{
+		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":null,"origins":[]}}`,
+		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","sharedStyles":null,"origins":[]}}`,
+		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","sdk":null,"origins":[]}}`,
 		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]},"unexpected":true}`,
 		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[{"key":"x","kind":"record","unknown":true}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]}}`,
 		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"form":{"submissionSchema":{"type":"object"},"unknown":true},"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]}}`,

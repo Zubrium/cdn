@@ -4,6 +4,11 @@
 
 Target ABI называется `static-lifecycle` и указывается в `manifest.json` как `runtime.abi`. `runtime.entry` указывает на локальный ESM entry; `runtime.styles` и `runtime.sharedStyles` задают CSS-ресурсы сборки. Runtime принимает только этот ABI.
 
+Archive и Admin требуют явный массив `runtime.origins`. Для placement он пуст.
+Массивы `runtime.styles`, `runtime.sharedStyles` и `runtime.sdk` можно опустить.
+Если поле задано, оно должно быть массивом непустых строк без пробелов по краям.
+Значение `null` недопустимо.
+
 Entry экспортирует `render`, `hydrate`, `update` и `dispose`:
 
 ```ts

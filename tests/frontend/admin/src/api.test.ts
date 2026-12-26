@@ -611,6 +611,14 @@ describe("Website feature catalog API", () => {
       return api.website.featureBuilds();
     };
 
+    const minimal = { abi: "static-lifecycle", entry: "src/index.mjs", origins: [] };
+    await expect(fetchCatalog({ ...consumer, runtime: { ...minimal, styles: ["assets/feature.css"] } }))
+      .resolves.toMatchObject({ items: [{ manifest: { kind: "placement" } }] });
+    await expect(fetchCatalog({ ...consumer, runtime: minimal })).resolves.toMatchObject({ items: [{ key: "catalog" }] });
+    for (const invalid of [{ origins: undefined }, { origins: null }, { sdk: [42] }, { sharedStyles: "bad" }, { styles: null }]) {
+      await expect(fetchCatalog({ ...consumer, runtime: { ...runtime, ...invalid } }))
+        .rejects.toMatchObject({ code: "invalid_response" });
+    }
     await expect(fetchCatalog(provider)).resolves.toMatchObject({ items: [{ manifest: { kind: "provider", apiVersion: "1.0.0", exports: ["mountButton"] } }] });
     await expect(fetchCatalog(consumer)).resolves.toMatchObject({ items: [{ manifest: { kind: "placement", dependencies: [{ featureKey: "ui-kit" }] } }] });
     await expect(fetchCatalog({ ...provider, runtime: { ...runtime, origins: ["https://*"] } }))

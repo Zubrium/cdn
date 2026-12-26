@@ -688,6 +688,11 @@ func validateManifest(data []byte, files []File) error {
 		if json.Unmarshal(base.Runtime, &runtimeFields) != nil || runtime.Origins == nil {
 			return errors.New("runtime requires an origins array")
 		}
+		for _, name := range []string{"styles", "sharedStyles", "sdk"} {
+			if raw, present := runtimeFields[name]; present && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				return errors.New("runtime list must be an array when present")
+			}
+		}
 		if base.Kind == "placement" && len(runtime.Origins) != 0 {
 			return errors.New("placement packages cannot declare runtime origins")
 		}
@@ -711,7 +716,7 @@ func validateManifest(data []byte, files []File) error {
 	}
 	for _, group := range [][]string{runtime.Styles, runtime.SharedStyles} {
 		for _, asset := range group {
-			if !validPath(asset) || path.Ext(asset) != ".css" {
+			if strings.TrimSpace(asset) != asset || !validPath(asset) || path.Ext(asset) != ".css" {
 				return errors.New("invalid manifest stylesheet path")
 			}
 			if _, ok := available[asset]; !ok {

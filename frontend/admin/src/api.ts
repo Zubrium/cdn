@@ -569,12 +569,13 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
         return false;
       }
     };
-    const runtimeOrigins = runtime && Array.isArray(runtime.origins) ? runtime.origins : [];
-    const validRuntime = runtime !== null && runtime.abi === "static-lifecycle" && typeof runtime.entry === "string" &&
-      Array.isArray(runtime.styles) && runtime.styles.every((item) => typeof item === "string") &&
-      Array.isArray(runtime.sharedStyles) && runtime.sharedStyles.every((item) => typeof item === "string") &&
-      Array.isArray(runtimeOrigins) && runtimeOrigins.every(validOrigin) && new Set(runtimeOrigins).size === runtimeOrigins.length &&
-      Array.isArray(runtime.sdk) && runtime.sdk.every((item) => typeof item === "string");
+    if (!runtime || !Array.isArray(runtime.origins)) throw invalidFeatureCatalog();
+    const runtimeOrigins = runtime.origins;
+    const optionalList = (field: unknown) => field === undefined ||
+      (Array.isArray(field) && field.every((item) => typeof item === "string" && item.length > 0 && item.trim() === item));
+    const validRuntime = runtime.abi === "static-lifecycle" && typeof runtime.entry === "string" &&
+      optionalList(runtime.styles) && optionalList(runtime.sharedStyles) && optionalList(runtime.sdk) &&
+      runtimeOrigins.every(validOrigin) && new Set(runtimeOrigins).size === runtimeOrigins.length;
     const dependencyKeys = new Set<string>();
     const validDependencies = Array.isArray(value.dependencies) && value.dependencies.length <= 128 && value.dependencies.every((dependency) => {
       if (!isRecord(dependency) || typeof dependency.featureKey !== "string" || !providerKey.test(dependency.featureKey) ||
