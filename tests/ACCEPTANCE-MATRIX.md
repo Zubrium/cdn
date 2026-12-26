@@ -563,3 +563,12 @@ The 13 independent input/result scenarios and their evidence are recorded in
 [SQLite recovery acceptance](qa/evidence/20261218-sqlite-coordinator-recovery.md).
 Both Core versions passed 13/13. This covers isolated SQLite and filesystem
 storage, not the deployed Uspilight HTTP service.
+
+## Core v2 candidate — pending
+
+For each of PostgreSQL, SQLite and MariaDB with FS and MinIO verify clean
+startup, rejection of an incompatible installation without writes, session
+revocation, upload replay, overload recovery and restart (6 × 6 cases).
+Verify Website publication, Content, Router, Forms, Loader, Shop, workers,
+Admin access and telemetry on isolated Compose. Repeat integration with the
+final published module. Record actual commands and skips in QA_REPORT.
