@@ -769,7 +769,7 @@ export function dispose() {}
   );
   const preparedMedia = await client.poll(
     `/api/admin/media/jobs/${encodeURIComponent(mediaJob.id)}`,
-    (value) => value.state === "ready" || value.state === "failed" || value.state === "cancelled",
+    (value) => ["ready", "retryable_failed", "rejected", "cancelled"].includes(value.state),
     "Content media derivative",
   );
   if (preparedMedia.state !== "ready" || !preparedMedia.outputs?.original) {
