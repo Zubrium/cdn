@@ -610,7 +610,7 @@ export function dispose() {}
     "feature import",
   );
   if (imported.state !== "succeeded" && imported.state !== "ready") {
-    const diagnostics = await workflowDiagnostics(client, "engine.website");
+    const diagnostics = await workflowDiagnostics(client, "worker.archive");
     throw new Error(`feature import failed: ${JSON.stringify(imported).slice(0, 400)}; workflows=${JSON.stringify(diagnostics).slice(0, 6000)}`);
   }
 
