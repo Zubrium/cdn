@@ -154,8 +154,8 @@ func TestWebsitePrerenderAcceptance(t *testing.T) {
 		}
 
 		featureManifest := web020JSON(map[string]any{
-			"formatVersion": 2, "key": web020FeatureID, "name": "WEB-020 Page",
-			"version": web020FeatureVersion, "engineApi": "v1", "slots": []string{"main"},
+			"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": web020FeatureID, "name": "WEB-020 Page",
+			"version": web020FeatureVersion, "engineApi": "website-runtime-api/v1", "slots": []string{"main"},
 			"arguments": map[string]any{}, "dataInputs": []any{},
 			"runtime": map[string]any{"abi": featureruntime.ABI, "entry": "assets/app.js", "styles": []string{}},
 		})
@@ -196,15 +196,15 @@ export function dispose() {}
 
 		pageID, snapshotID := uuid.NewString(), uuid.NewString()
 		pageConfig := web020JSON(map[string]any{
-			"format_version": 3,
-			"page": map[string]any{
+			"format_version": 1,
+			"pages": []map[string]any{map[string]any{
 				"id": pageID, "name": "WEB-020",
 				"placements": []any{map[string]any{
 					"id": "main-placement", "slot": "main",
 					"build":     map[string]any{"featureKey": web020FeatureID, "version": web020FeatureVersion},
 					"arguments": map[string]any{}, "dataBindings": []any{},
 				}},
-			},
+			}},
 		})
 		snapshotKey := websiteSnapshotKey(pageID, snapshotID)
 		pageKey := websiterepo.PageKey(pageID)

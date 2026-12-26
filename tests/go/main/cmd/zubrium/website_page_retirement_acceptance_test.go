@@ -161,10 +161,10 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 			t.Fatalf("read root snapshot: %v", err)
 		}
 		childConfig, err := json.Marshal(map[string]any{
-			"format_version": 3,
-			"page": map[string]any{
+			"format_version": 1,
+			"pages": []map[string]any{map[string]any{
 				"id": page.ID, "name": page.Name, "placements": []any{},
-			},
+			}},
 		})
 		if err != nil {
 			t.Fatal(err)

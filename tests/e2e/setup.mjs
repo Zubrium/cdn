@@ -535,11 +535,12 @@ if (mode === "provision-services") {
   const featureKey = "e2e-page";
   const featureVersion = "1.0.0";
   const manifest = {
-    formatVersion: 2,
+    formatVersion: 1,
+    kind: "placement", dependencies: [],
     key: featureKey,
     name: "E2E Page",
     version: featureVersion,
-    engineApi: "v1",
+    engineApi: "website-runtime-api/v1",
     slots: ["main"],
     arguments: { type: "object", properties: {
       secondary: { type: "string" },
@@ -633,8 +634,8 @@ export function dispose() {}
       expected_revision: parent.revision,
       payload: {
         config: {
-          format_version: 3,
-          page: {
+          format_version: 1,
+          pages: [{
             id: page.id,
             name: `E2E ${runId}`,
             placements: [
@@ -660,7 +661,7 @@ export function dispose() {}
                 dataBindings: [],
               },
             ],
-          },
+          }],
         },
         metadata: parent.payload.metadata,
       },
@@ -691,7 +692,7 @@ export function dispose() {}
   const breakpointID = randomUUID();
   const fontFamily = "Zubrium QA Display";
   const designSystem = {
-    formatVersion: 2,
+    formatVersion: 1,
     groups: [{ id: groupID, name: "Typography" }],
     baseTokens: [
       { id: sizeTokenID, name: "Heading size", groupId: groupID, kind: "length", value: { number: 20, unit: "px" } },
@@ -1244,8 +1245,8 @@ if (mode === "provider-fixtures") {
       expected_revision: parent.revision,
       payload: {
         config: {
-          format_version: 3,
-          page: { id: page.id, name: pageName, placements },
+          format_version: 1,
+          pages: [{ id: page.id, name: pageName, placements }],
         },
         metadata,
         ...(parent.payload.designSystem ? { designSystem: parent.payload.designSystem } : {}),

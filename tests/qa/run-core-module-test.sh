@@ -10,7 +10,7 @@ root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/zubrium-core-test.XXXXXX")
 scratch=$(CDPATH= cd -- "$scratch" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
-(cd "$root/main" && GOWORK=off go mod download -json github.com/Zubrium/core) > "$scratch/module.json"
+(cd "$root/main" && GOWORK=off go mod download -json github.com/Zubrium/core/v2) > "$scratch/module.json"
 python3 - "$scratch" <<'PYTHON'
 import json, os, shutil, sys
 from pathlib import Path
@@ -37,7 +37,7 @@ export GOWORK=off
 case "$mode" in
   unit|lint|e2e) python3 tests/run.py "$mode" "$@" ;;
   vet)
-    packages=$(go list ./... | grep -v "^github.com/Zubrium/core/tests/")
+    packages=$(go list ./... | grep -v "^github.com/Zubrium/core/v2/tests/")
     go vet -overlay="$scratch/overlay.json" -tags=core_test_sources $packages
     ;;
   build) go build ./... ;;
@@ -46,7 +46,7 @@ case "$mode" in
     # List packages without the test-source tag so mirrored sources are excluded.
     packages=$(go list ./...)
     go test -overlay="$scratch/overlay.json" -tags=core_test_sources -count=1 \
-      -covermode=atomic -coverpkg=github.com/Zubrium/core/... -coverprofile="$1" $packages
+      -covermode=atomic -coverpkg=github.com/Zubrium/core/v2/... -coverprofile="$1" $packages
     ;;
   test) go test -overlay="$scratch/overlay.json" -tags=core_test_sources "$@" ;;
 esac

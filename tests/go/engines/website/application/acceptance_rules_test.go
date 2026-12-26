@@ -483,12 +483,13 @@ func scenarioManifest(t *testing.T, abi string) []byte {
 		"key":           "hero",
 		"name":          "Hero",
 		"version":       "1.0.0",
-		"engineApi":     "v1",
-		"slots":         []string{"main"},
-		"arguments":     map[string]any{},
-		"dataInputs":    []any{},
+		"engineApi":     "website-runtime-api/v1",
+		"kind":          "placement", "dependencies": []any{},
+		"slots":      []string{"main"},
+		"arguments":  map[string]any{},
+		"dataInputs": []any{},
 		"runtime": map[string]any{
-			"abi": abi, "entry": "index.js", "styles": []string{}, "sharedStyles": []string{}, "origins": []string{"https://api.example.test"}, "sdk": []string{},
+			"abi": abi, "entry": "index.js", "styles": []string{}, "sharedStyles": []string{}, "origins": []string{}, "sdk": []string{},
 		},
 	})
 	if err != nil {

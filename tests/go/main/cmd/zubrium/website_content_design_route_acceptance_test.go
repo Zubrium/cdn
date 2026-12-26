@@ -171,8 +171,8 @@ func web031Run(t *testing.T, ctx context.Context, runtime *core.Runtime, credent
 		t.Fatal(err)
 	}
 	featureManifest := web020JSON(map[string]any{
-		"formatVersion": 2, "key": web031FeatureKey, "name": "WEB-031 Catalog card", "version": web031FeatureVer,
-		"engineApi": "v1", "slots": []string{"main"},
+		"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": web031FeatureKey, "name": "WEB-031 Catalog card", "version": web031FeatureVer,
+		"engineApi": "website-runtime-api/v1", "slots": []string{"main"},
 		"arguments": map[string]any{"type": "object", "properties": map[string]any{
 			"hero": map[string]any{"type": "object", "properties": map[string]any{
 				"image": map[string]any{"type": "string", "format": "media", "x-media": json.RawMessage(profileRaw)},
@@ -247,7 +247,7 @@ export function dispose() {}
 	theme.Fonts = []designtokens.Font{{Family: "Brand Sans", MediaID: fontID, Weight: "400", Style: "normal"}}
 	theme.BrandLogoMediaID = logoID
 
-	pageConfig := web020JSON(map[string]any{"format_version": 3, "page": map[string]any{
+	pageConfig := web020JSON(map[string]any{"format_version": 1, "pages": []map[string]any{map[string]any{
 		"id": pageID, "name": "WEB-031 catalog",
 		"placements": []any{map[string]any{
 			"id": web031PlacementID, "slot": "main", "build": map[string]any{"featureKey": web031FeatureKey, "version": web031FeatureVer},
@@ -257,7 +257,7 @@ export function dispose() {}
 				map[string]any{"inputPath": "/image", "fieldId": web031ImageFieldID},
 			}}},
 		}},
-	}})
+	}}})
 	metadata := json.RawMessage(`{"formatVersion":1,"siteName":"WEB-031"}`)
 	pageDigest := prerendercontract.HexDigest(pageConfig)
 	snapshotKey := websiteSnapshotKey(pageID, snapshotID)

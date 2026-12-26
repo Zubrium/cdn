@@ -302,15 +302,15 @@ func TestWebsiteMediaDerivativeAcceptance(t *testing.T) {
 		pageID := uuid.NewString()
 		snapshotID := uuid.NewString()
 		configJSON := web019JSON(map[string]any{
-			"format_version": 3,
-			"page": map[string]any{
+			"format_version": 1,
+			"pages": []map[string]any{map[string]any{
 				"id": pageID, "name": "WEB-019",
 				"placements": []any{map[string]any{
 					"id": web019PlacementID, "slot": "main",
 					"build":     map[string]any{"featureKey": web019FeatureID, "version": web019FeatureVersion},
 					"arguments": map[string]any{}, "dataBindings": []any{},
 				}},
-			},
+			}},
 		})
 		snapshotKey := websiteSnapshotKey(pageID, snapshotID)
 		owned.add(snapshotKey)
@@ -1718,8 +1718,8 @@ func web019Manifest(t *testing.T) ([]byte, mediaprofile.Profile, []byte) {
 		t.Fatalf("invalid x-media fixture: %v", err)
 	}
 	manifest := web019JSON(map[string]any{
-		"formatVersion": 2, "key": web019FeatureID, "name": "WEB-019 Hero",
-		"version": web019FeatureVersion, "engineApi": "v1", "slots": []string{"main"},
+		"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": web019FeatureID, "name": "WEB-019 Hero",
+		"version": web019FeatureVersion, "engineApi": "website-runtime-api/v1", "slots": []string{"main"},
 		"arguments": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

@@ -46,7 +46,7 @@ def core_module_directory(root: Path) -> Path:
     env = {**os.environ, "GOWORK": "off", "GO111MODULE": "on"}
     try:
         result = subprocess.run(
-            ["go", "mod", "download", "-json", "github.com/Zubrium/core"],
+            ["go", "mod", "download", "-json", "github.com/Zubrium/core/v2"],
             cwd=root / "main", env=env, check=True, capture_output=True, text=True,
         )
         return Path(json.loads(result.stdout)["Dir"])

@@ -155,8 +155,8 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		owned.add(contracts.RecordKey{Namespace: "website/content-models", ScopeType: "global", ScopeID: "global", RecordKey: "model"})
 
 		featureManifest := web020JSON(map[string]any{
-			"formatVersion": 2, "key": "web021page", "name": "WEB-021 Page",
-			"version": "1.0.0", "engineApi": "v1", "slots": []string{"main"},
+			"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": "web021page", "name": "WEB-021 Page",
+			"version": "1.0.0", "engineApi": "website-runtime-api/v1", "slots": []string{"main"},
 			"arguments": map[string]any{}, "dataInputs": []any{},
 			"runtime": map[string]any{"abi": featureruntime.ABI, "entry": "assets/app.js", "styles": []string{}},
 		})
@@ -189,15 +189,15 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 		for index := 0; index < targetCount; index++ {
 			pageID, snapshotID := uuid.NewString(), uuid.NewString()
 			pageConfig := web020JSON(map[string]any{
-				"format_version": 3,
-				"page": map[string]any{
+				"format_version": 1,
+				"pages": []map[string]any{map[string]any{
 					"id": pageID, "name": fmt.Sprintf("WEB-021-%d", index),
 					"placements": []any{map[string]any{
 						"id": "main-placement", "slot": "main",
 						"build":     map[string]any{"featureKey": "web021page", "version": "1.0.0"},
 						"arguments": map[string]any{}, "dataBindings": []any{},
 					}},
-				},
+				}},
 			})
 			snapshotKey := websiteSnapshotKey(pageID, snapshotID)
 			owned.add(snapshotKey)
