@@ -1,10 +1,10 @@
 # Core deployment and database operations
 
-The CDN pins Core [v2.0.0-rc.1](https://github.com/Zubrium/core/tree/v2.0.0-rc.1).
-Core owns the [Atlas histories](https://github.com/Zubrium/core/tree/v2.0.0-rc.1/migrations),
+The CDN pins Core [v2.0.0-rc.2](https://github.com/Zubrium/core/tree/v2.0.0-rc.2).
+Core owns the [Atlas histories](https://github.com/Zubrium/core/tree/v2.0.0-rc.2/migrations),
 physical database, object storage and cache. See the Core
-[database contract](https://github.com/Zubrium/core/blob/v2.0.0-rc.1/spec/SPEC-database.md)
-and [offline procedures](https://github.com/Zubrium/core/blob/v2.0.0-rc.1/docs/PERSISTENCE-OPERATIONS.md).
+[database contract](https://github.com/Zubrium/core/blob/v2.0.0-rc.2/spec/SPEC-database.md)
+and [offline procedures](https://github.com/Zubrium/core/blob/v2.0.0-rc.2/docs/PERSISTENCE-OPERATIONS.md).
 
 ## Backend selection
 
@@ -43,7 +43,7 @@ all namespaces as persistent. HTTP clients cannot select the mode. Core
 checks current credentials and permissions on use. Set the ephemeral session
 capacity and module-data limits explicitly even when no CDN namespace uses
 ephemeral storage. CDN rejects process-local revisions at its durable bus
-boundary. See the [module data contract](https://github.com/Zubrium/core/blob/v2.0.0-rc.1/spec/SPEC-module-data.md).
+boundary. See the [module data contract](https://github.com/Zubrium/core/blob/v2.0.0-rc.2/spec/SPEC-module-data.md).
 
 ## HTTP transport
 
