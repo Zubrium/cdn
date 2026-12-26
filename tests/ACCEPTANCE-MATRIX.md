@@ -564,11 +564,15 @@ The 13 independent input/result scenarios and their evidence are recorded in
 Both Core versions passed 13/13. This covers isolated SQLite and filesystem
 storage, not the deployed Uspilight HTTP service.
 
-## Core v2 candidate — pending
+## Core v2 candidate — release gate open
 
-For each of PostgreSQL, SQLite and MariaDB with FS and MinIO verify clean
-startup, rejection of an incompatible installation without writes, session
-revocation, upload replay, overload recovery and restart (6 × 6 cases).
-Verify Website publication, Content, Router, Forms, Loader, Shop, workers,
-Admin access and telemetry on isolated Compose. Repeat integration with the
-final published module. Record actual commands and skips in QA_REPORT.
+| Input | Expected result | Actual evidence |
+| --- | --- | --- |
+| Core rc.2, PostgreSQL/SQLite/MariaDB × FS/MinIO | Native CDN storage and restart contracts hold | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/51970638154) |
+| CDN Go modules and Admin against rc.2 | Go checks and Admin typecheck, test, build and lint pass | PASS [CI](https://github.com/Zubrium/cdn/actions/runs/51970593234) |
+| Fresh full-profile Compose, feature import, publication and Router browser | Deployment, browser flows and cleanup pass | FAIL [run](https://github.com/Zubrium/cdn/actions/runs/51970634508) at feature import, cleanup PASS; [rerun](https://github.com/Zubrium/cdn/actions/runs/51971564432) pending |
+| WEB-038 and other browser scenarios | All independent checks pass on the published candidate | Pending full browser run |
+| Stable Core pin | Publish after all Core gates, repeat CDN integration with final tag | Pending |
+
+The release denominator is the five rows above. A native matrix pass does not
+replace the full browser run. See [QA report](../docs/QA_REPORT.md).

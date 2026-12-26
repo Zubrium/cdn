@@ -1,5 +1,22 @@
 # QA report — Website Engine
 
+## Core v2 candidate — release gate open
+
+CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.0-rc.2` without a local
+replacement. The [native storage matrix](https://github.com/Zubrium/cdn/actions/runs/51970638154)
+passed 6/6 backend combinations on `810aba5`. The [Go and Admin CI](https://github.com/Zubrium/cdn/actions/runs/51970593234)
+passed. The [full browser run](https://github.com/Zubrium/cdn/actions/runs/51970634508)
+failed during feature import and cleaned up its resources. A
+[diagnostic rerun](https://github.com/Zubrium/cdn/actions/runs/51971564432)
+is in progress at `6b6fc2c`. Do not count deployment or browser scenarios as
+passed on the candidate until that run succeeds.
+
+Core release remains blocked by the equal-rate SQLite comparison, the
+SQLite/MinIO peak failure and the outstanding endurance runs. See the
+[Core acceptance report](https://github.com/Zubrium/core/blob/main/docs/CORE-V2-ACCEPTANCE.md).
+The stable module must be pinned and checked separately after release.
+
+
 ## Unified persistence — Core v1.4.0-rc.6
 
 The [native backend matrix](https://github.com/Zubrium/cdn/actions/runs/50940534380)

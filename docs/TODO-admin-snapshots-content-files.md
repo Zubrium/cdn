@@ -1,5 +1,13 @@
 # Active release blockers
 
+## Core v2 release
+
+- [ ] Resolve the full-browser feature import failure and verify the rerun.
+- [ ] Complete Core equal-rate comparison, peak and endurance gates.
+- [ ] Pin the stable Core release after acceptance and repeat CDN checks.
+
+See [QA report](QA_REPORT.md) for current evidence.
+
 ## Unified persistence acceptance
 
 - [x] Run full Website/Router/worker browser acceptance with the isolated mTLS executor and pinned worker images.
