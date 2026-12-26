@@ -11,7 +11,7 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/zubrium-core-test.XXXXXX")
 scratch=$(CDPATH= cd -- "$scratch" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 (cd "$root/main" && GOWORK=off go mod download -json github.com/Zubrium/core/v2) > "$scratch/module.json"
-python3 - "$scratch" <<'PYTHON'
+python3 - "$scratch" "$mode" <<'PYTHON'
 import json, os, runpy, shutil, sys
 from pathlib import Path
 scratch = Path(sys.argv[1])
@@ -23,6 +23,20 @@ for directory, _, _ in os.walk(core):
 # Use the pinned test runner's mapping for both mirrored tests and
 # package-private probes. Production packages never compile these files.
 mapping, _ = runpy.run_path(str(core / "tests/run.py"))["sources"]()
+# go tool cover opens non-test source paths directly. Materialize probes
+# only inside this private module copy. Keep test files in the Go overlay.
+probes = {}
+if sys.argv[2] == "coverage":
+    for target, source in list(mapping.items()):
+        if target.endswith("_test.go"):
+            continue
+        if not Path(source).is_relative_to(core / "tests/testsupport/overlay"):
+            raise SystemExit("unexpected Core coverage source")
+        with Path(target).open("xb") as output:
+            output.write(Path(source).read_bytes())
+        probes[str(Path(target).relative_to(core))] = str(Path(source).relative_to(core))
+        del mapping[target]
+    (scratch / "probes.json").write_text(json.dumps(probes))
 if not mapping:
     raise SystemExit("pinned Core has no centralized test sources")
 (scratch / "overlay.json").write_text(json.dumps({"Replace": mapping}))
@@ -42,6 +56,21 @@ case "$mode" in
     packages=$(go list ./...)
     go test -overlay="$scratch/overlay.json" -tags=core_test_sources -count=1 \
       -covermode=atomic -coverpkg=github.com/Zubrium/core/v2/... -coverprofile="$1" $packages
+    # Report probe counters against the published test sources so the
+    # caller can resolve all paths after scratch cleanup.
+    python3 - "$scratch/probes.json" "$1" <<'PYTHON'
+import json, sys
+from pathlib import Path
+probes = json.loads(Path(sys.argv[1]).read_text())
+profile = Path(sys.argv[2])
+prefix = "github.com/Zubrium/core/v2/"
+lines = profile.read_text().splitlines(keepends=True)
+for i, line in enumerate(lines):
+    target, _, counters = line.removeprefix(prefix).partition(":")
+    if target in probes:
+        lines[i] = prefix + probes[target] + ":" + counters
+profile.write_text("".join(lines))
+PYTHON
     ;;
   test) go test -overlay="$scratch/overlay.json" -tags=core_test_sources "$@" ;;
 esac
