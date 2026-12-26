@@ -12,7 +12,7 @@ scratch=$(CDPATH= cd -- "$scratch" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 (cd "$root/main" && GOWORK=off go mod download -json github.com/Zubrium/core/v2) > "$scratch/module.json"
 python3 - "$scratch" <<'PYTHON'
-import json, os, shutil, sys
+import json, os, runpy, shutil, sys
 from pathlib import Path
 scratch = Path(sys.argv[1])
 source = Path(json.loads((scratch / "module.json").read_text())["Dir"])
@@ -20,14 +20,9 @@ core = scratch / "core"
 shutil.copytree(source, core, copy_function=shutil.copyfile)
 for directory, _, _ in os.walk(core):
     os.chmod(directory, 0o700)
-mapping = {}
-for suite in ("unit", "e2e"):
-    base = core / "tests" / suite
-    for test in base.rglob("*_test.go"):
-        target = core / test.relative_to(base)
-        if target.exists() or str(target) in mapping:
-            raise SystemExit(f"duplicate Core test target: {target}")
-        mapping[str(target)] = str(test)
+# Use the pinned test runner's mapping for both mirrored tests and
+# package-private probes. Production packages never compile these files.
+mapping, _ = runpy.run_path(str(core / "tests/run.py"))["sources"]()
 if not mapping:
     raise SystemExit("pinned Core has no centralized test sources")
 (scratch / "overlay.json").write_text(json.dumps({"Replace": mapping}))
