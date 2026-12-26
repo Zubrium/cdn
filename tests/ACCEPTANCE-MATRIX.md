@@ -568,9 +568,10 @@ storage, not the deployed Uspilight HTTP service.
 
 | Input | Expected result | Actual evidence |
 | --- | --- | --- |
-| Core rc.3, PostgreSQL/SQLite/MariaDB × FS/MinIO | Native CDN storage and restart contracts hold | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/51973832463) |
+| Core rc.3, PostgreSQL/SQLite/MariaDB × FS/MinIO | Native CDN storage and restart contracts hold | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/51992167957) |
+| SQLite/FS on two CPUs, three parallel 4 MiB uploads, submit and replay after restart | One submission, same IDs and bytes | PASS 1/1, 3/3 digests [native study](https://github.com/Zubrium/cdn/actions/runs/51992167957) |
 | CDN Go modules and Admin against rc.3 | Go checks and Admin typecheck, test, build and lint pass | PASS [CI](https://github.com/Zubrium/cdn/actions/runs/51973792523) |
-| Fresh full-profile Compose, feature import, publication and Router browser | Deployment, browser flows and cleanup pass | FAIL [run](https://github.com/Zubrium/cdn/actions/runs/51975227603) at feature import, cleanup PASS; [rerun](https://github.com/Zubrium/cdn/actions/runs/51991669083) pending |
+| Fresh full-profile Compose, feature import, publication and Router browser | Deployment, browser flows and cleanup pass | FAIL [run](https://github.com/Zubrium/cdn/actions/runs/51975227603) at feature import, cleanup PASS; [rerun](https://github.com/Zubrium/cdn/actions/runs/51991669083) passed import but failed media job GET with 503, cleanup PASS |
 | WEB-038 and other browser scenarios | All independent checks pass on the published candidate | Pending full browser run |
 | Stable Core pin | Publish after all Core gates, repeat CDN integration with final tag | Pending |
 

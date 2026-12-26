@@ -2,7 +2,7 @@
 
 ## Core v2 release
 
-- [ ] Resolve the full-browser feature import failure and verify the rerun.
+- [ ] Resolve the media job HTTP 503 after successful feature import and verify full browser acceptance.
 - [ ] Verify SQLite/FS peak repeat and PostgreSQL/FS endurance at 240 RPS.
 - [ ] Pin the stable Core release after acceptance and repeat CDN checks.
 

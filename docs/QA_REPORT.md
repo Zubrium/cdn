@@ -3,13 +3,21 @@
 ## Core v2 candidate — release gate open
 
 CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.0-rc.3` without a local
-replacement. The [native storage matrix](https://github.com/Zubrium/cdn/actions/runs/51973832463)
-passed 6/6 backend combinations on `67f8146`. The [Go and Admin CI](https://github.com/Zubrium/cdn/actions/runs/51973792523)
+replacement. The [native storage matrix](https://github.com/Zubrium/cdn/actions/runs/51992167957)
+passed 6/6 backend combinations on `9e5f225` with verified cleanup. The [Go and Admin CI](https://github.com/Zubrium/cdn/actions/runs/51973792523)
 passed. The [full browser run](https://github.com/Zubrium/cdn/actions/runs/51975227603)
 failed during feature import and cleaned up its resources. Local validation of the exact setup.mjs manifest with Archive validateManifest
 failed with "runtime requires an origins array" and passed with explicit
 empty origins. The [full rerun](https://github.com/Zubrium/cdn/actions/runs/51991669083)
-on `cc290a2` remains open.
+on `cc290a2` passed import, then stopped at HTTP 503 polling a media job.
+Cleanup passed. [Stage diagnostics](https://github.com/Zubrium/cdn/actions/runs/51992354921) pending.
+
+The native matrix ran one synthetic SQLite/FS study on two CPUs via
+`python3 tests/qa/run-persistence-backends.py`. Three concurrent 4 MiB
+ISO BMFF payloads were submitted together and replayed after process restart
+using the original key. One deterministic submission, three unchanged file
+IDs and 3/3 matching SHA-256 digests. This checks transport and persistence,
+not media decoding or sustained load.
 
 Core paired comparisons passed at 10 RPS for SQLite and 50 for server databases.
 The first endurance matrix passed 6/6. SQLite/FS peak repeat and PostgreSQL/FS
