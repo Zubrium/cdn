@@ -347,7 +347,7 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 120 }
                 description: { type: string, maxLength: 1000 }
-                configuration: { $ref: '#/components/schemas/PageTemplateConfigurationV3' }
+                configuration: { $ref: '#/components/schemas/PageTemplateConfigurationCurrent' }
       responses:
         '201': { description: User-owned page template created at revision 1., headers: { Location: { schema: { type: string } }, ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PageTemplate' } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -382,7 +382,7 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 120 }
                 description: { type: string, maxLength: 1000 }
-                configuration: { $ref: '#/components/schemas/PageTemplateConfigurationV3' }
+                configuration: { $ref: '#/components/schemas/PageTemplateConfigurationCurrent' }
       responses:
         '200': { description: New current template revision., headers: { ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PageTemplate' } } } }
         '400': { $ref: '#/components/responses/Error' }
@@ -404,34 +404,6 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '412': { $ref: '#/components/responses/Error' }
-  /api/admin/templates/{templateID}/shell-migrations:
-    post:
-      operationId: migratePageTemplateShell
-      x-csrf-required-for-cookie-auth: true
-      parameters:
-        - { name: templateID, in: path, required: true, schema: { type: string, format: uuid } }
-        - { name: If-Match, in: header, required: true, schema: { type: string, pattern: '^"[1-9][0-9]*"$' } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [expected_shell_draft_revision, expected_shell_draft_digest]
-              properties:
-                expected_shell_draft_revision: { type: integer, minimum: 0 }
-                expected_shell_draft_digest: { type: string, pattern: '^[a-f0-9]{64}$' }
-      responses:
-        '200': { description: The pinned shell snapshot is added, page configuration is retained, and template revision/digest advance., headers: { ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PageTemplate' } } } }
-        '400': { $ref: '#/components/responses/Error' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
-        '409': { description: The template revision or global shell draft pin is stale, or the template is already migrated., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '413': { $ref: '#/components/responses/Error' }
-        '428': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
   /api/admin/pages/{pageID}/template-applications:
     post:
       operationId: applyPageTemplate
@@ -693,7 +665,7 @@ components:
       properties:
         feature_id: { type: string }
         version: { type: string }
-        manifest: { type: string, contentEncoding: base64, description: UTF-8 JSON package manifest. Format v2 is placement-only; format v3 distinguishes placement and provider packages and carries declared provider dependencies. See SPEC-feature-runtime.md for the strict ABI and package rules. }
+        manifest: { type: string, contentEncoding: base64, description: UTF-8 JSON package manifest. Format 1 distinguishes placement and provider packages and carries declared provider dependencies. See SPEC-feature-runtime.md for the strict ABI and package rules. }
         file_set_id: { type: string, format: uuid }
         files: { type: object, additionalProperties: { type: string, format: uuid } }
         digest: { type: string, pattern: '^[a-f0-9]{64}$' }
@@ -929,15 +901,13 @@ components:
         configuration: { $ref: '#/components/schemas/PageTemplateConfiguration' }
         updated_at: { type: string, format: date-time }
     PageTemplateConfiguration:
-      oneOf:
-        - { $ref: '#/components/schemas/PageTemplateConfigurationV3' }
-        - { $ref: '#/components/schemas/PageTemplateConfigurationLegacyV2' }
-    PageTemplateConfigurationV3:
+      $ref: '#/components/schemas/PageTemplateConfigurationCurrent'
+    PageTemplateConfigurationCurrent:
       type: object
       additionalProperties: false
       required: [schema_version, payload, feature_pins, custom_fields, document_shell]
       properties:
-        schema_version: { type: integer, const: 3, description: Schema v3 adds a full independent site-shell snapshot to the typed page configuration. }
+        schema_version: { type: integer, const: 1, description: Independent site-shell snapshot and typed page configuration. }
         payload: { $ref: '#/components/schemas/PageTemplatePayload' }
         feature_pins: { type: object, additionalProperties: { type: string } }
         custom_fields: { $ref: '#/components/schemas/PageCustomFields' }
@@ -945,24 +915,6 @@ components:
         placement_slots:
           type: array
           description: Ordered insertion positions using the existing Website placement contract; these do not create HTML wrappers. Any available feature may be added to a valid position.
-          items:
-            type: object
-            additionalProperties: false
-            required: [id, label]
-            properties:
-              id: { type: string, minLength: 1, maxLength: 128 }
-              label: { type: string, minLength: 1, maxLength: 120 }
-    PageTemplateConfigurationLegacyV2:
-      type: object
-      additionalProperties: false
-      required: [schema_version, payload, feature_pins, custom_fields]
-      properties:
-        schema_version: { type: integer, const: 2, description: Legacy configuration without a shell snapshot. It requires explicit migration before creating or applying a page. }
-        payload: { $ref: '#/components/schemas/PageTemplatePayload' }
-        feature_pins: { type: object, additionalProperties: { type: string } }
-        custom_fields: { $ref: '#/components/schemas/PageCustomFields' }
-        placement_slots:
-          type: array
           items:
             type: object
             additionalProperties: false
@@ -1118,12 +1070,12 @@ components:
             inset: { type: boolean }
         baseTokenId: { type: string, format: uuid }
     DesignSystem:
-      description: Format v2 preserves legacy site-owned token fields for immutable snapshot history. The Admin design editor exposes and writes only values declared by pinned feature manifests.
+      description: Format 1 contains typed token values and responsive overrides. The Admin editor exposes values declared by pinned feature manifests.
       type: object
       additionalProperties: false
       required: [formatVersion, groups, baseTokens, featureValues, breakpoints, fonts]
       properties:
-        formatVersion: { type: integer, const: 2 }
+        formatVersion: { type: integer, const: 1 }
         groups:
           description: Historical site-owned groups. The Admin design editor submits an empty array for newly saved design revisions.
           type: array

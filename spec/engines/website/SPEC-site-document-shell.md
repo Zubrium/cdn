@@ -55,4 +55,4 @@ The editor uses the existing media picker for icons, images, stylesheets, and ap
 - A template stores an independent exact shell snapshot; editing or deleting the template does not update pages already created from it.
 - Applying page structure to one or more pages does not write or publish the global shell.
 - Copying a template shell to the global draft is previewed, confirms the exact template revision, saves by the current shell-draft CAS, and never starts publication; stale draft conflicts leave the draft unchanged.
-- Legacy templates without a shell remain identifiable and are migrated only by an explicit per-template CAS operation pinned to both template revision and global shell draft revision/digest. Migration preserves page configuration and custom fields and increments the template revision/digest. Reads and startup do not migrate records.
+- Template records without a valid shell or with an unknown format are rejected. Reading and startup never migrate records.

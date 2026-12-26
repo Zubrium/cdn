@@ -121,5 +121,5 @@ Content не принимает публичные отправки и влож�
 - Выборы `all` и `ids` проверяют наличие placement/input в рамках `page_id`, связанную сущность, порядок ID и удаление записи с очисткой ссылок во всех страницах locale.
 - Публикация атомарно фиксирует записи и выборы; история воспроизводит публикацию; restore создаёт новый черновик и не меняет публичную ревизию.
 - Website snapshot fork neither calls Content nor waits for Content data; stable page/placement IDs preserve existing selections.
-- Startup initialization removes only legacy `page_snapshot` selection records and their index entries, does not migrate their values, and preserves global locale workspaces/publications/history/intents. Verify exact deleted keys on an isolated database.
+- Content accepts only system-scoped records and page/locale selections in the current format. Startup does not migrate or delete legacy records.
 - Проверить пределы JSON и engine-data, malformed/duplicate IDs, параллельные записи, отмену context и безопасное отсутствие Core/Website storage обхода.
