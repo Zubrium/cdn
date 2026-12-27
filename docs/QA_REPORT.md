@@ -2,15 +2,25 @@
 
 ## Core v2 candidate — release gate open
 
-CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.0-rc.3` without a local
-replacement. The [native storage matrix](https://github.com/Zubrium/cdn/actions/runs/51992167957)
-passed 6/6 backend combinations on `9e5f225` with verified cleanup. The [Go and Admin CI](https://github.com/Zubrium/cdn/actions/runs/51973792523)
-passed. The [full browser run](https://github.com/Zubrium/cdn/actions/runs/51975227603)
-failed during feature import and cleaned up its resources. Local validation of the exact setup.mjs manifest with Archive validateManifest
-failed with "runtime requires an origins array" and passed with explicit
-empty origins. The [full rerun](https://github.com/Zubrium/cdn/actions/runs/51991669083)
-on `cc290a2` passed import, then stopped at HTTP 503 polling a media job.
-Cleanup passed. [Stage diagnostics](https://github.com/Zubrium/cdn/actions/runs/51992354921) pending.
+CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.0-rc.4` at `bdd4052`.
+Local checks with GOWORK=off ran go test, go vet and go build in 20 modules
+(60/60) plus main with -tags=full (3/3). Admin typecheck, test (349/349),
+build and pnpm lint passed. Centralized Website and Archive tests passed with
+the overlay from tests/go-overlay.py. CI uses the pinned Core test mapping,
+including package-private probes, in a disposable module copy.
+
+| Isolated RC.4 workflow | Result |
+| --- | --- |
+| [Go CI](https://github.com/Zubrium/cdn/actions/runs/52028008263) | Pinned Core tests, coverage and full-profile build PASS |
+| [Native storage](https://github.com/Zubrium/cdn/actions/runs/52026595427) | 6/6 and cleanup PASS |
+| [Compose](https://github.com/Zubrium/cdn/actions/runs/52026594814) | Deployment 1/1, path-only smoke 1/1, provider pages 2/2, Lighthouse routes 2/2, cleanup PASS |
+| [Full browser](https://github.com/Zubrium/cdn/actions/runs/52026595353) | 34/34 checks across 32 scenario IDs, WEB-038 lost acknowledgement and two restarts 1/1, cleanup PASS |
+
+The media regression test rejected a valid worker result before the fix.
+Website now validates the shared worker contract. Admin accepts omitted
+optional runtime lists and rejects missing origins. The fixture explicitly
+declares origins. The original transient HTTP 503 was not independently
+attributed to the result-version mismatch.
 
 The native matrix ran one synthetic SQLite/FS study on two CPUs via
 `python3 tests/qa/run-persistence-backends.py`. Three concurrent 4 MiB
@@ -19,12 +29,8 @@ using the original key. One deterministic submission, three unchanged file
 IDs and 3/3 matching SHA-256 digests. This checks transport and persistence,
 not media decoding or sustained load.
 
-Core paired comparisons passed at 10 RPS for SQLite and 50 for server databases.
-The first endurance matrix passed 6/6. SQLite/FS peak repeat and PostgreSQL/FS
-endurance at 240 RPS remain open. See the
-[Core acceptance report](https://github.com/Zubrium/core/blob/main/docs/CORE-V2-ACCEPTANCE.md).
-The stable module must be pinned and checked separately after release.
-
+Release depends on the [Core performance gates](https://github.com/Zubrium/core/blob/main/docs/CORE-V2-ACCEPTANCE.md)
+and verification of the stable module pin.
 
 ## Unified persistence — Core v1.4.0-rc.6
 

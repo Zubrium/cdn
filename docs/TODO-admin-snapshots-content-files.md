@@ -2,8 +2,7 @@
 
 ## Core v2 release
 
-- [ ] Resolve the media job HTTP 503 after successful feature import and verify full browser acceptance.
-- [ ] Verify SQLite/FS peak repeat and PostgreSQL/FS endurance at 240 RPS.
+- [ ] Verify RC.4 equal-rate comparison, peak and endurance across six storage profiles.
 - [ ] Pin the stable Core release after acceptance and repeat CDN checks.
 
 See [QA report](QA_REPORT.md) for current evidence.
