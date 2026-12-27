@@ -1,20 +1,20 @@
 # QA report — Website Engine
 
-## Core v2.0.0 integration
+## Core v2.0.1 integration
 
-CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.0` at `981e065`.
+CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.1` at `087be9a`.
 Local checks with GOWORK=off ran go test, go vet and go build in 20 modules
 (60/60) plus main with -tags=full (3/3). Admin typecheck, test (349/349),
 build and pnpm lint passed. Centralized Website and Archive tests passed with
 the overlay from tests/go-overlay.py. CI uses the pinned Core test mapping,
 including package-private probes, in a disposable module copy.
 
-| Isolated v2.0.0 workflow | Result |
+| Isolated v2.0.1 workflow | Result |
 | --- | --- |
-| [Go CI](https://github.com/Zubrium/cdn/actions/runs/52054240089) | Pinned Core tests, coverage and full-profile build PASS |
-| [Native storage](https://github.com/Zubrium/cdn/actions/runs/52054239979) | 6/6 and cleanup PASS |
-| [Compose](https://github.com/Zubrium/cdn/actions/runs/52054239837/attempts/2) | Deployment 1/1, path-only smoke 1/1, provider pages 2/2, Lighthouse routes 2/2, cleanup PASS |
-| [Full browser](https://github.com/Zubrium/cdn/actions/runs/52054239975) | 34/34 checks across 32 scenario IDs, WEB-038 lost acknowledgement and two restarts 1/1, cleanup PASS |
+| [Go CI](https://github.com/Zubrium/cdn/actions/runs/52086514904) | Pinned Core tests, coverage and full-profile build PASS |
+| [Native storage](https://github.com/Zubrium/cdn/actions/runs/52086514905) | 6/6 and cleanup PASS |
+| [Compose](https://github.com/Zubrium/cdn/actions/runs/52086514391) | Deployment 1/1, path-only smoke 1/1, provider pages 2/2, Lighthouse routes 2/2, cleanup PASS |
+| [Full browser](https://github.com/Zubrium/cdn/actions/runs/52086514833) | 34/34 checks across 32 scenario IDs, WEB-038 lost acknowledgement and two restarts 1/1, cleanup PASS |
 
 The media regression test rejected a valid worker result before the fix.
 Website now validates the shared worker contract. Admin accepts omitted
@@ -29,13 +29,19 @@ using the original key. One deterministic submission, three unchanged file
 IDs and 3/3 matching SHA-256 digests. This checks transport and persistence,
 not media decoding or sustained load.
 
-[Compose attempt 1](https://github.com/Zubrium/cdn/actions/runs/52054239837/attempts/1)
-hit the OpenObserve registry transfer limit before startup. Attempt 2 verified
-the provider pages. The separate browser workflow verified WEB-038 and the
-34 checks. Admin checks were retained from RC.4 with unchanged frontend.
-[Core performance evidence](https://github.com/Zubrium/core/blob/v2.0.0/docs/CORE-V2-ACCEPTANCE.md)
-supports SQLite/MinIO at 50 RPS for 15 minutes and 40 RPS for two hours.
-Both 80 RPS endurance attempts failed. These rates apply to the Core fixture only.
+The [candidate media check](https://github.com/Zubrium/cdn/actions/runs/52058647612/attempts/2)
+timed out while clicking a transient refresh button. The check now verifies
+the selected child URL and persisted media after reload. The independent
+E2E TypeScript check passed after narrowing Lighthouse audit details.
+The final Compose job covered providers. The full browser job covered
+WEB-038 and the browser ledger separately.
+
+[Core recovery evidence](https://github.com/Zubrium/core/blob/v2.0.1/docs/CORE-V2-RECOVERY.md)
+covers 18/18 recovery probes. Typed SQL disconnections during Coordinator
+claim no longer immediately terminate the pool. The original SQLite incident
+remains unattributed. The Core SQLite fixture passed 80 RPS for 15 minutes
+and 64 RPS for two hours on both FS and MinIO. SQLite/MinIO missed the
+80 RPS two-hour p99 threshold by 1 ms. These are isolated Core rates.
 
 ## Unified persistence — Core v1.4.0-rc.6
 

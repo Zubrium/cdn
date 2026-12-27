@@ -564,16 +564,16 @@ The 13 independent input/result scenarios and their evidence are recorded in
 Both Core versions passed 13/13. This covers isolated SQLite and filesystem
 storage, not the deployed Uspilight HTTP service.
 
-## Core v2.0.0 integration
+## Core v2.0.1 integration
 
 | Input | Expected result | Actual evidence |
 | --- | --- | --- |
-| Core v2.0.0, PostgreSQL/SQLite/MariaDB × FS/MinIO | Native CDN storage and restart contracts hold | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/52054239979) |
-| SQLite/FS on two CPUs, three parallel 4 MiB uploads, submit and replay after restart | One submission, same IDs and bytes | PASS 1/1, 3/3 digests [native study](https://github.com/Zubrium/cdn/actions/runs/52054239979) |
-| CDN Go modules and Admin with Core v2.0.0 (Admin unchanged since RC.4) | Go checks and Admin typecheck, test, build and lint pass | Local PASS Go 63/63, Admin tests 349/349, build, typecheck, lint |
-| Fresh full-profile Compose, two provider-backed pages and Router | Deployment, routes, Lighthouse and cleanup pass | PASS [Compose](https://github.com/Zubrium/cdn/actions/runs/52054239837/attempts/2), pages 2/2, Lighthouse 2/2 |
-| WEB-038 and other browser scenarios | All independent checks pass on the published module | [PASS](https://github.com/Zubrium/cdn/actions/runs/52054239975) 34/34, WEB-038 1/1 |
-| Stable Core pin | Publish after all Core gates, repeat CDN integration with final tag | PASS [v2.0.0](https://github.com/Zubrium/core/tree/v2.0.0), pin 981e065, 4/4 workflows after Compose retry |
+| Core v2.0.1, PostgreSQL/SQLite/MariaDB × FS/MinIO | Native CDN storage and restart contracts hold | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/52086514905) |
+| SQLite/FS on two CPUs, three parallel 4 MiB uploads, submit and replay after restart | One submission, same IDs and bytes | PASS 1/1, 3/3 digests [native study](https://github.com/Zubrium/cdn/actions/runs/52086514905) |
+| CDN Go modules and Admin with Core v2.0.1 | Go checks and Admin typecheck, test, build and lint pass | Local PASS Go 63/63, Admin tests 349/349, build, typecheck, lint |
+| Fresh full-profile Compose, two provider-backed pages and Router | Deployment, routes, Lighthouse and cleanup pass | PASS [Compose](https://github.com/Zubrium/cdn/actions/runs/52086514391), pages 2/2, Lighthouse 2/2 |
+| WEB-038 and other browser scenarios | All independent checks pass on the published module | [PASS](https://github.com/Zubrium/cdn/actions/runs/52086514833) 34/34, WEB-038 1/1 |
+| Stable Core pin | Publish after all Core gates, repeat CDN integration with final tag | PASS [v2.0.1](https://github.com/Zubrium/core/tree/v2.0.1), pin 087be9a, 4/4 workflows |
 
 All six integration rows passed. A native matrix pass does not
 replace the full browser run. See [QA report](../docs/QA_REPORT.md).
