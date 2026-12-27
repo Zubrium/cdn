@@ -43,6 +43,13 @@ remains unattributed. The Core SQLite fixture passed 80 RPS for 15 minutes
 and 64 RPS for two hours on both FS and MinIO. SQLite/MinIO missed the
 80 RPS two-hour p99 threshold by 1 ms. These are isolated Core rates.
 
+[Instrumented Core runs](https://github.com/Zubrium/core/blob/76958038aaee624f7f89d18b5015529c30093a3b/docs/CORE-V2-DIAGNOSTICS.md)
+covered six pool probes and four SQLite peaks. Three peaks passed.
+FS at 300 RPS stopped early with 555 HTTP 503 responses in 8,562 requests.
+All five sampling windows with interactive rejections also had writer waits
+and commits over 100 ms. The host contribution remains unknown. These
+shorter runs do not establish CDN throughput or extend the endurance limit.
+
 ## Unified persistence — Core v1.4.0-rc.6
 
 The [native backend matrix](https://github.com/Zubrium/cdn/actions/runs/50940534380)

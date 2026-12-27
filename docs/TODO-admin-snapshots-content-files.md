@@ -4,7 +4,7 @@
 
 - [x] Verify paired comparison, peak and endurance at the documented rates.
 - [x] Pin v2.0.1 and verify CDN integration on dev_v2.
-- [ ] Investigate SQLite/MinIO latency before recommending 80 RPS sustained. The 80 RPS endurance run reached p99 of 251 ms.
+- [ ] Repeat two hours with host disk telemetry on SQLite/MinIO before recommending 80 RPS sustained. The 80 RPS endurance run reached p99 of 251 ms.
 
 See [QA report](QA_REPORT.md) for current evidence.
 

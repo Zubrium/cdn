@@ -575,5 +575,5 @@ storage, not the deployed Uspilight HTTP service.
 | WEB-038 and other browser scenarios | All independent checks pass on the published module | [PASS](https://github.com/Zubrium/cdn/actions/runs/52086514833) 34/34, WEB-038 1/1 |
 | Stable Core pin | Publish after all Core gates, repeat CDN integration with final tag | PASS [v2.0.1](https://github.com/Zubrium/core/tree/v2.0.1), pin 087be9a, 4/4 workflows |
 
-All six integration rows passed. A native matrix pass does not
+All six integration rows passed. The separate [Core storage diagnostics](../docs/QA_REPORT.md#core-v201-integration) cover 6/6 smoke configurations and 3/4 passing instrumented peaks. A native matrix pass does not
 replace the full browser run. See [QA report](../docs/QA_REPORT.md).
