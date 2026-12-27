@@ -108,9 +108,14 @@ test("E2E-MEDIA-001 prepares Site arguments and Content dataInputs without losin
       const current = await adminGet<{ state: string }>(context.request, headers, `/api/admin/snapshots/${encodeURIComponent(childSnapshotID)}`);
       return current.body.state;
     }).toBe("ready");
-    const refreshSnapshotState = page.getByRole("button", { name: "Обновить состояние", exact: true });
-    if (await refreshSnapshotState.isVisible().catch(() => false)) await refreshSnapshotState.click();
+    // Background refresh can remove the pending-state button between visibility and click.
+    // Reopen the selected child and verify that the saved choice survives a fresh editor.
+    await expect(page).toHaveURL((url) =>
+      url.searchParams.get("snapshot") === childSnapshotID && url.searchParams.get("page_id") === state.pageID,
+    );
+    await page.reload();
     await expect(page.getByRole("heading", { name: "E2E Page", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Hero image", exact: true })).toContainText("Файл выбран");
     const savedSite = await adminGet<SnapshotView>(context.request, headers, `/api/admin/snapshots/${encodeURIComponent(childSnapshotID)}`);
     const savedPlacement = savedSite.body.payload.config.pages.find((item) => item.id === state.pageID)?.placements.find((item) => isLiteralArgument(item.arguments.hero, state.alternateMediaID));
     expect(savedPlacement?.arguments.hero).toEqual({ source: "literal", value: state.alternateMediaID });

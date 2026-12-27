@@ -143,7 +143,9 @@ test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shar
               score: audit.score,
               title: audit.title,
               displayValue: audit.displayValue ?? "",
-              details: audit.details?.items?.slice(0, 20) ?? [],
+              details: audit.details && "items" in audit.details && Array.isArray(audit.details.items)
+                ? audit.details.items.slice(0, 20)
+                : [],
             }));
           return [categoryID, failures];
         }),
