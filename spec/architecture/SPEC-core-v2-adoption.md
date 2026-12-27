@@ -35,3 +35,28 @@ SQLite планирует единственный writer по тем же оч�
 перегрузке и рестарте, cookie/CSRF/Origin, шесть комбинаций СУБД и хранилищ.
 Проверка с локальной заменой Go-модуля служит разработке. Release проверяется
 с опубликованным закреплённым кандидатом без replace.
+
+## Карта вызовов Runtime
+
+Входом остаётся `presentation.Start`. В таблице приведены пути от Runtime
+для перехода с v1.4.0-rc.6 на v2.0.1. Имена файлов относятся к
+`main/internal/composition`. Старые методы перечислены для сверки исходников.
+
+| Вызовы v1 | Путь v2 | Потребитель |
+| --- | --- | --- |
+| Authenticate, CurrentPrincipal | Identity() с теми же методами | loader_core_adapter.go получает principal из Authenticate |
+| CreateSession, AuthenticateSession, RevokeSession | Sessions(), создание с SessionPersistent | admin_core_adapter.go, core_session_adapter.go |
+| Управление пользователями, credentials и группами | IdentityAdmin() | admin_core_adapter.go |
+| Создание, чтение, диапазоны, удаление файлов, группы и FileSet | Files() | loader_core_adapter.go |
+| ListFiles, SearchFiles, UpdateFile | Files().SearchFiles с явными фильтрами, Files().UpdateFileWithContentType с ревизией | loader_core_adapter.go |
+| PutStagedObject, ReadStagedObject, DeleteStagedObject | StagedFiles() | loader_core_adapter.go использует PurgeStagedObject для внутренней очистки |
+| RegisterDataModule | Data().RegisterDataModule | module_data_bus.go |
+| StartCoordinator, ActivateCoordinator, StopCoordinator | Coordinator().Start, Activate, Stop | components.go |
+| CoordinatorStartupReady, CoordinatorReady, CoordinatorErrors | Coordinator().CheckStartup, Ready, Errors | components.go |
+| NewWorkflowClient, NewWorkflowControl | Coordinator().WorkflowClient, WorkflowControl | workflow_operations.go |
+
+Ошибки всего Runtime читаются через `Errors()` отдельно от ошибок Coordinator.
+`Close` и `CloseContext` завершают Runtime. При обработке workflow
+`ErrCoordinatorNotReady` и `ErrUnavailable` отображаются в
+`contracts.ErrWorkflowUnavailable` с сохранением причины. При неизвестном
+результате записи повтор допустим только с гарантией идемпотентности.
