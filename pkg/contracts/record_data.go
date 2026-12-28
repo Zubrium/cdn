@@ -91,7 +91,7 @@ type RecordKey struct {
 type RecordValue struct {
 	Payload        json.RawMessage `json:"payload"`
 	PayloadVersion int             `json:"payload_version"`
-	IndexData      json.RawMessage `json:"index_data"`
+	IndexData      json.RawMessage `json:"index_data,omitempty"`
 	TTL            time.Duration   `json:"ttl"`
 }
 
