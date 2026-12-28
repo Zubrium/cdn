@@ -1,5 +1,11 @@
 # Acceptance matrix
 
+## Core v3 adoption
+
+[V3-CDN-01 through V3-CDN-24](../spec/architecture/SPEC-core-v3-adoption.md#приёмка)
+are pending. Result 0/24 for a published Core v3 candidate. Earlier v2 results
+do not establish v3 readiness.
+
 ## Unified persistence — Core v1.4.0-rc.6
 
 | ID | Input and expected result | Observed |

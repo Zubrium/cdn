@@ -1,5 +1,12 @@
 # QA report — Website Engine
 
+## Core v3 integration
+
+Not yet implemented or accepted on the restored `dev_v2` checkout.
+The [v3 contract and 24 acceptance scenarios](../spec/architecture/SPEC-core-v3-adoption.md)
+are pending a verified Core release candidate. Existing Core v2 results below
+apply only to the revisions and conditions stated in their evidence.
+
 ## Core v2.0.1 integration
 
 CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.1` at `087be9a`.
