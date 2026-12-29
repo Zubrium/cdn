@@ -10,7 +10,7 @@ root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/zubrium-core-test.XXXXXX")
 scratch=$(CDPATH= cd -- "$scratch" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
-(cd "$root/main" && GOWORK=off go mod download -json github.com/Zubrium/core/v2) > "$scratch/module.json"
+(cd "$root/main" && GOWORK=off go mod download -json github.com/Zubrium/core/v3) > "$scratch/module.json"
 python3 - "$scratch" "$mode" <<'PYTHON'
 import json, os, runpy, shutil, sys
 from pathlib import Path
@@ -46,7 +46,7 @@ export GOWORK=off
 case "$mode" in
   unit|lint|e2e) python3 tests/run.py "$mode" "$@" ;;
   vet)
-    packages=$(go list ./... | grep -v "^github.com/Zubrium/core/v2/tests/")
+    packages=$(go list ./... | grep -v "^github.com/Zubrium/core/v3/tests/")
     go vet -overlay="$scratch/overlay.json" -tags=core_test_sources $packages
     ;;
   build) go build ./... ;;
@@ -55,7 +55,7 @@ case "$mode" in
     # List packages without the test-source tag so mirrored sources are excluded.
     packages=$(go list ./...)
     go test -overlay="$scratch/overlay.json" -tags=core_test_sources -count=1 \
-      -covermode=atomic -coverpkg=github.com/Zubrium/core/v2/... -coverprofile="$1" $packages
+      -covermode=atomic -coverpkg=github.com/Zubrium/core/v3/... -coverprofile="$1" $packages
     # Report probe counters against the published test sources so the
     # caller can resolve all paths after scratch cleanup.
     python3 - "$scratch/probes.json" "$1" <<'PYTHON'
@@ -63,7 +63,7 @@ import json, sys
 from pathlib import Path
 probes = json.loads(Path(sys.argv[1]).read_text())
 profile = Path(sys.argv[2])
-prefix = "github.com/Zubrium/core/v2/"
+prefix = "github.com/Zubrium/core/v3/"
 lines = profile.read_text().splitlines(keepends=True)
 for i, line in enumerate(lines):
     target, _, counters = line.removeprefix(prefix).partition(":")

@@ -239,7 +239,7 @@ class Matrix:
     def exercise_pinned_core_matrix(self):
         # Go overlays cannot target the module cache. Copy the pinned module
         # into this run's private directory before running its test overlay.
-        module = json.loads(self.command(["go", "list", "-m", "-json", "github.com/Zubrium/core/v2"],
+        module = json.loads(self.command(["go", "list", "-m", "-json", "github.com/Zubrium/core/v3"],
                                          env={**self.env, "GOWORK": "off", "GOFLAGS": "-mod=readonly"},
                                          cwd=ROOT / "main").stdout)
         require(module.get("Version") and module.get("Dir") and not module.get("Replace"), "Core must be a pinned module")
