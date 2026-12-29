@@ -3,7 +3,7 @@
 Схема показывает основные компоненты и направление продуктовых операций на
 основании текущей композиции. Она не является доказательством готовности всех
 сценариев. Целевые границы определяются [архитектурой Core](https://github.com/Zubrium/core/blob/v1.2.0/spec/SPEC-core-architecture.md)
-и [спецификацией модульной платформы](../spec/architecture/SPEC-modular-platform.md).
+и [спецификацией модульной платформы](../openspec/specs/modular-platform/spec.md).
 
 ```mermaid
 flowchart TD

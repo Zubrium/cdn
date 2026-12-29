@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "CONTENT-001",
-      "source": "spec/engines/content/SPEC-content-engine.md §19-25, §70, §73; tests/ACCEPTANCE-MATRIX.md Content",
+      "source": "openspec/specs/content-engine/spec.md; tests/ACCEPTANCE-MATRIX.md Content",
       "level": "contract",
       "preconditions": [
         "Content locale catalog is owned by Content and exposed through the admin contract with a CAS revision.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "CONTENT-002",
-      "source": "spec/engines/content/SPEC-content-engine.md §27-37, §70, §75-77; spec/engines/content/SPEC-content-editor-acceptance.md §5, §11; tests/ACCEPTANCE-MATRIX.md Content",
+      "source": "openspec/specs/content-engine/spec.md; openspec/specs/content-editor-acceptance/spec.md; tests/ACCEPTANCE-MATRIX.md Content",
       "level": "contract",
       "preconditions": [
         "A ready trusted ContentModelProjection and PagePlacementProjection are supplied by the caller.",
@@ -39,7 +39,7 @@
     },
     {
       "id": "CONTENT-003",
-      "source": "spec/engines/content/SPEC-content-engine.md §39-45, §70, §78; spec/engines/content/SPEC-content-editor-acceptance.md §5, §12; tests/ACCEPTANCE-MATRIX.md Content",
+      "source": "openspec/specs/content-engine/spec.md; openspec/specs/content-editor-acceptance/spec.md; tests/ACCEPTANCE-MATRIX.md Content",
       "level": "contract",
       "preconditions": [
         "A workspace has a valid saved draft for one locale and page snapshot.",
@@ -57,7 +57,7 @@
     },
     {
       "id": "CONTENT-004",
-      "source": "spec/engines/content/SPEC-content-engine.md §53-61, §70, §79; spec/engines/content/SPEC-content-editor-acceptance.md §10; tests/ACCEPTANCE-MATRIX.md Content",
+      "source": "openspec/specs/content-engine/spec.md; openspec/specs/content-editor-acceptance/spec.md; tests/ACCEPTANCE-MATRIX.md Content",
       "level": "contract",
       "preconditions": [
         "A Website page is structurally forked while Content locale data and stable page-ID selections exist independently.",
@@ -75,7 +75,7 @@
     },
     {
       "id": "CONTENT-005",
-      "source": "spec/engines/content/SPEC-content-engine.md §47-51, §64-68, §70, §74; spec/presentation/openapi/content.yaml; tests/ACCEPTANCE-MATRIX.md Content",
+      "source": "openspec/specs/content-engine/spec.md; openspec/openapi/content.yaml; tests/ACCEPTANCE-MATRIX.md Content",
       "level": "e2e",
       "preconditions": [
         "A disposable PostgreSQL/S3 stack and a live Router/Admin API built from this checkout are available.",

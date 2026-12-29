@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "CONC-001",
-      "source": "spec/architecture/SPEC-concurrency.md §4 HTTP ingress и backpressure; §10 отказные случаи; §12 Observability",
+      "source": "openspec/specs/concurrency/spec.md HTTP ingress и backpressure; §10 отказные случаи; §12 Observability",
       "level": "unit",
       "preconditions": [
         "HTTP listener снован с явным max_in_flight, request_timeout и shutdown_timeout не короче request_timeout.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "CONC-003",
-      "source": "spec/architecture/SPEC-concurrency.md §5 Process-local bus; §10 отказные случаи",
+      "source": "openspec/specs/concurrency/spec.md Process-local bus; §10 отказные случаи",
       "level": "unit",
       "preconditions": [
         "Dispatcher сконфигурирован явным global лимитом и, отдельно, per-operation лимитом из статического allowlist.",
@@ -39,7 +39,7 @@
     },
     {
       "id": "CONC-009",
-      "source": "spec/architecture/SPEC-concurrency.md §8 Loader; §10 отказные случаи; §12 Observability",
+      "source": "openspec/specs/concurrency/spec.md Loader; §10 отказные случаи; §12 Observability",
       "level": "unit",
       "preconditions": [
         "Loader имеет явные лимиты commit и session lookup.",
@@ -57,7 +57,7 @@
     },
     {
       "id": "CONC-011",
-      "source": "spec/architecture/SPEC-concurrency.md §4.6, §5.5, §10; shutdown под нагрузкой",
+      "source": "openspec/specs/concurrency/spec.md; shutdown под нагрузкой",
       "level": "unit",
       "preconditions": [
         "Активные HTTP, bus и loader операции удерживают admission слоты.",

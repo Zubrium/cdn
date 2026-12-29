@@ -2,7 +2,7 @@
 
 ## Core v3 adoption
 
-[V3-CDN-01 through V3-CDN-24](../spec/architecture/SPEC-core-v3-adoption.md#приёмка)
+[V3-CDN-01 through V3-CDN-24](../openspec/specs/core-v3-adoption/spec.md#приёмка)
 are pending. Result 0/24 for a published Core v3 candidate. Earlier v2 results
 do not establish v3 readiness.
 
@@ -437,7 +437,7 @@ mock endpoints, disposable resource inventory, cleanup и пределы про�
 
 ## Router core-file disposition scenarios
 
-Контракт: [SPEC-router-engine](../spec/engines/router/SPEC-router-engine.md) и [router.yaml](../spec/presentation/openapi/router.yaml). `inline` — серверное поле Router target, а не query-параметр посетителя. `/site` не публикует и не хранит этот режим. Статус `pass` выставляется только после реального прогона с командами и результатом в [QA report](../docs/QA_REPORT.md).
+Контракт: [SPEC-router-engine](../openspec/specs/router-engine/spec.md) и [router.yaml](../openspec/openapi/router.yaml). `inline` — серверное поле Router target, а не query-параметр посетителя. `/site` не публикует и не хранит этот режим. Статус `pass` выставляется только после реального прогона с командами и результатом в [QA report](../docs/QA_REPORT.md).
 
 | ID | Вход и предусловия | Ожидаемый результат | Статус |
 | -- | ------------------ | ------------------- | ------ |
@@ -450,7 +450,7 @@ mock endpoints, disposable resource inventory, cleanup и пределы про�
 
 ## Изоляция HTTP/OpenAPI API-модулей
 
-Контракты: [`spec/presentation/openapi/`](../spec/presentation/openapi/). Каждый Presentation-модуль владеет своим префиксом; неизвестный Admin-путь не обслуживается соседним адаптером. Статус `pass` выставляется после реального прогона контрактных/роутинговых тестов и изолированного smoke-прогона; команды и результаты фиксируются в [QA report](../docs/QA_REPORT.md).
+Контракты: [`openspec/openapi/`](../openspec/openapi/). Каждый Presentation-модуль владеет своим префиксом; неизвестный Admin-путь не обслуживается соседним адаптером. Статус `pass` выставляется после реального прогона контрактных/роутинговых тестов и изолированного smoke-прогона; команды и результаты фиксируются в [QA report](../docs/QA_REPORT.md).
 
 | ID | Вход и предусловия | Ожидаемый результат | Статус |
 | -- | ------------------ | ------------------- | ------ |
@@ -461,7 +461,7 @@ mock endpoints, disposable resource inventory, cleanup и пределы про�
 
 ## Строгие границы модулей
 
-Контракт зафиксирован в [SPEC-modular-platform.md](../spec/architecture/SPEC-modular-platform.md). Статусы `pass` выставляются только для сценариев с evidence в [QA report](../docs/QA_REPORT.md).
+Контракт зафиксирован в [SPEC-modular-platform.md](../openspec/specs/modular-platform/spec.md). Статусы `pass` выставляются только для сценариев с evidence в [QA report](../docs/QA_REPORT.md).
 
 | ID | Вход и предусловия | Ожидаемый результат | Статус |
 | -- | ------------------ | ------------------- | ------ |
@@ -496,7 +496,7 @@ UI-POL-001..013 — отдельный browser acceptance denominator (13 сце
 
 ## Observability
 
-Контракт: [SPEC-observability](../spec/observability/SPEC-observability.md). OBS-001..010 — исполняемые input/result проверки, а не утверждения о наличии кода. Full-profile Compose deployment — отдельный acceptance gate и не входит в OBS denominator. `pass` выставляется только после реального прогона и записи команды/результата в [QA report](../docs/QA_REPORT.md); `blocked` сохраняет точный prerequisite и не считается пройденным. Denominator OBS-сценариев считается отдельно от Website ledger; statement coverage его не заменяет.
+Контракт: [SPEC-observability](../openspec/specs/observability/spec.md). OBS-001..010 — исполняемые input/result проверки, а не утверждения о наличии кода. Full-profile Compose deployment — отдельный acceptance gate и не входит в OBS denominator. `pass` выставляется только после реального прогона и записи команды/результата в [QA report](../docs/QA_REPORT.md); `blocked` сохраняет точный prerequisite и не считается пройденным. Denominator OBS-сценариев считается отдельно от Website ledger; statement coverage его не заменяет.
 
 | ID | Вход и предусловия | Ожидаемый результат | Статус |
 | -- | ------------------ | ------------------- | ------ |
@@ -508,7 +508,7 @@ UI-POL-001..013 — отдельный browser acceptance denominator (13 сце
 | OBS-006 | Disposable Collector/OpenObserve; OTLP Observer sends one trace through an HTTP test handler, dispatcher-compatible bus instrumentation boundary, and worker operation. | OpenObserve search finds logs, traces and metrics with common `trace_id` and required service/profile/module/component/operation markers; Collector debug output contains traces with all three spans and HTTP/bus metrics. | PASS r227 live disposable stack. [Report](../output/e2e/mvp-20261204-r227-obs/obs-integration-report.json), [cleanup](../output/e2e/mvp-20261204-r227-obs/cleanup-verification.txt). |
 | OBS-007 | `GET /api/admin/forms` с невалидным `traceparent` (короткий trace_id, не-hex, нулевой span_id), затем с валидным `traceparent`. | Невалидный заголовок игнорируется: создаётся новый root trace, ответ 200, ошибки трассировки нет; валидный заголовок сохраняет исходный `trace_id` в дочернем span'е. | pass |
 | OBS-008 | Full-profile fixture always executes a local file-mode boundary: HTTP middleware → typed task call → worker-task Dispatcher constructor shared with production worker-pool wiring → production worker-observation wrapper. With disposable endpoints configured, it then runs against a closed Collector and live OTLP with a fresh recovery trace ID. | HTTP and task results stay successful; request/shutdown remain bounded; OpenObserve contains `http.server`, `bus.dispatch`, and `worker.task` in one recovery trace. | PASS r227 live disposable stack. [Report](../output/e2e/mvp-20261204-r227-obs/obs-integration-report.json), [cleanup](../output/e2e/mvp-20261204-r227-obs/cleanup-verification.txt). |
-| OBS-009 | Попытка передать в observer атрибуты с ключами `token`, `cookie`, `authorization`, `body`, `form`, `query`, а также PII под безопасным ключом; отдельно — ключи кэша, `file.id`, `principal.id`, `url`, `locale` и `user.agent` из [SPEC-caching.md](../spec/architecture/SPEC-caching.md). | Сгенерированные записи не содержат эти ключи/значения; строковые значения санитизированы и ограничены по длине; метрические серии остаются низкой кардинальности. | pass |
+| OBS-009 | Попытка передать в observer атрибуты с ключами `token`, `cookie`, `authorization`, `body`, `form`, `query`, а также PII под безопасным ключом; отдельно — ключи кэша, `file.id`, `principal.id`, `url`, `locale` и `user.agent` из [SPEC-caching.md](../openspec/specs/caching/spec.md). | Сгенерированные записи не содержат эти ключи/значения; строковые значения санитизированы и ограничены по длине; метрические серии остаются низкой кардинальности. | pass |
 | OBS-010 | Параллельные HTTP-запросы и bus dispatch с последующим graceful shutdown приложения/компонента. | `trace_id` не смешиваются между запросами; span закрывается один раз; метрики не дублируются после shutdown; `Close` завершается в пределах shutdown timeout и не меняет бизнес-результат. | pass |
 
 ## Full-profile deployment acceptance
@@ -521,7 +521,7 @@ This gate is mandatory for release and has an independent denominator; it is not
 
 ## Кэширование
 
-Контракт: [SPEC-caching](../spec/architecture/SPEC-caching.md). CACHE-001..CACHE-015 — 15 independent input/result scenarios. Текущий current-checkout union: 15/15 PASS; CACHE-009 прошёл через disposable nginx в r229. Исторический r198 результат не используется как замена текущему evidence.
+Контракт: [SPEC-caching](../openspec/specs/caching/spec.md). CACHE-001..CACHE-015 — 15 independent input/result scenarios. Текущий current-checkout union: 15/15 PASS; CACHE-009 прошёл через disposable nginx в r229. Исторический r198 результат не используется как замена текущему evidence.
 
 | ID | Вход и предусловия | Ожидаемый результат | Статус |
 | -- | ------------------ | ------------------- | ------ |
@@ -543,7 +543,7 @@ This gate is mandatory for release and has an independent denominator; it is not
 
 ## Конкуренция и устойчивость к нагрузке
 
-Контракт: [SPEC-concurrency](../spec/architecture/SPEC-concurrency.md). `CONC-001..CONC-012` — независимые input/result scenarios. `CONC-008` прошёл в r201 на disposable PostgreSQL. Остальные сценарии засчитываются только по current-checkout evidence в [QA report](../docs/QA_REPORT.md).
+Контракт: [SPEC-concurrency](../openspec/specs/concurrency/spec.md). `CONC-001..CONC-012` — независимые input/result scenarios. `CONC-008` прошёл в r201 на disposable PostgreSQL. Остальные сценарии засчитываются только по current-checkout evidence в [QA report](../docs/QA_REPORT.md).
 
 | ID | Вход и предусловия | Ожидаемый результат | Статус |
 | -- | ------------------ | ------------------- | ------ |

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go E2E shim, TypeScript, Playwright, Admin/Website/Router HTTP contracts, disposable PostgreSQL/S3 harness.
 
-**Spec:** `spec/engines/website/SPEC-design-tokens.md`; `tests/ACCEPTANCE-MATRIX.md` DESIGN-008.
+**Spec:** `openspec/specs/design-tokens/spec.md`; `tests/ACCEPTANCE-MATRIX.md` DESIGN-008.
 
 ## Global Constraints
 

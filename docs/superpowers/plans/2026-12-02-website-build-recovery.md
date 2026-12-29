@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go, Website application service, Core-scoped RecordDataStore, Coordinator WorkflowClient, existing acceptance ledger.
 
-**Spec:** `spec/engines/website/SPEC-static-site-artifact.md`, `docs/WEBSITE-BUILD-WORKFLOW.md`.
+**Spec:** `openspec/specs/static-site-artifact/spec.md`, `docs/WEBSITE-BUILD-WORKFLOW.md`.
 
 ## Global Constraints
 
@@ -28,7 +28,7 @@
 
 ### Task 1: Application recovery and lifecycle wiring
 
-**Files:** `engines/website/application/build_recovery.go`, `engines/website/application/build_workflow.go`, `main/internal/composition/components.go`, `main/internal/composition/website_component.go`, `tests/go/engines/website/application/website_build_workflow_test.go`, `tests/go/main/internal/composition/profile_full_test.go`, `tests/qa/website-scenarios.json`, `spec/engines/website/SPEC-static-site-artifact.md`, `docs/WEBSITE-BUILD-WORKFLOW.md`, `docs/TODO-admin-snapshots-content-files.md`, `tests/ACCEPTANCE-MATRIX.md`, `docs/QA_REPORT.md`.
+**Files:** `engines/website/application/build_recovery.go`, `engines/website/application/build_workflow.go`, `main/internal/composition/components.go`, `main/internal/composition/website_component.go`, `tests/go/engines/website/application/website_build_workflow_test.go`, `tests/go/main/internal/composition/profile_full_test.go`, `tests/qa/website-scenarios.json`, `openspec/specs/static-site-artifact/spec.md`, `docs/WEBSITE-BUILD-WORKFLOW.md`, `docs/TODO-admin-snapshots-content-files.md`, `tests/ACCEPTANCE-MATRIX.md`, `docs/QA_REPORT.md`.
 
 - [x] Add failing application acceptance coverage for interrupted start, stable payload/idempotency, invalid snapshot, pagination, cancellation and transient Coordinator outage; add full-profile capability dependency coverage.
 - [x] Run targeted Website and composition tests and confirm they fail before the recovery API and profile predicate exist.

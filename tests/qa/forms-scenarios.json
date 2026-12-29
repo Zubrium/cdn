@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "FORMS-001",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §5-7, §54, §66, §70; tests/ACCEPTANCE-MATRIX.md Forms",
+      "source": "openspec/specs/forms-engine/spec.md; tests/ACCEPTANCE-MATRIX.md Forms",
       "level": "contract",
       "preconditions": [
         "Forms schemas are global and persisted in global/global core-data scope.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "FORMS-002",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §9-16, §68, §70; spec/presentation/openapi/forms.yaml",
+      "source": "openspec/specs/forms-engine/spec.md; openspec/openapi/forms.yaml",
       "level": "contract",
       "preconditions": [
         "Field definitions are validated at schema save time independently of Router route validation.",
@@ -39,7 +39,7 @@
     },
     {
       "id": "FORMS-003",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §18-46, §70; spec/engines/router/SPEC-router-engine.md §5.2; tests/ACCEPTANCE-MATRIX.md Forms",
+      "source": "openspec/specs/forms-engine/spec.md; openspec/specs/router-engine/spec.md; tests/ACCEPTANCE-MATRIX.md Forms",
       "level": "contract",
       "preconditions": [
         "A public form binding pins exactly one form ID and schema version; the visitor never supplies those values.",
@@ -57,7 +57,7 @@
     },
     {
       "id": "FORMS-004",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §48-52, §64, §68, §70; tests/ACCEPTANCE-MATRIX.md Forms",
+      "source": "openspec/specs/forms-engine/spec.md; tests/ACCEPTANCE-MATRIX.md Forms",
       "level": "contract",
       "preconditions": [
         "Schema and submission permissions are independent direct Core group levels.",
@@ -75,7 +75,7 @@
     },
     {
       "id": "FORMS-005",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §18-52, §64, §70; spec/presentation/openapi/forms.yaml; spec/engines/router/SPEC-router-engine.md §5.2; tests/ACCEPTANCE-MATRIX.md Forms",
+      "source": "openspec/specs/forms-engine/spec.md; openspec/openapi/forms.yaml; openspec/specs/router-engine/spec.md; tests/ACCEPTANCE-MATRIX.md Forms",
       "level": "e2e",
       "preconditions": [
         "A disposable PostgreSQL/S3 stack and a live Router/Admin API built from this checkout are available.",
@@ -93,7 +93,7 @@
     },
     {
       "id": "FORMS-006",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Ответы и права; schema version pinning during concurrent edits",
+      "source": "openspec/specs/forms-engine/spec.md §Ответы и права; schema version pinning during concurrent edits",
       "level": "unit",
       "preconditions": [
         "A visitor session is bound to schema version 1 with a globally unique key."
@@ -110,7 +110,7 @@
     },
     {
       "id": "FORMS-007",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Административный API; session payload versioning",
+      "source": "openspec/specs/forms-engine/spec.md §Административный API; session payload versioning",
       "level": "unit",
       "preconditions": [
         "A valid global-scope Forms session is stored using payload version 2."
@@ -127,7 +127,7 @@
     },
     {
       "id": "FORMS-008",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Административный API; v2 session recovery after schema change",
+      "source": "openspec/specs/forms-engine/spec.md §Административный API; v2 session recovery after schema change",
       "level": "unit",
       "preconditions": [
         "A version 2 session is durably submitting without a materialized submission or its historical form_key."
@@ -144,7 +144,7 @@
     },
     {
       "id": "FORMS-009",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; spec/engines/router/SPEC-router-engine.md §5.2; tests/ACCEPTANCE-MATRIX.md Forms and Loader",
+      "source": "openspec/specs/forms-engine/spec.md §Публичные сессии и вложения; openspec/specs/router-engine/spec.md; tests/ACCEPTANCE-MATRIX.md Forms and Loader",
       "level": "contract",
       "preconditions": [
         "Router has created a durable Forms attachment reservation and Loader has committed the exact staged file.",
@@ -162,7 +162,7 @@
     },
     {
       "id": "FORMS-010",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; §Ответы и права",
+      "source": "openspec/specs/forms-engine/spec.md §Публичные сессии и вложения; §Ответы и права",
       "level": "unit",
       "preconditions": [
         "A submitted session contains one attachment pinned in immutable values and one completed but unused upload",
@@ -180,7 +180,7 @@
     },
     {
       "id": "FORMS-011",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; spec/engines/router/SPEC-router-engine.md §5.2",
+      "source": "openspec/specs/forms-engine/spec.md §Публичные сессии и вложения; openspec/specs/router-engine/spec.md",
       "level": "unit",
       "preconditions": [
         "A file-backed form and active visitor session exist",

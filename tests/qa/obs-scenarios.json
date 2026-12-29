@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "OBS-001",
-      "source": "spec/observability/SPEC-observability.md §§4-5 (health checks in metrics but no request-completed log; /metrics text format with no-store); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-001",
+      "source": "openspec/specs/observability/spec.md (health checks in metrics but no request-completed log; /metrics text format with no-store); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-001",
       "level": "contract",
       "preconditions": [
         "A file-mode Observer with full process identity is mounted on an HTTP mux with a /healthz route and a normal API route.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "OBS-002",
-      "source": "spec/observability/SPEC-observability.md §5 (409 expectedRevision span/log contract); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-002",
+      "source": "openspec/specs/observability/spec.md (409 expectedRevision span/log contract); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-002",
       "level": "contract",
       "preconditions": [
         "A file-mode Observer wraps an authenticated PATCH route that returns 409 conflict.",
@@ -39,7 +39,7 @@
     },
     {
       "id": "OBS-003",
-      "source": "spec/observability/SPEC-observability.md §§3.1, 5 (correlation headers, route template, mandatory identity); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-003",
+      "source": "openspec/specs/observability/spec.md (correlation headers, route template, mandatory identity); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-003",
       "level": "contract",
       "preconditions": [
         "A file-mode Observer with presentation identity handles GET /api/admin/forms.",
@@ -57,7 +57,7 @@
     },
     {
       "id": "OBS-004",
-      "source": "spec/observability/SPEC-observability.md §§3.1, 4 (worker task span and worker metrics); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-004",
+      "source": "openspec/specs/observability/spec.md (worker task span and worker metrics); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-004",
       "level": "unit",
       "preconditions": [
         "A file-mode Observer receives the trusted worker boundary identity and emits worker.task metrics with low-cardinality labels."
@@ -74,7 +74,7 @@
     },
     {
       "id": "OBS-005",
-      "source": "spec/observability/SPEC-observability.md §§2.1, 3.1 (three JSONL files, mandatory fields, rotation bounds); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-005",
+      "source": "openspec/specs/observability/spec.md (three JSONL files, mandatory fields, rotation bounds); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-005",
       "level": "unit",
       "preconditions": [
         "File mode uses a 1024-byte limit and max_files=2 in an isolated temporary directory.",
@@ -92,7 +92,7 @@
     },
     {
       "id": "OBS-006",
-      "source": "spec/observability/SPEC-observability.md §2.2 (OTLP to Collector/OpenObserve, three signal pipelines); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-006",
+      "source": "openspec/specs/observability/spec.md (OTLP to Collector/OpenObserve, three signal pipelines); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-006",
       "level": "integration",
       "preconditions": [
         "A disposable OTLP Collector and OpenObserve stack is available.",
@@ -110,7 +110,7 @@
     },
     {
       "id": "OBS-007",
-      "source": "spec/observability/SPEC-observability.md §§5-6 (W3C traceparent validation and root fallback); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-007",
+      "source": "openspec/specs/observability/spec.md (W3C traceparent validation and root fallback); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-007",
       "level": "contract",
       "preconditions": [
         "A file-mode Observer wraps GET /api/admin/forms and accepts a per-request traceparent header."
@@ -127,7 +127,7 @@
     },
     {
       "id": "OBS-008",
-      "source": "spec/observability/SPEC-observability.md §§2.2, 6 (Collector outage, async bounded export, recovery); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-008",
+      "source": "openspec/specs/observability/spec.md (Collector outage, async bounded export, recovery); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-008",
       "level": "integration",
       "preconditions": [
         "A disposable Collector/OpenObserve stack and a closed OTLP endpoint are available.",
@@ -145,7 +145,7 @@
     },
     {
       "id": "OBS-009",
-      "source": "spec/observability/SPEC-observability.md §3.2 (typed attributes, key/value redaction, cache-correlation keys); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-009",
+      "source": "openspec/specs/observability/spec.md (typed attributes, key/value redaction, cache-correlation keys); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-009",
       "level": "unit",
       "preconditions": [
         "A file-mode Observer with full identity receives typed attributes from an untrusted boundary."
@@ -162,7 +162,7 @@
     },
     {
       "id": "OBS-010",
-      "source": "spec/observability/SPEC-observability.md §6 (parallel requests, single End, graceful shutdown); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-010",
+      "source": "openspec/specs/observability/spec.md (parallel requests, single End, graceful shutdown); tests/ACCEPTANCE-MATRIX.md Observability criterion OBS-010",
       "level": "unit",
       "preconditions": [
         "A file-mode Observer handles 12 concurrent requests with distinct traceparent headers and opens one extra component.lifecycle span."

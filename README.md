@@ -10,7 +10,7 @@
 - `presentation/` — HTTP adapters и внешние API.
 - `main/` — конфигурация, profile и композиция приложения.
 - `frontend/admin/` — React 18 + TypeScript Admin SPA.
-- `spec/` — архитектурные и модульные контракты; OpenAPI 3.1 находится в `spec/presentation/openapi/`.
+- `openspec/` — архитектурные и модульные контракты; OpenAPI 3.1 находится в `openspec/openapi/`.
 - `tests/` — Go/frontend tests и acceptance matrix.
 
 Внешние HTTP-маршруты имеют вид `/api/...` без версионного префикса. OpenAPI `info.version` остаётся метаданными документа и не задаёт URL.

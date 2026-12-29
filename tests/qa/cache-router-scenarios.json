@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "CACHE-006",
-      "source": "spec/architecture/SPEC-caching.md §4, §6.1; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-006",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-006",
       "level": "contract",
       "preconditions": [
         "Router manifest cache и route cache включены явными границами MaxEntries, MaxBytes и TTL без скрытых значений по умолчанию.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "CACHE-007",
-      "source": "spec/architecture/SPEC-caching.md §6.2; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-007",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-007",
       "level": "contract",
       "preconditions": [
         "Для хоста настроены несколько locale с разными artifact manifest.",
@@ -39,7 +39,7 @@
     },
     {
       "id": "CACHE-008",
-      "source": "spec/architecture/SPEC-caching.md §6.3; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-008",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-008",
       "level": "contract",
       "preconditions": [
         "HTTP-сжатие включено явной конфигурацией gzip, минимального размера, лимита и media types.",
@@ -57,7 +57,7 @@
     },
     {
       "id": "CACHE-009",
-      "source": "spec/architecture/SPEC-caching.md §6.3; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-009",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-009",
       "level": "e2e",
       "preconditions": [
         "Изолированный nginx слушает loopback перед публичным Router и Admin. В кеше есть отдельное пространство текущего прогона.",
@@ -75,7 +75,7 @@
     },
     {
       "id": "CACHE-014",
-      "source": "spec/architecture/SPEC-caching.md §5.3–5.6, §8; tests/ACCEPTANCE-MATRIX.md CACHE-014",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md CACHE-014",
       "level": "contract",
       "preconditions": [
         "Router warm-up target-ы выводятся только из явно сконфигурированных published artifact slot-ов.",
@@ -93,7 +93,7 @@
     },
     {
       "id": "CACHE-012",
-      "source": "spec/architecture/SPEC-caching.md §9; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-012",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md Кэширование CACHE-012",
       "level": "unit",
       "preconditions": [
         "Диагностика модулей Router не должна печатать ключи, file ID, principal ID, URL, query, locale и пользовательские данные."

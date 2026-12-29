@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "CONC-002",
-      "source": "spec/architecture/SPEC-concurrency.md §4.3-4.4, §10; main/internal/config/scales.go NamedAdmission",
+      "source": "openspec/specs/concurrency/spec.md; main/internal/config/scales.go NamedAdmission",
       "level": "unit",
       "preconditions": [
         "Публичный ingress создан с явным global max_in_flight=2 и request_timeout/shutdown_timeout.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "CONC-004",
-      "source": "spec/architecture/SPEC-concurrency.md §7 DB budget, §10 отказные случаи; main/internal/config/scales.go validateScales",
+      "source": "openspec/specs/concurrency/spec.md DB budget, отказные случаи; main/internal/config/scales.go validateScales",
       "level": "unit",
       "preconditions": [
         "Startup-конфигурация задаёт loader/commits, worker class limits и core.storage.read_reserve явно.",
@@ -39,7 +39,7 @@
     },
     {
       "id": "CONC-008",
-      "source": "spec/architecture/SPEC-concurrency.md §6 class-scoped claim, §11 DB budget; core-module/spec/SPEC-core-architecture.md Coordinator",
+      "source": "openspec/specs/concurrency/spec.md class-scoped claim, DB budget; core-module/spec/SPEC-core-architecture.md Coordinator",
       "level": "e2e",
       "preconditions": [
         "Требуется рабочая топология с насыщенным media pool и активными prerender/publication pools на одной disposable PostgreSQL.",
@@ -57,7 +57,7 @@
     },
     {
       "id": "CONC-010",
-      "source": "spec/architecture/SPEC-concurrency.md §12; spec/observability/SPEC-observability.md §4",
+      "source": "openspec/specs/concurrency/spec.md; openspec/specs/observability/spec.md",
       "level": "unit",
       "preconditions": [
         "Observer создан через публичный API pkg/observability без изменения пакета.",
@@ -75,7 +75,7 @@
     },
     {
       "id": "CONC-012",
-      "source": "spec/architecture/SPEC-concurrency.md §1, §2.12, §13; SPEC-router-engine topology",
+      "source": "openspec/specs/concurrency/spec.md; SPEC-router-engine topology",
       "level": "contract",
       "preconditions": [
         "Собран профиль router: ровно одна публичная компонента public.router на процесс.",

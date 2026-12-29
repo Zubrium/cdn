@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go Website application and shared contracts, OpenAPI 3.1, React 18/TypeScript Admin, Vitest, Go tests.
 
-**Spec:** `spec/engines/website/SPEC-website-engine.md`; `spec/engines/website/SPEC-site-editor-workspace.md`.
+**Spec:** `openspec/specs/website-engine/spec.md`; `openspec/specs/site-editor-workspace/spec.md`.
 
 ## Global Constraints
 
@@ -40,7 +40,7 @@
 
 ### Task 2: Contract/spec/acceptance synchronization
 
-**Files:** `spec/engines/website/SPEC-website-engine.md`, `spec/engines/website/SPEC-site-editor-workspace.md`, `spec/presentation/openapi/website.yaml`, `tests/ACCEPTANCE-MATRIX.md`.
+**Files:** `openspec/specs/website-engine/spec.md`, `openspec/specs/site-editor-workspace/spec.md`, `openspec/openapi/website.yaml`, `tests/ACCEPTANCE-MATRIX.md`.
 
 - [x] Specify typed fields, per-page copy semantics, exact field types/validation, and no SEO/runtime effect.
 - [x] Specify opt-in bulk preview and individual CAS/idempotency outcomes through the existing endpoint.

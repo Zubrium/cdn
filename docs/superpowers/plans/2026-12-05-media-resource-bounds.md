@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go, YAML configuration, FFmpeg 7.1 in the digest-pinned disposable QA image, existing PostgreSQL/S3 acceptance harness.
 
-**Spec:** `spec/workers/SPEC-workers.md` — Media explicit resource limits; `AGENTS.md` — no hidden runtime defaults and Core-only persistence ownership.
+**Spec:** `openspec/specs/workers/spec.md` — Media explicit resource limits; `AGENTS.md` — no hidden runtime defaults and Core-only persistence ownership.
 
 ## Global Constraints
 

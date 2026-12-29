@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go modules, Core scoped record capability, process-local bus, OpenAPI 3.1, React/TypeScript, PostgreSQL/MinIO acceptance resources.
 
-**Spec:** `spec/engines/router/SPEC-router-engine.md`, `spec/presentation/openapi/router.yaml`, affected Website and Forms contracts.
+**Spec:** `openspec/specs/router-engine/spec.md`, `openspec/openapi/router.yaml`, affected Website and Forms contracts.
 
 ## Global Constraints
 
@@ -28,7 +28,7 @@
 
 ### Task 1: Establish route data and security contracts
 
-**Files:** `spec/engines/router/SPEC-router-engine.md`, affected Website/Forms specs, `spec/presentation/openapi/router.yaml`, `tests/ACCEPTANCE-MATRIX.md`.
+**Files:** `openspec/specs/router-engine/spec.md`, affected Website/Forms specs, `openspec/openapi/router.yaml`, `tests/ACCEPTANCE-MATRIX.md`.
 
 - [x] Record the user's decisions on legacy path collisions and Admin session protection.
 - [x] Specify route identity, collision behavior, proxy contract, API removal, existing durable state handling and executable input/result scenarios with denominators.

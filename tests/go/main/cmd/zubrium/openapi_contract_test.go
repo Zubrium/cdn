@@ -231,7 +231,7 @@ func TestOpenAPIModulesOwnOnlyTheirPrefixes(t *testing.T) {
 }
 
 func TestOpenAPIContractsUseOnlyLocalReferences(t *testing.T) {
-	entries, err := os.ReadDir(filepath.Join("..", "..", "..", "spec", "presentation", "openapi"))
+	entries, err := os.ReadDir(filepath.Join("..", "..", "..", "openspec", "openapi"))
 	if err != nil {
 		t.Fatalf("read OpenAPI contracts: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestRouterAndFormsFieldDefinitionsStayEquivalent(t *testing.T) {
 
 func openAPIRawContract(t *testing.T, name string) map[string]any {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "spec", "presentation", "openapi", name))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "openspec", "openapi", name))
 	if err != nil {
 		t.Fatalf("read %s: %v", name, err)
 	}
@@ -415,7 +415,7 @@ func isNotFoundHandler(expression ast.Expr) bool {
 
 func TestOpenAPIOperationIDsAreUniqueAcrossModules(t *testing.T) {
 	owners := make(map[string]string)
-	entries, err := os.ReadDir(filepath.Join("..", "..", "..", "spec", "presentation", "openapi"))
+	entries, err := os.ReadDir(filepath.Join("..", "..", "..", "openspec", "openapi"))
 	if err != nil {
 		t.Fatalf("read OpenAPI contracts: %v", err)
 	}
@@ -800,7 +800,7 @@ func jsonTagFields(value reflect.Type) map[string]bool {
 
 func loadOpenAPIContract(t *testing.T, name string) openAPIDocument {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "spec", "presentation", "openapi", name))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "openspec", "openapi", name))
 	if err != nil {
 		t.Fatalf("read OpenAPI contract %s: %v", name, err)
 	}

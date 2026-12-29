@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "CACHE-001",
-      "source": "spec/architecture/SPEC-caching.md §2-4, §8; tests/ACCEPTANCE-MATRIX.md CACHE-001",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md CACHE-001",
       "level": "unit",
       "preconditions": [
         "Core cache store uses explicit byte, entry, TTL, shard and coalescing bounds.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "CACHE-002",
-      "source": "spec/architecture/SPEC-caching.md §3; tests/ACCEPTANCE-MATRIX.md CACHE-002",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md CACHE-002",
       "level": "unit",
       "preconditions": [
         "Required and optional warm-up keys are distinguished explicitly.",
@@ -39,7 +39,7 @@
     },
     {
       "id": "CACHE-003",
-      "source": "spec/architecture/SPEC-caching.md §3, §8; tests/ACCEPTANCE-MATRIX.md CACHE-003",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md CACHE-003",
       "level": "unit",
       "preconditions": [
         "Every timeout, concurrency, retry and cache bound is supplied explicitly.",
@@ -57,7 +57,7 @@
     },
     {
       "id": "CACHE-004",
-      "source": "spec/architecture/SPEC-caching.md §4; spec/architecture/SPEC-core-architecture.md access grants; tests/ACCEPTANCE-MATRIX.md CACHE-004",
+      "source": "openspec/specs/caching/spec.md; core-module/spec/SPEC-core-architecture.md access grants; tests/ACCEPTANCE-MATRIX.md CACHE-004",
       "level": "unit",
       "preconditions": [
         "Access epoch and file revision are exposed by the internal Core epoch source.",
@@ -75,7 +75,7 @@
     },
     {
       "id": "CACHE-005",
-      "source": "spec/architecture/SPEC-caching.md §4; tests/ACCEPTANCE-MATRIX.md CACHE-005",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md CACHE-005",
       "level": "unit",
       "preconditions": [
         "Warmed byte, metadata and authorization entries exist for one file.",
@@ -93,7 +93,7 @@
     },
     {
       "id": "CACHE-015",
-      "source": "spec/architecture/SPEC-caching.md §2, §4; spec/architecture/SPEC-concurrency.md §7",
+      "source": "openspec/specs/caching/spec.md; openspec/specs/concurrency/spec.md",
       "level": "integration",
       "preconditions": [
         "TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL names a fresh run-scoped disposable PostgreSQL database.",
@@ -111,7 +111,7 @@
     },
     {
       "id": "CACHE-010",
-      "source": "spec/architecture/SPEC-caching.md §8; spec/observability/SPEC-observability.md §4; tests/ACCEPTANCE-MATRIX.md CACHE-010",
+      "source": "openspec/specs/caching/spec.md; openspec/specs/observability/spec.md; tests/ACCEPTANCE-MATRIX.md CACHE-010",
       "level": "unit",
       "preconditions": [
         "Observer captures the local Prometheus-compatible metric snapshot.",
@@ -129,7 +129,7 @@
     },
     {
       "id": "CACHE-011",
-      "source": "spec/architecture/SPEC-caching.md §3; tests/ACCEPTANCE-MATRIX.md CACHE-011",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md CACHE-011",
       "level": "unit",
       "preconditions": [
         "Refresh interval, total timeout, per-key timeout and max_keys are explicit.",
@@ -147,7 +147,7 @@
     },
     {
       "id": "CACHE-013",
-      "source": "spec/architecture/SPEC-caching.md §5.3, §5.5; tests/ACCEPTANCE-MATRIX.md CACHE-013",
+      "source": "openspec/specs/caching/spec.md; tests/ACCEPTANCE-MATRIX.md CACHE-013",
       "level": "unit",
       "preconditions": [
         "Sources.inline и Sources.published_artifacts включаются независимо startup-конфигурацией.",
@@ -165,7 +165,7 @@
     },
     {
       "id": "CONC-005",
-      "source": "spec/architecture/SPEC-concurrency.md §6; tests/ACCEPTANCE-MATRIX.md CONC-005",
+      "source": "openspec/specs/concurrency/spec.md; tests/ACCEPTANCE-MATRIX.md CONC-005",
       "level": "unit",
       "preconditions": [
         "Coalescing is enabled with explicit max_waiters and timeout.",
@@ -183,7 +183,7 @@
     },
     {
       "id": "CONC-006",
-      "source": "spec/architecture/SPEC-concurrency.md §6; tests/ACCEPTANCE-MATRIX.md CONC-006",
+      "source": "openspec/specs/concurrency/spec.md; tests/ACCEPTANCE-MATRIX.md CONC-006",
       "level": "unit",
       "preconditions": [
         "A byte-cache entry has been warmed through the verified metadata path.",
@@ -201,7 +201,7 @@
     },
     {
       "id": "CONC-007",
-      "source": "spec/architecture/SPEC-concurrency.md §7; tests/ACCEPTANCE-MATRIX.md CONC-007",
+      "source": "openspec/specs/concurrency/spec.md; tests/ACCEPTANCE-MATRIX.md CONC-007",
       "level": "unit",
       "preconditions": [
         "Invalidation batch size and window are explicit.",

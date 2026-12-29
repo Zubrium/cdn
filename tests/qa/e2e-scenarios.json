@@ -2,7 +2,7 @@
   "scenarios": [
     {
       "id": "E2E-PUB-001",
-      "source": "spec/presentation/openapi/content.yaml, spec/presentation/openapi/website.yaml, spec/presentation/openapi/router.yaml; Playwright: tests/e2e/specs/publication.spec.ts",
+      "source": "openspec/openapi/content.yaml, openspec/openapi/website.yaml, openspec/openapi/router.yaml; Playwright: tests/e2e/specs/publication.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Изолированный separate checkout собран из того же HEAD, что и проверяемые артефакты",
@@ -22,7 +22,7 @@
     },
     {
       "id": "E2E-LOC-001",
-      "source": "spec/engines/router/SPEC-router-engine.md, spec/presentation/openapi/router.yaml; Playwright: tests/e2e/specs/locale-preference.spec.ts",
+      "source": "openspec/specs/router-engine/spec.md, openspec/openapi/router.yaml; Playwright: tests/e2e/specs/locale-preference.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Изолированный separate checkout собран из того же HEAD, что и проверяемые артефакты",
@@ -43,7 +43,7 @@
     },
     {
       "id": "E2E-RET-001",
-      "source": "spec/presentation/openapi/website.yaml#/paths/~1api~1admin~1pages~1{pageID}/delete; Playwright: tests/e2e/specs/retirement.spec.ts",
+      "source": "openspec/openapi/website.yaml#/paths/~1api~1admin~1pages~1{pageID}/delete; Playwright: tests/e2e/specs/retirement.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Страница опубликована и имеет два активных маршрута с locale_targets en-US и de-DE",
@@ -62,7 +62,7 @@
     },
     {
       "id": "E2E-ROUTER-PATH-003",
-      "source": "spec/engines/router/SPEC-router-engine.md §4, §6; spec/presentation/openapi/router.yaml; tests/e2e/specs/router-z-cleanup.spec.ts",
+      "source": "openspec/specs/router-engine/spec.md; openspec/openapi/router.yaml; tests/e2e/specs/router-z-cleanup.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Полный Website Engine E2E профиль запущен на disposable PostgreSQL/S3",
@@ -81,7 +81,7 @@
     },
     {
       "id": "E2E-ROUTER-PATH-004",
-      "source": "spec/engines/router/SPEC-router-engine.md §5.1; spec/engines/forms/SPEC-forms-engine.md; tests/e2e/specs/forms-flow.spec.ts",
+      "source": "openspec/specs/router-engine/spec.md; openspec/specs/forms-engine/spec.md; tests/e2e/specs/forms-flow.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Full Router, Forms and Loader profile is running on disposable PostgreSQL/S3",
@@ -100,7 +100,7 @@
     },
     {
       "id": "E2E-ROUTER-PATH-005",
-      "source": "spec/engines/router/SPEC-router-engine.md §4, §6; spec/engines/forms/SPEC-forms-engine.md; Playwright: tests/e2e/specs/router-path-form-publication.spec.ts",
+      "source": "openspec/specs/router-engine/spec.md; openspec/specs/forms-engine/spec.md; Playwright: tests/e2e/specs/router-path-form-publication.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Full Admin and Router profile is running on disposable PostgreSQL/S3",
@@ -119,7 +119,7 @@
     },
     {
       "id": "E2E-ROUTER-PATH-006",
-      "source": "spec/engines/router/SPEC-router-engine.md §4, §6; spec/presentation/openapi/router.yaml; tests/e2e/specs/router-origin-policy.spec.ts",
+      "source": "openspec/specs/router-engine/spec.md; openspec/openapi/router.yaml; tests/e2e/specs/router-origin-policy.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Full Admin and Router profile is running on disposable PostgreSQL/S3",
@@ -138,7 +138,7 @@
     },
     {
       "id": "E2E-MEDIA-001",
-      "source": "spec/engines/content/SPEC-content-engine.md §Media selections; spec/engines/website/SPEC-website-engine.md §Декларативные media-профили и производные файлы; spec/presentation/openapi/website.yaml#/paths/~1api~1admin~1media~1derivatives; Playwright: tests/e2e/specs/media-picker.spec.ts",
+      "source": "openspec/specs/content-engine/spec.md §Media selections; openspec/specs/website-engine/spec.md §Декларативные media-профили и производные файлы; openspec/openapi/website.yaml#/paths/~1api~1admin~1media~1derivatives; Playwright: tests/e2e/specs/media-picker.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Полный Admin/Website/Content/Media профиль работает на disposable PostgreSQL/S3 с kernel-enforced Media sandbox",
@@ -158,7 +158,7 @@
     },
     {
       "id": "FORMS-LIVE-008",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Administrative export limits; spec/presentation/openapi/forms.yaml; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
+      "source": "openspec/specs/forms-engine/spec.md §Administrative export limits; openspec/openapi/forms.yaml; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
       "level": "e2e",
       "preconditions": [
         "A disposable full-profile PostgreSQL/S3 stack is running and Admin target identity is verified",
@@ -177,7 +177,7 @@
     },
     {
       "id": "FORMS-LIVE-007",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; §Ответы и права; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
+      "source": "openspec/specs/forms-engine/spec.md §Публичные сессии и вложения; §Ответы и права; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
       "level": "e2e",
       "preconditions": [
         "A disposable full-profile PostgreSQL/S3 stack is running and Admin target identity is verified",
@@ -196,7 +196,7 @@
     },
     {
       "id": "FORMS-LIVE-009",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; spec/presentation/openapi/files.yaml; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
+      "source": "openspec/specs/forms-engine/spec.md §Публичные сессии и вложения; openspec/openapi/files.yaml; tests/ACCEPTANCE-MATRIX.md Forms LIVE; Playwright: tests/e2e/specs/forms-flow.spec.ts",
       "level": "e2e",
       "preconditions": [
         "A disposable full-profile PostgreSQL/S3 stack is running and Admin target identity is verified",
@@ -215,7 +215,7 @@
     },
     {
       "id": "FORMS-LIVE-010",
-      "source": "spec/engines/forms/SPEC-forms-engine.md §Публичные сессии и вложения; §Ответы и права; tests/ACCEPTANCE-MATRIX.md Forms LIVE",
+      "source": "openspec/specs/forms-engine/spec.md §Публичные сессии и вложения; §Ответы и права; tests/ACCEPTANCE-MATRIX.md Forms LIVE",
       "level": "e2e",
       "preconditions": [
         "A disposable full-profile PostgreSQL/S3 stack is running and Admin target identity is verified",
@@ -234,7 +234,7 @@
     },
     {
       "id": "DESIGN-008",
-      "source": "spec/engines/website/SPEC-design-tokens.md §§Публичная выдача CSS, API и публичная тема; tests/ACCEPTANCE-MATRIX.md DESIGN-008; Playwright: tests/e2e/specs/design-system.spec.ts",
+      "source": "openspec/specs/design-tokens/spec.md §§Публичная выдача CSS, API и публичная тема; tests/ACCEPTANCE-MATRIX.md DESIGN-008; Playwright: tests/e2e/specs/design-system.spec.ts",
       "level": "e2e",
       "preconditions": [
         "Full Admin/Website/Router profile runs on disposable PostgreSQL/S3",
@@ -254,7 +254,7 @@
     },
     {
       "id": "CONTENT-006",
-      "source": "spec/presentation/openapi/content.yaml#/paths/~1api~1admin~1content~1workspace~1publish; spec/presentation/openapi/coordinator.yaml#/paths/~1api~1coordinator~1workflows; Playwright: tests/e2e/specs/content-short-idempotency.spec.ts",
+      "source": "openspec/openapi/content.yaml#/paths/~1api~1admin~1content~1workspace~1publish; openspec/openapi/coordinator.yaml#/paths/~1api~1coordinator~1workflows; Playwright: tests/e2e/specs/content-short-idempotency.spec.ts",
       "level": "e2e",
       "preconditions": [
         "The full Admin/Content/Coordinator/Website/Router profile runs against this checkout and disposable PostgreSQL/S3 resources",

@@ -3,7 +3,7 @@
 ## Core v3 integration
 
 Not yet implemented or accepted on the restored `dev_v2` checkout.
-The [v3 contract and 24 acceptance scenarios](../spec/architecture/SPEC-core-v3-adoption.md)
+The [v3 contract and 24 acceptance scenarios](../openspec/specs/core-v3-adoption/spec.md)
 are pending a verified Core release candidate. Existing Core v2 results below
 apply only to the revisions and conditions stated in their evidence.
 

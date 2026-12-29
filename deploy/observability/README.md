@@ -1,6 +1,6 @@
 # Observability стек: запуск и просмотр сигналов
 
-Изолированный стек для проверки контракта из [SPEC-observability](../../spec/observability/SPEC-observability.md): `zubrium-obs` → OTel Collector → OpenObserve, плюс одноразовые PostgreSQL и S3-эмулятор Moto. Стек использует `profiles: [observability]` в корневом [compose.yaml](../../compose.yaml); `core-qa-postgres` подключён только к отдельному профилю `core-qa` и при observability запуске не стартует. Рабочие API не затрагиваются.
+Изолированный стек для проверки контракта из [SPEC-observability](../../openspec/specs/observability/spec.md): `zubrium-obs` → OTel Collector → OpenObserve, плюс одноразовые PostgreSQL и S3-эмулятор Moto. Стек использует `profiles: [observability]` в корневом [compose.yaml](../../compose.yaml); `core-qa-postgres` подключён только к отдельному профилю `core-qa` и при observability запуске не стартует. Рабочие API не затрагиваются.
 
 > Статусы сценариев и результаты прогона смотрите в [acceptance matrix](../../tests/ACCEPTANCE-MATRIX.md) и [QA report](../../docs/QA_REPORT.md). `pass` выставляется только после исполняемой проверки.
 
@@ -155,7 +155,7 @@ sum by (module_id, component_id, operation_id, outcome) (
 )
 ```
 
-Метрики `zubrium_cache_*` описаны в [SPEC-caching](../../spec/architecture/SPEC-caching.md) и [SPEC-observability](../../spec/observability/SPEC-observability.md), но кэши пока не испускают их: запросы к этим сериям вернут пустой результат до волны реализации кэширования и прогрева.
+Метрики `zubrium_cache_*` описаны в [SPEC-caching](../../openspec/specs/caching/spec.md) и [SPEC-observability](../../openspec/specs/observability/spec.md), но кэши пока не испускают их: запросы к этим сериям вернут пустой результат до волны реализации кэширования и прогрева.
 
 Исполняемые сценарии `OBS-001..OBS-010` запускаются из корня checkout:
 

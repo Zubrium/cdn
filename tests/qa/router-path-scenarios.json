@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "ROUTER-PATH-001",
-      "source": "spec/engines/router/SPEC-router-engine.md §4-5; public HTTP adapter and route cache",
+      "source": "openspec/specs/router-engine/spec.md; public HTTP adapter and route cache",
       "level": "unit",
       "preconditions": [
         "A single path-only Router route points to a valid immutable artifact.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "ROUTER-PATH-002",
-      "source": "spec/engines/router/SPEC-router-engine.md §4; Router route storage global path index",
+      "source": "openspec/specs/router-engine/spec.md; Router route storage global path index",
       "level": "unit",
       "preconditions": [
         "The shared path namespace starts empty.",

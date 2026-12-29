@@ -4,7 +4,7 @@ import { api } from "../../../../../../frontend/admin/src/api";
 import type { SiteConfig } from "../../../../../../frontend/admin/src/types";
 
 const specification = readFileSync(
-  new URL("../../../../../../spec/presentation/openapi/website.yaml", import.meta.url),
+  new URL("../../../../../../openspec/openapi/website.yaml", import.meta.url),
   "utf8",
 );
 

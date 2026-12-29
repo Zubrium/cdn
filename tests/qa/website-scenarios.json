@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "WEB-001",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: системная модель; tests/ACCEPTANCE-MATRIX.md Website criterion: системный DTO по group grant",
+      "source": "openspec/specs/website-engine/spec.md §Target Website API: системная модель; tests/ACCEPTANCE-MATRIX.md Website criterion: системный DTO по group grant",
       "level": "unit",
       "preconditions": [
         "Одна логическая система без дополнительных уровней изоляции.",
@@ -21,7 +21,7 @@
     },
     {
       "id": "WEB-002",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; SPEC-site-editor-workspace.md §Target: dynamic pages and template library, paragraph 1",
+      "source": "openspec/specs/website-engine/spec.md §Target Website API: страницы и их версии, paragraph 2; openspec/specs/site-editor-workspace/spec.md §Target: dynamic pages and template library, paragraph 1",
       "level": "unit",
       "preconditions": [
         "В единственной логической системе есть Website write grant.",
@@ -39,7 +39,7 @@
     },
     {
       "id": "WEB-003",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraphs 1 and 3; SPEC-snapshot-trees.md §Проверяемые требования, items 1-2",
+      "source": "openspec/specs/website-engine/spec.md §Target Website API: страницы и их версии, paragraphs 1 and 3; openspec/specs/snapshot-trees/spec.md §Проверяемые требования, items 1-2",
       "level": "unit",
       "preconditions": [
         "В системе существуют две страницы с root snapshots.",
@@ -57,7 +57,7 @@
     },
     {
       "id": "WEB-004",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 3",
+      "source": "openspec/specs/website-engine/spec.md §Target Website API: страницы и их версии, paragraph 3",
       "level": "unit",
       "preconditions": [
         "Есть ready parent snapshot с известной revision и дочернее structural state."
@@ -74,7 +74,7 @@
     },
     {
       "id": "WEB-005",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraphs 4-6; SPEC-data-model.md §§Product decisions, Persistence and runtime",
+      "source": "openspec/specs/website-engine/spec.md §Target Website API: страницы и их версии, paragraphs 4-6; openspec/specs/data-model/spec.md §§Product decisions, Persistence and runtime",
       "level": "unit",
       "preconditions": [
         "В системе есть revisioned системная модель и snapshots нескольких страниц."
@@ -91,7 +91,7 @@
     },
     {
       "id": "WEB-006",
-      "source": "spec/engines/website/SPEC-site-editor-workspace.md §§Ownership, Model and placement editing, Acceptance criteria items 3-4; SPEC-data-model.md §Feature data contract and bindings",
+      "source": "openspec/specs/site-editor-workspace/spec.md §§Ownership, Model and placement editing, Acceptance criteria items 3-4; openspec/specs/data-model/spec.md §Feature data contract and bindings",
       "level": "unit",
       "preconditions": [
         "Snapshot pins a manifest-conformant feature build and the system model contains direct fields."
@@ -108,7 +108,7 @@
     },
     {
       "id": "WEB-007",
-      "source": "spec/engines/website/SPEC-data-model.md §Model structure, paragraphs 3-5; SPEC-site-editor-workspace.md §Record editing and publication, paragraphs 1-2",
+      "source": "openspec/specs/data-model/spec.md §Model structure, paragraphs 3-5; openspec/specs/site-editor-workspace/spec.md §Record editing and publication, paragraphs 1-2",
       "level": "unit",
       "preconditions": [
         "A locale-scoped content workspace exists for a model with drafts and publication state."
@@ -125,7 +125,7 @@
     },
     {
       "id": "WEB-008",
-      "source": "spec/engines/website/SPEC-website-engine.md §Библиотека шаблонов страниц, paragraphs 2-5; SPEC-site-editor-workspace.md §Target: dynamic pages and template library, paragraphs 2-3",
+      "source": "openspec/specs/website-engine/spec.md §Библиотека шаблонов страниц, paragraphs 2-5; openspec/specs/site-editor-workspace/spec.md §Target: dynamic pages and template library, paragraphs 2-3",
       "level": "unit",
       "preconditions": [
         "System-scoped template exists with a known revision, digest and valid feature lock."
@@ -142,7 +142,7 @@
     },
     {
       "id": "WEB-009",
-      "source": "spec/engines/website/SPEC-website-engine.md §Библиотека шаблонов страниц, paragraphs 6-9; SPEC-site-editor-workspace.md §Target: dynamic pages and template library, paragraphs 3-4",
+      "source": "openspec/specs/website-engine/spec.md §Библиотека шаблонов страниц, paragraphs 6-9; openspec/specs/site-editor-workspace/spec.md §Target: dynamic pages and template library, paragraphs 3-4",
       "level": "unit",
       "preconditions": [
         "Existing page has a ready snapshot, Router binding and Content values; a newer valid template revision exists."
@@ -159,7 +159,7 @@
     },
     {
       "id": "WEB-010",
-      "source": "spec/engines/website/SPEC-website-engine.md §§Target Website API: страницы и их версии, Страничные snapshots и сборка; SPEC-snapshot-trees.md §§Границы, Публичная выдача",
+      "source": "openspec/specs/website-engine/spec.md §§Target Website API: страницы и их версии, Страничные snapshots и сборка; openspec/specs/snapshot-trees/spec.md §§Границы, Публичная выдача",
       "level": "unit",
       "preconditions": [
         "A Website snapshot and a Router route target have independent configured identities."
@@ -176,7 +176,7 @@
     },
     {
       "id": "WEB-011",
-      "source": "spec/engines/website/SPEC-website-engine.md §§Контракт feature ZIP, Проверка ZIP и отказоустойчивость; SPEC-feature-runtime.md §§Целевой ABI, Проверяемые требования items 1 and 5",
+      "source": "openspec/specs/website-engine/spec.md §§Контракт feature ZIP, Проверка ZIP и отказоустойчивость; openspec/specs/feature-runtime/spec.md §§Целевой ABI, Проверяемые требования items 1 and 5",
       "level": "unit",
       "preconditions": [
         "A ZIP validator receives untrusted feature package bytes under configured limits."
@@ -193,7 +193,7 @@
     },
     {
       "id": "WEB-012",
-      "source": "spec/engines/website/SPEC-website-engine.md §§Импорт фичи из файла, Состояния и повтор, Проверка ZIP и отказоустойчивость; tests/ACCEPTANCE-MATRIX.md Website criterion: feature ZIP preflight/import/recovery",
+      "source": "openspec/specs/website-engine/spec.md §§Импорт фичи из файла, Состояния и повтор, Проверка ZIP и отказоустойчивость; tests/ACCEPTANCE-MATRIX.md Website criterion: feature ZIP preflight/import/recovery",
       "level": "integration",
       "preconditions": [
         "A dedicated disposable PostgreSQL database and object-storage bucket are configured for this run.",
@@ -211,7 +211,7 @@
     },
     {
       "id": "WEB-013",
-      "source": "spec/engines/website/SPEC-website-engine.md §§Зависимости и tokens, Страничные snapshots и сборка; SPEC-feature-runtime.md §Целевой ABI, paragraphs 5-6",
+      "source": "openspec/specs/website-engine/spec.md §§Зависимости и tokens, Страничные snapshots и сборка; openspec/specs/feature-runtime/spec.md §Целевой ABI, paragraphs 5-6",
       "level": "unit",
       "preconditions": [
         "Catalog contains exact feature versions with manifests and declared public APIs."
@@ -228,7 +228,7 @@
     },
     {
       "id": "WEB-014",
-      "source": "spec/engines/website/SPEC-static-site-artifact.md §§2. Manifest schema, 3. Правила путей и содержимого, 4. Построение, проверка и жизненный цикл; SPEC-website-engine.md §Prerender, paragraphs 1-3; tests/ACCEPTANCE-MATRIX.md Website criterion: deterministic artifact validation",
+      "source": "openspec/specs/static-site-artifact/spec.md Manifest schema, 3. Правила путей и содержимого, 4. Построение, проверка и жизненный цикл; openspec/specs/website-engine/spec.md §Prerender, paragraphs 1-3; tests/ACCEPTANCE-MATRIX.md Website criterion: deterministic artifact validation",
       "level": "contract",
       "preconditions": [
         "A Website build produces a candidate static-page-artifact/v1 manifest and immutable files."
@@ -245,7 +245,7 @@
     },
     {
       "id": "WEB-015",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, Проверяемые требования items 2-3; SPEC-public-server-rendering.md §§HTML template, escaping и DOM, Prerender worker, Acceptance criteria; SPEC-seo.md §§Metadata и индексация, Sitemap и detail metadata, Acceptance criteria; SPEC-system-pages.md §§Core response contract, Acceptance criteria",
+      "source": "openspec/specs/feature-runtime/spec.md §§Целевой ABI, Проверяемые требования items 2-3; openspec/specs/public-server-rendering/spec.md §§HTML template, escaping и DOM, Prerender worker, Acceptance criteria; openspec/specs/seo/spec.md §§Metadata и индексация, Sitemap и detail metadata, Acceptance criteria; openspec/specs/system-pages/spec.md §§Core response contract, Acceptance criteria",
       "level": "contract",
       "preconditions": [
         "A page uses valid static-lifecycle features and locale-specific trusted projections."
@@ -262,7 +262,7 @@
     },
     {
       "id": "WEB-016",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, Media declarations, Проверяемые требования items 3 and 5; SPEC-design-tokens.md §§Публичная выдача CSS, Сравнение с родительским снапшотом, API и публичная тема",
+      "source": "openspec/specs/feature-runtime/spec.md §§Целевой ABI, Media declarations, Проверяемые требования items 3 and 5; openspec/specs/design-tokens/spec.md §§Публичная выдача CSS, Сравнение с родительским снапшотом, API и публичная тема",
       "level": "contract",
       "preconditions": [
         "Pinned manifest declares lifecycle, typed public APIs and exact HTTPS origins."
@@ -279,7 +279,7 @@
     },
     {
       "id": "WEB-017",
-      "source": "spec/engines/website/SPEC-website-engine.md §§Target Website API: страницы и их версии, Безопасность и проверяемые инварианты; tests/ACCEPTANCE-MATRIX.md HTTP Presentation and Website criteria",
+      "source": "openspec/specs/website-engine/spec.md §§Target Website API: страницы и их версии, Безопасность и проверяемые инварианты; tests/ACCEPTANCE-MATRIX.md HTTP Presentation and Website criteria",
       "level": "contract",
       "preconditions": [
         "Admin Website HTTP adapter and its OpenAPI contract are mounted in a test composition."
@@ -296,7 +296,7 @@
     },
     {
       "id": "WEB-018",
-      "source": "spec/engines/website/SPEC-website-engine.md §§Данные Website, Безопасность и проверяемые инварианты, Приёмочные проверки items 10-11; tests/ACCEPTANCE-MATRIX.md Website criterion: typed trusted projections",
+      "source": "openspec/specs/website-engine/spec.md §§Данные Website, Безопасность и проверяемые инварианты, Приёмочные проверки items 10-11; tests/ACCEPTANCE-MATRIX.md Website criterion: typed trusted projections",
       "level": "integration",
       "preconditions": [
         "A dedicated disposable PostgreSQL database and object-storage bucket are configured for this run.",
@@ -314,7 +314,7 @@
     },
     {
       "id": "WEB-019",
-      "source": "spec/engines/website/SPEC-website-engine.md §§Декларативные media-профили и производные файлы, Приёмочные проверки item 9; SPEC-feature-runtime.md §Media declarations",
+      "source": "openspec/specs/website-engine/spec.md §§Декларативные media-профили и производные файлы, Приёмочные проверки item 9; openspec/specs/feature-runtime/spec.md §Media declarations",
       "level": "integration",
       "preconditions": [
         "A disposable Core file store, PostgreSQL, S3, and a Docker/Linux kernel-enforced media sandbox are configured with explicit resource limits."
@@ -331,7 +331,7 @@
     },
     {
       "id": "WEB-020",
-      "source": "spec/engines/website/SPEC-website-engine.md §§Страничные snapshots и сборка, Prerender, Приёмочные проверки items 7-8; SPEC-feature-runtime.md paragraphs 46-48",
+      "source": "openspec/specs/website-engine/spec.md §§Страничные snapshots и сборка, Prerender, Приёмочные проверки items 7-8; openspec/specs/feature-runtime/spec.md paragraphs 46-48",
       "level": "integration",
       "preconditions": [
         "A digest-pinned Node/Playwright image, disposable Core PostgreSQL/S3 and scoped file capability are configured."
@@ -348,7 +348,7 @@
     },
     {
       "id": "WEB-030",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, Проверяемые требования; spec/engines/website/SPEC-public-server-rendering.md §§HTML template, escaping и DOM, Acceptance criteria",
+      "source": "openspec/specs/feature-runtime/spec.md §§Целевой ABI, Проверяемые требования; openspec/specs/public-server-rendering/spec.md §§HTML template, escaping и DOM, Acceptance criteria",
       "level": "e2e",
       "preconditions": [
         "A disposable full profile has a real imported and ready feature ZIP with static-lifecycle entry, styles, and two page placements."
@@ -365,7 +365,7 @@
     },
     {
       "id": "WEB-031",
-      "source": "spec/engines/website/SPEC-design-tokens.md §§Публичная выдача, API и публичная тема, Проверки; spec/engines/website/features/SPEC-feature-runtime.md §§Design tokens, Media declarations",
+      "source": "openspec/specs/design-tokens/spec.md §§Публичная выдача, API и публичная тема, Проверки; openspec/specs/feature-runtime/spec.md §§Design tokens, Media declarations",
       "level": "integration",
       "preconditions": [
         "Disposable PostgreSQL/S3 contains two Content publication revisions, a v2 snapshot theme, a real pinned feature ZIP, WOFF2 and PNG Core files, and a configured Router target."
@@ -382,7 +382,7 @@
     },
     {
       "id": "WEB-032",
-      "source": "spec/engines/website/SPEC-public-server-rendering.md §§Prerender worker, Acceptance criteria; spec/engines/website/SPEC-static-site-artifact.md §§Построение, проверка и жизненный цикл; spec/workers/SPEC-workers.md",
+      "source": "openspec/specs/public-server-rendering/spec.md §§Prerender worker, Acceptance criteria; openspec/specs/static-site-artifact/spec.md §§Построение, проверка и жизненный цикл; openspec/specs/workers/spec.md",
       "level": "integration",
       "preconditions": [
         "A run-scoped disposable PostgreSQL/S3 stack, production Node/Playwright sandbox image, Router target and prior active artifact are identified before the test starts."
@@ -399,7 +399,7 @@
     },
     {
       "id": "WEB-033",
-      "source": "spec/engines/website/SPEC-website-engine.md §Страничные snapshots и сборка; spec/engines/website/SPEC-feature-runtime.md §Целевой ABI; spec/engines/website/SPEC-static-site-artifact.md §Target",
+      "source": "openspec/specs/website-engine/spec.md §Страничные snapshots и сборка; openspec/specs/feature-runtime/spec.md §Целевой ABI; openspec/specs/static-site-artifact/spec.md §Target",
       "level": "integration",
       "preconditions": [
         "A single ready page snapshot and locale are assigned to two registered Router routes with different canonical paths in a disposable full profile."
@@ -416,7 +416,7 @@
     },
     {
       "id": "WEB-034",
-      "source": "spec/workers/SPEC-workers.md §§Retry, timeout и граница процесса; spec/engines/website/SPEC-website-engine.md §Декларативные media-профили и производные файлы",
+      "source": "openspec/specs/workers/spec.md §§Retry, timeout и граница процесса; openspec/specs/website-engine/spec.md §Декларативные media-профили и производные файлы",
       "level": "unit",
       "preconditions": [
         "A durable queued media job is persisted before its Coordinator workflow receipt is recorded."
@@ -433,7 +433,7 @@
     },
     {
       "id": "WEB-035",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Data inputs, Media declarations; spec/presentation/openapi/website.yaml §POST /api/admin/media/derivatives",
+      "source": "openspec/specs/feature-runtime/spec.md §§Data inputs, Media declarations; openspec/openapi/website.yaml §POST /api/admin/media/derivatives",
       "level": "contract",
       "preconditions": [
         "A feature manifest declares an x-media dataInput whose key and field path contain JSON Pointer escapable characters."
@@ -450,7 +450,7 @@
     },
     {
       "id": "WEB-036",
-      "source": "spec/engines/website/SPEC-static-site-artifact.md §Queued build recovery; docs/WEBSITE-BUILD-WORKFLOW.md §Recovery",
+      "source": "openspec/specs/static-site-artifact/spec.md §Queued build recovery; docs/WEBSITE-BUILD-WORKFLOW.md §Recovery",
       "level": "unit",
       "preconditions": [
         "A complete immutable build plan and queued Website record are durable, but Coordinator has not accepted the idempotent start."
@@ -467,7 +467,7 @@
     },
     {
       "id": "WEB-037",
-      "source": "spec/engines/website/SPEC-static-site-artifact.md §Queued build recovery; spec/engines/website/SPEC-snapshot-trees.md §Сохранение и согласованность",
+      "source": "openspec/specs/static-site-artifact/spec.md §Queued build recovery; openspec/specs/snapshot-trees/spec.md §Сохранение и согласованность",
       "level": "unit",
       "preconditions": [
         "A queued Website build has a pinned snapshot identity and immutable plan."
@@ -484,7 +484,7 @@
     },
     {
       "id": "WEB-038",
-      "source": "spec/engines/website/SPEC-static-site-artifact.md §Восстановление queued build после рестарта; core-module/application/coordination/runtime.go §FinalActivator",
+      "source": "openspec/specs/static-site-artifact/spec.md §Восстановление queued build после рестарта; core-module/application/coordination/runtime.go §FinalActivator",
       "level": "integration",
       "preconditions": [
         "A disposable full-profile system uses isolated PostgreSQL and S3/Core files, and has a queued Website build without a Coordinator receipt."
@@ -501,7 +501,7 @@
     },
     {
       "id": "WEB-039",
-      "source": "spec/engines/website/SPEC-static-site-artifact.md §Восстановление queued build после рестарта",
+      "source": "openspec/specs/static-site-artifact/spec.md §Восстановление queued build после рестарта",
       "level": "unit",
       "preconditions": [
         "A durable queued build exists and the restarted Website has its scoped Core and Coordinator capabilities."
@@ -518,7 +518,7 @@
     },
     {
       "id": "WEB-021",
-      "source": "spec/engines/website/SPEC-website-engine.md §Страничные snapshots и сборка, paragraphs 4-5; SPEC-snapshot-trees.md §Публичная выдача, paragraphs 2-3; tests/ACCEPTANCE-MATRIX.md Website criterion: rebuild fan-out/retry/stale-result protection",
+      "source": "openspec/specs/website-engine/spec.md §Страничные snapshots и сборка, paragraphs 4-5; openspec/specs/snapshot-trees/spec.md §Публичная выдача, paragraphs 2-3; tests/ACCEPTANCE-MATRIX.md Website criterion: rebuild fan-out/retry/stale-result protection",
       "level": "integration",
       "preconditions": [
         "Disposable Website, Content projection and Router target-CAS capabilities are connected through trusted outer orchestration."
@@ -535,7 +535,7 @@
     },
     {
       "id": "SITE-SHELL-STALE-001",
-      "source": "spec/engines/website/SPEC-site-document-shell.md §Revision and publication behavior; tests/ACCEPTANCE-MATRIX.md §Global document shell publication",
+      "source": "openspec/specs/site-document-shell/spec.md §Revision and publication behavior; tests/ACCEPTANCE-MATRIX.md §Global document shell publication",
       "level": "integration",
       "preconditions": [
         "A run-scoped disposable PostgreSQL/S3 stack has one configured route target with a previously active artifact and a published document shell revision."
@@ -552,7 +552,7 @@
     },
     {
       "id": "WEB-022",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; tests/ACCEPTANCE-MATRIX.md Page retirement criterion",
+      "source": "openspec/specs/website-engine/spec.md §Target Website API: страницы и их версии, paragraph 2; tests/ACCEPTANCE-MATRIX.md Page retirement criterion",
       "level": "integration",
       "preconditions": [
         "Disposable page has registered Router route targets, snapshots, Content history, Forms resources and Core files."
@@ -569,7 +569,7 @@
     },
     {
       "id": "WEB-040",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
+      "source": "openspec/specs/website-engine/spec.md §Target Website API: страницы и их версии, paragraph 2; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
       "level": "integration",
       "preconditions": [
         "Disposable Website page has registered Router route targets; Core Coordinator and the durable retirement module are active."
@@ -586,7 +586,7 @@
     },
     {
       "id": "WEB-041",
-      "source": "spec/engines/website/SPEC-website-engine.md §Target Website API: страницы и их версии, paragraph 2; core-module/spec/SPEC-core-architecture.md §Atomic record batches; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
+      "source": "openspec/specs/website-engine/spec.md §Target Website API: страницы и их версии, paragraph 2; core-module/spec/SPEC-core-architecture.md §Atomic record batches; tests/ACCEPTANCE-MATRIX.md Page retirement concurrency criterion",
       "level": "integration",
       "preconditions": [
         "Disposable active Website page has a trusted Router route binding and Core PostgreSQL is available."
@@ -603,7 +603,7 @@
     },
     {
       "id": "WEB-023",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, Проверяемые требования item 1",
+      "source": "openspec/specs/feature-runtime/spec.md §§Целевой ABI, Проверяемые требования item 1",
       "level": "unit",
       "preconditions": [
         "Runtime receives an untrusted format-2 manifest and the verified archive file set."
@@ -620,7 +620,7 @@
     },
     {
       "id": "WEB-024",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §60; spec/engines/website/SPEC-website-engine.md §Контракт feature ZIP; spec/workers/SPEC-workers.md §Archive isolation",
+      "source": "openspec/specs/feature-runtime/spec.md; openspec/specs/website-engine/spec.md §Контракт feature ZIP; openspec/specs/workers/spec.md §Archive isolation",
       "level": "unit",
       "preconditions": [
         "A ZIP preflight receives untrusted package bytes under configured bounds."
@@ -637,7 +637,7 @@
     },
     {
       "id": "WEB-025",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, dependency lock paragraph; Проверяемые требования item 4",
+      "source": "openspec/specs/feature-runtime/spec.md §§Целевой ABI, dependency lock paragraph; Проверяемые требования item 4",
       "level": "unit",
       "preconditions": [
         "A catalog contains exact feature versions with digests and public API versions."
@@ -654,7 +654,7 @@
     },
     {
       "id": "WEB-026",
-      "source": "spec/engines/website/SPEC-static-site-artifact.md §§2-4",
+      "source": "openspec/specs/static-site-artifact/spec.md",
       "level": "contract",
       "preconditions": [
         "A candidate static-page-artifact/v1 manifest and trusted Core file metadata are available."
@@ -671,7 +671,7 @@
     },
     {
       "id": "WEB-027",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, paragraphs 2-4; Проверяемые требования items 2-3",
+      "source": "openspec/specs/feature-runtime/spec.md §§Целевой ABI, paragraphs 2-4; Проверяемые требования items 2-3",
       "level": "contract",
       "preconditions": [
         "A pinned static-lifecycle feature receives a trusted page projection and a scoped signal."
@@ -688,7 +688,7 @@
     },
     {
       "id": "WEB-028",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, publication paragraph; Проверяемые требования item 6; spec/engines/router/SPEC-router-engine.md §Publication",
+      "source": "openspec/specs/feature-runtime/spec.md §§Целевой ABI, publication paragraph; Проверяемые требования item 6; openspec/specs/router-engine/spec.md §Publication",
       "level": "contract",
       "preconditions": [
         "Several registered route/locale targets exist behind a trusted CAS activator."
@@ -705,7 +705,7 @@
     },
     {
       "id": "WEB-029",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §§Целевой ABI, executor paragraphs; Проверяемые требования item 5; spec/workers/SPEC-workers.md §Isolation",
+      "source": "openspec/specs/feature-runtime/spec.md §§Целевой ABI, executor paragraphs; Проверяемые требования item 5; openspec/specs/workers/spec.md §Isolation",
       "level": "contract",
       "preconditions": [
         "A supervised external process is configured by static composition and the browser host source is embedded."
@@ -722,7 +722,7 @@
     },
     {
       "id": "WEB-042",
-      "source": "spec/engines/website/SPEC-website-engine.md §Декларативные media-профили и производные файлы; spec/workers/SPEC-workers.md §§Durable workflows, Finalizer operations, Retry",
+      "source": "openspec/specs/website-engine/spec.md §Декларативные media-профили и производные файлы; openspec/specs/workers/spec.md §§Durable workflows, Finalizer operations, Retry",
       "level": "unit",
       "preconditions": [
         "A durable media job has a running Coordinator workflow whose root task and derivative child have succeeded while the aggregate workflow is still waiting for its finalizer."
@@ -739,7 +739,7 @@
     },
     {
       "id": "WEB-043",
-      "source": "spec/engines/website/SPEC-website-engine.md §Библиотека шаблонов страниц; SPEC-site-editor-workspace.md §Page custom fields",
+      "source": "openspec/specs/website-engine/spec.md §Библиотека шаблонов страниц; openspec/specs/site-editor-workspace/spec.md §Page custom fields",
       "level": "unit",
       "preconditions": [
         "A Website template uses schema version 2 and defines page-scoped custom fields."
@@ -756,7 +756,7 @@
     },
     {
       "id": "WEB-044",
-      "source": "spec/engines/website/SPEC-website-engine.md §Библиотека шаблонов страниц; SPEC-site-editor-workspace.md §Page custom fields",
+      "source": "openspec/specs/website-engine/spec.md §Библиотека шаблонов страниц; openspec/specs/site-editor-workspace/spec.md §Page custom fields",
       "level": "unit",
       "preconditions": [
         "A template with all supported typed custom-field definitions and values has a known public revision."
@@ -773,7 +773,7 @@
     },
     {
       "id": "TEMPLATE-SHELL-001",
-      "source": "spec/engines/website/SPEC-website-engine.md §Библиотека шаблонов страниц; SPEC-site-document-shell.md §Templates",
+      "source": "openspec/specs/website-engine/spec.md §Библиотека шаблонов страниц; openspec/specs/site-document-shell/spec.md §Templates",
       "level": "unit",
       "preconditions": [
         "A current template configuration uses schema version 3 and contains an independently editable shell snapshot."
@@ -790,7 +790,7 @@
     },
     {
       "id": "TEMPLATE-SHELL-002",
-      "source": "spec/engines/website/SPEC-website-engine.md §Page template schema and migration",
+      "source": "openspec/specs/website-engine/spec.md §Page template schema and migration",
       "level": "unit",
       "preconditions": [
         "Stored legacy v1 and v2 templates exist with page configuration and custom fields."
@@ -807,7 +807,7 @@
     },
     {
       "id": "TEMPLATE-SHELL-003",
-      "source": "spec/engines/website/SPEC-website-engine.md §Page template shell migration CAS",
+      "source": "openspec/specs/website-engine/spec.md §Page template shell migration CAS",
       "level": "unit",
       "preconditions": [
         "A legacy template and current global shell draft have known exact revisions and digests."
@@ -824,7 +824,7 @@
     },
     {
       "id": "TEMPLATE-SHELL-004",
-      "source": "spec/engines/website/SPEC-website-engine.md §Template application is page-scoped; SPEC-site-document-shell.md §Global publication",
+      "source": "openspec/specs/website-engine/spec.md §Template application is page-scoped; openspec/specs/site-document-shell/spec.md §Global publication",
       "level": "unit",
       "preconditions": [
         "The global shell and a template shell contain different values; the template is current and has a valid page configuration."
@@ -841,7 +841,7 @@
     },
     {
       "id": "TEMPLATE-SHELL-005",
-      "source": "spec/presentation/openapi/website.yaml §/api/admin/templates/{templateID}/shell-migrations",
+      "source": "openspec/openapi/website.yaml §/api/admin/templates/{templateID}/shell-migrations",
       "level": "contract",
       "preconditions": [
         "The Admin HTTP handler is connected to a test Website API and the built-in shell draft is at revision zero."
@@ -858,7 +858,7 @@
     },
     {
       "id": "E2E-FEATURE-PROVIDER-001",
-      "source": "spec/engines/website/features/SPEC-feature-runtime.md §Provider dependencies, snapshot locks and runtime lifecycle",
+      "source": "openspec/specs/feature-runtime/spec.md §Provider dependencies, snapshot locks and runtime lifecycle",
       "level": "e2e",
       "preconditions": [
         "A fresh full-profile disposable Compose system has PostgreSQL/S3, the mTLS Prerender executor and the run-scoped feature-import staging directory.",

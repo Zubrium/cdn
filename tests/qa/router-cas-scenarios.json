@@ -3,7 +3,7 @@
   "scenarios": [
     {
       "id": "ROUTER-CAS-001",
-      "source": "spec/engines/router/SPEC-router-engine.md §§6-7; spec/architecture/SPEC-concurrency.md §10",
+      "source": "openspec/specs/router-engine/spec.md; openspec/specs/concurrency/spec.md",
       "level": "integration",
       "preconditions": [
         "A run-scoped disposable PostgreSQL database stores one path-only Router route and a prior immutable locale target.",

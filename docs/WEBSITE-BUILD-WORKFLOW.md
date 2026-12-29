@@ -4,7 +4,7 @@
 
 ## Контекст и доказательство нарушения
 
-- `spec/workers/SPEC-workers.md` требует, чтобы Website build оставался fail-closed, пока владелец workflow не может безопасно получить результат дочерней задачи.
+- `openspec/specs/workers/spec.md` требует, чтобы Website build оставался fail-closed, пока владелец workflow не может безопасно получить результат дочерней задачи.
 - `WorkflowClient.Get` возвращает только `Workflow.Result` root task. `WorkflowControl` (Admin) намеренно скрывает task payload/result.
 - Публикация `static-page-artifact/v1` создаётся дочерним `worker.prerender/render-page/v4`; без owner-scoped доступа к её result Website не может зафиксировать `BuildJob.ArtifactManifestFileID` и перевести job в `ready`.
 - Пользователь разрешил минимальное изменение замороженного Core для устранения этого нарушения с обязательным regression-тестом.

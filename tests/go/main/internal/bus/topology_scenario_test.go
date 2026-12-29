@@ -78,7 +78,7 @@ func TestRouterTopologyScenario(t *testing.T) {
 		}
 
 		versionPrefix := regexp.MustCompile(`/api/v[0-9]+(/|$)`)
-		specFiles, err := filepath.Glob(filepath.Join("../../..", "spec", "presentation", "openapi", "*.yaml"))
+		specFiles, err := filepath.Glob(filepath.Join("../../..", "openspec", "openapi", "*.yaml"))
 		if err != nil || len(specFiles) == 0 {
 			t.Fatalf("cannot enumerate public OpenAPI contracts: %v", err)
 		}
@@ -114,7 +114,7 @@ func TestRouterTopologyScenario(t *testing.T) {
 			}
 		}
 
-		filesSpec := topologyYAMLPaths(topologyRead(t, "spec/presentation/openapi/files.yaml"))
+		filesSpec := topologyYAMLPaths(topologyRead(t, "openspec/openapi/files.yaml"))
 		expectedCorePaths := []string{
 			"/api/files/limits", "/api/files", "/api/files/uploads", "/api/files/uploads/{id}",
 			"/api/files/uploads/{id}/parts/{number}", "/api/files/uploads/{id}/commit",

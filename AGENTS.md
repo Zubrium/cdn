@@ -1,8 +1,19 @@
-# Website Engine — инструкции агентам
+# CDN — инструкции агентам
+
+## OpenSpec
+
+Действующие требования CDN находятся в `openspec/specs/<capability>/spec.md`.
+Для изменения поведения создай предложение в `openspec/changes/<change>/`,
+опиши delta requirements и сценарии, дизайн и задачи. Реализуй изменение,
+обнови связанные OpenAPI, клиенты и тесты. Проверь
+`openspec validate --all --strict --no-interactive`, синхронизируй требования
+и архивируй завершённое изменение. Спецификация Core ведётся отдельно в его
+репозитории. OpenAPI остаётся в `openspec/openapi/`.
+
 
 ## Архитектура и приоритеты
 
-`go.work` объединяет engines (`engines/`), Presentation (`presentation/`), workers (`workers/`), независимый модуль контрактов (`pkg/`) и единственную композицию продукта (`main/`). Только `main/` содержит product executable и статическую composition root. Engines, workers и Presentation остаются отдельно собираемыми Go-модулями. Источник целевой архитектуры: `https://github.com/Zubrium/core/blob/v2.0.0-rc.2/spec/SPEC-core-architecture.md`, `spec/architecture/SPEC-modular-platform.md`, затем спецификации соответствующих модулей и OpenAPI.
+`go.work` объединяет engines (`engines/`), Presentation (`presentation/`), workers (`workers/`), независимый модуль контрактов (`pkg/`) и единственную композицию продукта (`main/`). Только `main/` содержит product executable и статическую composition root. Engines, workers и Presentation остаются отдельно собираемыми Go-модулями. Источник целевой архитектуры: `https://github.com/Zubrium/core/tree/main/openspec/specs`, `openspec/specs/modular-platform/spec.md`, затем спецификации соответствующих модулей и OpenAPI.
 
 Соблюдай существующие границы и не переноси слой/ответственность без требования задачи или согласованной спецификации. Все runtime-вызовы между зарегистрированными компонентами проходят через process-local bus в `main` с общим JSON envelope и статическим operation allowlist выбранного profile; HTTP остаётся ingress и не принимает operation ID от клиента. Большие file bodies передаются только через scoped stream capability. Вызовы пакетов и слоёв внутри одного модуля остаются прямыми; durable workflows остаются в Core Coordinator. Не добавляй заглушки, непроверенные fallback-механизмы, зависимости или обратную совместимость без конкретного требования. Сохраняй пользовательские изменения и данные.
 
@@ -22,7 +33,7 @@
 
 - Внешние продуктовые маршруты не имеют версионного префикса: `/api/...`. Не добавляй версионные маршруты или compatibility aliases.
 - OpenAPI сохраняет `openapi: 3.1.0` и обязательный `info.version`; `info.version` не задаёт версию URL.
-- Каждый внешний Presentation-модуль владеет OpenAPI-контрактом в `spec/presentation/openapi/` и своим HTTP adapter. Изменения синхронно отражаются в маршрутах, OpenAPI, Admin TypeScript-клиенте, тестах и acceptance matrix.
+- Каждый внешний Presentation-модуль владеет OpenAPI-контрактом в `openspec/openapi/` и своим HTTP adapter. Изменения синхронно отражаются в маршрутах, OpenAPI, Admin TypeScript-клиенте, тестах и acceptance matrix.
 - Выровняй схемы ошибок, валидацию, ограничения размера, idempotency/revision headers и security requirements между контрактом и реализацией. Не ослабляй проверки авторизации и route guards.
 - Router публикует только явно настроенные маршруты. Публичные операции должны быть скомпилированы в профиль и зарегистрированы типизированным контрактом. Не принимай от посетителя произвольные handlers, URLs, Core IDs, group IDs или FileSet IDs.
 - Публичный file GET привязан к одному настроенному `file_id` и exact path. Публичная загрузка использует только зарегистрированную Loader-backed operation, серверные destination/limits и отдельный путь staging; FileSet не делает файл публичным. Router не реализует rate limiting; публичный listener должен быть закрыт за внешним proxy, настройки которого относятся к deployer.
@@ -35,9 +46,9 @@
 - Website snapshots образуют независимые деревья по страницам. Структурные изменения создают child snapshot; route-to-artifact mapping принадлежит Router. Защищай корень и непосредственные ссылки дерева согласно Website snapshot contract.
 - `/site` управляет страницами, маршрутами, размещениями, аргументами фич, flat data model и структурными bindings; `/site` не редактирует record values. `/content` владеет drafts/publication и редакционным выбором/порядком записей. Загрузка файлов остаётся в `/media`.
 - Model entities имеют cardinality `many` или `singleton`. Новый singleton получает одну пустую draft-запись и не публикуется автоматически. Очистка сохраняет record ID; сервер отклоняет изменения cardinality, теряющие records. Typed singleton `record`/`scalar` разрешается автоматически, `collection` остаётся массивом из нуля или одной записи.
-- Feature ZIP содержит `manifest.json`, описывающий metadata, site-editor arguments, typed `dataInputs`, form submission contract, design tokens и runtime metadata. Используй только согласованный target lifecycle ABI из `spec/engines/website/features/SPEC-feature-runtime.md`; не угадывай discriminator/signatures и не запускай несовместимый ABI.
+- Feature ZIP содержит `manifest.json`, описывающий metadata, site-editor arguments, typed `dataInputs`, form submission contract, design tokens и runtime metadata. Используй только согласованный target lifecycle ABI из `openspec/specs/feature-runtime/spec.md`; не угадывай discriminator/signatures и не запускай несовместимый ABI.
 - Сохраняй семантическую разметку, поведение и доступность feature UI. Не добавляй общие page/slot wrappers, вложенные placements или вложенный `<main>` без target-контракта. Server-rendered markup должен быть hydratable целевым runtime.
-- Forms submissions после принятия неизменяемы; удаление подтверждается и очищает все attachments/memberships согласно Forms contract. Публичные form sessions, schema changes, expiry и cleanup следуют `SPEC-forms-engine.md`.
+- Forms submissions после принятия неизменяемы; удаление подтверждается и очищает все attachments/memberships согласно Forms contract. Публичные form sessions, schema changes, expiry и cleanup следуют `openspec/specs/forms-engine/spec.md`.
 - Design tokens редактируются графически и с доступными light/dark значениями. Не требуй от оператора CSS, JSON, имён переменных или выражений; не встраивай live site preview в design editor.
 
 ## Frontend и шаблоны

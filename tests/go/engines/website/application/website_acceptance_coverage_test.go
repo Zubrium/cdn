@@ -469,7 +469,7 @@ func TestWebsiteScenarioDependencyResolverCoverage(t *testing.T) {
 func TestWebsiteScenarioAdminContractCoverage(t *testing.T) {
 	t.Run("WEB-017", func(t *testing.T) {
 		root := websiteRepositoryRoot(t)
-		openapi, err := os.ReadFile(filepath.Join(root, "spec", "presentation", "openapi", "website.yaml"))
+		openapi, err := os.ReadFile(filepath.Join(root, "openspec", "openapi", "website.yaml"))
 		if err != nil {
 			t.Fatal(err)
 		}
