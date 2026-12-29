@@ -4,11 +4,11 @@
 
 [V3-CDN-01 through V3-CDN-24](../openspec/specs/core-v3-adoption/spec.md#приёмка)
 remain open for release acceptance. The candidate pins Core `3a18190352cb`.
-[Candidate evidence](qa/evidence/core-v3-candidate.md) and
-[Compose](https://github.com/Zubrium/cdn/actions/runs/52574640608),
-[persistence](https://github.com/Zubrium/cdn/actions/runs/52574640671),
-[browser](https://github.com/Zubrium/cdn/actions/runs/52574640636) runs cover
-commit `49b61fc` only. Earlier v2 results do not establish v3 readiness.
+[Consolidation evidence](qa/evidence/20261229-cdn-consolidation.md) records
+the [Compose](https://github.com/Zubrium/cdn/actions/runs/52579348777) and
+[persistence](https://github.com/Zubrium/cdn/actions/runs/52579348849) passes on
+`569d70d`, and the [browser pass](https://github.com/Zubrium/cdn/actions/runs/52582370827)
+on `612a903` after a test-only fix. These do not establish release readiness.
 
 ## Hosted baseline before the v3 pin
 
@@ -489,7 +489,7 @@ UI-POL-001..013 — отдельный browser acceptance denominator (13 сце
 | UI-POL-003 | `ThemeToggle` переводит system → light → dark → system между экранами. | Body и `theme-color` соответствуют tokens, выбор сохраняется. | PASS r229; exact browser input/result scenario in [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) |
 | UI-POL-004 | Lighthouse для `/admin/forms`. | Accessibility, Best Practices и SEO равны 1; список failures пуст. | PASS r229; exact browser input/result scenario in [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) and [Lighthouse](../output/e2e/mvp-20261204-r229/lighthouse-ui-pol-004.json) |
 | UI-POL-005 | Создать форму и отправить невалидный Go RE2 шаблон `[`. | Inline alert локализован; форма не создаётся, введённые значения остаются в редакторе. Router path отдельно проверяется в UI-POL-009. | PASS r229; exact browser input/result scenario in [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) |
-| UI-POL-006 | Несохранённые изменения в Forms, Content и Site editor; выбрать «Остаться» и «Покинуть страницу». | Ни один путь не теряет данные молча. | PASS r229; exact browser input/result scenario in [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) |
+| UI-POL-006 | Несохранённые изменения в Forms, Content и Site editor; выбрать «Остаться» и «Покинуть страницу». | Ни один путь не теряет данные молча. | PASS on [browser run 612a903](https://github.com/Zubrium/cdn/actions/runs/52582370827); autosave failure isolated in the test. |
 | UI-POL-007 | На 390×844 открыть Media, переключить grid/list, выполнить пустой поиск и очистить query, открыть details, дождаться фокуса в поле имени файла и закрыть Escape, открыть upload dialog и закрыть доступной кнопкой. | URL/state синхронизированы; dialogs доступны и закрываются. Mobile targets покрывает UI-POL-002; media picker permissions/cancel/value — E2E-MEDIA-001. | PASS r229; exact browser input/result scenario in [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) |
 | UI-POL-008 | Site editor: page/snapshot, вкладки «Фичи»/«SEO» и восстановление draft после reload. | Snapshot остаётся тем же; unsaved поля восстанавливаются. | PASS r229; exact browser input/result scenario in [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) |
 | UI-POL-009 | Router UI: создать и подтвердить точный path `/qa` с Core file target. | Создание и публикация без host/domain поля; disposition обязателен. | PASS r229; exact browser input/result scenario in [Playwright](../output/e2e/mvp-20261204-r229/playwright.log) |

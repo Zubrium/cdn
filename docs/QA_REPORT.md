@@ -1,27 +1,29 @@
 # QA report — CDN
 
-## Core v3 integration
+## Core v3 development candidate
 
-The current candidate pins Core `3a18190352cb` as a development
-pseudo-version. It is not a published stable Core release.
+Core `3a18190352cb` is pinned as a development pseudo-version. The candidate
+is not release-ready. Published RC acceptance and physical MultiZone
+verification remain open.
 
-CDN candidate `49b61fc` passed [Compose](https://github.com/Zubrium/cdn/actions/runs/52574640608),
-[persistence](https://github.com/Zubrium/cdn/actions/runs/52574640671) and
-[browser](https://github.com/Zubrium/cdn/actions/runs/52574640636) workflows.
-These results cover that revision only. See [candidate evidence](../tests/qa/evidence/core-v3-candidate.md)
-and [the 24 release scenarios](../openspec/specs/core-v3-adoption/spec.md#приёмка).
-Core endurance and peak runs must be checked separately. Physical MultiZone
-verification remains deferred. No release acceptance is inferred from CI alone.
-The development pin is allowed in dev_v2, but the candidate is not release-ready.
+| Check | Evidence |
+| --- | --- |
+| OpenSpec | [27/27](https://github.com/Zubrium/cdn/actions/runs/52579348606) on `569d70d` |
+| Go workspace and full profile | [PASS](https://github.com/Zubrium/cdn/actions/runs/52579348549) on `569d70d`; [repeat](https://github.com/Zubrium/cdn/actions/runs/52582370818) on `612a903` |
+| Compose and mTLS prerender | [PASS](https://github.com/Zubrium/cdn/actions/runs/52579348777) on `569d70d` |
+| Native persistence | [PASS](https://github.com/Zubrium/cdn/actions/runs/52579348849) on `569d70d` |
+| Full browser | [PASS](https://github.com/Zubrium/cdn/actions/runs/52582370827) on `612a903` after isolating autosave in UI-POL-006 |
+| Python QA and template shell | 91/91 and 2/2, see [local checks](../tests/qa/evidence/20261229-cdn-consolidation.md) |
 
-[Consolidation checks](../tests/qa/evidence/20261229-cdn-consolidation.md)
-cover OpenSpec, Python QA and focused template-shell tests. The newly added
-Docker worker shell test requires the disposable Compose executor and was
-skipped in the local Go run.
+The browser run on `569d70d` [failed](https://github.com/Zubrium/cdn/actions/runs/52579348543)
+because autosave could race the navigation assertion. The test now simulates
+a failed save while checking local recovery and server immutability. The only
+code difference between the two tested revisions is that browser test.
+The 24 release scenarios remain open. See the [acceptance matrix](../tests/ACCEPTANCE-MATRIX.md).
 
 ## Historical Core v2.0.1 integration
 
-CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.1` at `087be9a`.
+At `087be9a`, CDN pinned `github.com/Zubrium/core/v2 v2.0.1`.
 Local checks with GOWORK=off ran go test, go vet and go build in 20 modules
 (60/60) plus main with -tags=full (3/3). Admin typecheck, test (349/349),
 build and pnpm lint passed. Centralized Website and Archive tests passed with
