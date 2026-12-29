@@ -6,6 +6,22 @@
 are pending. Result 0/24 for a published Core v3 candidate. Earlier v2 results
 do not establish v3 readiness.
 
+## Hosted baseline before the v3 pin
+
+Use a fresh disposable installation for each combination of PostgreSQL,
+MariaDB and SQLite with FS or MinIO. Six cases per row, initially pending.
+Each case runs on the pinned CDN dependency. These checks are independent of
+the 24 candidate scenarios.
+
+| ID | Input | Required result |
+|---|---|---|
+| HOST-01 | Two credentials for one principal | Two authenticated sessions with HttpOnly session cookies |
+| HOST-02 | Cross-origin logout and logout without CSRF | Exact 403 errors, session stays valid |
+| HOST-03 | Restart the product | Both credentials' sessions survive |
+| HOST-04 | Revoke only the second credential | Existing session and new login denied, sibling stays valid |
+| HOST-05 | Logout, replay original cookie | Cookies cleared, replay denied |
+| HOST-06 | Replay committed upload after restart | Same immutable file ID and bytes |
+
 ## Unified persistence — Core v1.4.0-rc.6
 
 | ID | Input and expected result | Observed |

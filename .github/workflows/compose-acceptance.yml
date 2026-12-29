@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - readiness-*
+      - dev_v2
   workflow_dispatch:
 
 permissions:

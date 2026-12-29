@@ -319,6 +319,48 @@ class Matrix:
                 self.process.wait(timeout=10)
             self.process = None
 
+    def prepare_sessions(self, admin, case):
+        # Distinct credentials of the same disposable principal must remain independent.
+        created = admin.request("POST", "/api/admin/principals", {
+            "name": f"Session QA {self.run} {case}", "can_manage_administrators": False,
+            "group_access": {"content": 1},
+        }, status=201)
+        self.redactions.add(created["credential"])
+        principal = created["id"]
+        issued = admin.request("POST", f"/api/admin/principals/{principal}/credentials", {}, status=201)
+        self.redactions.add(issued["credential"])
+        require(issued["principal_id"] == principal and issued["credential"] != created["credential"],
+                "second credential was not issued independently")
+        primary = AdminClient(created["credential"])
+        secondary = AdminClient(issued["credential"])
+        for session in (primary, secondary):
+            session.login()
+            session.require_principal(principal)
+        primary.request("DELETE", "/api/admin/session", extra={"Origin": "https://untrusted.invalid"},
+                        denied=(403, "origin_forbidden"))
+        primary.require_principal(principal)
+        primary.request("DELETE", "/api/admin/session", send_csrf=False, denied=(403, "csrf_forbidden"))
+        primary.require_principal(principal)
+        return principal, issued["id"], primary, secondary
+
+    def verify_sessions(self, admin, sessions):
+        principal, credential_id, primary, secondary = sessions
+        primary.require_principal(principal)
+        secondary.require_principal(principal)
+        admin.request("DELETE", f"/api/admin/credentials/{credential_id}", status=204)
+        secondary.request("GET", "/api/admin/session", denied=(401, "unauthorized"))
+        AdminClient(secondary.credential).request("POST", "/api/admin/session",
+                                                 {"credential": secondary.credential}, denied=(401, "unauthorized"))
+        primary.require_principal(principal)
+        # Replay the exact pre-logout cookie to distinguish browser clearing from
+        # server-side revocation. No credentials or cookies are written to evidence.
+        cookie = primary.session_cookie().value
+        primary.request("DELETE", "/api/admin/session", status=204)
+        require(not any(c.name in ("zubrium_admin_session", "zubrium_admin_csrf") for c in primary.jar),
+                "logout left Admin cookies in the browser jar")
+        primary.request("GET", "/api/admin/session", extra={"Cookie": f"zubrium_admin_session={cookie}"},
+                        denied=(401, "unauthorized"))
+
     def exercise(self, database, objects):
         print(f"Testing {database}/{objects}", flush=True)
         directory, config, env = self.config(database, objects)
@@ -335,6 +377,7 @@ class Matrix:
         self.start_product(config, env, directory)
         client = AdminClient(self.passwords["bootstrap"])
         client.login()
+        sessions = self.prepare_sessions(client, f"{database}/{objects}")
         client.request("PUT", "/api/admin/content/locales", {"expected_revision": 0, "locales": ["en-US"], "default_locale": "en-US"}, key="qa-locales")
         body = b"disposable persistence file"
         digest = hashlib.sha256(body).hexdigest()
@@ -354,7 +397,10 @@ class Matrix:
             self.command(["node", str(ROOT / "tests/e2e/setup.mjs"), "study"], env=study_env)
         self.stop_product()
         self.start_product(config, env, directory)
+        self.verify_sessions(client, sessions)
+        print(f"PASS {database}/{objects} Admin restart, Origin, CSRF, credential revocation, logout replay", flush=True)
         require(client.request("GET", "/api/admin/content/locales")["default_locale"] == "en-US", "locale lost on restart")
+        require(client.request("POST", path, {})["id"] == committed["id"], "restart replay changed file ID")
         require(client.request("GET", file_path, raw=True) == body, "file lost on restart")
         if study:
             self.command(["node", str(ROOT / "tests/e2e/setup.mjs"), "study-replay"], env=study_env)
@@ -422,10 +468,11 @@ class AdminClient:
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
-    def request(self, method, path, body=None, *, key=None, raw=False, extra=None):
+    def request(self, method, path, body=None, *, key=None, raw=False, extra=None, send_csrf=True,
+                status=None, denied=None):
         headers = {"Origin": "http://127.0.0.1:18080", **(extra or {})}
         csrf = next((cookie.value for cookie in self.jar if cookie.name == "zubrium_admin_csrf"), None)
-        if csrf:
+        if csrf and send_csrf:
             headers["X-CSRF-Token"] = csrf
         if key:
             headers["Idempotency-Key"] = key
@@ -435,14 +482,32 @@ class AdminClient:
         request = urllib.request.Request("http://127.0.0.1:18080" + path, data=data, headers=headers, method=method)
         try:
             with self.opener.open(request, timeout=30) as response:
+                require(denied is None and (status is None or response.status == status),
+                        f"unexpected {method} {path} HTTP {response.status}")
                 content = response.read()
         except urllib.error.HTTPError as error:
-            raise RuntimeError(f"{method} {path} returned {error.code}") from None
+            with error:
+                if denied is None or error.code != denied[0]:
+                    raise RuntimeError(f"{method} {path} returned {error.code}") from None
+                require(json.load(error).get("error") == denied[1], f"{method} {path} wrong denial reason")
+                return None
         return content if raw else json.loads(content) if content else None
 
+    def session_cookie(self):
+        cookies = [c for c in self.jar if c.name == "zubrium_admin_session"]
+        require(len(cookies) == 1 and cookies[0].value and cookies[0].path == "/api" and
+                cookies[0].has_nonstandard_attr("HttpOnly"), "missing or unsafe Admin session cookie")
+        return cookies[0]
+
     def login(self):
-        result = self.request("POST", "/api/admin/session", {"credential": self.credential})
-        require(result.get("principal") and any(c.name == "zubrium_admin_csrf" for c in self.jar), "login failed")
+        result = self.request("POST", "/api/admin/session", {"credential": self.credential}, status=201)
+        require(result.get("principal") and any(c.name == "zubrium_admin_csrf" and c.value for c in self.jar),
+                "login failed")
+        self.session_cookie()
+
+    def require_principal(self, expected):
+        result = self.request("GET", "/api/admin/session", status=200)
+        require(result["principal"]["id"] == expected, "Admin session changed principal")
 
 
 def main():
