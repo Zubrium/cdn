@@ -260,6 +260,10 @@ func (c *coreComponent) Start(ctx context.Context) error {
 			_ = runtime.Close()
 			return fmt.Errorf("register workflow control operations: %w", err)
 		}
+		if err := bus.RegisterSharding(c.dispatcher, adminShardingControl{core: c}); err != nil {
+			_ = runtime.Close()
+			return fmt.Errorf("register sharding operations: %w", err)
+		}
 	}
 	if err := c.dispatcher.Seal(); err != nil {
 		_ = runtime.Close()
@@ -618,6 +622,7 @@ type fileAPIComponent struct {
 	core                *coreComponent
 	dispatcher          contracts.Dispatcher
 	workflowControl     workflowControl
+	shardingControl     coordinatoradmin.ShardingControl
 	formsEngine         *formsEngineComponent
 	websiteEngine       *websiteEngineComponent
 	contentEngine       *contentEngineComponent
@@ -713,7 +718,7 @@ func (c *fileAPIComponent) Start(ctx context.Context) error {
 		identity: identity, sessions: identity,
 		groupAccess:              adminGroupAccessResolver{access: identityAccess, groups: configuredGroupNames(c.core.config.Core.AccessGroups)},
 		coordinatorAuthorization: adminCoordinatorAuthorization{access: coordinatorAccess},
-		workflowControl:          c.workflowControl, notifications: c.notifications,
+		workflowControl:          c.workflowControl, shardingControl: c.shardingControl, notifications: c.notifications,
 		routerOperations: routerOperations,
 		identityEnabled:  c.identityAdmin, routerAdminEnabled: c.routerAdminEnabled,
 		syntheticData: c.developmentFixtures, observer: c.observer,
@@ -970,6 +975,11 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	if _, ok := selected["admin.identity"]; ok {
 		keys = append(keys, bus.AdminIdentityOperationKeys()...)
 	}
+	if _, ok := selected["admin.coordinator"]; ok {
+		for _, action := range contracts.ShardingActions() {
+			keys = append(keys, contracts.ShardingOperation(action).Key)
+		}
+	}
 	if _, notificationsEnabled := selected["admin.notifications"]; notificationsEnabled {
 		if _, websiteEnabled := selected["engine.website"]; websiteEnabled {
 			keys = append(keys, contracts.AdminNotificationPublishOperation().Key)
@@ -1050,6 +1060,7 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	_, fileAPI.routerAdminEnabled = selected["admin.router"]
 	if _, enabled := selected["admin.coordinator"]; enabled {
 		fileAPI.workflowControl = busWorkflowControl{dispatcher: dispatcher}
+		fileAPI.shardingControl = busShardingControl{dispatcher: bus.NewModuleDispatcher(dispatcher, "admin.coordinator")}
 	}
 	if err := register(platform.RuntimeComponent{ID: "core", New: func(context.Context) (platform.ManagedComponent, error) { return core, nil }}); err != nil {
 		return nil, nil, nil, nil, err

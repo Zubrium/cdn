@@ -35,6 +35,7 @@ type Core struct {
 	ResilienceProfile        platform.ResilienceProfile       `yaml:"resilience_profile"`
 	PrimaryMode              platform.PrimaryMode             `yaml:"primary_mode"`
 	NamespacePlacement       string                           `yaml:"namespace_placement"`
+	Sharding                 *ShardingConfig                  `yaml:"sharding"`
 	FileRead                 FileReadPolicy                   `yaml:"file_read"`
 	DatabaseType             string                           `yaml:"database_type"`
 	DatabaseURLEnv           string                           `yaml:"database_url_env"`
@@ -455,6 +456,7 @@ type ResolvedPublishedArtifact struct {
 type Resolved struct {
 	Core                   platform.RuntimeConfig
 	NamespacePlacement     platform.Placement
+	NamespacePlacements    map[NamespaceKey]platform.Placement
 	Loader                 loaderapp.Config
 	FileAPI                fileapi.Config
 	AdminAPI               AdminAPISettings
@@ -1167,6 +1169,11 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		MaintenanceInterval: parsed[6], MaintenanceTimeout: parsed[7], PendingTTL: parsed[8], MaintenanceBatchSize: c.Core.MaintenanceBatchSize,
 		EphemeralSessionCapacity: c.Core.EphemeralSessionCapacity, SessionIdleTTL: parsed[9], SessionAbsoluteTTL: parsed[10], SessionRenewInterval: parsed[11],
 	}
+	singlePlacement, placements, sharding, err := c.Core.resolveSharding(coreConfig.Database, getenv)
+	if err != nil {
+		return Resolved{}, err
+	}
+	coreConfig.Sharding = sharding
 	loaderConfig := loaderapp.Config{PartSize: c.Loader.PartSize, MaxFileBytes: c.Loader.MaxFileBytes, MaxPartBytes: c.Loader.MaxPartBytes, MaxParts: c.Loader.MaxParts,
 		MaxConcurrentCommits:        c.Loader.MaxConcurrentCommits,
 		MaxConcurrentSessionLookups: scales.LoaderConcurrency.MaxConcurrentSessionLookups,
@@ -1220,7 +1227,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	if err := observabilityConfig.Validate(); err != nil {
 		return Resolved{}, fmt.Errorf("invalid observability configuration: %w", err)
 	}
-	return Resolved{Core: coreConfig, NamespacePlacement: platform.Placement{Strategy: "single", Partitions: 1}, Loader: loaderConfig, FileAPI: fileAPIConfig,
+	return Resolved{Core: coreConfig, NamespacePlacement: singlePlacement, NamespacePlacements: placements, Loader: loaderConfig, FileAPI: fileAPIConfig,
 		AdminAPI: AdminAPISettings{MaxJSONBytes: c.AdminAPI.MaxJSONBytes, DefaultPageSize: c.AdminAPI.DefaultPageSize, MaxPageSize: c.AdminAPI.MaxPageSize,
 			SessionCookieSecure: *c.AdminAPI.SessionCookieSecure,
 			AllowedOrigins:      append([]string(nil), c.AdminAPI.AllowedOrigins...)},

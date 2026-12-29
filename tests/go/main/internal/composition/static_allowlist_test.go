@@ -40,6 +40,9 @@ func baselineStaticOperationKeys() []contracts.Key {
 		contracts.AccessAuthenticateSessionOperation().Key,
 		contracts.AccessRequireGroupOperation().Key,
 	}
+	for _, id := range []string{"core.admin.sharding.permissions", "core.admin.sharding.shards", "core.admin.sharding.register", "core.admin.sharding.drain", "core.admin.sharding.detach", "core.admin.sharding.placement", "core.admin.sharding.migrate", "core.admin.sharding.migration", "core.admin.sharding.balancing", "core.admin.sharding.set-balancing", "core.admin.sharding.resources", "core.admin.sharding.pools", "core.admin.sharding.audit"} {
+		keys = append(keys, contracts.Key{ID: id, Version: 1})
+	}
 	return append(keys, bus.AdminIdentityOperationKeys()...)
 }
 

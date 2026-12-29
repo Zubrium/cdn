@@ -24,7 +24,7 @@ type AdmissionConfig struct {
 // Clustered profiles require additional topology and verifier configuration.
 func (c Core) resolvePolicies() (platform.FileReadPolicy, error) {
 	var read platform.FileReadPolicy
-	if c.ExecutionProfile != platform.Full || c.ResilienceProfile != platform.Standalone || c.NamespacePlacement != "single" {
+	if c.ExecutionProfile != platform.Full || c.ResilienceProfile != platform.Standalone || (c.NamespacePlacement != "single" && c.NamespacePlacement != "configured") {
 		return read, errors.New("invalid or missing Core execution, resilience or namespace placement profile")
 	}
 	if (c.DatabaseType == platform.DatabaseTypeSQLite && c.PrimaryMode != platform.LocalPrimary) ||

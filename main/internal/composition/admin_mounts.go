@@ -27,6 +27,7 @@ type adminMountSources struct {
 	groupAccess              adminapi.SessionGroupAccessResolver
 	coordinatorAuthorization coordinatoradmin.GroupAuthorization
 	workflowControl          workflowControl
+	shardingControl          coordinatoradmin.ShardingControl
 	notifications            *adminnotification.Hub
 	website                  contracts.AdminWebsiteAPI
 	retirement               sitesapi.PageRetirementAPI
@@ -86,6 +87,15 @@ func (sources adminMountSources) handlerMounts(parent transport.HandlerContext) 
 			return nil, err
 		}
 		if err := add([]string{"/api/coordinator/workflows", "/api/coordinator/workflows/"}, handler, true, false); err != nil {
+			return nil, err
+		}
+	}
+	if sources.shardingControl != nil {
+		handler, err := coordinatoradmin.NewShardingHandler(sources.shardingControl, sources.config.AllowedOrigins, int64(sources.config.MaxJSONBytes))
+		if err != nil {
+			return nil, err
+		}
+		if err := add([]string{"/api/coordinator/sharding/"}, handler, true, false); err != nil {
 			return nil, err
 		}
 	}

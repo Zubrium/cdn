@@ -37,8 +37,70 @@ v2.0.1 выполняется отдельным автономным инстр
 виртуальных разделов и начальных владельцев при создании карты. При повторном
 запуске используется авторитетная карта Core. Дубли, несуществующие владельцы,
 несовместимые типы СУБД и недостающие назначения отклоняются до старта.
-Режим без распределения задаётся явно. Динамические ресурсы выбираются из
-предварительно разрешённой конфигурации. Admin не принимает URL базы, путь,
+Режим без распределения задаётся явно. В режиме `configured` необходимо
+перечислить все namespaces выбранного профиля в `core.sharding.assignments`.
+У каждого назначения указаны module, namespace, strategy, partitions, stripes,
+initialize и initial_owners. При initialize=false список владельцев пуст.
+При initialize=true список содержит ровно partitions известных статических
+владельцев. Для повторного запуска используйте initialize=false, сохраняя
+авторитетную карту в Core. Изменение размещения выполняется workflow переноса.
+
+`core.sharding.shards` задаёт статические ресурсы, которые нельзя вывести через
+Admin. `available_shards` задаёт заранее подготовленные ресурсы, доступные для
+регистрации и последующего drain/detach. Для них требуется `sync_interval`.
+PostgreSQL и MariaDB используют отдельные переменные окружения для runtime и
+Atlas credentials, SQLite — абсолютный путь к подготовленной базе. Ресурсы
+должны быть подготовлены по процедуре Core. Указание пути или URL через Admin
+запрещено. Динамический resolver разрешает только заданные оператором ID.
+
+Пример структуры (назначения ниже иллюстрируют один namespace, для запуска
+нужен полный список выбранного профиля):
+
+```yaml
+core:
+  namespace_placement: configured
+  sharding:
+    system_id: system
+    access:
+      monitoring: sharding_monitoring
+      shards: sharding_shards
+      balancing: sharding_balancing
+      resources: sharding_resources
+      coordinator: sharding_coordinator
+      audit: sharding_audit
+    max_journal_change_bytes: 16777216
+    worker:
+      concurrency: 1
+      page_rows: 100
+      page_bytes: 33554432
+      steps_per_task: 10
+      lease_duration: 1m
+      task_timeout: 1m
+      poll_interval: 1s
+    shards: []
+    available_shards:
+      - id: second
+        database_url_env: ZUBRIUM_SECOND_DATABASE_URL
+        migration_database_url_env: ZUBRIUM_SECOND_MIGRATION_DATABASE_URL
+    sync_interval: 5s
+    assignments:
+      - module: engine.website
+        namespace: records
+        strategy: hash
+        partitions: 2
+        stripes: 0
+        initialize: true
+        initial_owners: [system, system]
+```
+
+Для SQLite укажите `sqlite_path` вместо двух переменных окружения. Все шесть
+групп доступа должны быть отдельно объявлены в `core.access_groups`.
+Автоматическая балансировка и автоматическое создание SQLite-шардов требуют
+доверенного источника измерений и отдельной политики. Пока адаптер измерений
+в CDN не подключён, эти возможности не включены. Ручной перенос использует
+Core Coordinator.
+
+Ресурсы Admin не принимает URL базы, путь,
 учётные данные или произвольную конфигурацию хранилища.
 
 Пауза, перенос и отказ одного раздела не останавливают работу независимых

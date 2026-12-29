@@ -32,7 +32,7 @@ import {
   Code2,
 } from "lucide-react";
 import { useAuth } from "@/app/auth";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "@/components/common/theme-toggle";
 import { BrandSymbol } from "@/components/common/brand-symbol";
 import { LoadingPage } from "@/components/common/page";
@@ -51,7 +51,7 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { canManageAccess, canManageSchema, canManageMedia, canReadFormSchemas, canViewSubmissions, hasGroupAccess } from "@/lib/permissions";
-import { getSyntheticDataMode, subscribeSyntheticDataMode } from "@/api";
+import { api, getSyntheticDataMode, subscribeSyntheticDataMode } from "@/api";
 
 const SIDEBAR_KEY = "we_admin_sidebar_collapsed";
 
@@ -276,6 +276,15 @@ function SidebarContent({
   const submissionReader = canViewSubmissions(principal);
   const fileReader = canManageMedia(principal);
   const coordinatorReader = hasGroupAccess(principal, "coordinator_jobs", 1);
+  const shardingPermissions = useQuery({
+    queryKey: ["sharding-permissions", principal?.id],
+    queryFn: ({ signal }) => api.coordinator.sharding.permissions(signal),
+    enabled: Boolean(principal?.id), retry: false, staleTime: 15000,
+  });
+  const shardingReader = Boolean(shardingPermissions.data?.enabled && [
+    shardingPermissions.data.monitoring, shardingPermissions.data.shards, shardingPermissions.data.balancing,
+    shardingPermissions.data.resources, shardingPermissions.data.coordinator, shardingPermissions.data.audit,
+  ].some((group) => group.read || group.write));
   const accessManager = canManageAccess(principal);
   const logoutButton = (
     <Button
@@ -322,7 +331,10 @@ function SidebarContent({
           />
         )}
         {fileReader && <NavGroup label="Файлы" collapsed={collapsed} items={filesNav} onNavigate={onNavigate} className="mt-3" />}
-        {coordinatorReader && <NavGroup label="Workflows" collapsed={collapsed} items={coordinatorNav} onNavigate={onNavigate} className="mt-3" />}
+        {(coordinatorReader || shardingReader) && <NavGroup label="Coordinator" collapsed={collapsed} items={[
+          ...(coordinatorReader ? coordinatorNav : []),
+          ...(shardingReader ? [{ to: "/coordinator/sharding", label: "Шарды", icon: Database, match: (p: string) => p.startsWith("/coordinator/sharding") }] : []),
+        ]} onNavigate={onNavigate} className="mt-3" />}
         {hasGroupAccess(principal, "router_routes", 1) && <NavGroup label="Маршрутизация" collapsed={collapsed} items={routerNav} onNavigate={onNavigate} className="mt-3" />}
         {siteManager && (
           <NavGroup label="Управление" collapsed={collapsed} items={snapshotManagementNav} onNavigate={onNavigate} className="mt-3" />
