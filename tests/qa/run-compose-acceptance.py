@@ -47,7 +47,7 @@ HOST_IMAGES = (
     "postgres:16-alpine",
     "motoserver/moto:latest",
     "amazon/aws-cli:latest",
-    "public.ecr.aws/zinclabs/openobserve:v1.1.2",
+    "openobserve/openobserve:v1.1.2@sha256:4a154849432f75c4fb024de32fe34163c02406c905dab22bf8d213d2e3386392",
     "otel/opentelemetry-collector-contrib:latest",
     "node:22.23.4-alpine3.24",
     "golang:1.26-alpine",
@@ -782,6 +782,8 @@ class ComposeAcceptance:
         condition: service_healthy
     labels:
       com.website-engine.qa.run: ${WEBSITE_QA_RUN_ID:?set run id}
+  openobserve:
+    image: openobserve/openobserve:v1.1.2@sha256:4a154849432f75c4fb024de32fe34163c02406c905dab22bf8d213d2e3386392
   sandbox-executor:
     profiles: [observability]
     image: ${SANDBOX_EXECUTOR_IMAGE:?set immutable executor image}
@@ -1044,9 +1046,9 @@ volumes:
         self.assert_disk(DISK_START_BYTES, "before creating Compose resources after Playwright dependencies")
 
     def start_dependencies(self) -> str:
-        # Public ECR can throttle anonymous pulls from shared hosted runners.
-        # Retry only explicit rate-limit responses before creating containers.
-        image = "public.ecr.aws/zinclabs/openobserve:v1.1.2"
+        # Retry explicit registry rate limits before creating containers.
+        # QA uses the upstream Docker Hub image because public ECR throttled shared runners.
+        image = "openobserve/openobserve:v1.1.2@sha256:4a154849432f75c4fb024de32fe34163c02406c905dab22bf8d213d2e3386392"
         for attempt, delay in enumerate((0, 15, 30, 60, 120)):
             if delay:
                 time.sleep(delay)
