@@ -23,6 +23,7 @@ func TestLoadAndResolveSQLiteFilesystemStorageProfile(t *testing.T) {
 
 	cfg := validRuntimeConfig()
 	cfg.Core.DatabaseType = "sqlite"
+	cfg.Core.PrimaryMode = "local"
 	cfg.Core.SQLitePath = "/var/lib/website-engine/core/core.db"
 	cfg.Core.SQLiteBusyTimeout = "2s"
 	cfg.Core.DatabaseURLEnv = ""
@@ -80,6 +81,7 @@ func TestLoadAndResolveAllIndependentStorageCombinations(t *testing.T) {
 		}, wantDatabase: "postgres", wantObjectStore: "fs"},
 		{name: "sqlite+s3", configure: func(cfg *Config) {
 			cfg.Core.DatabaseType = "sqlite"
+			cfg.Core.PrimaryMode = "local"
 			cfg.Core.SQLitePath = "/var/lib/website-engine/core/core.db"
 			cfg.Core.SQLiteBusyTimeout = "2s"
 			cfg.Core.DatabaseURLEnv, cfg.Core.MigrationDatabaseURLEnv = "", ""
@@ -89,6 +91,7 @@ func TestLoadAndResolveAllIndependentStorageCombinations(t *testing.T) {
 		}, wantDatabase: "sqlite", wantObjectStore: "s3"},
 		{name: "sqlite+fs", configure: func(cfg *Config) {
 			cfg.Core.DatabaseType = "sqlite"
+			cfg.Core.PrimaryMode = "local"
 			cfg.Core.SQLitePath = "/var/lib/website-engine/core/core.db"
 			cfg.Core.SQLiteBusyTimeout = "2s"
 			cfg.Core.DatabaseURLEnv, cfg.Core.MigrationDatabaseURLEnv = "", ""

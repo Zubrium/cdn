@@ -19,7 +19,7 @@ import (
 	"github.com/Zubrium/cdn/presentation/router/publiccontentruntime"
 	"github.com/Zubrium/cdn/presentation/router/publicforms"
 	"github.com/Zubrium/cdn/presentation/router/publicupload"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 type routerEngineComponent struct {

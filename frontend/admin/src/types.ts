@@ -454,6 +454,10 @@ export interface Principal {
   group_access: Record<string, GroupLevel>;
 }
 
+export interface SessionPrincipal extends Principal {
+  can_view_sharding: boolean;
+}
+
 export interface Credential {
   id: string;
   principal_id: string;

@@ -882,6 +882,7 @@ func TestCreatePageRegistersReadyRootAndSupportsIdempotentReplay(t *testing.T) {
 
 func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 	t.Run("WEB-044", pageTemplatesCRUDAndApplyMaterializesExactRevision)
+	t.Run("TEMPLATE-SHELL-004", pageTemplatesCRUDAndApplyMaterializesExactRevision)
 }
 
 func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
@@ -889,6 +890,10 @@ func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 	store := newGlobalRevisionMemoryStore()
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shellBefore, err := service.GetDocumentShell(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -908,6 +913,7 @@ func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 		},
 	}
 	documentShell := documentshell.Standard()
+	documentShell.Head = append(documentShell.Head, documentshell.HeadNode{Kind: documentshell.HeadMeta, Name: "theme-color", Content: "#123456"})
 	configuration := websiteapi.PageTemplateConfiguration{SchemaVersion: 1, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: templateFields,
 		Payload: websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":1,"pages":[{"name":"Starter","placements":[]}]}`), Metadata: json.RawMessage(`{}`)}}
 	createdTemplate, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Starter template", Description: "Reusable layout", Configuration: configuration, IdempotencyKey: "idempotency-template-create-001"})
@@ -1014,6 +1020,12 @@ func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
 	}
 	if got := string(appliedFields.Pages[page.ID].CustomFields.Values["eyebrow"]); got != `"Updated template"` {
 		t.Fatalf("applied child custom-field value = %s, want updated template value", got)
+	}
+	shellAfter, err := service.GetDocumentShell(ctx)
+	if err != nil || shellAfter.DraftRevision != shellBefore.DraftRevision ||
+		shellAfter.DraftDigest != shellBefore.DraftDigest ||
+		shellAfter.PublishedRevision != shellBefore.PublishedRevision {
+		t.Fatalf("template application changed global shell: before=%#v after=%#v err=%v", shellBefore, shellAfter, err)
 	}
 	parentAfter, err := service.GetSnapshot(ctx, root.ID)
 	if err != nil || parentAfter.State != root.State || string(parentAfter.Payload.Config) != string(root.Payload.Config) || string(parentAfter.Payload.Metadata) != string(root.Payload.Metadata) {

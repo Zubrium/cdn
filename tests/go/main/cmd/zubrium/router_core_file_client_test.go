@@ -5,7 +5,7 @@ import (
 	"io"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 type testCoreFilesAdapter struct {
@@ -26,7 +26,7 @@ func (client testCoreFilesAdapter) ReadFile(ctx context.Context, fileID string) 
 }
 
 func (client testCoreFilesAdapter) CreateFileVerified(ctx context.Context, key string, groups []string, metadata map[string]string, contentType string, size int64, checksum string, body io.Reader) (string, error) {
-	return client.files.CreateFileVerified(ctx, client.session, key, groups, metadata, contentType, size, checksum, body)
+	return client.files.CreateFileVerified(ctx, platform.FileCritical, client.session, key, groups, metadata, contentType, size, checksum, body)
 }
 
 func (client testCoreFilesAdapter) DeleteFile(ctx context.Context, fileID string, revision int64) error {

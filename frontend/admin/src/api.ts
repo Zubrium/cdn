@@ -1,3 +1,4 @@
+import { shardingSchemas, type MigrationInput } from "@/domains/sharding/types";
 import type {
   ApiErrorDetail,
   ApiErrorPayload,
@@ -24,6 +25,7 @@ import type {
   MediaListParams,
   MediaStatus,
   Principal,
+  SessionPrincipal,
   RouterRoute,
   RouterRouteCleanupPreview,
   RouterRouteCleanupResult,
@@ -1525,6 +1527,19 @@ export const api = {
   },
 
   coordinator: {
+    sharding: {
+      permissions(signal?: AbortSignal) { return request<unknown>("/api/coordinator/sharding/permissions", { signal }).then((value) => shardingSchemas.permissions.parse(value)); },
+      shards(signal?: AbortSignal) { return request<unknown>("/api/coordinator/sharding/shards", { signal }).then((value) => shardingSchemas.shards.parse(value)); },
+      changeShard(id: string, action: "register" | "drain" | "detach") { return request<void>(`/api/coordinator/sharding/shards/${encoded(id)}/${action}`, { method: "POST" }); },
+      placement(module: string, namespace: string, signal?: AbortSignal) { return request<unknown>("/api/coordinator/sharding/placement", { signal, query: { module, namespace } }).then((value) => shardingSchemas.placement.parse(value)); },
+      migrate(input: MigrationInput, key: string) { return request<unknown>("/api/coordinator/sharding/migrations", { method: "POST", body: input, headers: { "Idempotency-Key": key } }).then((value) => shardingSchemas.receipt.parse(value)); },
+      migration(id: string, signal?: AbortSignal) { return request<unknown>(`/api/coordinator/sharding/migrations/${encoded(id)}`, { signal }).then((value) => shardingSchemas.migration.parse(value)); },
+      balancing(signal?: AbortSignal) { return request<unknown>("/api/coordinator/sharding/balancing", { signal }).then((value) => shardingSchemas.balancing.parse(value)); },
+      setBalancing(enabled: boolean) { return request<unknown>("/api/coordinator/sharding/balancing", { method: "POST", body: { enabled } }).then((value) => shardingSchemas.balancing.parse(value)); },
+      resources(signal?: AbortSignal) { return request<unknown>("/api/coordinator/sharding/resources", { signal }).then((value) => shardingSchemas.resources.parse(value)); },
+      pools(signal?: AbortSignal) { return request<unknown>("/api/coordinator/sharding/coordinator-pools", { signal }).then((value) => shardingSchemas.pools.parse(value)); },
+      audit(before?: { at: number; id: string }, signal?: AbortSignal) { return request<unknown>("/api/coordinator/sharding/audit", { signal, query: { limit: 50, before_at: before?.at, before_id: before?.id } }).then((value) => shardingSchemas.audit.parse(value)); },
+    },
     workflows: {
       list(params: { state?: string; limit?: number; before?: string }, signal?: AbortSignal) {
         return requestList<CoordinatorWorkflowSummary>("/api/coordinator/workflows", {
@@ -1548,14 +1563,14 @@ export const api = {
   },
 
   auth: {
-    me(signal?: AbortSignal): Promise<Principal> {
-      return request<{ principal: Principal }>(`${ADMIN_ROOT}/session`, {
+    me(signal?: AbortSignal): Promise<SessionPrincipal> {
+      return request<{ principal: SessionPrincipal }>(`${ADMIN_ROOT}/session`, {
         signal,
         suppressUnauthorizedEvent: true,
       }).then((response) => response.principal);
     },
-    async login(credential: string): Promise<Principal> {
-      const response = await request<{ principal: Principal }>(`${ADMIN_ROOT}/session`, {
+    async login(credential: string): Promise<SessionPrincipal> {
+      const response = await request<{ principal: SessionPrincipal }>(`${ADMIN_ROOT}/session`, {
         method: "POST",
         body: { credential },
         suppressUnauthorizedEvent: true,

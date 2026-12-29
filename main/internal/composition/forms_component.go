@@ -8,7 +8,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 type formsEngineComponent struct {

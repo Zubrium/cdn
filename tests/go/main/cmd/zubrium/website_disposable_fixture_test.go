@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/Zubrium/core/v2/presentation"
+	core "github.com/Zubrium/core/v3/presentation"
 )
 
 type websitePersistenceEnv struct {
@@ -148,7 +148,8 @@ func websiteRuntimeConfig(env websitePersistenceEnv, bootstrapSecret string) cor
 		atlas = "atlas"
 	}
 	return core.RuntimeConfig{
-		Database: core.DatabaseConfig{
+		ExecutionProfile: core.Full, ResilienceProfile: core.Standalone, FileReadPolicies: map[core.FileClass]core.FileReadPolicy{core.FileCritical: {Mode: core.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}, core.FileRebuildable: {Mode: core.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}, core.FileEphemeral: {Mode: core.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}},
+		Database: core.DatabaseConfig{PrimaryMode: core.StablePrimary,
 			Type: core.DatabaseTypePostgres, URL: env.runtimeDSN, MinConnections: 1, MaxConnections: 5,
 			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour,
 			MaxIdleTime: time.Minute, HealthInterval: time.Second,

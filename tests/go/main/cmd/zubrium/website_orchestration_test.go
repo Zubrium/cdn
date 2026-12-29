@@ -11,7 +11,7 @@ import (
 
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	core "github.com/Zubrium/core/v2/presentation"
+	core "github.com/Zubrium/core/v3/presentation"
 )
 
 func websiteStartOrchestration(t *testing.T, ctx context.Context, runtime *core.Runtime, scenarioID string,
@@ -34,7 +34,7 @@ func websiteStartOrchestration(t *testing.T, ctx context.Context, runtime *core.
 		RetryBase: 50 * time.Millisecond, RetryMaximum: 250 * time.Millisecond,
 		MaxAttempts: 3, MaxWorkflowTasks: 32, MaxChildrenPerTask: 8,
 		WorkflowRetention: time.Hour, ShutdownTimeout: 15 * time.Second,
-		TaskClasses: classes, Pools: websiteAcceptancePools(t, dispatcher, bindings, specs...),
+		TaskClasses: classes, Admissions: core.UniformAdmission(classes, core.AdmissionPolicy{Mode: core.AllowQueued, Freshness: core.FreshnessPolicy{Mode: core.KeepUntilComplete}, MaxPending: 1024}), Pools: websiteAcceptancePools(t, dispatcher, bindings, specs...),
 	}); err != nil {
 		t.Fatalf("start disposable Coordinator: %v", err)
 	}

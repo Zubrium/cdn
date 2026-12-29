@@ -2,7 +2,7 @@ name: CDN persistence backends
 on:
   workflow_dispatch:
   push:
-    branches: [dev_v2]
+    branches: [dev_v2, "readiness-*"]
 permissions:
   contents: read
 jobs:
@@ -27,7 +27,7 @@ jobs:
           pnpm --filter @website-engine/admin build
           cd ../main
           go build -tags=full -o "$RUNNER_TEMP/zubrium-qa-product" ./cmd/zubrium
-          go build -o "$RUNNER_TEMP/zubrium-qa-db-init" github.com/Zubrium/core/v2/cmd/core-db-init
+          go build -o "$RUNNER_TEMP/zubrium-qa-db-init" github.com/Zubrium/core/v3/cmd/core-db-init
       - name: Install Atlas and QA YAML parser
         run: |
           curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/zubrium-qa-atlas" --no-install

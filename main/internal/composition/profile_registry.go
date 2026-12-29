@@ -4,7 +4,7 @@ import (
 	"sort"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 // ProfileRegistry keeps component metadata in the composition root and gives

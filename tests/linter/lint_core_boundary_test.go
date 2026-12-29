@@ -87,7 +87,7 @@ func TestPresentationModuleClassification(t *testing.T) {
 	if !isPresentationModule("github.com/Zubrium/cdn/presentation/admin/content") {
 		t.Fatal("outer presentation module was not classified")
 	}
-	if isPresentationModule("github.com/Zubrium/core/v2/presentation") {
+	if isPresentationModule("github.com/Zubrium/core/v3/presentation") {
 		t.Fatal("core presentation package must not be classified as an outer module")
 	}
 }
@@ -98,7 +98,7 @@ func TestGoModRequireIgnoresReplaceDirectives(t *testing.T) {
 	if !paths["github.com/Zubrium/cdn/pkg"] {
 		t.Fatal("require directive was not parsed")
 	}
-	if paths["github.com/Zubrium/core/v2"] {
+	if paths["github.com/Zubrium/core/v3"] {
 		t.Fatal("local replace directive was mistaken for a dependency")
 	}
 }
@@ -217,7 +217,7 @@ func TestRuntimeModulesUseDataBusInsteadOfImportingCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coreModule := "github.com/Zubrium/core/v2"
+	coreModule := "github.com/Zubrium/core/v3"
 	compositionModule := "github.com/Zubrium/cdn/main"
 	for _, owner := range []string{"engines", "workers", "presentation", "pkg"} {
 		base := filepath.Join(root, owner)

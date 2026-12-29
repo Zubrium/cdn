@@ -1,17 +1,19 @@
+# Интеграция Core v3 в CDN
+
 ## Purpose
 
-Определяет действующие требования и границы контракта «Интеграция Core v3 в CDN».
+Контракт интеграции Core v3 и управления его возможностями в CDN.
 
-## Детальные требования
-
-### Интеграция Core v3 в CDN
-
-Статус — контракт для реализации. CDN `dev_v2` пока использует Core v2.0.1.
-Core v3 подключается только опубликованным проверенным release candidate после
-независимой приёмки ядра. Стабильный Core закрепляется после приёмки CDN.
+Статус — кандидат интеграции. Версия Core закреплена в `main/go.mod`.
+В dev_v2 разрешён кандидат на точной Go-псевдоверсии Core для разработки и QA.
+Он не считается релизом. Для стабильного выпуска требуется опубликованный
+проверенный Core RC, независимая приёмка ядра и приёмка CDN.
 Локальная замена модуля допустима для разработки и не является release evidence.
 
-#### Границы и жизненный цикл
+Псевдоверсия Core указывает на точный Git commit. Проверки кандидата не
+заменяют приёмку опубликованного release candidate.
+
+## Границы и жизненный цикл
 
 CDN обращается к Core только через `presentation` capabilities в `main`.
 Движки, workers и HTTP-адаптеры не получают SQL, DSN, S3, FS или прямые Core
@@ -33,14 +35,130 @@ publication, retirement и workers остаются persistent. Данные и�
 Автоматическое удаление или преобразование старых данных запрещено. Перенос из
 v2.0.1 выполняется отдельным автономным инструментом Core с проверкой результата.
 
-#### Размещение и отказы
+## Размещение и отказы
 
 Для каждого persistent namespace оператор явно задаёт стратегию, число
 виртуальных разделов и начальных владельцев при создании карты. При повторном
 запуске используется авторитетная карта Core. Дубли, несуществующие владельцы,
 несовместимые типы СУБД и недостающие назначения отклоняются до старта.
-Режим без распределения задаётся явно. Динамические ресурсы выбираются из
-предварительно разрешённой конфигурации. Admin не принимает URL базы, путь,
+Режим без распределения задаётся явно. В режиме `configured` необходимо
+перечислить все namespaces выбранного профиля в `core.sharding.assignments`.
+У каждого назначения указаны module, namespace, strategy, partitions, stripes,
+initialize и initial_owners. При initialize=false список владельцев пуст.
+При initialize=true список содержит ровно partitions известных статических
+владельцев. Для повторного запуска используйте initialize=false, сохраняя
+авторитетную карту в Core. Изменение размещения выполняется workflow переноса.
+
+`core.sharding.shards` задаёт статические ресурсы, которые нельзя вывести через
+Admin. `available_shards` задаёт заранее подготовленные ресурсы, доступные для
+регистрации и последующего drain/detach. Для них требуется `sync_interval`.
+PostgreSQL и MariaDB используют отдельные переменные окружения для runtime и
+Atlas credentials, SQLite — абсолютный путь к подготовленной базе. Ресурсы
+должны быть подготовлены по процедуре Core. Указание пути или URL через Admin
+запрещено. Динамический resolver разрешает только заданные оператором ID.
+
+Пример структуры (назначения ниже иллюстрируют один namespace, для запуска
+нужен полный список выбранного профиля):
+
+```yaml
+core:
+  namespace_placement: configured
+  sharding:
+    system_id: system
+    access:
+      monitoring: sharding_monitoring
+      shards: sharding_shards
+      balancing: sharding_balancing
+      resources: sharding_resources
+      coordinator: sharding_coordinator
+      audit: sharding_audit
+    max_journal_change_bytes: 16777216
+    worker:
+      concurrency: 1
+      page_rows: 100
+      page_bytes: 33554432
+      steps_per_task: 10
+      lease_duration: 1m
+      task_timeout: 1m
+      poll_interval: 1s
+    shards: []
+    available_shards:
+      - id: second
+        database_url_env: ZUBRIUM_SECOND_DATABASE_URL
+        migration_database_url_env: ZUBRIUM_SECOND_MIGRATION_DATABASE_URL
+    sync_interval: 5s
+    assignments:
+      - module: engine.website
+        namespace: records
+        strategy: hash
+        partitions: 2
+        stripes: 0
+        initialize: true
+        initial_owners: [system, system]
+```
+
+Для SQLite укажите `sqlite_path` вместо двух переменных окружения. Все шесть
+групп доступа должны быть отдельно объявлены в `core.access_groups`.
+Для автоматической балансировки требуется явно заданный блок
+`core.sharding.balancing`. Поле interval задаёт период проверки, scopes —
+пары module/namespace и политику окна, возраста, задержки между переносами,
+порога и минимального улучшения. Поле measurements задаёт HTTPS endpoint,
+server_name, пути к ca_file, certificate_file и private_key_file, timeout,
+max_bytes, max_connections, max_shards, max_samples, max_partitions,
+source_id, window, max_evidence, resources и shards.
+
+Каждый элемент resources содержит metric, id, sample_method, demand_method,
+max_sample_error, max_demand_error и capacity в канонических единицах Core.
+Для каждого физического шарда shards содержит отображение всех восьми метрик
+(requests, cpu, memory, data_bytes, disk_io, latency, lock_wait, queue) на ID
+физических ресурсов. Общие диски или узлы должны иметь одинаковые ID.
+Измерения поступают от доверенного mTLS-сервиса с проверяемыми методами,
+окнами и границами ошибок. Источник обязан независимо подтверждать физические
+измерения и вклад разделов. При отсутствии или несогласованности данных
+Core не предлагает перенос. Конфигурация сама по себе не доказывает размещение.
+
+`auto_sqlite` допускается только для SQLite с настроенной балансировкой.
+Поля directory, max_shards и min_free_bytes обязательны, как и sync_interval.
+В measurements.shards заранее перечисляются все слоты autosqlite-0001…
+до max_shards и остальные настроенные шарды. Каталог должен быть отдельным
+приватным каталогом. Core создаёт файлы в пределах заданных слотов.
+
+Для MultiDisk, MultiNode и MultiZone требуется `core.placement_authority`
+с endpoint, server_name, ca_file, certificate_file, private_key_file,
+signing_key_file, timeout, max_validity, max_response_bytes, max_payload_bytes,
+max_resources и max_concurrent. Ключ подписи — PEM SubjectPublicKeyInfo Ed25519.
+Authority должна подписывать свежие доказательства физического размещения и
+внешнего fencing. Проверка реальных зон отложена до появления соответствующего
+стенда. Для Standalone authority запрещена. Ручной перенос и автоматические
+решения используют Core Coordinator.
+
+Для серверной БД доступны явные режимы primary_mode stable и dynamic.
+Dynamic требует core.primary_authority с endpoint HTTPS, server_name,
+ca_file, certificate_file, private_key_file, signing_key_file, timeout,
+max_validity, max_response_bytes, max_concurrent и endpoints. Последнее поле
+содержит отображение ID шарда на ID разрешённого узла и имя переменной
+окружения с runtime DSN. Все шарды должны быть перечислены. Узлы одного
+шарда используют те же учётные данные, базу и параметры подключения.
+Authority получает POST с resource и случайным challenge в base64.
+Ответ содержит payload и signature в base64. Подписываются байты payload
+с префиксом UTF-8 "zubrium-core-primary-v1" и нулевым байтом, алгоритм Ed25519.
+Payload содержит format, challenge, resource, endpoint_id, generation,
+valid_until (RFC 3339) и write_fenced. Resource содержит Kind, ID, Identity.
+Authority обязана независимо проверить fencing старого primary. Неизвестный
+узел, неверная подпись, истечение, откат поколения или смена узла в том же
+поколении отклоняются. DSN не передаются authority. Без внешнего сервиса,
+подтверждающего fencing, dynamic не проходит запуск.
+
+Для распределённых файлов core.file_blocks задаёт block_bytes и max_blocks.
+core.file_replication требует placement (fixed или hash), policies для critical, rebuildable и ephemeral с copies и minimum,
+worker с concurrency, scan_batch_size, lease_duration, task_timeout,
+poll_interval, report_timeout и retry_after, а также targets с уникальными id,
+failure_domain и store. FS требует абсолютный directory, S3 — явную
+конфигурацию endpoint, region, bucket, переменных окружения credentials,
+multipart и privacy policy. Hash фиксирует выбранные target ID при записи.
+Старые target ID и их расположение сохраняются до удаления файлов.
+
+Ресурсы Admin не принимает URL базы, путь,
 учётные данные или произвольную конфигурацию хранилища.
 
 Пауза, перенос и отказ одного раздела не останавливают работу независимых
@@ -55,7 +173,7 @@ v2.0.1 выполняется отдельным автономным инстр
 с исходным ключом идемпотентности. Подтверждение Content publication означает
 долговечный запуск workflow. Публикация и выдача Router подтверждаются отдельно.
 
-#### Coordinator
+## Coordinator
 
 Для каждого класса задач составляется явная политика admission, freshness и
 предел очереди. Жизненный цикл обработки и очистки остаётся в Core. Клиент
@@ -65,7 +183,7 @@ emission key. Потеря подтверждения восстанавлива
 ключу. Обход административных страниц графа для поиска дочерней задачи не
 используется.
 
-#### Управление через Admin
+## Управление через Admin
 
 Страница `/coordinator/sharding` показывает доступные оператору разделы
 мониторинга, управления шардами, балансировки, ресурсов, Coordinator и аудита.
@@ -104,13 +222,17 @@ workflow. Другой запрос с тем же ключом и устаре�
 переноса. При потере ответа клиент сохраняет ключ для безопасного повтора.
 Подтверждения и сохранённое состояние не содержат сессионных токенов.
 
+Навигация получает can_view_sharding из текущих настроенных групп в ответе
+сессии. Это подсказка интерфейса. Страница и каждая операция заново проверяют
+права на сервере. Запрос прав шардирования выполняется при открытии страницы.
+
 Интерфейс показывает загрузку, пустое состояние, частичную недоступность,
 ошибки и процесс сохранения. Опасные действия требуют подтверждения. Отзыв
 права отключает действие и проверяется повторно на сервере. Доступны клавиатура,
 фокус, reduced motion и мобильная компоновка. Ресурсы и секреты, не разрешённые
 конфигурацией, не показываются и не передаются в API.
 
-#### Приёмка
+## Приёмка
 
 Все сценарии ниже требуют свежего evidence для конкретного checkout и
 опубликованного Core RC. Их знаменатель составляет 24 независимых сценария.
@@ -144,13 +266,19 @@ workflow. Другой запрос с тем же ключом и устаре�
 | V3-CDN-23 | Admin UI — основные действия, клавиатура, мобильный экран и ошибки работают в браузере. |
 | V3-CDN-24 | Профиль CDN под нагрузкой — фиксируются RPS, ошибки, задержки и условия испытания. |
 
+CDN явно относит пользовательские и создаваемые сервисами файлы к critical.
+core.file_read задаёт отдельные mode и ограничения времени для каждого из
+critical, rebuildable и ephemeral. Неизвестные или отсутствующие политики
+отклоняются. Класс не выбирается публичным клиентом.
+
 ## Requirements
 
-### Requirement: Интеграция Core v3 в CDN
+### Requirement: Изоляция отказов
 
-Система MUST обеспечивать следующее поведение: Независимые операции продолжают работать, а зависимые получают явную ошибку. Полный контракт и ограничения приведены в разделе «Детальные требования».
+CDN MUST сохранять доступность независимых операций при отказе шарда и
+возвращать явную ошибку для операции, требующей недоступных данных.
 
-#### Scenario: Проверка контракта
+#### Scenario: Недоступный шард
 
-- **WHEN** CDN получает отказ независимого шарда
-- **THEN** Независимые операции продолжают работать, а зависимые получают явную ошибку
+- **WHEN** один из шардов недоступен
+- **THEN** независимое чтение работает, а запрос полного списка завершается ошибкой

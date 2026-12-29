@@ -276,6 +276,7 @@ function SidebarContent({
   const submissionReader = canViewSubmissions(principal);
   const fileReader = canManageMedia(principal);
   const coordinatorReader = hasGroupAccess(principal, "coordinator_jobs", 1);
+  const shardingReader = Boolean(principal?.can_view_sharding);
   const accessManager = canManageAccess(principal);
   const logoutButton = (
     <Button
@@ -322,7 +323,10 @@ function SidebarContent({
           />
         )}
         {fileReader && <NavGroup label="Файлы" collapsed={collapsed} items={filesNav} onNavigate={onNavigate} className="mt-3" />}
-        {coordinatorReader && <NavGroup label="Workflows" collapsed={collapsed} items={coordinatorNav} onNavigate={onNavigate} className="mt-3" />}
+        {(coordinatorReader || shardingReader) && <NavGroup label="Coordinator" collapsed={collapsed} items={[
+          ...(coordinatorReader ? coordinatorNav : []),
+          ...(shardingReader ? [{ to: "/coordinator/sharding", label: "Шарды", icon: Database, match: (p: string) => p.startsWith("/coordinator/sharding") }] : []),
+        ]} onNavigate={onNavigate} className="mt-3" />}
         {hasGroupAccess(principal, "router_routes", 1) && <NavGroup label="Маршрутизация" collapsed={collapsed} items={routerNav} onNavigate={onNavigate} className="mt-3" />}
         {siteManager && (
           <NavGroup label="Управление" collapsed={collapsed} items={snapshotManagementNav} onNavigate={onNavigate} className="mt-3" />

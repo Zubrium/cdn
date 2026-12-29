@@ -37,7 +37,7 @@ import (
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
 	"github.com/Zubrium/cdn/workers/prerender"
-	core "github.com/Zubrium/core/v2/presentation"
+	core "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 )
 
@@ -443,7 +443,7 @@ export function dispose() {}
 			RetryBase:         50 * time.Millisecond, RetryMaximum: 250 * time.Millisecond,
 			MaxAttempts: 3, MaxWorkflowTasks: 32, MaxChildrenPerTask: 8,
 			WorkflowRetention: 24 * time.Hour, ShutdownTimeout: 15 * time.Second,
-			TaskClasses: []string{websiteworkflow.ComponentID, prerender.DataModuleID},
+			TaskClasses: []string{websiteworkflow.ComponentID, prerender.DataModuleID}, Admissions: core.UniformAdmission([]string{websiteworkflow.ComponentID, prerender.DataModuleID}, core.AdmissionPolicy{Mode: core.AllowQueued, Freshness: core.FreshnessPolicy{Mode: core.KeepUntilComplete}, MaxPending: 1024}),
 			Pools: websiteAcceptancePools(t, dispatcher, bindings,
 				composition.TaskPoolSpec{ClassID: websiteworkflow.ComponentID, Concurrency: 2, LeaseDuration: 20 * time.Second, TaskTimeout: 90 * time.Second, PollInterval: 25 * time.Millisecond},
 				composition.TaskPoolSpec{ClassID: prerender.DataModuleID, Concurrency: 2, LeaseDuration: 20 * time.Second, TaskTimeout: 90 * time.Second, PollInterval: 25 * time.Millisecond}),

@@ -5,6 +5,14 @@
 # Адреса сервисов — внутри docker network compose.
 
 core:
+  execution_profile: full
+  resilience_profile: standalone
+  namespace_placement: single
+  primary_mode: stable
+  file_read:
+    critical: {mode: revoke, max_lifetime: 1h, recheck_interval: 5s, check_timeout: 2s}
+    rebuildable: {mode: revoke, max_lifetime: 1h, recheck_interval: 5s, check_timeout: 2s}
+    ephemeral: {mode: drain, max_lifetime: 15m}
   database_type: postgres
   object_store_type: s3
   database_url_env: ZUBRIUM_DATABASE_URL
@@ -299,6 +307,10 @@ http:
   max_header_bytes: 65536
 
 coordinator:
+  admission:
+    mode: allow_queued
+    freshness: keep_until_complete
+    max_pending: 10000
   workflow_access_group: coordinator_jobs
   workflows_page_default: 25
   workflows_page_maximum: 100

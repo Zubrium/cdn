@@ -27,6 +27,14 @@ class CoreAcceptanceRunnerTests(unittest.TestCase):
             test_file = core_dir / "tests/e2e/infrastructure/postgres/coordinator_task_result_integration_test.go"
             test_file.parent.mkdir(parents=True)
             test_file.write_text('func TestDisposableOwnerScopedTaskResult(t *testing.T) { t.Run("CORE-001", nil) }', encoding="utf-8")
+            runner = core_dir / "tests/run.py"
+            runner.parent.mkdir(parents=True, exist_ok=True)
+            runner.write_text(
+                "from pathlib import Path\n"
+                "def sources():\n"
+                "    root = Path(__file__).resolve().parents[1]\n"
+                "    return ({str(root / 'probe_test.go'): str(root / 'source_test.go')}, {})\n"
+            )
             go_shim = bin_dir / "go"
             go_shim.write_text(
                 "#!/usr/bin/env python3\n"

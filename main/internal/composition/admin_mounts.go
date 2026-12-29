@@ -25,8 +25,10 @@ type adminMountSources struct {
 	identity                 adminapi.IdentityAdminAPI
 	sessions                 adminapi.SessionAdminAPI
 	groupAccess              adminapi.SessionGroupAccessResolver
+	shardingGroups           []string
 	coordinatorAuthorization coordinatoradmin.GroupAuthorization
 	workflowControl          workflowControl
+	shardingControl          coordinatoradmin.ShardingControl
 	notifications            *adminnotification.Hub
 	website                  contracts.AdminWebsiteAPI
 	retirement               sitesapi.PageRetirementAPI
@@ -89,10 +91,19 @@ func (sources adminMountSources) handlerMounts(parent transport.HandlerContext) 
 			return nil, err
 		}
 	}
+	if sources.shardingControl != nil {
+		handler, err := coordinatoradmin.NewShardingHandler(sources.shardingControl, sources.config.AllowedOrigins, int64(sources.config.MaxJSONBytes))
+		if err != nil {
+			return nil, err
+		}
+		if err := add([]string{"/api/coordinator/sharding/"}, handler, true, false); err != nil {
+			return nil, err
+		}
+	}
 	if sources.identityEnabled {
 		handler, err := adminapi.NewHandlerWithSessions(sources.identity, sources.sessions, adminapi.Config{
 			MaxJSONBytes: sources.config.MaxJSONBytes, SessionCookieSecure: sources.config.SessionCookieSecure,
-			AllowedOrigins: append([]string(nil), sources.config.AllowedOrigins...), GroupAccess: sources.groupAccess,
+			AllowedOrigins: append([]string(nil), sources.config.AllowedOrigins...), GroupAccess: sources.groupAccess, ShardingGroups: sources.shardingGroups,
 		})
 		if err != nil {
 			return nil, err

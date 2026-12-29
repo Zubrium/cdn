@@ -5,7 +5,7 @@ import (
 	"io"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 type loaderIdentity struct{ runtime *platform.Runtime }
@@ -106,7 +106,7 @@ func (a loaderFiles) CreateFileVerified(ctx context.Context, subject contracts.A
 	if err != nil {
 		return "", mapCoreFileError(err)
 	}
-	id, err := a.runtime.Files().CreateFileVerified(ctx, session, requestKey, groups, metadata, contentType, size, checksum, body)
+	id, err := a.runtime.Files().CreateFileVerified(ctx, platform.FileCritical, session, requestKey, groups, metadata, contentType, size, checksum, body)
 	return id, mapCoreFileError(err)
 }
 

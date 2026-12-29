@@ -69,7 +69,7 @@ func main() {
 
 // Read the version selected by main from the Go module cache.
 func coreModuleDirectory(root string) (string, error) {
-	command := exec.Command("go", "mod", "download", "-json", "github.com/Zubrium/core/v2")
+	command := exec.Command("go", "mod", "download", "-json", "github.com/Zubrium/core/v3")
 	command.Dir = filepath.Join(root, "main")
 	command.Env = append(os.Environ(), "GOWORK=off", "GO111MODULE=on")
 	output, err := command.Output()
@@ -230,7 +230,7 @@ func isWorkerModule(modulePath string) bool {
 func moduleDependencyAllowed(owner, dependency string) bool {
 	const pkgModule = "github.com/Zubrium/cdn/pkg"
 	const mainModule = "github.com/Zubrium/cdn/main"
-	const coreModule = "github.com/Zubrium/core/v2"
+	const coreModule = "github.com/Zubrium/core/v3"
 	if owner == mainModule {
 		return true
 	}

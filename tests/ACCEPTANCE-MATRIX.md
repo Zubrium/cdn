@@ -3,8 +3,12 @@
 ## Core v3 adoption
 
 [V3-CDN-01 through V3-CDN-24](../openspec/specs/core-v3-adoption/spec.md#приёмка)
-are pending. Result 0/24 for a published Core v3 candidate. Earlier v2 results
-do not establish v3 readiness.
+remain open for release acceptance. The candidate pins Core `3a18190352cb`.
+[Candidate evidence](qa/evidence/core-v3-candidate.md) and
+[Compose](https://github.com/Zubrium/cdn/actions/runs/52574640608),
+[persistence](https://github.com/Zubrium/cdn/actions/runs/52574640671),
+[browser](https://github.com/Zubrium/cdn/actions/runs/52574640636) runs cover
+commit `49b61fc` only. Earlier v2 results do not establish v3 readiness.
 
 ## Hosted baseline before the v3 pin
 

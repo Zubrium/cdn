@@ -6,7 +6,7 @@ import (
 	"io"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 type coreSessionFileAdapter struct {
@@ -93,7 +93,7 @@ func (adapter coreSessionFileAdapter) ReadFile(ctx context.Context, fileID strin
 }
 
 func (adapter coreSessionFileAdapter) CreateFileVerified(ctx context.Context, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, checksum string, body io.Reader) (string, error) {
-	fileID, err := adapter.files.CreateFileVerified(ctx, adapter.session, requestKey, groups, metadata, contentType, size, checksum, body)
+	fileID, err := adapter.files.CreateFileVerified(ctx, platform.FileCritical, adapter.session, requestKey, groups, metadata, contentType, size, checksum, body)
 	return fileID, mapCoreFileError(err)
 }
 

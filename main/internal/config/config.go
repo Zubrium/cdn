@@ -25,12 +25,22 @@ import (
 	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/Zubrium/cdn/presentation/fileapi"
 	"github.com/Zubrium/cdn/workers/archive"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 )
 
 type Core struct {
+	ExecutionProfile         platform.ExecutionProfile        `yaml:"execution_profile"`
+	ResilienceProfile        platform.ResilienceProfile       `yaml:"resilience_profile"`
+	PrimaryMode              platform.PrimaryMode             `yaml:"primary_mode"`
+	NamespacePlacement       string                           `yaml:"namespace_placement"`
+	FileBlocks               *FileBlocksConfig                `yaml:"file_blocks"`
+	FileReplication          *FileReplicationConfig           `yaml:"file_replication"`
+	PrimaryAuthority         *PrimaryAuthorityConfig          `yaml:"primary_authority"`
+	PlacementAuthority       *PlacementAuthorityConfig        `yaml:"placement_authority"`
+	Sharding                 *ShardingConfig                  `yaml:"sharding"`
+	FileRead                 map[string]FileReadPolicy        `yaml:"file_read"`
 	DatabaseType             string                           `yaml:"database_type"`
 	DatabaseURLEnv           string                           `yaml:"database_url_env"`
 	MigrationDatabaseURLEnv  string                           `yaml:"migration_database_url_env"`
@@ -280,20 +290,22 @@ type HTTPServerConfig struct {
 }
 
 type CoordinatorConfig struct {
-	WorkflowAccessGroup  string `yaml:"workflow_access_group"`
-	WorkflowsPageDefault int    `yaml:"workflows_page_default"`
-	WorkflowsPageMaximum int    `yaml:"workflows_page_maximum"`
-	InstanceLease        string `yaml:"instance_lease"`
-	HeartbeatInterval    string `yaml:"heartbeat_interval"`
-	RetryBase            string `yaml:"retry_base"`
-	RetryMaximum         string `yaml:"retry_maximum"`
-	MaxAttempts          int    `yaml:"max_attempts"`
-	MaxWorkflowTasks     int    `yaml:"max_workflow_tasks"`
-	MaxChildrenPerTask   int    `yaml:"max_children_per_task"`
-	WorkflowRetention    string `yaml:"workflow_retention"`
+	Admission            AdmissionConfig `yaml:"admission"`
+	WorkflowAccessGroup  string          `yaml:"workflow_access_group"`
+	WorkflowsPageDefault int             `yaml:"workflows_page_default"`
+	WorkflowsPageMaximum int             `yaml:"workflows_page_maximum"`
+	InstanceLease        string          `yaml:"instance_lease"`
+	HeartbeatInterval    string          `yaml:"heartbeat_interval"`
+	RetryBase            string          `yaml:"retry_base"`
+	RetryMaximum         string          `yaml:"retry_maximum"`
+	MaxAttempts          int             `yaml:"max_attempts"`
+	MaxWorkflowTasks     int             `yaml:"max_workflow_tasks"`
+	MaxChildrenPerTask   int             `yaml:"max_children_per_task"`
+	WorkflowRetention    string          `yaml:"workflow_retention"`
 }
 
 type CoordinatorSettings struct {
+	Admission            platform.AdmissionPolicy
 	WorkflowAccessGroup  string
 	WorkflowsPageDefault int
 	WorkflowsPageMaximum int
@@ -447,6 +459,8 @@ type ResolvedPublishedArtifact struct {
 
 type Resolved struct {
 	Core                   platform.RuntimeConfig
+	NamespacePlacement     platform.Placement
+	NamespacePlacements    map[NamespaceKey]platform.Placement
 	Loader                 loaderapp.Config
 	FileAPI                fileapi.Config
 	AdminAPI               AdminAPISettings
@@ -1128,8 +1142,21 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		},
 		Keys: warmupKeys,
 	}
+	primary, err := c.Core.resolvePrimaryAuthority(dbURL, getenv)
+	if err != nil {
+		return Resolved{}, err
+	}
+	readPolicy, err := c.Core.resolvePolicies()
+	if err != nil {
+		return Resolved{}, err
+	}
+	admission, err := c.Coordinator.Admission.resolve()
+	if err != nil {
+		return Resolved{}, err
+	}
 	coreConfig := platform.RuntimeConfig{
-		Database:             platform.DatabaseConfig{Type: c.Core.DatabaseType, URL: dbURL, SQLitePath: c.Core.SQLitePath, SQLiteBusyTimeout: sqliteBusyTimeout, MinConnections: c.Core.MinConnections, MaxConnections: c.Core.MaxConnections, ConnectTimeout: parsed[0], MaxLifetime: parsed[1], MaxIdleTime: parsed[2], HealthInterval: parsed[3]},
+		ExecutionProfile: c.Core.ExecutionProfile, ResilienceProfile: c.Core.ResilienceProfile, FileReadPolicies: readPolicy,
+		Database:             platform.DatabaseConfig{PrimaryMode: c.Core.PrimaryMode, Type: c.Core.DatabaseType, URL: dbURL, SQLitePath: c.Core.SQLitePath, SQLiteBusyTimeout: sqliteBusyTimeout, MinConnections: c.Core.MinConnections, MaxConnections: c.Core.MaxConnections, ConnectTimeout: parsed[0], MaxLifetime: parsed[1], MaxIdleTime: parsed[2], HealthInterval: parsed[3]},
 		MigrationDatabaseURL: migrationDBURL,
 		ObjectStore:          platform.ObjectStoreConfig{Type: c.Core.ObjectStoreType, Directory: c.Core.FSDirectory, S3: platform.S3Config{Endpoint: c.Core.S3Endpoint, Region: c.Core.S3Region, Bucket: c.Core.S3Bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: c.Core.S3PathStyle, AllowInsecureHTTP: c.Core.S3AllowInsecureHTTP, InsecureAllowedHosts: append([]string(nil), c.Core.S3InsecureAllowedHosts...), MultipartPartBytes: c.Core.S3MultipartPartBytes, MultipartAbortTimeout: s3AbortTimeout, PrivacyPolicy: c.Core.S3PrivacyPolicy}},
 		BootstrapSecret:      bootstrap, AtlasBinary: c.Core.AtlasBinary, MigrationLockTimeout: parsed[4], AccessGroups: accessGroups,
@@ -1150,6 +1177,14 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		MaintenanceInterval: parsed[6], MaintenanceTimeout: parsed[7], PendingTTL: parsed[8], MaintenanceBatchSize: c.Core.MaintenanceBatchSize,
 		EphemeralSessionCapacity: c.Core.EphemeralSessionCapacity, SessionIdleTTL: parsed[9], SessionAbsoluteTTL: parsed[10], SessionRenewInterval: parsed[11],
 	}
+	if primary != nil {
+		coreConfig.Database.PrimaryResolver = primary
+	}
+	singlePlacement, placements, sharding, err := c.Core.resolveSharding(coreConfig.Database, getenv)
+	if err != nil {
+		return Resolved{}, err
+	}
+	coreConfig.Sharding = sharding
 	loaderConfig := loaderapp.Config{PartSize: c.Loader.PartSize, MaxFileBytes: c.Loader.MaxFileBytes, MaxPartBytes: c.Loader.MaxPartBytes, MaxParts: c.Loader.MaxParts,
 		MaxConcurrentCommits:        c.Loader.MaxConcurrentCommits,
 		MaxConcurrentSessionLookups: scales.LoaderConcurrency.MaxConcurrentSessionLookups,
@@ -1203,7 +1238,25 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	if err := observabilityConfig.Validate(); err != nil {
 		return Resolved{}, fmt.Errorf("invalid observability configuration: %w", err)
 	}
-	return Resolved{Core: coreConfig, Loader: loaderConfig, FileAPI: fileAPIConfig,
+	blocks, replication, err := c.Core.resolveFileReplication(getenv)
+	if err != nil {
+		return Resolved{}, err
+	}
+	coreConfig.FileBlocks, coreConfig.FileReplication = blocks, replication
+	authority, err := c.Core.resolvePlacementAuthority()
+	if err != nil {
+		return Resolved{}, err
+	}
+	if authority != nil {
+		coreConfig.PlacementVerifier = authority
+	}
+	if _, err := c.Core.resolveBalance(sharding); err != nil {
+		if authority != nil {
+			authority.Close()
+		}
+		return Resolved{}, err
+	}
+	return Resolved{Core: coreConfig, NamespacePlacement: singlePlacement, NamespacePlacements: placements, Loader: loaderConfig, FileAPI: fileAPIConfig,
 		AdminAPI: AdminAPISettings{MaxJSONBytes: c.AdminAPI.MaxJSONBytes, DefaultPageSize: c.AdminAPI.DefaultPageSize, MaxPageSize: c.AdminAPI.MaxPageSize,
 			SessionCookieSecure: *c.AdminAPI.SessionCookieSecure,
 			AllowedOrigins:      append([]string(nil), c.AdminAPI.AllowedOrigins...)},
@@ -1245,7 +1298,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			PIDsLimit: c.Media.PIDsLimit, MaxInputBytes: c.Media.MaxInputBytes, MaxOutputBytes: c.Media.MaxOutputBytes,
 			MaxPixels: c.Media.MaxPixels, MaxStreams: c.Media.MaxStreams, MaxFrames: c.Media.MaxFrames,
 			MaxConcurrency: c.Media.MaxConcurrency, Timeout: mediaTimeout},
-		Coordinator: CoordinatorSettings{
+		Coordinator: CoordinatorSettings{Admission: admission,
 			WorkflowAccessGroup:  c.Coordinator.WorkflowAccessGroup,
 			WorkflowsPageDefault: c.Coordinator.WorkflowsPageDefault, WorkflowsPageMaximum: c.Coordinator.WorkflowsPageMaximum,
 			InstanceLease: coordinatorDurations[0], HeartbeatInterval: coordinatorDurations[1],

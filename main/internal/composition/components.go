@@ -27,7 +27,7 @@ import (
 	"github.com/Zubrium/cdn/workers/archive"
 	"github.com/Zubrium/cdn/workers/media"
 	"github.com/Zubrium/cdn/workers/prerender"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 )
 
@@ -132,7 +132,28 @@ func moduleCoreAccessGroups(descriptors []contracts.ComponentDescriptor, selecte
 	return moduleGroups
 }
 
+func (c *coreComponent) closeCoreAdapters() {
+	if primary, ok := c.config.Core.Database.PrimaryResolver.(interface{ Close() }); ok {
+		primary.Close()
+	}
+	if authority, ok := c.config.Core.PlacementVerifier.(*platform.PlacementAuthority); ok {
+		authority.Close()
+	}
+	if sharding := c.config.Core.Sharding; sharding != nil && sharding.AutoBalance != nil {
+		if measurements, ok := sharding.AutoBalance.Measurements.(*platform.BalanceMeasurements); ok {
+			measurements.Close()
+		}
+	}
+}
+
 func (c *coreComponent) Start(ctx context.Context) error {
+	started := false
+	defer func() {
+		if !started {
+			c.closeCoreAdapters()
+		}
+	}()
+
 	profileRegistry := NewProfileRegistry(platform.NewRegistry())
 	if err := RegisterProfile(profileRegistry); err != nil {
 		return fmt.Errorf("register compiled profile: %w", err)
@@ -194,6 +215,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		return fmt.Errorf("configure isolated worker pools: %w", err)
 	}
 	settings := c.config.Coordinator
+	classes := compiledWorkerClasses(c.selected)
 	if err := runtime.Coordinator().Start(ctx, platform.CoordinatorRuntimeConfig{
 		Fingerprint:   c.config.CoordinatorFingerprint,
 		InstanceLease: settings.InstanceLease, HeartbeatInterval: settings.HeartbeatInterval,
@@ -201,7 +223,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		MaxAttempts: settings.MaxAttempts, MaxWorkflowTasks: settings.MaxWorkflowTasks,
 		MaxChildrenPerTask: settings.MaxChildrenPerTask, WorkflowRetention: settings.WorkflowRetention,
 		ShutdownTimeout: c.config.HTTP.ShutdownTimeout,
-		TaskClasses:     compiledWorkerClasses(c.selected), Pools: pools,
+		TaskClasses:     classes, Admissions: platform.UniformAdmission(classes, settings.Admission), Pools: pools,
 	}); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("start Core Coordinator: %w", err)
@@ -259,11 +281,16 @@ func (c *coreComponent) Start(ctx context.Context) error {
 			_ = runtime.Close()
 			return fmt.Errorf("register workflow control operations: %w", err)
 		}
+		if err := bus.RegisterSharding(c.dispatcher, adminShardingControl{core: c}); err != nil {
+			_ = runtime.Close()
+			return fmt.Errorf("register sharding operations: %w", err)
+		}
 	}
 	if err := c.dispatcher.Seal(); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("seal runtime bus: %w", err)
 	}
+	started = true
 	return nil
 }
 
@@ -535,13 +562,13 @@ func (c *coreComponent) Stop(ctx context.Context) error {
 		}
 		c.dispatcher = nil
 	}
-	if c.runtime == nil {
-		return nil
+	if c.runtime != nil {
+		if err := c.runtime.CloseContext(ctx); err != nil {
+			return err
+		}
+		c.runtime = nil
 	}
-	if err := c.runtime.CloseContext(ctx); err != nil {
-		return err
-	}
-	c.runtime = nil
+	c.closeCoreAdapters()
 	return nil
 }
 
@@ -617,6 +644,7 @@ type fileAPIComponent struct {
 	core                *coreComponent
 	dispatcher          contracts.Dispatcher
 	workflowControl     workflowControl
+	shardingControl     coordinatoradmin.ShardingControl
 	formsEngine         *formsEngineComponent
 	websiteEngine       *websiteEngineComponent
 	contentEngine       *contentEngineComponent
@@ -712,10 +740,14 @@ func (c *fileAPIComponent) Start(ctx context.Context) error {
 		identity: identity, sessions: identity,
 		groupAccess:              adminGroupAccessResolver{access: identityAccess, groups: configuredGroupNames(c.core.config.Core.AccessGroups)},
 		coordinatorAuthorization: adminCoordinatorAuthorization{access: coordinatorAccess},
-		workflowControl:          c.workflowControl, notifications: c.notifications,
+		workflowControl:          c.workflowControl, shardingControl: c.shardingControl, notifications: c.notifications,
 		routerOperations: routerOperations,
 		identityEnabled:  c.identityAdmin, routerAdminEnabled: c.routerAdminEnabled,
 		syntheticData: c.developmentFixtures, observer: c.observer,
+	}
+	if sharding := c.core.config.Core.Sharding; sharding != nil {
+		a := sharding.Access
+		sources.shardingGroups = []string{a.Monitoring, a.Shards, a.Balancing, a.Resources, a.Coordinator, a.Audit}
 	}
 	if c.notifications != nil {
 		sources.notifications = c.notifications
@@ -969,6 +1001,11 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	if _, ok := selected["admin.identity"]; ok {
 		keys = append(keys, bus.AdminIdentityOperationKeys()...)
 	}
+	if _, ok := selected["admin.coordinator"]; ok {
+		for _, action := range contracts.ShardingActions() {
+			keys = append(keys, contracts.ShardingOperation(action).Key)
+		}
+	}
 	if _, notificationsEnabled := selected["admin.notifications"]; notificationsEnabled {
 		if _, websiteEnabled := selected["engine.website"]; websiteEnabled {
 			keys = append(keys, contracts.AdminNotificationPublishOperation().Key)
@@ -1049,6 +1086,7 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	_, fileAPI.routerAdminEnabled = selected["admin.router"]
 	if _, enabled := selected["admin.coordinator"]; enabled {
 		fileAPI.workflowControl = busWorkflowControl{dispatcher: dispatcher}
+		fileAPI.shardingControl = busShardingControl{dispatcher: bus.NewModuleDispatcher(dispatcher, "admin.coordinator")}
 	}
 	if err := register(platform.RuntimeComponent{ID: "core", New: func(context.Context) (platform.ManagedComponent, error) { return core, nil }}); err != nil {
 		return nil, nil, nil, nil, err

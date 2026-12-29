@@ -1,13 +1,25 @@
-# QA report — Website Engine
+# QA report — CDN
 
 ## Core v3 integration
 
-Not yet implemented or accepted on the restored `dev_v2` checkout.
-The [v3 contract and 24 acceptance scenarios](../openspec/specs/core-v3-adoption/spec.md)
-are pending a verified Core release candidate. Existing Core v2 results below
-apply only to the revisions and conditions stated in their evidence.
+The current candidate pins Core `3a18190352cb` as a development
+pseudo-version. It is not a published stable Core release.
 
-## Core v2.0.1 integration
+CDN candidate `49b61fc` passed [Compose](https://github.com/Zubrium/cdn/actions/runs/52574640608),
+[persistence](https://github.com/Zubrium/cdn/actions/runs/52574640671) and
+[browser](https://github.com/Zubrium/cdn/actions/runs/52574640636) workflows.
+These results cover that revision only. See [candidate evidence](../tests/qa/evidence/core-v3-candidate.md)
+and [the 24 release scenarios](../openspec/specs/core-v3-adoption/spec.md#приёмка).
+Core endurance and peak runs must be checked separately. Physical MultiZone
+verification remains deferred. No release acceptance is inferred from CI alone.
+The development pin is allowed in dev_v2, but the candidate is not release-ready.
+
+[Consolidation checks](../tests/qa/evidence/20261229-cdn-consolidation.md)
+cover OpenSpec, Python QA and focused template-shell tests. The newly added
+Docker worker shell test requires the disposable Compose executor and was
+skipped in the local Go run.
+
+## Historical Core v2.0.1 integration
 
 CDN `dev_v2` pins `github.com/Zubrium/core/v2 v2.0.1` at `087be9a`.
 Local checks with GOWORK=off ran go test, go vet and go build in 20 modules

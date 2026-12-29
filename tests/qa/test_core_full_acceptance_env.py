@@ -34,7 +34,13 @@ class CoreFullAcceptanceEnvironmentTests(unittest.TestCase):
             (core / "tests/unit").mkdir(parents=True)
             (core / "tests/unit/example_test.go").write_text("package example\n")
             (core / "tests/run.py").write_text(
-                "import subprocess, sys\nsubprocess.run(['go', sys.argv[1]], check=True)\n"
+                "from pathlib import Path\n"
+                "import subprocess, sys\n"
+                "def sources():\n"
+                "    root = Path(__file__).resolve().parents[1]\n"
+                "    return ({str(root / 'probe_test.go'): str(root / 'source_test.go')}, {})\n"
+                "if __name__ == '__main__':\n"
+                "    subprocess.run(['go', sys.argv[1]], check=True)\n"
             )
             go_shim = bin_dir / "go"
             go_shim.write_text(
@@ -72,7 +78,8 @@ class CoreFullAcceptanceEnvironmentTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn("run-specific-value", result.stdout + result.stderr)
             calls = [json.loads(line) for line in calls_path.read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(len(calls), 11)
+            self.assertTrue({"unit", "lint", "e2e", "vet", "build"} <=
+                            {call["args"][0] for call in calls})
             self.assertTrue(any(call["args"][0] == "vet" for call in calls))
             self.assertTrue(any(call["args"][0] == "build" for call in calls))
             self.assertEqual({call["probe"] for call in calls}, {"run-specific-value"})

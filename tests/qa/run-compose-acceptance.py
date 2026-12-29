@@ -575,6 +575,11 @@ class ComposeAcceptance:
                 "compose_parallel_limit=1",
                 f"compose_file={self.workspace / 'compose.yaml'} plus {self.override_file}",
                 f"compose_containers={','.join(self.project + '-' + service + '-1' for service in ('obs-postgres','obs-minio','obs-minio-init','openobserve','otel-collector','zubrium-obs','sandbox-executor'))}",
+                f"prerender_qa_runner={self.project}-prerender-qa-runner (one-off Compose run with --rm)",
+                "prerender_qa_runner_image=golang:1.26-alpine (run helper; installed docker-cli/python3 exist only in the removed helper container)",
+                "prerender_qa_runner_network=private Compose network only; no host ports",
+                f"prerender_qa_runner_staging={STAGING_ROOT} (same host/container path mounted read-write into sandbox executor and test runner)",
+                f"prerender_qa_runner_tls={self.client_tls} mounted read-only at /run/secrets/zubrium-sandbox",
                 f"compose_config_check_container={self.project}-config-check (one-off, --rm)",
                 f"compose_probe_helper_container={self.project}-sandbox-probe (one-off, --rm)",
                 f"compose_probe_cleanup_container={self.project}-sandbox-probe-cleanup (one-off, --rm)",
@@ -706,6 +711,7 @@ class ComposeAcceptance:
             "RUNNER_TEMP_ROOT": str(self.run_root),
             "WEBSITE_QA_RUN_ID": self.run_id,
             "WEBSITE_QA_BUILD_IDENTITY": compose_build_identity(self.run_id, self.checkout_sha),
+            "WEBSITE_QA_PRERENDER_IMAGE": "sha256:" + "0" * 64,
             "COMPOSE_PROJECT_NAME": self.project,
             "SANDBOX_EXECUTOR_IMAGE": DIND_IMAGE,
             "ZUBRIUM_QA_IMAGE": self.product_image,
@@ -725,6 +731,7 @@ class ComposeAcceptance:
 
         self.env["DOCKER_CONFIG"] = str(self.docker_config)
         self.env["COMPOSE_PROJECT_NAME"] = self.project
+        self.env["WEBSITE_QA_PRERENDER_IMAGE"] = self.values["WEBSITE_QA_PRERENDER_IMAGE"]
         context_host = "unix:///var/run/docker.sock"
         context_env = self.env.copy()
         context_env.pop("DOCKER_CONTEXT", None)
@@ -811,6 +818,33 @@ class ComposeAcceptance:
       timeout: 5s
       retries: 90
       start_period: 5s
+  prerender-qa-runner:
+    profiles: [observability]
+    image: golang:1.26-alpine
+    restart: "no"
+    working_dir: /workspace
+    volumes:
+      - ${GITHUB_WORKSPACE_HOST_DIRECTORY:?set checkout path}:/workspace:ro
+      - ${ZUBRIUM_SANDBOX_STAGING_HOST_DIRECTORY:?set a dedicated executor-visible staging directory}:/var/lib/zubrium
+      - ${ZUBRIUM_SANDBOX_TLS_HOST_DIRECTORY:?set the mTLS client material directory}:/run/secrets/zubrium-sandbox:ro
+    environment:
+      HOME: /tmp
+      GOCACHE: /tmp/go-build-cache
+      GOMODCACHE: /tmp/go-module-cache
+      TMPDIR: /var/lib/zubrium/prerender
+      WEBSITE_QA_PRERENDER_IMAGE: ${WEBSITE_QA_PRERENDER_IMAGE:?set the immutable Prerender image ID}
+      WEBSITE_TEST_SANDBOX_DOCKER_BINARY: /usr/bin/docker
+      WEBSITE_TEST_SANDBOX_DOCKER_HOST: tcp://sandbox-executor:2376
+      WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE: /run/secrets/zubrium-sandbox/ca.pem
+      WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE: /run/secrets/zubrium-sandbox/client.pem
+      WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE: /run/secrets/zubrium-sandbox/client-key.pem
+    command:
+      - /bin/sh
+      - -c
+      - apk add --no-cache docker-cli python3 && exec python3 /workspace/tests/qa/run-prerender-docker-acceptance.py
+    cpus: 2.0
+    mem_limit: 2g
+    pids_limit: 256
 volumes:
   sandbox-executor-data:
 """,
@@ -956,8 +990,8 @@ volumes:
         raw = self.compose("config", "--format", "json", timeout=60).stdout
         config = json.loads(raw)
         services = config.get("services", {})
-        if "sandbox-executor" not in services or "zubrium-obs" not in services:
-            raise AcceptanceError("resolved Compose config omitted the product or sandbox executor")
+        if "sandbox-executor" not in services or "zubrium-obs" not in services or "prerender-qa-runner" not in services:
+            raise AcceptanceError("resolved Compose config omitted the product, sandbox executor or Prerender QA runner")
         build_identity = services["zubrium-obs"].get("environment", {}).get("ZUBRIUM_BUILD_IDENTITY")
         if build_identity != self.values["WEBSITE_QA_BUILD_IDENTITY"]:
             raise AcceptanceError("resolved product Compose config omitted the run-scoped build identity")
@@ -966,6 +1000,21 @@ volumes:
             matching = [mount for mount in mounts if mount.get("target") == target and mount.get("type") == "bind"]
             if len(matching) != 1 or matching[0].get("source") != str(STAGING_ROOT):
                 raise AcceptanceError(f"{service_name} does not mount host /var/lib/zubrium at the identical container path")
+        runner = services["prerender-qa-runner"]
+        runner_mounts = runner.get("volumes", [])
+        for target, source in (
+            ("/workspace", str(self.workspace)),
+            ("/var/lib/zubrium", str(STAGING_ROOT)),
+            ("/run/secrets/zubrium-sandbox", str(self.client_tls)),
+        ):
+            matching = [mount for mount in runner_mounts if mount.get("target") == target and mount.get("type") == "bind"]
+            if len(matching) != 1 or matching[0].get("source") != source:
+                raise AcceptanceError(f"Prerender QA runner has an unexpected {target} mount")
+        if runner.get("ports") or runner.get("image") != "golang:1.26-alpine":
+            raise AcceptanceError("Prerender QA runner must use the recorded helper image without host ports")
+        runner_environment = runner.get("environment", {})
+        if runner_environment.get("WEBSITE_QA_PRERENDER_IMAGE") != self.env.get("WEBSITE_QA_PRERENDER_IMAGE"):
+            raise AcceptanceError("Prerender QA runner does not use the exact immutable sandbox image ID")
 
         all_ports: list[tuple[str, int, int, str]] = []
         for service_name, service in services.items():
@@ -999,6 +1048,13 @@ volumes:
                 for service in ("zubrium-obs", "sandbox-executor")
             },
             "executor_host_ports": services["sandbox-executor"].get("ports", []),
+            "prerender_qa_runner": {
+                "image": runner.get("image"),
+                "ports": runner.get("ports", []),
+                "mounts": [mount for mount in runner_mounts if mount.get("target") in ("/workspace", "/var/lib/zubrium", "/run/secrets/zubrium-sandbox")],
+                "sandbox_image": runner_environment.get("WEBSITE_QA_PRERENDER_IMAGE"),
+                "resource_limits": {key: runner.get(key) for key in ("cpus", "mem_limit", "pids_limit")},
+            },
             "named_volumes": sorted(config.get("volumes", {})),
             "project_networks": sorted(config.get("networks", {})),
         }
@@ -1121,6 +1177,7 @@ volumes:
         self.image_id = image_result.stdout.strip()
         if not re.fullmatch(r"sha256:[a-f0-9]{64}", self.image_id):
             raise AcceptanceError("Prerender executor image did not resolve to an immutable Docker image ID")
+        self.env["WEBSITE_QA_PRERENDER_IMAGE"] = self.image_id
         self.append("prerender-image-id.txt", f"immutable_image_id={self.image_id}\nplatform=linux/amd64\n")
         self.write_config(self.image_id)
         self.assert_disk(DISK_FLOOR_BYTES, "after sandbox image build")
@@ -1640,6 +1697,24 @@ volumes:
                 + "\n".join(diagnostics[-60:])
             )
         self.full_browser_passed = True
+    def run_prerender_worker_acceptance(self) -> None:
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", self.image_id):
+            raise AcceptanceError("Prerender worker acceptance has no immutable image ID")
+        config = json.loads(self.compose("config", "--format", "json", timeout=60).stdout)
+        runner_environment = config.get("services", {}).get("prerender-qa-runner", {}).get("environment", {})
+        if runner_environment.get("WEBSITE_QA_PRERENDER_IMAGE") != self.image_id:
+            raise AcceptanceError("Prerender QA runner resolved a different image from the one built in this run")
+        self.compose(
+            "run", "--rm", "--no-deps", "prerender-qa-runner", timeout=1200,
+            evidence_name="prerender-worker-shell-acceptance.txt",
+        )
+        self.append(
+            "prerender-worker-shell-acceptance.txt",
+            "scenario=SITE-SHELL-010\n"
+            "input=exact route plan pinned to shell revision 3 and digest, typed semantic body tree, ordered head metadata/stylesheet and verified CSS bytes\n"
+            "expected=production DockerWorker uses the run-scoped mTLS executor and immutable image; artifact manifest retains the input digest, route-scoped CSS has exact SHA-256/SRI, shell text is escaped and feature markup hydrates\n"
+            "result=PASS\ndenominator=1/1 mTLS Docker worker shell-render scenario\n",
+        )
 
     def record_runtime_failure(self) -> None:
         if not self.context_created or not self.compose_definition_ready:
@@ -1818,6 +1893,7 @@ volumes:
                 self.append("compose-dependencies-start.txt", f"sandbox_executor_container_id={executor_id}\n")
             self.build_and_check_product()
             self.run_sandbox_probe(executor_id)
+            self.run_prerender_worker_acceptance()
             self.run_smoke(executor_id)
             self.failure = None
             return_code = 0

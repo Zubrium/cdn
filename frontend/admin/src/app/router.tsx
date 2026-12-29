@@ -38,6 +38,7 @@ const SnapshotsPage = lazy(() => import("@/pages/site/SnapshotsPage"));
 const SiteWorkspace = lazy(() => import("@/pages/site/SiteWorkspace").then((module) => ({ default: module.SiteWorkspace })));
 const SiteMetadataPage = lazy(() => import("@/pages/content/SiteMetadataPage"));
 const CoordinatorWorkflowsPage = lazy(() => import("@/pages/coordinator/CoordinatorWorkflowsPage"));
+const ShardingPage = lazy(() => import("@/pages/coordinator/ShardingPage"));
 const RouterRoutesPage = lazy(() => import("@/pages/router/RouterRoutesPage"));
 
 function RequireAuth() {
@@ -162,6 +163,7 @@ export const router = createBrowserRouter(
               { path: ":formId", element: <FormDetailPage /> },
             ] },
             { path: "media", element: <RequireAnyGroup><MediaPage /></RequireAnyGroup> },
+            { path: "coordinator/sharding", element: <RequireAnyGroup><ShardingPage /></RequireAnyGroup> },
             { path: "coordinator/workflows", element: <RequireGroup group="coordinator_jobs"><CoordinatorWorkflowsPage /></RequireGroup> },
             { path: "coordinator/workflows/:workflowId", element: <RequireGroup group="coordinator_jobs"><CoordinatorWorkflowsPage /></RequireGroup> },
             { path: "router/routes", element: <RequireGroup group="router_routes"><RouterRoutesPage /></RequireGroup> },

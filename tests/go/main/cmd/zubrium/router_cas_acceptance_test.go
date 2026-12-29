@@ -16,7 +16,7 @@ import (
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
 	routesrepo "github.com/Zubrium/cdn/engines/router/features/routes/repository"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	core "github.com/Zubrium/core/v2/presentation"
+	core "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 )
 

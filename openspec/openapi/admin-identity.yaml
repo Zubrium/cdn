@@ -35,7 +35,7 @@ paths:
             Set-Cookie: { schema: { type: string } }
           content:
             application/json:
-              schema: { type: object, required: [principal], properties: { principal: { $ref: '#/components/schemas/Principal' } } }
+              schema: { type: object, required: [principal], properties: { principal: { $ref: '#/components/schemas/SessionPrincipal' } } }
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
@@ -47,7 +47,7 @@ paths:
           description: Current principal and current direct group grants.
           content:
             application/json:
-              schema: { type: object, required: [principal], properties: { principal: { $ref: '#/components/schemas/Principal' } } }
+              schema: { type: object, required: [principal], properties: { principal: { $ref: '#/components/schemas/SessionPrincipal' } } }
         '401': { $ref: '#/components/responses/Error' }
     delete:
       operationId: revokeCurrentAdminSession
@@ -190,6 +190,13 @@ components:
         active: { type: boolean }
         can_manage_administrators: { type: boolean }
         group_access: { type: object, additionalProperties: { type: integer, enum: [0, 1, 2] } }
+    SessionPrincipal:
+      allOf:
+        - { $ref: '#/components/schemas/Principal' }
+        - type: object
+          required: [can_view_sharding]
+          properties:
+            can_view_sharding: { type: boolean, description: Navigation hint derived from current configured infrastructure groups. Every sharding operation is independently authorized. }
     CreatedPrincipal:
       type: object
       required: [id, name, credential]

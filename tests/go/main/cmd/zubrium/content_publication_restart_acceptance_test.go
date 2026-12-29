@@ -17,7 +17,7 @@ import (
 	"github.com/Zubrium/cdn/engines/content/repository"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	core "github.com/Zubrium/core/v2/presentation"
+	core "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 )
 
@@ -139,7 +139,7 @@ func TestContentPublicationDeliveryRestart(t *testing.T) {
 		if err := runtime.Coordinator().Start(ctx, core.CoordinatorRuntimeConfig{
 			Fingerprint: hex.EncodeToString(fingerprint[:]), InstanceLease: 30 * time.Second, HeartbeatInterval: 5 * time.Second,
 			RetryBase: time.Second, RetryMaximum: 2 * time.Second, MaxAttempts: 3, MaxWorkflowTasks: 32, MaxChildrenPerTask: 8,
-			WorkflowRetention: time.Hour, ShutdownTimeout: 15 * time.Second, TaskClasses: []string{"engine.publication"},
+			WorkflowRetention: time.Hour, ShutdownTimeout: 15 * time.Second, TaskClasses: []string{"engine.publication"}, Admissions: core.UniformAdmission([]string{"engine.publication"}, core.AdmissionPolicy{Mode: core.AllowQueued, Freshness: core.FreshnessPolicy{Mode: core.KeepUntilComplete}, MaxPending: 1024}),
 		}); err != nil {
 			t.Fatalf("start isolated Coordinator: %v", err)
 		}
