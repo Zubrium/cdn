@@ -445,7 +445,7 @@ func validRuntimeConfig() Config {
 	groupWrite := platform.AccessLevelWrite
 	secureCookie := false
 	return Config{
-		Core: Core{ExecutionProfile: platform.Full, ResilienceProfile: platform.Standalone, NamespacePlacement: "single", PrimaryMode: platform.StablePrimary, FileRead: FileReadPolicy{Mode: "drain", MaxLifetime: "1h"}, DatabaseType: "postgres", ObjectStoreType: "s3", DatabaseURLEnv: "DB", MigrationDatabaseURLEnv: "MIGRATION_DB", S3AccessKeyEnv: "ACCESS", S3SecretKeyEnv: "SECRET",
+		Core: Core{ExecutionProfile: platform.Full, ResilienceProfile: platform.Standalone, NamespacePlacement: "single", PrimaryMode: platform.StablePrimary, FileRead: map[string]FileReadPolicy{"critical": {Mode: "drain", MaxLifetime: "1h"}, "rebuildable": {Mode: "drain", MaxLifetime: "1h"}, "ephemeral": {Mode: "drain", MaxLifetime: "1h"}}, DatabaseType: "postgres", ObjectStoreType: "s3", DatabaseURLEnv: "DB", MigrationDatabaseURLEnv: "MIGRATION_DB", S3AccessKeyEnv: "ACCESS", S3SecretKeyEnv: "SECRET",
 			S3MultipartPartBytes: 8 << 20, S3MultipartAbortTimeout: "15s", S3PrivacyPolicy: "policy-and-acl",
 			S3Endpoint: "http://localhost:9000", S3Region: "local", S3Bucket: "test", S3AllowInsecureHTTP: true,
 			AtlasBinary: "atlas", MigrationLockTimeout: "30s", AccessGroups: map[string]*platform.AccessLevel{"content": &groupWrite, "coordinator_jobs": &groupWrite},

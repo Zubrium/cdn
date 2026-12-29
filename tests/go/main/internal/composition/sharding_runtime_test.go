@@ -39,9 +39,9 @@ func TestConfiguredShardingRuntimeAndAdminAuthorization(t *testing.T) {
 	}
 	cfg := core.RuntimeConfig{
 		ExecutionProfile: core.Full, ResilienceProfile: core.Standalone,
-		FileReadPolicy: core.FileReadPolicy{Mode: core.DrainActive, MaxLifetime: time.Minute},
-		Resources:      core.ResourceConfig{Total: 3, Critical: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
-		Database:       db, ObjectStore: core.ObjectStoreConfig{Type: "fs", Directory: filepath.Join(root, "objects")},
+		FileReadPolicies: map[core.FileClass]core.FileReadPolicy{core.FileCritical: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileRebuildable: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileEphemeral: {Mode: core.DrainActive, MaxLifetime: time.Minute}},
+		Resources:        core.ResourceConfig{Total: 3, Critical: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		Database:         db, ObjectStore: core.ObjectStoreConfig{Type: "fs", Directory: filepath.Join(root, "objects")},
 		Sharding: shards, AccessGroups: levels, MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: time.Second, PendingTTL: time.Hour, MaintenanceBatchSize: 10,
 		EphemeralSessionCapacity: 1024, SessionRenewInterval: time.Minute, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,

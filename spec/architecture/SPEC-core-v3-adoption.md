@@ -146,7 +146,7 @@ Authority обязана независимо проверить fencing ста�
 подтверждающего fencing, dynamic не проходит запуск.
 
 Для распределённых файлов core.file_blocks задаёт block_bytes и max_blocks.
-core.file_replication требует placement (fixed или hash), copies, minimum,
+core.file_replication требует placement (fixed или hash), policies для critical, rebuildable и ephemeral с copies и minimum,
 worker с concurrency, scan_batch_size, lease_duration, task_timeout,
 poll_interval, report_timeout и retry_after, а также targets с уникальными id,
 failure_domain и store. FS требует абсолютный directory, S3 — явную
@@ -261,3 +261,8 @@ workflow. Другой запрос с тем же ключом и устаре�
 | V3-CDN-22 | Website prerender и Router — построенный artifact доступен по настроенному path. |
 | V3-CDN-23 | Admin UI — основные действия, клавиатура, мобильный экран и ошибки работают в браузере. |
 | V3-CDN-24 | Профиль CDN под нагрузкой — фиксируются RPS, ошибки, задержки и условия испытания. |
+
+CDN явно относит пользовательские и создаваемые сервисами файлы к critical.
+core.file_read задаёт отдельные mode и ограничения времени для каждого из
+critical, rebuildable и ephemeral. Неизвестные или отсутствующие политики
+отклоняются. Класс не выбирается публичным клиентом.

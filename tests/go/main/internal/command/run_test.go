@@ -42,10 +42,9 @@ func TestCheckConfig(t *testing.T) {
   namespace_placement: single
   primary_mode: stable
   file_read:
-    mode: revoke
-    max_lifetime: 1h
-    recheck_interval: 5s
-    check_timeout: 2s
+    critical: {mode: revoke, max_lifetime: 1h, recheck_interval: 5s, check_timeout: 2s}
+    rebuildable: {mode: revoke, max_lifetime: 1h, recheck_interval: 5s, check_timeout: 2s}
+    ephemeral: {mode: drain, max_lifetime: 15m}
   database_type: postgres
   database_url_env: TEST_DB
   migration_database_url_env: TEST_MIGRATION_DB

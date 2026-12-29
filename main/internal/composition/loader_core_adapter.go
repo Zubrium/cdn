@@ -106,7 +106,7 @@ func (a loaderFiles) CreateFileVerified(ctx context.Context, subject contracts.A
 	if err != nil {
 		return "", mapCoreFileError(err)
 	}
-	id, err := a.runtime.Files().CreateFileVerified(ctx, session, requestKey, groups, metadata, contentType, size, checksum, body)
+	id, err := a.runtime.Files().CreateFileVerified(ctx, platform.FileCritical, session, requestKey, groups, metadata, contentType, size, checksum, body)
 	return id, mapCoreFileError(err)
 }
 

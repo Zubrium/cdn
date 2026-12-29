@@ -28,7 +28,7 @@ func TestAdminPersistentSessionsAcrossRestartAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := platform.RuntimeConfig{
-		ExecutionProfile: platform.Full, ResilienceProfile: platform.Standalone, FileReadPolicy: platform.FileReadPolicy{Mode: platform.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second},
+		ExecutionProfile: platform.Full, ResilienceProfile: platform.Standalone, FileReadPolicies: map[platform.FileClass]platform.FileReadPolicy{platform.FileCritical: {Mode: platform.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}, platform.FileRebuildable: {Mode: platform.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}, platform.FileEphemeral: {Mode: platform.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}},
 		Resources:        platform.ResourceConfig{Total: 3, Critical: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Interactive: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Background: platform.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database:         platform.DatabaseConfig{PrimaryMode: platform.LocalPrimary, Type: platform.DatabaseTypeSQLite, SQLitePath: filepath.Join(root, "core.db"), SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 4},
 		ObjectStore:      platform.ObjectStoreConfig{Type: "fs", Directory: objects},

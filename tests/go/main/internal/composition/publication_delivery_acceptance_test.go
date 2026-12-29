@@ -463,7 +463,7 @@ func publicationActivationEnvironment(t *testing.T) (publicationActivationEnv, c
 		atlas = "atlas"
 	}
 	config := core.RuntimeConfig{
-		ExecutionProfile: core.Full, ResilienceProfile: core.Standalone, FileReadPolicy: core.FileReadPolicy{Mode: core.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second},
+		ExecutionProfile: core.Full, ResilienceProfile: core.Standalone, FileReadPolicies: map[core.FileClass]core.FileReadPolicy{core.FileCritical: {Mode: core.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}, core.FileRebuildable: {Mode: core.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}, core.FileEphemeral: {Mode: core.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second}},
 		Database: core.DatabaseConfig{PrimaryMode: core.StablePrimary, Type: core.DatabaseTypePostgres, URL: values["runtime"], MinConnections: 1, MaxConnections: 5,
 			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
 		MigrationDatabaseURL: values["migration"],

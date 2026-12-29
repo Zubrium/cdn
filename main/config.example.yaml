@@ -8,10 +8,9 @@ core:
   namespace_placement: single
   primary_mode: stable
   file_read:
-    mode: revoke
-    max_lifetime: 1h
-    recheck_interval: 5s
-    check_timeout: 2s
+    critical: {mode: revoke, max_lifetime: 1h, recheck_interval: 5s, check_timeout: 2s}
+    rebuildable: {mode: revoke, max_lifetime: 1h, recheck_interval: 5s, check_timeout: 2s}
+    ephemeral: {mode: drain, max_lifetime: 15m}
   database_type: postgres
   object_store_type: s3
   database_url_env: ZUBRIUM_DATABASE_URL

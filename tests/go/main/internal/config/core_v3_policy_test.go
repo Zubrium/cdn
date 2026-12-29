@@ -1,6 +1,7 @@
 package appconfig
 
 import (
+	"maps"
 	"os"
 	"testing"
 )
@@ -26,11 +27,13 @@ func TestCoreV3PoliciesRequireExplicitValues(t *testing.T) {
 		{"resilience", func(c *Core) { c.ResilienceProfile = "" }},
 		{"placement", func(c *Core) { c.NamespacePlacement = "" }},
 		{"primary", func(c *Core) { c.PrimaryMode = "" }},
-		{"read mode", func(c *Core) { c.FileRead.Mode = "" }},
-		{"read lifetime", func(c *Core) { c.FileRead.MaxLifetime = "0s" }},
+		{"missing class", func(c *Core) { delete(c.FileRead, "ephemeral") }},
+		{"read mode", func(c *Core) { p := c.FileRead["critical"]; p.Mode = ""; c.FileRead["critical"] = p }},
+		{"read lifetime", func(c *Core) { p := c.FileRead["critical"]; p.MaxLifetime = "0s"; c.FileRead["critical"] = p }},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			core := cfg.Core
+			core.FileRead = maps.Clone(cfg.Core.FileRead)
 			change.apply(&core)
 			if _, err := core.resolvePolicies(); err == nil {
 				t.Fatal("missing or invalid policy accepted")

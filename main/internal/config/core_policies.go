@@ -21,8 +21,8 @@ type AdmissionConfig struct {
 }
 
 // Resilient profiles require an independently trusted placement authority.
-func (c Core) resolvePolicies() (platform.FileReadPolicy, error) {
-	var read platform.FileReadPolicy
+func (c Core) resolvePolicies() (map[platform.FileClass]platform.FileReadPolicy, error) {
+	var read map[platform.FileClass]platform.FileReadPolicy
 	validProfile := false
 	switch c.ResilienceProfile {
 	case platform.Standalone:
@@ -41,30 +41,43 @@ func (c Core) resolvePolicies() (platform.FileReadPolicy, error) {
 		(c.PrimaryMode != platform.DynamicPrimary || c.PrimaryAuthority == nil) {
 		return read, errors.New("invalid or missing Core database primary mode")
 	}
-	invalid := errors.New("invalid Core file read policy")
-	var err error
-	if read.MaxLifetime, err = time.ParseDuration(c.FileRead.MaxLifetime); err != nil {
-		return read, invalid
+	invalid := errors.New("invalid or missing Core file class read policy")
+	classes := map[string]platform.FileClass{"critical": platform.FileCritical, "rebuildable": platform.FileRebuildable, "ephemeral": platform.FileEphemeral}
+	if len(c.FileRead) != len(classes) {
+		return nil, invalid
 	}
-	switch c.FileRead.Mode {
-	case string(platform.RevokeActive):
-		read.Mode = platform.RevokeActive
-		if read.RecheckInterval, err = time.ParseDuration(c.FileRead.RecheckInterval); err != nil {
-			return read, invalid
+	read = make(map[platform.FileClass]platform.FileReadPolicy, len(classes))
+	for name, class := range classes {
+		cfg, ok := c.FileRead[name]
+		if !ok {
+			return nil, invalid
 		}
-		if read.CheckTimeout, err = time.ParseDuration(c.FileRead.CheckTimeout); err != nil {
-			return read, invalid
+		var p platform.FileReadPolicy
+		var err error
+		if p.MaxLifetime, err = time.ParseDuration(cfg.MaxLifetime); err != nil {
+			return nil, invalid
 		}
-	case string(platform.DrainActive):
-		read.Mode = platform.DrainActive
-		if c.FileRead.RecheckInterval != "" || c.FileRead.CheckTimeout != "" {
-			return read, invalid
+		switch cfg.Mode {
+		case string(platform.RevokeActive):
+			p.Mode = platform.RevokeActive
+			if p.RecheckInterval, err = time.ParseDuration(cfg.RecheckInterval); err != nil {
+				return nil, invalid
+			}
+			if p.CheckTimeout, err = time.ParseDuration(cfg.CheckTimeout); err != nil {
+				return nil, invalid
+			}
+		case string(platform.DrainActive):
+			p.Mode = platform.DrainActive
+			if cfg.RecheckInterval != "" || cfg.CheckTimeout != "" {
+				return nil, invalid
+			}
+		default:
+			return nil, invalid
 		}
-	default:
-		return read, invalid
-	}
-	if !read.Valid() {
-		return read, invalid
+		if !p.Valid() {
+			return nil, invalid
+		}
+		read[class] = p
 	}
 	return read, nil
 }

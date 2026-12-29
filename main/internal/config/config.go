@@ -40,7 +40,7 @@ type Core struct {
 	PrimaryAuthority         *PrimaryAuthorityConfig          `yaml:"primary_authority"`
 	PlacementAuthority       *PlacementAuthorityConfig        `yaml:"placement_authority"`
 	Sharding                 *ShardingConfig                  `yaml:"sharding"`
-	FileRead                 FileReadPolicy                   `yaml:"file_read"`
+	FileRead                 map[string]FileReadPolicy        `yaml:"file_read"`
 	DatabaseType             string                           `yaml:"database_type"`
 	DatabaseURLEnv           string                           `yaml:"database_url_env"`
 	MigrationDatabaseURLEnv  string                           `yaml:"migration_database_url_env"`
@@ -1155,7 +1155,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		return Resolved{}, err
 	}
 	coreConfig := platform.RuntimeConfig{
-		ExecutionProfile: c.Core.ExecutionProfile, ResilienceProfile: c.Core.ResilienceProfile, FileReadPolicy: readPolicy,
+		ExecutionProfile: c.Core.ExecutionProfile, ResilienceProfile: c.Core.ResilienceProfile, FileReadPolicies: readPolicy,
 		Database:             platform.DatabaseConfig{PrimaryMode: c.Core.PrimaryMode, Type: c.Core.DatabaseType, URL: dbURL, SQLitePath: c.Core.SQLitePath, SQLiteBusyTimeout: sqliteBusyTimeout, MinConnections: c.Core.MinConnections, MaxConnections: c.Core.MaxConnections, ConnectTimeout: parsed[0], MaxLifetime: parsed[1], MaxIdleTime: parsed[2], HealthInterval: parsed[3]},
 		MigrationDatabaseURL: migrationDBURL,
 		ObjectStore:          platform.ObjectStoreConfig{Type: c.Core.ObjectStoreType, Directory: c.Core.FSDirectory, S3: platform.S3Config{Endpoint: c.Core.S3Endpoint, Region: c.Core.S3Region, Bucket: c.Core.S3Bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: c.Core.S3PathStyle, AllowInsecureHTTP: c.Core.S3AllowInsecureHTTP, InsecureAllowedHosts: append([]string(nil), c.Core.S3InsecureAllowedHosts...), MultipartPartBytes: c.Core.S3MultipartPartBytes, MultipartAbortTimeout: s3AbortTimeout, PrivacyPolicy: c.Core.S3PrivacyPolicy}},

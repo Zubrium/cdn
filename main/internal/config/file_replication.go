@@ -17,11 +17,14 @@ type FileBlocksConfig struct {
 }
 
 type FileReplicationConfig struct {
-	Placement string              `yaml:"placement"`
-	Copies    int                 `yaml:"copies"`
-	Minimum   int                 `yaml:"minimum"`
-	Worker    FileRepairConfig    `yaml:"worker"`
-	Targets   []FileReplicaTarget `yaml:"targets"`
+	Placement string                       `yaml:"placement"`
+	Policies  map[string]FileReplicaPolicy `yaml:"policies"`
+	Worker    FileRepairConfig             `yaml:"worker"`
+	Targets   []FileReplicaTarget          `yaml:"targets"`
+}
+type FileReplicaPolicy struct {
+	Copies  int `yaml:"copies"`
+	Minimum int `yaml:"minimum"`
 }
 type FileRepairConfig struct {
 	Concurrency   int    `yaml:"concurrency"`
@@ -72,9 +75,18 @@ func (c Core) resolveFileReplication(getenv func(string) string) (*platform.File
 		return nil, nil, invalid
 	}
 	r := c.FileReplication
-	if r.Minimum < 1 || r.Copies < r.Minimum || r.Copies > len(r.Targets) || len(r.Targets) > 256 ||
-		c.ResilienceProfile != platform.Standalone && r.Minimum < 2 {
+	classes := map[string]platform.FileClass{"critical": platform.FileCritical, "rebuildable": platform.FileRebuildable, "ephemeral": platform.FileEphemeral}
+	if len(r.Policies) != len(classes) || len(r.Targets) > 256 {
 		return nil, nil, invalid
+	}
+	policies := make(map[platform.FileClass]platform.FileReplicaPolicy, len(classes))
+	for name, class := range classes {
+		p, ok := r.Policies[name]
+		if !ok || p.Minimum < 1 || p.Copies < p.Minimum || p.Copies > len(r.Targets) ||
+			(class == platform.FileCritical && c.ResilienceProfile != platform.Standalone && p.Minimum < 2) {
+			return nil, nil, invalid
+		}
+		policies[class] = platform.FileReplicaPolicy{Copies: p.Copies, Minimum: p.Minimum}
 	}
 	w := r.Worker
 	if w.Concurrency < 1 || w.Concurrency > 256 || w.ScanBatchSize < 1 || w.ScanBatchSize > 10000 {
@@ -94,7 +106,7 @@ func (c Core) resolveFileReplication(getenv func(string) string) (*platform.File
 		}
 		*d.target = value
 	}
-	out := &platform.FileReplicationConfig{Copies: r.Copies, Minimum: r.Minimum, Worker: worker}
+	out := &platform.FileReplicationConfig{Policies: policies, Worker: worker}
 	switch r.Placement {
 	case "fixed":
 	case "hash":

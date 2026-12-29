@@ -222,7 +222,7 @@ func TestWebsitePageRetirementAcceptance(t *testing.T) {
 			}
 			preservedRevisions[key] = record.Revision
 		}
-		pageFileID, err := files.CreateFile(ctx, serviceSession, uuid.NewSHA1(uuid.NameSpaceURL, []byte(scenarioID+"/page-file")).String(),
+		pageFileID, err := files.CreateFile(ctx, core.FileCritical, serviceSession, uuid.NewSHA1(uuid.NameSpaceURL, []byte(scenarioID+"/page-file")).String(),
 			[]string{"features"}, map[string]string{"scenario": "WEB-022"}, "text/plain", 5, bytes.NewReader([]byte("keep!")))
 		if err != nil {
 			t.Fatalf("create page file: %v", err)
