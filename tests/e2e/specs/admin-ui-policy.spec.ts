@@ -302,6 +302,15 @@ test("UI-POL-006 confirms dirty Form, Content and Site navigation and preserves 
     const contentTitle = page.getByRole("textbox", { name: "Title" });
     const editedContentTitle = `unsaved-${randomUUID()}`;
     await expect(contentTitle).toHaveValue(originalContentTitle);
+    // Keep autosave from racing the navigation guard. A failed save must retain
+    // the local draft while the server keeps its original value.
+    await page.route(/\/api\/admin\/content\/workspace(?:\?|$)/, async (route) => {
+      if (route.request().method() === "PUT") {
+        await route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"temporarily unavailable"}' });
+      } else {
+        await route.continue();
+      }
+    });
     await contentTitle.fill(editedContentTitle);
     await page.getByRole("link", { name: "Заявки", exact: true }).click();
     const contentGuard = page.getByRole("alertdialog", { name: "Есть несохранённые изменения" });
