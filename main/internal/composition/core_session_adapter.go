@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 // resolveCoreSession is a Core-facing composition helper. It resolves an

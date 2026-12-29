@@ -27,7 +27,7 @@ import (
 	"github.com/Zubrium/cdn/workers/archive"
 	"github.com/Zubrium/cdn/workers/media"
 	"github.com/Zubrium/cdn/workers/prerender"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 )
 
@@ -194,6 +194,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		return fmt.Errorf("configure isolated worker pools: %w", err)
 	}
 	settings := c.config.Coordinator
+	classes := compiledWorkerClasses(c.selected)
 	if err := runtime.Coordinator().Start(ctx, platform.CoordinatorRuntimeConfig{
 		Fingerprint:   c.config.CoordinatorFingerprint,
 		InstanceLease: settings.InstanceLease, HeartbeatInterval: settings.HeartbeatInterval,
@@ -201,7 +202,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		MaxAttempts: settings.MaxAttempts, MaxWorkflowTasks: settings.MaxWorkflowTasks,
 		MaxChildrenPerTask: settings.MaxChildrenPerTask, WorkflowRetention: settings.WorkflowRetention,
 		ShutdownTimeout: c.config.HTTP.ShutdownTimeout,
-		TaskClasses:     compiledWorkerClasses(c.selected), Pools: pools,
+		TaskClasses:     classes, Admissions: platform.UniformAdmission(classes, settings.Admission), Pools: pools,
 	}); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("start Core Coordinator: %w", err)

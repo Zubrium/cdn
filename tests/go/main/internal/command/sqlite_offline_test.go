@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 func TestSQLiteOfflineBackupAndRestoreCommands(t *testing.T) {
@@ -25,8 +25,9 @@ func TestSQLiteOfflineBackupAndRestoreCommands(t *testing.T) {
 	source := filepath.Join(root, "source", "core.db")
 	objects := filepath.Join(root, "objects")
 	cfg := platform.RuntimeConfig{
+		ExecutionProfile: platform.Full, ResilienceProfile: platform.Standalone, FileReadPolicy: platform.FileReadPolicy{Mode: platform.RevokeActive, MaxLifetime: time.Hour, RecheckInterval: time.Second, CheckTimeout: time.Second},
 		Resources:        platform.ResourceConfig{Total: 3, Critical: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Interactive: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Background: platform.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
-		Database:         platform.DatabaseConfig{Type: platform.DatabaseTypeSQLite, SQLitePath: source, SQLiteBusyTimeout: time.Second, MaxConnections: 4},
+		Database:         platform.DatabaseConfig{PrimaryMode: platform.LocalPrimary, Type: platform.DatabaseTypeSQLite, SQLitePath: source, SQLiteBusyTimeout: time.Second, MaxConnections: 4},
 		ObjectStore:      platform.ObjectStoreConfig{Type: "fs", Directory: objects},
 		AccessGroups:     map[string]platform.AccessLevel{"content": platform.AccessLevelWrite},
 		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,

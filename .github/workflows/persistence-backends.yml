@@ -2,7 +2,7 @@ name: CDN persistence backends
 on:
   workflow_dispatch:
   push:
-    branches: [dev_v2]
+    branches: [dev_v2, "readiness-*"]
 permissions:
   contents: read
 jobs:

@@ -2,7 +2,7 @@ name: Full browser acceptance
 
 on:
   push:
-    branches: [dev_v2]
+    branches: [dev_v2, "readiness-*"]
   workflow_dispatch:
 
 permissions:

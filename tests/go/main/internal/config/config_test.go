@@ -6,7 +6,7 @@ import (
 	"time"
 
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 const validCoreYAML = `core:
@@ -445,7 +445,7 @@ func validRuntimeConfig() Config {
 	groupWrite := platform.AccessLevelWrite
 	secureCookie := false
 	return Config{
-		Core: Core{DatabaseType: "postgres", ObjectStoreType: "s3", DatabaseURLEnv: "DB", MigrationDatabaseURLEnv: "MIGRATION_DB", S3AccessKeyEnv: "ACCESS", S3SecretKeyEnv: "SECRET",
+		Core: Core{ExecutionProfile: platform.Full, ResilienceProfile: platform.Standalone, NamespacePlacement: "single", PrimaryMode: platform.StablePrimary, FileRead: FileReadPolicy{Mode: "drain", MaxLifetime: "1h"}, DatabaseType: "postgres", ObjectStoreType: "s3", DatabaseURLEnv: "DB", MigrationDatabaseURLEnv: "MIGRATION_DB", S3AccessKeyEnv: "ACCESS", S3SecretKeyEnv: "SECRET",
 			S3MultipartPartBytes: 8 << 20, S3MultipartAbortTimeout: "15s", S3PrivacyPolicy: "policy-and-acl",
 			S3Endpoint: "http://localhost:9000", S3Region: "local", S3Bucket: "test", S3AllowInsecureHTTP: true,
 			AtlasBinary: "atlas", MigrationLockTimeout: "30s", AccessGroups: map[string]*platform.AccessLevel{"content": &groupWrite, "coordinator_jobs": &groupWrite},
@@ -488,7 +488,7 @@ func validRuntimeConfig() Config {
 		AdminAPI:  AdminAPI{MaxJSONBytes: 1 << 20, DefaultPageSize: 50, MaxPageSize: 200, SessionCookieSecure: &secureCookie, AllowedOrigins: []string{"http://127.0.0.1:8080"}},
 		RouterAPI: RouterAPI{MaxJSONBytes: 1 << 20, DefaultPageSize: 25, MaxPageSize: 100},
 		HTTP:      HTTP{ListenAddress: "127.0.0.1:8080", ReadHeaderTimeout: "5s", ReadTimeout: "5m", WriteTimeout: "0s", IdleTimeout: "1m", ShutdownTimeout: "30s", MaxHeaderBytes: 1 << 16},
-		Coordinator: CoordinatorConfig{WorkflowAccessGroup: "coordinator_jobs", WorkflowsPageDefault: 25, WorkflowsPageMaximum: 100,
+		Coordinator: CoordinatorConfig{Admission: AdmissionConfig{Mode: "allow_queued", Freshness: "keep_until_complete", MaxPending: 1000}, WorkflowAccessGroup: "coordinator_jobs", WorkflowsPageDefault: 25, WorkflowsPageMaximum: 100,
 			InstanceLease: "30s", HeartbeatInterval: "5s", RetryBase: "2s", RetryMaximum: "1m",
 			MaxAttempts: 3, MaxWorkflowTasks: 1000, MaxChildrenPerTask: 16, WorkflowRetention: "48h"},
 	}

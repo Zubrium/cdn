@@ -6,7 +6,7 @@ import (
 
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 var errModuleDataScopeUnavailable = errors.New("module data scope is unavailable")
@@ -17,6 +17,9 @@ func (component *coreComponent) registerModuleData(descriptor contracts.RecordDe
 	if component == nil || component.runtime == nil || component.dispatcher == nil || descriptor.OwnerID == "" {
 		return nil, errModuleDataScopeUnavailable
 	}
+	if !component.config.NamespacePlacement.Valid() {
+		return nil, errModuleDataScopeUnavailable
+	}
 	coreDescriptor := platform.ModuleDataDescriptor{ModuleID: descriptor.OwnerID, Namespaces: make([]platform.ModuleDataNamespace, 0, len(descriptor.Namespaces))}
 	for _, namespace := range descriptor.Namespaces {
 		// CDN's record contract carries durable integer revisions. A namespace
@@ -24,7 +27,7 @@ func (component *coreComponent) registerModuleData(descriptor contracts.RecordDe
 		if namespace.Mode != contracts.RecordStoragePersistent {
 			return nil, errModuleDataScopeUnavailable
 		}
-		converted := platform.ModuleDataNamespace{Mode: platform.ModuleDataPersistent, Name: namespace.Name, ScopeTypes: append([]string(nil), namespace.ScopeTypes...), Fields: make(map[string]platform.SelectorField, len(namespace.Fields))}
+		converted := platform.ModuleDataNamespace{Placement: component.config.NamespacePlacement, Mode: platform.ModuleDataPersistent, Name: namespace.Name, ScopeTypes: append([]string(nil), namespace.ScopeTypes...), Fields: make(map[string]platform.SelectorField, len(namespace.Fields))}
 		for field, rule := range namespace.Fields {
 			converted.Fields[field] = platform.SelectorField{Type: platform.SelectorType(rule.Type), MaxValues: rule.MaxValues}
 		}

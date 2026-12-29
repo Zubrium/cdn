@@ -3,6 +3,15 @@
 # ключи core.cache_max_bytes, core.cache_ttl, core.max_cached_object_bytes,
 # loader.max_concurrent_commits и coordinator.worker_concurrency удалены.
 core:
+  execution_profile: full
+  resilience_profile: standalone
+  namespace_placement: single
+  primary_mode: stable
+  file_read:
+    mode: revoke
+    max_lifetime: 1h
+    recheck_interval: 5s
+    check_timeout: 2s
   database_type: postgres
   object_store_type: s3
   database_url_env: ZUBRIUM_DATABASE_URL
@@ -342,6 +351,10 @@ observability:
   #   headers_env: ZUBRIUM_OBSERVABILITY_HEADERS
 
 coordinator:
+  admission:
+    mode: allow_queued
+    freshness: keep_until_complete
+    max_pending: 10000
   workflow_access_group: coordinator_jobs
   workflows_page_default: 25
   workflows_page_maximum: 100

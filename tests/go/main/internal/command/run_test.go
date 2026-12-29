@@ -37,6 +37,15 @@ func TestCheckConfig(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	data := `core:
+  execution_profile: full
+  resilience_profile: standalone
+  namespace_placement: single
+  primary_mode: stable
+  file_read:
+    mode: revoke
+    max_lifetime: 1h
+    recheck_interval: 5s
+    check_timeout: 2s
   database_type: postgres
   database_url_env: TEST_DB
   migration_database_url_env: TEST_MIGRATION_DB
@@ -243,6 +252,10 @@ http:
   shutdown_timeout: 30s
   max_header_bytes: 65536
 coordinator:
+  admission:
+    mode: allow_queued
+    freshness: keep_until_complete
+    max_pending: 10000
   workflow_access_group: coordinator_jobs
   workflows_page_default: 25
   workflows_page_maximum: 100

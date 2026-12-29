@@ -13,7 +13,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/composition"
 	config "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/observability"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 func closeApplication(observer *observability.Observer, application *platform.ComponentApplication, ctx context.Context) error {
@@ -234,7 +234,7 @@ func runSQLiteOfflineCommand(args []string, stdout, stderr io.Writer) (bool, int
 		fmt.Fprintln(stderr, "invalid SQLite busy timeout")
 		return true, 1
 	}
-	databaseConfig := platform.DatabaseConfig{
+	databaseConfig := platform.DatabaseConfig{PrimaryMode: platform.LocalPrimary,
 		Type: platform.DatabaseTypeSQLite, SQLitePath: cfg.Core.SQLitePath,
 		SQLiteBusyTimeout: busyTimeout, MaxConnections: cfg.Core.MaxConnections,
 	}

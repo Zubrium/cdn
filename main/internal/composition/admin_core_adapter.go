@@ -7,7 +7,7 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	adminapi "github.com/Zubrium/cdn/presentation/admin/base/admin/main"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 )
 

@@ -30,7 +30,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/retirement"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
-	core "github.com/Zubrium/core/v2/presentation"
+	core "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 )
 

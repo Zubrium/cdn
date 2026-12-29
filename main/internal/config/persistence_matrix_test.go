@@ -31,6 +31,7 @@ func TestPersistenceBackendConfigurationMatrix(t *testing.T) {
 				}
 				switch database {
 				case "sqlite":
+					cfg.Core.PrimaryMode = "local"
 					cfg.Core.DatabaseURLEnv, cfg.Core.MigrationDatabaseURLEnv = "", ""
 					cfg.Core.AtlasBinary, cfg.Core.MigrationLockTimeout = "", ""
 					cfg.Core.ConnectTimeout, cfg.Core.MaxLifetime, cfg.Core.MaxIdleTime, cfg.Core.HealthInterval = "", "", "", ""
@@ -50,6 +51,9 @@ func TestPersistenceBackendConfigurationMatrix(t *testing.T) {
 				resolved, err := cfg.Resolve(func(key string) string { return env[key] })
 				if err != nil {
 					t.Fatalf("resolve: %v", err)
+				}
+				if !resolved.NamespacePlacement.Valid() || resolved.NamespacePlacement.Strategy != "single" || resolved.NamespacePlacement.Partitions != 1 {
+					t.Fatal("explicit single placement was not projected")
 				}
 				if resolved.Core.Database.Type != database || resolved.Core.ObjectStore.Type != objects {
 					t.Fatal("backend selection changed during resolution")

@@ -6,7 +6,7 @@ import (
 
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 var errRuntimeModuleBusUnavailable = errors.New("runtime module DataBus is unavailable")

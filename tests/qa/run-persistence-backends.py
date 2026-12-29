@@ -188,7 +188,7 @@ class Matrix:
         (directory / "objects").mkdir(mode=0o700)
         cfg = yaml.safe_load((ROOT / "main/config.example.yaml").read_text())
         core = cfg["core"]
-        core.update(database_type=database, object_store_type=objects, bootstrap_secret_env="ZUBRIUM_BOOTSTRAP_SECRET")
+        core.update(database_type=database, primary_mode="local" if database == "sqlite" else "stable", object_store_type=objects, bootstrap_secret_env="ZUBRIUM_BOOTSTRAP_SECRET")
         cfg["http"]["listen_address"] = "127.0.0.1:18080"
         cfg["router_api"]["public_listen_address"] = "127.0.0.1:18081"
         cfg["admin_api"]["allowed_origins"] = ["http://127.0.0.1:18080"]

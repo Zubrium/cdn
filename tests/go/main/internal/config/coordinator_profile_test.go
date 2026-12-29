@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	routermodel "github.com/Zubrium/cdn/engines/router/features/routes/model"
-	platform "github.com/Zubrium/core/v2/presentation"
+	platform "github.com/Zubrium/core/v3/presentation"
 )
 
 func TestCoordinatorAdminAPIRequiresConfiguredAccessGroup(t *testing.T) {

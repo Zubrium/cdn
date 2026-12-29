@@ -30,7 +30,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/workers/archive"
-	core "github.com/Zubrium/core/v2/presentation"
+	core "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 )
 
@@ -189,7 +189,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			RetryBase:         50 * time.Millisecond, RetryMaximum: 250 * time.Millisecond,
 			MaxAttempts: 2, MaxWorkflowTasks: 16, MaxChildrenPerTask: 4,
 			WorkflowRetention: 24 * time.Hour, ShutdownTimeout: 15 * time.Second,
-			TaskClasses: []string{archive.DataModuleID, websiteworkflow.ComponentID},
+			TaskClasses: []string{archive.DataModuleID, websiteworkflow.ComponentID}, Admissions: core.UniformAdmission([]string{archive.DataModuleID, websiteworkflow.ComponentID}, core.AdmissionPolicy{Mode: core.AllowQueued, Freshness: core.FreshnessPolicy{Mode: core.KeepUntilComplete}, MaxPending: 1024}),
 			Pools: websiteAcceptancePools(t, dispatcher, bindings,
 				composition.TaskPoolSpec{ClassID: archive.DataModuleID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond},
 				composition.TaskPoolSpec{ClassID: websiteworkflow.ComponentID, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 50 * time.Millisecond}),
