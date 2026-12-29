@@ -25,6 +25,7 @@ import type {
   MediaListParams,
   MediaStatus,
   Principal,
+  SessionPrincipal,
   RouterRoute,
   RouterRouteCleanupPreview,
   RouterRouteCleanupResult,
@@ -1562,14 +1563,14 @@ export const api = {
   },
 
   auth: {
-    me(signal?: AbortSignal): Promise<Principal> {
-      return request<{ principal: Principal }>(`${ADMIN_ROOT}/session`, {
+    me(signal?: AbortSignal): Promise<SessionPrincipal> {
+      return request<{ principal: SessionPrincipal }>(`${ADMIN_ROOT}/session`, {
         signal,
         suppressUnauthorizedEvent: true,
       }).then((response) => response.principal);
     },
-    async login(credential: string): Promise<Principal> {
-      const response = await request<{ principal: Principal }>(`${ADMIN_ROOT}/session`, {
+    async login(credential: string): Promise<SessionPrincipal> {
+      const response = await request<{ principal: SessionPrincipal }>(`${ADMIN_ROOT}/session`, {
         method: "POST",
         body: { credential },
         suppressUnauthorizedEvent: true,

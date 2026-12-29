@@ -35,6 +35,10 @@ type Core struct {
 	ResilienceProfile        platform.ResilienceProfile       `yaml:"resilience_profile"`
 	PrimaryMode              platform.PrimaryMode             `yaml:"primary_mode"`
 	NamespacePlacement       string                           `yaml:"namespace_placement"`
+	FileBlocks               *FileBlocksConfig                `yaml:"file_blocks"`
+	FileReplication          *FileReplicationConfig           `yaml:"file_replication"`
+	PrimaryAuthority         *PrimaryAuthorityConfig          `yaml:"primary_authority"`
+	PlacementAuthority       *PlacementAuthorityConfig        `yaml:"placement_authority"`
 	Sharding                 *ShardingConfig                  `yaml:"sharding"`
 	FileRead                 FileReadPolicy                   `yaml:"file_read"`
 	DatabaseType             string                           `yaml:"database_type"`
@@ -1138,6 +1142,10 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		},
 		Keys: warmupKeys,
 	}
+	primary, err := c.Core.resolvePrimaryAuthority(dbURL, getenv)
+	if err != nil {
+		return Resolved{}, err
+	}
 	readPolicy, err := c.Core.resolvePolicies()
 	if err != nil {
 		return Resolved{}, err
@@ -1168,6 +1176,9 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		ModuleData:          moduleDataLimits,
 		MaintenanceInterval: parsed[6], MaintenanceTimeout: parsed[7], PendingTTL: parsed[8], MaintenanceBatchSize: c.Core.MaintenanceBatchSize,
 		EphemeralSessionCapacity: c.Core.EphemeralSessionCapacity, SessionIdleTTL: parsed[9], SessionAbsoluteTTL: parsed[10], SessionRenewInterval: parsed[11],
+	}
+	if primary != nil {
+		coreConfig.Database.PrimaryResolver = primary
 	}
 	singlePlacement, placements, sharding, err := c.Core.resolveSharding(coreConfig.Database, getenv)
 	if err != nil {
@@ -1226,6 +1237,24 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	}
 	if err := observabilityConfig.Validate(); err != nil {
 		return Resolved{}, fmt.Errorf("invalid observability configuration: %w", err)
+	}
+	blocks, replication, err := c.Core.resolveFileReplication(getenv)
+	if err != nil {
+		return Resolved{}, err
+	}
+	coreConfig.FileBlocks, coreConfig.FileReplication = blocks, replication
+	authority, err := c.Core.resolvePlacementAuthority()
+	if err != nil {
+		return Resolved{}, err
+	}
+	if authority != nil {
+		coreConfig.PlacementVerifier = authority
+	}
+	if _, err := c.Core.resolveBalance(sharding); err != nil {
+		if authority != nil {
+			authority.Close()
+		}
+		return Resolved{}, err
 	}
 	return Resolved{Core: coreConfig, NamespacePlacement: singlePlacement, NamespacePlacements: placements, Loader: loaderConfig, FileAPI: fileAPIConfig,
 		AdminAPI: AdminAPISettings{MaxJSONBytes: c.AdminAPI.MaxJSONBytes, DefaultPageSize: c.AdminAPI.DefaultPageSize, MaxPageSize: c.AdminAPI.MaxPageSize,

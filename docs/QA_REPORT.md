@@ -2,10 +2,17 @@
 
 ## Core v3 integration
 
-Not yet implemented or accepted on the restored `dev_v2` checkout.
-The [v3 contract and 24 acceptance scenarios](../spec/architecture/SPEC-core-v3-adoption.md)
-are pending a verified Core release candidate. Existing Core v2 results below
-apply only to the revisions and conditions stated in their evidence.
+The isolated readiness branch integrates Core commit `6478bc3` through a
+pinned Go pseudo-version. The published `dev_v2` branch remains on Core v2.
+This is development evidence, not release acceptance of an immutable RC.
+
+Local checks on the candidate passed go test, go vet and go build in 20/20
+modules, the full profile in main (3/3), and race tests for configuration and
+composition. Admin typecheck, 351/351 tests in 74 files, ESLint and build
+passed. Commands and limitations are recorded in
+[the candidate evidence](../tests/qa/evidence/core-v3-candidate.md).
+The 24 release scenarios remain open until an accepted Core RC and fresh
+product acceptance are available. See the acceptance matrix.
 
 ## Core v2.0.1 integration
 

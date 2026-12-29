@@ -30,6 +30,7 @@ type Config struct {
 	SessionCookieSecure bool
 	AllowedOrigins      []string
 	GroupAccess         SessionGroupAccessResolver
+	ShardingGroups      []string
 }
 
 type IdentityAdminAPI interface {
@@ -161,22 +162,33 @@ type principalResponse struct {
 	GroupAccess             map[string]contracts.AccessLevel `json:"group_access"`
 }
 
-func (h *Handler) resolvePrincipal(ctx context.Context, token string, value contracts.Principal) (principalResponse, error) {
-	response := publicPrincipal(value)
+type sessionPrincipalResponse struct {
+	principalResponse
+	CanViewSharding bool `json:"can_view_sharding"`
+}
+
+func (h *Handler) resolvePrincipal(ctx context.Context, token string, value contracts.Principal) (sessionPrincipalResponse, error) {
+	response := sessionPrincipalResponse{principalResponse: publicPrincipal(value)}
 	if h.groupAccess != nil {
 		resolved, err := h.groupAccess.ResolveGroupAccess(ctx, token)
 		if err != nil {
-			return principalResponse{}, err
+			return sessionPrincipalResponse{}, err
 		}
 		response.GroupAccess = resolved
 	}
 	for group, level := range response.GroupAccess {
 		if !contracts.ValidAccessGroupKey(group) || level > contracts.AccessLevelWrite {
-			return principalResponse{}, errors.New("invalid group access resolver result")
+			return sessionPrincipalResponse{}, errors.New("invalid group access resolver result")
 		}
 	}
 	if response.GroupAccess == nil {
 		response.GroupAccess = make(map[string]contracts.AccessLevel)
+	}
+	for _, group := range h.cfg.ShardingGroups {
+		if response.GroupAccess[group] >= contracts.AccessLevelRead {
+			response.CanViewSharding = true
+			break
+		}
 	}
 	return response, nil
 }

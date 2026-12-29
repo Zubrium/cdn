@@ -25,6 +25,7 @@ type adminMountSources struct {
 	identity                 adminapi.IdentityAdminAPI
 	sessions                 adminapi.SessionAdminAPI
 	groupAccess              adminapi.SessionGroupAccessResolver
+	shardingGroups           []string
 	coordinatorAuthorization coordinatoradmin.GroupAuthorization
 	workflowControl          workflowControl
 	shardingControl          coordinatoradmin.ShardingControl
@@ -102,7 +103,7 @@ func (sources adminMountSources) handlerMounts(parent transport.HandlerContext) 
 	if sources.identityEnabled {
 		handler, err := adminapi.NewHandlerWithSessions(sources.identity, sources.sessions, adminapi.Config{
 			MaxJSONBytes: sources.config.MaxJSONBytes, SessionCookieSecure: sources.config.SessionCookieSecure,
-			AllowedOrigins: append([]string(nil), sources.config.AllowedOrigins...), GroupAccess: sources.groupAccess,
+			AllowedOrigins: append([]string(nil), sources.config.AllowedOrigins...), GroupAccess: sources.groupAccess, ShardingGroups: sources.shardingGroups,
 		})
 		if err != nil {
 			return nil, err

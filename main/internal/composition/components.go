@@ -132,7 +132,28 @@ func moduleCoreAccessGroups(descriptors []contracts.ComponentDescriptor, selecte
 	return moduleGroups
 }
 
+func (c *coreComponent) closeCoreAdapters() {
+	if primary, ok := c.config.Core.Database.PrimaryResolver.(interface{ Close() }); ok {
+		primary.Close()
+	}
+	if authority, ok := c.config.Core.PlacementVerifier.(*platform.PlacementAuthority); ok {
+		authority.Close()
+	}
+	if sharding := c.config.Core.Sharding; sharding != nil && sharding.AutoBalance != nil {
+		if measurements, ok := sharding.AutoBalance.Measurements.(*platform.BalanceMeasurements); ok {
+			measurements.Close()
+		}
+	}
+}
+
 func (c *coreComponent) Start(ctx context.Context) error {
+	started := false
+	defer func() {
+		if !started {
+			c.closeCoreAdapters()
+		}
+	}()
+
 	profileRegistry := NewProfileRegistry(platform.NewRegistry())
 	if err := RegisterProfile(profileRegistry); err != nil {
 		return fmt.Errorf("register compiled profile: %w", err)
@@ -269,6 +290,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		_ = runtime.Close()
 		return fmt.Errorf("seal runtime bus: %w", err)
 	}
+	started = true
 	return nil
 }
 
@@ -540,13 +562,13 @@ func (c *coreComponent) Stop(ctx context.Context) error {
 		}
 		c.dispatcher = nil
 	}
-	if c.runtime == nil {
-		return nil
+	if c.runtime != nil {
+		if err := c.runtime.CloseContext(ctx); err != nil {
+			return err
+		}
+		c.runtime = nil
 	}
-	if err := c.runtime.CloseContext(ctx); err != nil {
-		return err
-	}
-	c.runtime = nil
+	c.closeCoreAdapters()
 	return nil
 }
 
@@ -722,6 +744,10 @@ func (c *fileAPIComponent) Start(ctx context.Context) error {
 		routerOperations: routerOperations,
 		identityEnabled:  c.identityAdmin, routerAdminEnabled: c.routerAdminEnabled,
 		syntheticData: c.developmentFixtures, observer: c.observer,
+	}
+	if sharding := c.core.config.Core.Sharding; sharding != nil {
+		a := sharding.Access
+		sources.shardingGroups = []string{a.Monitoring, a.Shards, a.Balancing, a.Resources, a.Coordinator, a.Audit}
 	}
 	if c.notifications != nil {
 		sources.notifications = c.notifications

@@ -14,7 +14,7 @@ import {
   api,
   isAbortError,
 } from "@/api";
-import type { Principal } from "@/types";
+import type { SessionPrincipal } from "@/types";
 import { errorMessage } from "@/lib/errors";
 import { classifyAuthProbeFailure } from "./auth-state";
 
@@ -25,11 +25,11 @@ export type AuthStatus =
   | "unavailable";
 
 interface AuthContextValue {
-  principal: Principal | null;
+  principal: SessionPrincipal | null;
   status: AuthStatus;
   error: string | null;
   notice: string | null;
-  login: (credential: string) => Promise<Principal>;
+  login: (credential: string) => Promise<SessionPrincipal>;
   logout: () => void;
   retry: () => Promise<void>;
   clearNotice: () => void;
@@ -39,7 +39,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const [principal, setPrincipal] = useState<Principal | null>(null);
+  const [principal, setPrincipal] = useState<SessionPrincipal | null>(null);
   const [status, setStatus] = useState<AuthStatus>("checking");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

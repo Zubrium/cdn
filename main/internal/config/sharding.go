@@ -27,6 +27,8 @@ type ShardingConfig struct {
 	Shards                []ConfiguredShard     `yaml:"shards"`
 	AvailableShards       []ConfiguredShard     `yaml:"available_shards"`
 	SyncInterval          string                `yaml:"sync_interval"`
+	AutoSQLite            *AutoSQLiteConfig     `yaml:"auto_sqlite"`
+	Balancing             *BalanceConfig        `yaml:"balancing"`
 	Assignments           []NamespaceAssignment `yaml:"assignments"`
 }
 
@@ -164,20 +166,29 @@ func (c Core) resolveSharding(database platform.DatabaseConfig, getenv func(stri
 	for id := range ids {
 		staticIDs[id] = true
 	}
-	if len(s.AvailableShards) > 0 {
+	if len(s.AvailableShards) > 0 || s.AutoSQLite != nil {
 		interval, err := time.ParseDuration(s.SyncInterval)
 		if err != nil || interval <= 0 {
 			return platform.Placement{}, nil, nil, invalid
 		}
-		available := make(configuredShardResolver, len(s.AvailableShards))
-		for _, shard := range s.AvailableShards {
-			resolved, err := resolve(shard)
-			if err != nil {
-				return platform.Placement{}, nil, nil, err
+		cfg.Dynamic = &platform.DynamicShardsConfig{SyncInterval: interval}
+		if len(s.AvailableShards) > 0 {
+			available := make(configuredShardResolver, len(s.AvailableShards))
+			for _, shard := range s.AvailableShards {
+				resolved, err := resolve(shard)
+				if err != nil {
+					return platform.Placement{}, nil, nil, err
+				}
+				available[shard.ID] = resolved
 			}
-			available[shard.ID] = resolved
+			cfg.Dynamic.Resolver = available
 		}
-		cfg.Dynamic = &platform.DynamicShardsConfig{Resolver: available, SyncInterval: interval}
+		if s.AutoSQLite != nil {
+			if database.Type != platform.DatabaseTypeSQLite || s.Balancing == nil || s.AutoSQLite.MinFreeBytes == 0 {
+				return platform.Placement{}, nil, nil, invalid
+			}
+			cfg.Dynamic.AutoSQLite = &platform.AutoSQLiteConfig{Directory: s.AutoSQLite.Directory, MaxShards: s.AutoSQLite.MaxShards, MinFreeBytes: s.AutoSQLite.MinFreeBytes}
+		}
 	} else if s.SyncInterval != "" {
 		return platform.Placement{}, nil, nil, invalid
 	}

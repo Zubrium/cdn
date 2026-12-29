@@ -8,6 +8,8 @@ github.com/Zubrium/core/v2 v2.0.1 h1:AP8ZPKb9+PaIZ7EuY637DXpOszJb5Gp+tQS1NbaEL2Y
 github.com/Zubrium/core/v2 v2.0.1/go.mod h1:9eP6vhU2/A1TcZ/KrEAlDGENi6nm0+0hHhS8BJ+dPJc=
 github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20261229145305-c3fc06695289 h1:yYWpOOWcEcqgy7qv9jBYdwpQ8YR6sVzvbT9WMwuUpb4=
 github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20261229145305-c3fc06695289/go.mod h1:QbJuiRLQaGyQhzBr2rOTKa6VoxlLr2ni7fDL6IJUXCE=
+github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20261229155039-6478bc33fe37 h1:FL1USSCqaLza8TY/9LStCgVLTea1s1+75F2ms7vNtNQ=
+github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20261229155039-6478bc33fe37/go.mod h1:QbJuiRLQaGyQhzBr2rOTKa6VoxlLr2ni7fDL6IJUXCE=
 github.com/agext/levenshtein v1.2.1 h1:QmvMAjj2aEICytGiWzmxoE0x2KZvE0fvmqMOfy2tjT8=
 github.com/agext/levenshtein v1.2.1/go.mod h1:JEDfjyjHDjOF/1e4FlBE/PkbqA9OfWu2ki2W0IB5558=
 github.com/apparentlymart/go-textseg/v13 v13.0.0 h1:Y+KvPE1NYz0xl601PVImeQfFyEy6iT90AvPUL1NNfNw=

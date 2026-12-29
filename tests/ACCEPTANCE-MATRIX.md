@@ -3,7 +3,9 @@
 ## Core v3 adoption
 
 [V3-CDN-01 through V3-CDN-24](../spec/architecture/SPEC-core-v3-adoption.md#приёмка)
-are pending. Result 0/24 for a published Core v3 candidate. Earlier v2 results
+remain open for a published Core RC. Release result 0/24. The isolated
+preparation branch pins Core `6478bc3`; local module and UI checks are recorded
+in [candidate evidence](qa/evidence/core-v3-candidate.md). Earlier v2 results
 do not establish v3 readiness.
 
 ## Hosted baseline before the v3 pin

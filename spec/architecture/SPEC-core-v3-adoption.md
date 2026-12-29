@@ -95,10 +95,64 @@ core:
 
 Для SQLite укажите `sqlite_path` вместо двух переменных окружения. Все шесть
 групп доступа должны быть отдельно объявлены в `core.access_groups`.
-Автоматическая балансировка и автоматическое создание SQLite-шардов требуют
-доверенного источника измерений и отдельной политики. Пока адаптер измерений
-в CDN не подключён, эти возможности не включены. Ручной перенос использует
-Core Coordinator.
+Для автоматической балансировки требуется явно заданный блок
+`core.sharding.balancing`. Поле interval задаёт период проверки, scopes —
+пары module/namespace и политику окна, возраста, задержки между переносами,
+порога и минимального улучшения. Поле measurements задаёт HTTPS endpoint,
+server_name, пути к ca_file, certificate_file и private_key_file, timeout,
+max_bytes, max_connections, max_shards, max_samples, max_partitions,
+source_id, window, max_evidence, resources и shards.
+
+Каждый элемент resources содержит metric, id, sample_method, demand_method,
+max_sample_error, max_demand_error и capacity в канонических единицах Core.
+Для каждого физического шарда shards содержит отображение всех восьми метрик
+(requests, cpu, memory, data_bytes, disk_io, latency, lock_wait, queue) на ID
+физических ресурсов. Общие диски или узлы должны иметь одинаковые ID.
+Измерения поступают от доверенного mTLS-сервиса с проверяемыми методами,
+окнами и границами ошибок. Источник обязан независимо подтверждать физические
+измерения и вклад разделов. При отсутствии или несогласованности данных
+Core не предлагает перенос. Конфигурация сама по себе не доказывает размещение.
+
+`auto_sqlite` допускается только для SQLite с настроенной балансировкой.
+Поля directory, max_shards и min_free_bytes обязательны, как и sync_interval.
+В measurements.shards заранее перечисляются все слоты autosqlite-0001…
+до max_shards и остальные настроенные шарды. Каталог должен быть отдельным
+приватным каталогом. Core создаёт файлы в пределах заданных слотов.
+
+Для MultiDisk, MultiNode и MultiZone требуется `core.placement_authority`
+с endpoint, server_name, ca_file, certificate_file, private_key_file,
+signing_key_file, timeout, max_validity, max_response_bytes, max_payload_bytes,
+max_resources и max_concurrent. Ключ подписи — PEM SubjectPublicKeyInfo Ed25519.
+Authority должна подписывать свежие доказательства физического размещения и
+внешнего fencing. Проверка реальных зон отложена до появления соответствующего
+стенда. Для Standalone authority запрещена. Ручной перенос и автоматические
+решения используют Core Coordinator.
+
+Для серверной БД доступны явные режимы primary_mode stable и dynamic.
+Dynamic требует core.primary_authority с endpoint HTTPS, server_name,
+ca_file, certificate_file, private_key_file, signing_key_file, timeout,
+max_validity, max_response_bytes, max_concurrent и endpoints. Последнее поле
+содержит отображение ID шарда на ID разрешённого узла и имя переменной
+окружения с runtime DSN. Все шарды должны быть перечислены. Узлы одного
+шарда используют те же учётные данные, базу и параметры подключения.
+Authority получает POST с resource и случайным challenge в base64.
+Ответ содержит payload и signature в base64. Подписываются байты payload
+с префиксом UTF-8 "zubrium-core-primary-v1" и нулевым байтом, алгоритм Ed25519.
+Payload содержит format, challenge, resource, endpoint_id, generation,
+valid_until (RFC 3339) и write_fenced. Resource содержит Kind, ID, Identity.
+Authority обязана независимо проверить fencing старого primary. Неизвестный
+узел, неверная подпись, истечение, откат поколения или смена узла в том же
+поколении отклоняются. DSN не передаются authority. Без внешнего сервиса,
+подтверждающего fencing, dynamic не проходит запуск.
+
+Для распределённых файлов core.file_blocks задаёт block_bytes и max_blocks.
+core.file_replication требует placement (fixed или hash), copies, minimum,
+worker с concurrency, scan_batch_size, lease_duration, task_timeout,
+poll_interval, report_timeout и retry_after, а также targets с уникальными id,
+failure_domain и store. FS требует абсолютный directory, S3 — явную
+конфигурацию endpoint, region, bucket, переменных окружения credentials,
+multipart и privacy policy. Hash фиксирует выбранные target ID при записи.
+Старые target ID и их расположение сохраняются до удаления файлов.
 
 Ресурсы Admin не принимает URL базы, путь,
 учётные данные или произвольную конфигурацию хранилища.
@@ -163,6 +217,10 @@ workflow. Другой запрос с тем же ключом и устаре�
 Успех приёма показывает ID и состояние workflow, а не утверждает завершение
 переноса. При потере ответа клиент сохраняет ключ для безопасного повтора.
 Подтверждения и сохранённое состояние не содержат сессионных токенов.
+
+Навигация получает can_view_sharding из текущих настроенных групп в ответе
+сессии. Это подсказка интерфейса. Страница и каждая операция заново проверяют
+права на сервере. Запрос прав шардирования выполняется при открытии страницы.
 
 Интерфейс показывает загрузку, пустое состояние, частичную недоступность,
 ошибки и процесс сохранения. Опасные действия требуют подтверждения. Отзыв

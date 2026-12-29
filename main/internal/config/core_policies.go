@@ -20,15 +20,25 @@ type AdmissionConfig struct {
 	MaxPending int    `yaml:"max_pending"`
 }
 
-// Only the fully composed, single-store profile is supported here.
-// Clustered profiles require additional topology and verifier configuration.
+// Resilient profiles require an independently trusted placement authority.
 func (c Core) resolvePolicies() (platform.FileReadPolicy, error) {
 	var read platform.FileReadPolicy
-	if c.ExecutionProfile != platform.Full || c.ResilienceProfile != platform.Standalone || (c.NamespacePlacement != "single" && c.NamespacePlacement != "configured") {
+	validProfile := false
+	switch c.ResilienceProfile {
+	case platform.Standalone:
+		validProfile = c.PlacementAuthority == nil
+	case platform.MultiDisk, platform.MultiNode, platform.MultiZone:
+		validProfile = c.PlacementAuthority != nil
+	}
+	if c.ExecutionProfile != platform.Full || !validProfile || (c.NamespacePlacement != "single" && c.NamespacePlacement != "configured") {
 		return read, errors.New("invalid or missing Core execution, resilience or namespace placement profile")
 	}
-	if (c.DatabaseType == platform.DatabaseTypeSQLite && c.PrimaryMode != platform.LocalPrimary) ||
-		(c.DatabaseType != platform.DatabaseTypeSQLite && c.PrimaryMode != platform.StablePrimary) {
+	if c.DatabaseType == platform.DatabaseTypeSQLite {
+		if c.PrimaryMode != platform.LocalPrimary || c.PrimaryAuthority != nil {
+			return read, errors.New("invalid or missing Core database primary mode")
+		}
+	} else if (c.PrimaryMode != platform.StablePrimary || c.PrimaryAuthority != nil) &&
+		(c.PrimaryMode != platform.DynamicPrimary || c.PrimaryAuthority == nil) {
 		return read, errors.New("invalid or missing Core database primary mode")
 	}
 	invalid := errors.New("invalid Core file read policy")
