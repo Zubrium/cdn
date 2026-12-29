@@ -1044,6 +1044,20 @@ volumes:
         self.assert_disk(DISK_START_BYTES, "before creating Compose resources after Playwright dependencies")
 
     def start_dependencies(self) -> str:
+        # Public ECR can throttle anonymous pulls from shared hosted runners.
+        # Retry only explicit rate-limit responses before creating containers.
+        image = "public.ecr.aws/zinclabs/openobserve:v1.1.2"
+        for attempt, delay in enumerate((0, 15, 30, 60, 120)):
+            if delay:
+                time.sleep(delay)
+            pull = self.command(["docker", "--context", self.context, "pull", image],
+                                timeout=180, check=False, evidence_name="openobserve-pull.txt")
+            if pull.returncode == 0:
+                break
+            if not any(marker in pull.stdout.lower() for marker in ("toomanyrequests", "data limit exceeded", "429 too many")):
+                raise AcceptanceError("OpenObserve image pull failed: " + self.redact(pull.stdout)[-2000:])
+        else:
+            raise AcceptanceError("OpenObserve registry rate limit persisted after five attempts")
         self.compose_resources_started = True
         self.compose(
             "up",
