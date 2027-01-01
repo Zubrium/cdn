@@ -168,7 +168,7 @@ func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
 	}
 	state, revision, err := h.loadProgress(ctx, request)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("load_progress", err)
 	}
 	if state.Ready {
 		return h.reconcileReady(ctx, request, state)
@@ -178,50 +178,50 @@ func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
 	}
 	body, source, err := h.files.ReadFile(ctx, request.SourceFileID)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("read_source", err)
 	}
 	if body == nil || source.ID != request.SourceFileID || source.SHA256 == "" {
-		return Result{}, errors.New("Core returned incomplete archive source metadata")
+		return Result{}, atStage("read_source", errors.New("Core returned incomplete archive source metadata"))
 	}
 	defer body.Close()
 	if source.Size <= 0 || source.Size > h.limits.MaxArchiveBytes {
-		return Result{}, errors.New("archive byte limit exceeded")
+		return Result{}, atStage("inspect", errors.New("archive byte limit exceeded"))
 	}
 
 	spool, err := os.CreateTemp(h.stagingDir, "archive-*.zip")
 	if err != nil {
-		return Result{}, errors.New("create private archive spool")
+		return Result{}, atStage("read_source", errors.New("create private archive spool"))
 	}
 	spoolPath := spool.Name()
 	defer os.Remove(spoolPath)
 	defer spool.Close()
 	if err := spool.Chmod(0o600); err != nil {
-		return Result{}, errors.New("secure archive spool")
+		return Result{}, atStage("read_source", errors.New("secure archive spool"))
 	}
 	archiveHash := sha256.New()
 	written, err := io.Copy(io.MultiWriter(spool, archiveHash), io.LimitReader(&contextReader{ctx: ctx, reader: body}, h.limits.MaxArchiveBytes+1))
 	if err != nil {
-		return Result{}, fmt.Errorf("spool source archive: %w", err)
+		return Result{}, atStage("read_source", fmt.Errorf("spool source archive: %w", err))
 	}
 	if written != source.Size || written > h.limits.MaxArchiveBytes || hex.EncodeToString(archiveHash.Sum(nil)) != strings.ToLower(source.SHA256) {
-		return Result{}, errors.New("source archive size or checksum mismatch")
+		return Result{}, atStage("read_source", errors.New("source archive size or checksum mismatch"))
 	}
 	if err := body.Close(); err != nil {
-		return Result{}, errors.New("close source archive stream")
+		return Result{}, atStage("read_source", errors.New("close source archive stream"))
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
 	entries, err := Inspect(ctx, spool, written, h.limits)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("inspect", err)
 	}
 	manifest, err := readManifest(spool, written, h.limits.MaxEntryBytes)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("manifest", err)
 	}
 	if err := validateManifest(manifest, entries); err != nil {
-		return Result{}, err
+		return Result{}, atStage("manifest", err)
 	}
 	if state.SourceFileID != request.SourceFileID {
 		return Result{}, errors.New("archive progress belongs to another source")
@@ -275,7 +275,7 @@ func (h *Handler) saveProgress(ctx context.Context, request Request, state impor
 
 func (h *Handler) importEntries(ctx context.Context, request Request, source contracts.File, spool *os.File, size int64, entries []File, state importProgress, revision int64) (Result, error) {
 	if _, err := h.index.GetManagedFileSet(ctx, h.targetFileSetID); err != nil {
-		return Result{}, fmt.Errorf("resolve configured archive target set: %w", err)
+		return Result{}, atStage("target_set", fmt.Errorf("resolve configured archive target set: %w", err))
 	}
 	verifiedPaths := make(map[string]File, len(entries))
 	for _, entry := range entries {
@@ -296,7 +296,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 	state.SourceRevision = source.Revision
 	state.SourceSHA256 = strings.ToLower(source.SHA256)
 	if err := h.ensureMembership(ctx, request.SourceFileID); err != nil {
-		return Result{}, fmt.Errorf("add archive source to target set: %w", err)
+		return Result{}, atStage("source_membership", fmt.Errorf("add archive source to target set: %w", err))
 	}
 	archive, err := zip.NewReader(spool, size)
 	if err != nil {
@@ -328,7 +328,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 				&contextReader{ctx: ctx, reader: reader})
 			closeErr := reader.Close()
 			if writeErr != nil {
-				return Result{}, writeErr
+				return Result{}, atStage("write_output", writeErr)
 			}
 			if closeErr != nil || strings.TrimSpace(id) == "" {
 				return Result{}, errors.New("Core returned an invalid archive output")
@@ -337,18 +337,18 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 			state.EntryFiles[item.Path] = item
 			revision, err = h.saveProgress(ctx, request, state, revision)
 			if err != nil {
-				return Result{}, fmt.Errorf("persist archive output progress: %w", err)
+				return Result{}, atStage("save_progress", fmt.Errorf("persist archive output progress: %w", err))
 			}
 		}
 	}
 	_, err = h.verifyOutputs(ctx, request, state.EntryIDs, verifiedPaths)
 	if err != nil {
-		return Result{}, err
+		return Result{}, atStage("verify_progress", err)
 	}
 	state.OutputsVerified = true
 	revision, err = h.saveProgress(ctx, request, state, revision)
 	if err != nil {
-		return Result{}, fmt.Errorf("persist verified archive result before source cleanup: %w", err)
+		return Result{}, atStage("save_progress", fmt.Errorf("persist verified archive result before source cleanup: %w", err))
 	}
 	return h.finishSourceCleanup(ctx, request, state, revision)
 }
@@ -393,14 +393,14 @@ func (h *Handler) finishSourceCleanup(ctx context.Context, request Request, stat
 		return Result{}, err
 	}
 	if err := h.removeMembership(ctx, request.SourceFileID); err != nil {
-		return Result{}, fmt.Errorf("remove source archive from target set: %w", err)
+		return Result{}, atStage("remove_membership", fmt.Errorf("remove source archive from target set: %w", err))
 	}
 	if err := h.files.DeleteFile(ctx, request.SourceFileID, state.SourceRevision); err != nil && !errors.Is(err, contracts.ErrFileNotFound) {
-		return Result{}, fmt.Errorf("delete source archive after durable output verification: %w", err)
+		return Result{}, atStage("delete_source", fmt.Errorf("delete source archive after durable output verification: %w", err))
 	}
 	state.Ready = true
 	if _, err := h.saveProgress(ctx, request, state, revision); err != nil {
-		return Result{}, fmt.Errorf("persist archive cleanup completion: %w", err)
+		return Result{}, atStage("complete_progress", fmt.Errorf("persist archive cleanup completion: %w", err))
 	}
 	return Result{Ready: true, FileIDs: ids}, nil
 }

@@ -3,6 +3,8 @@ package archive
 import (
 	"context"
 	"errors"
+	recorddata "github.com/Zubrium/cdn/pkg/contracts"
+	"io"
 	"strings"
 	"testing"
 
@@ -28,5 +30,43 @@ func TestArchiveFailureDetailsExposeOnlyBoundedClasses(t *testing.T) {
 	}
 	if !errors.Is(atStage("read_source", secret), secret) {
 		t.Fatal("cause was lost")
+	}
+}
+
+type failingProgress struct{ err error }
+
+func (f failingProgress) Get(context.Context, recorddata.RecordKey) (recorddata.Record, error) {
+	return recorddata.Record{}, f.err
+}
+
+func (f failingProgress) Put(context.Context, recorddata.RecordKey, recorddata.RecordValue, int64) (recorddata.Record, error) {
+	return recorddata.Record{}, f.err
+}
+
+type failingSource struct {
+	*fakeCoreFiles
+	err error
+}
+
+func (f failingSource) ReadFile(context.Context, string) (io.ReadCloser, contracts.File, error) {
+	return nil, contracts.File{}, f.err
+}
+
+func TestArchiveImportReportsFailingBoundary(t *testing.T) {
+	files := &fakeCoreFiles{}
+	handler := testHandler(t, files, nil)
+	cause := errors.New("sensitive backend details")
+	handler.progress = failingProgress{cause}
+	_, err := handler.Import(context.Background(), Request{TaskID: "task", SourceFileID: "file"})
+	stage, reason := FailureDetails(err)
+	if stage != "load_progress" || reason != "failed" || !errors.Is(err, cause) {
+		t.Fatalf("progress: %s %s %v", stage, reason, err)
+	}
+	handler.progress = files.progress
+	handler.files = failingSource{fakeCoreFiles: files, err: cause}
+	_, err = handler.Import(context.Background(), Request{TaskID: "task", SourceFileID: "file"})
+	stage, reason = FailureDetails(err)
+	if stage != "read_source" || reason != "failed" || !errors.Is(err, cause) {
+		t.Fatalf("source: %s %s %v", stage, reason, err)
 	}
 }
