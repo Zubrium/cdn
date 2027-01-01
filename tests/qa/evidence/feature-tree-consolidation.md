@@ -20,3 +20,27 @@ Commands used include `python3 tests/go-overlay.py` followed by
 The ledger was matched against the JSON test events. Integration-only
 scenarios and the hosted browser/sandbox gate remain blocked locally.
 A passing compilation does not establish integration acceptance.
+
+## Hosted acceptance
+
+Source commit `2c534b5`. The [disposable sandbox run](https://github.com/Zubrium/cdn/actions/runs/53168189635)
+passed. Its downloadable artifact contains the preflight manifest, command logs,
+per-route SQL outcomes, browser results and cleanup verification.
+
+| Input | Expected result | Actual result |
+| --- | --- | --- |
+| Full Compose profile, one Router listener | Ready, path-only routing | PASS 1/1; health and readiness 204 |
+| Real document, layout, article and shared button ZIPs | Two inherited pages render and hydrate | PASS 2/2 |
+| Client-only feature on second page | Browser mounts the client subtree | PASS 1/1 |
+| Incompatible library and throwing feature | Reject import use; preserve active route on failed build | PASS 1/1 each |
+| Admin preview, competing edit and unsaved navigation | Independent child updates and conflict guard | PASS 2/2 pages, 1/1 conflict |
+| One valid and one missing publication snapshot | Successful and failed targets recorded in the same durable run | PASS 1/1 |
+| Real mTLS Prerender worker, replay and cancellation | Stable artifact and no write after deadline | PASS 1/1 |
+| Lighthouse on the two sandbox artifacts | Scores collected for both routes | 2/2; performance 1.00, accessibility 1.00, best practices 0.93, SEO 0.90 each |
+| Run-owned resources | No remaining containers, network, volumes, images, staging, context or listeners | PASS 1/1 |
+
+[Feature tree verification](https://github.com/Zubrium/cdn/actions/runs/53168189626)
+passed. [Core and modular build](https://github.com/Zubrium/cdn/actions/runs/53168189741)
+passed, including `make vet`, `make test`, `make test-full`, coverage,
+builds and dev-fixtures tests. The full browser ledger and WEB-038 were not run by this
+sandbox. The 34/49 tagged Website result above is a separate local scope.

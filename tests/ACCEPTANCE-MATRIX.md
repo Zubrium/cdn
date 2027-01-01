@@ -608,5 +608,7 @@ replace the full browser run. See [QA report](../docs/QA_REPORT.md).
 
 | Scope | Result | Evidence |
 | --- | --- | --- |
-| Website ledger | 34/49 observed pass, 15 blocked locally | [Local verification](qa/evidence/feature-tree-consolidation.md) |
-| Hosted feature-tree sandbox | Pending | GitHub Actions Feature tree sandbox acceptance |
+| Tagged Website ledger | 34/49 observed pass locally | [Local verification](qa/evidence/feature-tree-consolidation.md) |
+| Hosted feature-tree product and browser | 2/2 pages, 2/2 Lighthouse routes, 1/1 Admin conflict | [Sandbox](https://github.com/Zubrium/cdn/actions/runs/53168189635) |
+| Durable per-route outcomes | 1/1 successful and failed target in the same run | [Scenario evidence](qa/evidence/feature-tree-consolidation.md) |
+| Full browser ledger and WEB-038 | Not run by this sandbox | [Sandbox](https://github.com/Zubrium/cdn/actions/runs/53168189635) |

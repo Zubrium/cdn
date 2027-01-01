@@ -542,4 +542,9 @@ evidence. Failed r253/r254/r258 evidence остаётся диагностико
 
 ## Feature trees and Shop consolidation
 
-Local checks and limitations are recorded in [consolidation evidence](../tests/qa/evidence/feature-tree-consolidation.md). The tagged Website ledger has 34/49 passing scenarios. Integration and hosted browser acceptance require separate evidence.
+The [hosted disposable sandbox](https://github.com/Zubrium/cdn/actions/runs/53168189635)
+passed at `2c534b5`, including two inherited pages, real Prerender, Admin
+conflict handling, per-route durable publication outcomes and cleanup.
+Lighthouse scores for each route were performance 1.00, accessibility 1.00,
+best practices 0.93 and SEO 0.90. The full browser ledger and WEB-038 were not
+run by this gate. See the [scenario evidence](../tests/qa/evidence/feature-tree-consolidation.md).

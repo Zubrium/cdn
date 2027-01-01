@@ -166,3 +166,13 @@ Template updates MUST leave descendants unchanged until an operator confirms a p
 
 - **WHEN** a selected parent update conflicts
 - **THEN** dependent descendants are blocked and independent updates can continue
+
+### Requirement: Maintained-branch acceptance
+
+The CDN MUST support feature-tree verification on the maintained dev branch. Destructive
+sandbox acceptance MUST run only on a fresh GitHub-hosted runner with run-scoped resources.
+
+#### Scenario: Explicit sandbox run
+
+- **WHEN** a dev commit requests feature-tree sandbox verification
+- **THEN** the workflow runs on a GitHub-hosted runner and records cleanup for its own resources
