@@ -47,3 +47,18 @@ CDN SHALL resolve a root child using the workflow ID, the owner-scoped workflow 
 #### Scenario: Parent has not committed
 - **WHEN** a caller resolves an uncommitted or foreign parent
 - **THEN** no child identity is returned and no graph scan is performed
+
+### Requirement: Product shard network recovery
+
+CDN SHALL verify a controlled loss of a configured shard through a run-owned
+network boundary. Independent Website reads SHALL continue, complete Content
+queries SHALL fail without returning a partial page, and durable Content
+workspaces SHALL remain available after connectivity and runtime restart.
+
+#### Scenario: Secondary shard is disconnected
+- **WHEN** the disposable secondary connection is cut during concurrent independent reads
+- **THEN** Website reads succeed and complete Content queries fail without a partial result
+
+#### Scenario: Connectivity and runtime are restored
+- **WHEN** the run-owned proxy resumes and Core restarts against the same disposable databases
+- **THEN** all acknowledged Content workspaces and the independent Website record remain readable

@@ -1,0 +1,37 @@
+name: CDN shard recovery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805aa76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: main/go.mod
+          cache-dependency-path: main/go.sum
+      - name: Run disposable shard recovery
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -eu
+          export TEST_ATLAS_BINARY="$RUNNER_TEMP/zubrium-shard-atlas-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$TEST_ATLAS_BINARY"
+          trap 'rm -f "$TEST_ATLAS_BINARY"' EXIT
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$TEST_ATLAS_BINARY" --no-install
+          chmod 0755 "$TEST_ATLAS_BINARY"
+          python3 tests/qa/run-shard-recovery.py
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: shard-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/shard-recovery-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+          retention-days: 7
