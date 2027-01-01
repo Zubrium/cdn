@@ -446,6 +446,7 @@ class ComposeAcceptance:
         self.values: dict[str, str] = {}
         self.image_inventory: dict[str, str | None] = {}
         self.base_config_text = ""
+        self.phase = "preflight"
         self.task_root_created = False
         self.context_created = False
         self.staging_created = False
@@ -1007,7 +1008,47 @@ volumes:
         self.record("config-browser-publication.yaml", text)
         self.compose("config", "--quiet", timeout=60, evidence_name="config-browser-validation.txt")
 
+    def coordinator_transition_count(self, active_instances: bool = False) -> int:
+        # Only the run-scoped Compose PostgreSQL service is queried. No rows
+        # are modified and no workflow payloads or credentials are recorded.
+        query = ("SELECT count(*) FROM coordination.instances WHERE lease_until > clock_timestamp()"
+                 if active_instances else
+                 "SELECT count(*) FROM coordination.workflows WHERE state IN ('queued','running')")
+        result = self.compose("exec", "-T", "obs-postgres", "psql", "-X", "-qAt",
+                              "-v", "ON_ERROR_STOP=1", "-U", "obs_admin", "-d", "zubrium_obs",
+                              "-c", query, timeout=30)
+        value = result.stdout.strip()
+        if not value.isdecimal():
+            raise AcceptanceError("invalid disposable Coordinator count")
+        return int(value)
+
+    def record_coordinator_diagnostics(self) -> None:
+        if not self.compose_resources_started or not self.context_created:
+            return
+        lines = [f"phase={self.phase}"]
+        for active, label in ((False, "pending_workflows"), (True, "active_instance_leases")):
+            try:
+                lines.append(f"{label}={self.coordinator_transition_count(active)}")
+            except Exception:
+                lines.append(f"{label}=unavailable")
+        self.record("coordinator-transition-diagnostics.txt", "\n".join(lines) + "\n")
+
+    def wait_coordinator_transition(self, active_instances: bool, seconds: int) -> None:
+        deadline = time.monotonic() + seconds
+        while self.coordinator_transition_count(active_instances):
+            if time.monotonic() >= deadline:
+                kind = "active instance leases" if active_instances else "pending workflows"
+                raise AcceptanceError(f"Coordinator transition timed out waiting for {kind}")
+            time.sleep(1)
+
     def restart_product_with_config(self, phase: str, evidence_name: str) -> None:
+        self.phase = phase
+        self.wait_coordinator_transition(False, 120)
+        self.compose("stop", "--timeout", "45", "zubrium-obs", timeout=60,
+                     evidence_name=f"{phase}-stop.txt")
+        self.wait_coordinator_transition(True, 45)
+        if self.coordinator_transition_count(False):
+            raise AcceptanceError("Coordinator acquired pending work during shutdown")
         self.compose(
             "up", "-d", "--force-recreate", "zubrium-obs", timeout=300,
             evidence_name=f"{phase}-restart.txt",
@@ -1467,6 +1508,7 @@ volumes:
         )
 
     def run_smoke(self, executor_id: str) -> None:
+        self.phase = "bootstrap"
         self.compose("up", "-d", "zubrium-obs", timeout=300, evidence_name="compose-bootstrap-start.txt")
         self.wait_service("zubrium-obs", "running", timeout=60)
         bootstrap_health, bootstrap_identity = self.wait_http("/healthz")
@@ -1993,7 +2035,8 @@ volumes:
             self.failure = None
             return_code = 0
         except Exception as error:
-            self.failure = f"{type(error).__name__}: {error}"
+            self.failure = f"phase={self.phase} {type(error).__name__}: {error}"
+            self.record_coordinator_diagnostics()
             self.record("status.txt", f"DEPLOY-COMPOSE-001=NOT PASS\nreason={self.failure}\n")
             print(self.failure, file=sys.stderr)
             return_code = 1

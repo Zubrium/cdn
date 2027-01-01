@@ -136,6 +136,8 @@ services:
 
   zubrium-obs:
     profiles: [observability]
+    # Allow the configured 30s application shutdown and lease release.
+    stop_grace_period: 45s
     build:
       # Dockerfile ожидает context корня репозитория: он копирует go.work и модули.
       context: .

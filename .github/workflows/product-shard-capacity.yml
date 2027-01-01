@@ -50,6 +50,7 @@ jobs:
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/product-shard-layout.json
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/product-capacity.json
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/status.txt
+            output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/coordinator-transition-diagnostics.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/cleanup-verification.txt
           if-no-files-found: warn
           retention-days: 7

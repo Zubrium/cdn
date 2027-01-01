@@ -18,6 +18,17 @@ with patch.object(sys, "path", [str(RUNNER.parent), *sys.path]):
 
 
 class ComposeAcceptanceHelperTests(unittest.TestCase):
+    def test_coordinator_transition_waits_and_fails_closed(self):
+        runner = COMPOSE_ACCEPTANCE.ComposeAcceptance.__new__(COMPOSE_ACCEPTANCE.ComposeAcceptance)
+        with patch.object(runner, "coordinator_transition_count", side_effect=[2, 1, 0]) as count, \
+             patch.object(COMPOSE_ACCEPTANCE.time, "sleep") as sleep:
+            runner.wait_coordinator_transition(False, 10)
+            self.assertEqual(count.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+        with patch.object(runner, "coordinator_transition_count", return_value=1):
+            with self.assertRaisesRegex(COMPOSE_ACCEPTANCE.AcceptanceError, "active instance leases"):
+                runner.wait_coordinator_transition(True, 0)
+
     def test_media_reconciliation_redaction(self):
         logs = ("WARN media reconciliation failed stage=media_root reason=failed cookie=private\n"
                 "WARN media reconciliation failed stage=media_secret reason=failed\n")

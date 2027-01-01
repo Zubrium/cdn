@@ -92,3 +92,18 @@ with a caller-supplied freshness token.
 #### Scenario: A configured shard starts
 - **WHEN** the explicit maintenance policy is valid
 - **THEN** CDN passes it to Core and the partition worker can start
+
+### Requirement: Safe configuration transitions during acceptance
+A disposable product acceptance run SHALL drain durable Coordinator workflows
+before switching configuration fingerprints, stop the product with enough time
+for its configured shutdown, and wait for old instance leases to expire before
+starting the replacement. It SHALL retain the failing phase and bounded
+read-only Coordinator diagnostics when a transition fails.
+
+#### Scenario: A configuration change has pending work
+- **WHEN** a QA configuration transition is requested while workflows are queued or running
+- **THEN** the runner waits within a bounded deadline and fails without discarding work if it cannot drain
+
+#### Scenario: The previous instance has not released its lease
+- **WHEN** the disposable product has stopped but its Coordinator lease is still valid
+- **THEN** the runner waits for the lease to expire before starting the new fingerprint
