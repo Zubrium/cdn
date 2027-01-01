@@ -1,6 +1,6 @@
 ## Context
 
-The checked-in development candidate pins Core `e8a09618b496`. The runtime is identical to `3c0865235e89`; subsequent Core changes cover measurement and evidence. This pseudo-version is not an accepted release candidate. Prior Core and product evidence must be checked against exact revisions. Synthetic Core operations do not establish CDN product capacity.
+The development candidate pins Core `9b3c3ab6865b` by immutable Go pseudo-version. It includes SQL execution optimizations and workflow notification isolation. Core smoke, peak and endurance acceptance are tracked separately in the Core repository. This development pin does not close the RC or product release gates. Prior evidence applies only to its recorded revisions. Synthetic Core operations do not establish CDN product capacity.
 
 ## Test environment
 
