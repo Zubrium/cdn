@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -221,6 +222,13 @@ func TestCDNShardLossAndRecovery(t *testing.T) {
 	if err == nil || len(keys) != 0 || len(records) != 0 {
 		t.Fatal("complete list returned a partial page")
 	}
+	// PostgreSQL JSONB may normalize whitespace in stored payloads.
+	validSiteRecord := func(record contracts.Record) bool {
+		var got struct {
+			Revision int `json:"revision"`
+		}
+		return record.PayloadVersion == value.PayloadVersion && json.Unmarshal(record.Payload, &got) == nil && got.Revision == 1
+	}
 	// Independent Website reads continue concurrently while the Content shard is down.
 	var readers sync.WaitGroup
 	failures := make(chan error, 100)
@@ -232,7 +240,7 @@ func TestCDNShardLossAndRecovery(t *testing.T) {
 				readCtx, stop := context.WithTimeout(ctx, time.Second)
 				record, err := siteStore.Get(readCtx, siteKey)
 				stop()
-				if err != nil || string(record.Payload) != string(value.Payload) {
+				if err != nil || !validSiteRecord(record) {
 					failures <- fmt.Errorf("independent Website read: %v", err)
 					return
 				}
@@ -243,6 +251,9 @@ func TestCDNShardLossAndRecovery(t *testing.T) {
 	close(failures)
 	for err := range failures {
 		t.Error(err)
+	}
+	if t.Failed() {
+		t.FailNow()
 	}
 
 	proxy.setOnline(true)
@@ -276,8 +287,9 @@ func TestCDNShardLossAndRecovery(t *testing.T) {
 			t.Fatalf("restart workspace %s: %v", locale, err)
 		}
 	}
-	if _, err := site.Get(ctx, siteKey); err != nil {
-		t.Fatal(fmt.Errorf("restart Website: %w", err))
+	restoredSite, err := site.Get(ctx, siteKey)
+	if err != nil || !validSiteRecord(restoredSite) {
+		t.Fatalf("restart Website: %v", err)
 	}
 	t.Logf("CDN shard network loss: independent Website reads=100, complete list rejected, Content workspaces recovered=%d", len(locales))
 }
