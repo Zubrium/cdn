@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import FeatureTreePage from "../../../../../../frontend/admin/src/pages/site/FeatureTreePage";
 import type { FeaturePageConfig, WebsitePage, WebsiteSnapshot } from "@/types";
+
+vi.mock("@/app/auth", () => ({ useAuth: () => ({ principal: null }) }));
 
 const page: WebsitePage = {
   id: "page-1", name: "Главная", template_enabled: true, revision: 1,

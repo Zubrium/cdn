@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api";
+import { useAuth } from "@/app/auth";
 import { ErrorState, useDocumentTitle, useUnsavedChangesGuard } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -170,13 +171,45 @@ function PlacementControls({ placement, config, builds, parent, change, invalid 
   </article>;
 }
 
+type LocalTreeDraft = {
+  version: 1;
+  baseline: string;
+  config: FeaturePageConfig;
+  metadata: SiteMetadata;
+  templateEnabled: boolean;
+  detached: boolean;
+};
+
+function readTreeDraft(key: string, baseline: string, pageID: string): { raw: string | null; draft?: LocalTreeDraft; conflict: boolean } {
+  if (!key) return { raw: null, conflict: false };
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return { raw, conflict: false };
+    const draft = JSON.parse(raw) as LocalTreeDraft;
+    if (draft.version !== 1 || draft.baseline !== baseline || draft.config?.format_version !== 4 ||
+        draft.config.page?.id !== pageID || !Array.isArray(draft.config.tree?.placements) ||
+        !draft.metadata || typeof draft.metadata !== "object" || typeof draft.templateEnabled !== "boolean" || typeof draft.detached !== "boolean") {
+      return { raw, conflict: true };
+    }
+    return { raw, draft, conflict: false };
+  } catch { return { raw: null, conflict: true }; }
+}
+
 function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
   page: WebsitePage; snapshot: WebsiteSnapshot; initial: FeaturePageConfig; metadata: SiteMetadata; designSystem?: StructuredDesignSystem; builds: FeatureBuild[];
 }) {
   const client = useQueryClient();
-  const [config, setConfig] = useState(initial);
-  const [pageMetadata, setPageMetadata] = useState(metadata);
-  const [templateEnabled, setTemplateEnabled] = useState(page.template_enabled);
+  const principal = useAuth().principal;
+  const draftKey = principal ? `website:feature-tree:draft:v1:${principal.id}:${snapshot.id}` : "";
+  const baseline = JSON.stringify([initial, metadata, page.template_enabled]);
+  const [restored] = useState(() => readTreeDraft(draftKey, baseline, page.id));
+  const lastDraft = useRef(restored.raw);
+  const draftConflict = useRef(restored.conflict);
+  const saved = useRef(false);
+  const [localError, setLocalError] = useState(restored.conflict);
+  const [config, setConfig] = useState(restored.draft?.config ?? initial);
+  const [pageMetadata, setPageMetadata] = useState(restored.draft?.metadata ?? metadata);
+  const [templateEnabled, setTemplateEnabled] = useState(restored.draft?.templateEnabled ?? page.template_enabled);
   const seo = pageMetadata.pages?.[initial.page.id] ?? {};
   const customFields = seo.customFields ?? emptyPageCustomFields();
   const customFieldsError = pageCustomFieldsError(customFields);
@@ -186,12 +219,31 @@ function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [updating, setUpdating] = useState(false);
-  const [detached, setDetached] = useState(false);
+  const [detached, setDetached] = useState(restored.draft?.detached ?? false);
   const [attempt, setAttempt] = useState<{ fingerprint: string; key: string } | null>(null);
   const parentID = initial.inheritance?.parent.snapshot_id;
   const parent = useQuery({ queryKey: ["site", "feature-tree-parent", parentID], queryFn: ({ signal }) => api.website.featureTreeSnapshot(parentID!, signal), enabled: Boolean(parentID) });
   const dirty = JSON.stringify(config) !== JSON.stringify(initial) ||
     JSON.stringify(pageMetadata) !== JSON.stringify(metadata) || templateEnabled !== page.template_enabled;
+  useEffect(() => {
+    if (!draftKey || saved.current) return;
+    try {
+      if (draftConflict.current || localStorage.getItem(draftKey) !== lastDraft.current) {
+        draftConflict.current = true;
+        setLocalError(true);
+        return;
+      }
+      if (!dirty) {
+        if (lastDraft.current !== null) localStorage.removeItem(draftKey);
+        lastDraft.current = null;
+      } else {
+        const raw = JSON.stringify({ version: 1, baseline, config, metadata: pageMetadata, templateEnabled, detached } satisfies LocalTreeDraft);
+        localStorage.setItem(draftKey, raw);
+        lastDraft.current = raw;
+      }
+      setLocalError(false);
+    } catch { setLocalError(true); }
+  }, [draftKey, baseline, config, pageMetadata, templateEnabled, detached, dirty]);
   const guard = useUnsavedChangesGuard((dirty && !saving) || updating);
   const valid = !customFieldsError && Object.entries(invalid).every(([key, ok]) => ok || !config.tree.placements.some((p) => key.startsWith(p.id + ":")));
   const save = async () => {
@@ -206,6 +258,13 @@ function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
         ...(templateEnabled !== page.template_enabled ? { template_enabled: templateEnabled } : {}),
         payload: { config, metadata: pageMetadata, designSystem },
       }, key);
+      saved.current = true;
+      if (draftKey) {
+        try {
+          if (!draftConflict.current && localStorage.getItem(draftKey) === lastDraft.current) localStorage.removeItem(draftKey);
+          lastDraft.current = null;
+        } catch { setLocalError(true); }
+      }
       await client.invalidateQueries({ queryKey: ["site", "feature-tree-page", snapshot.page_id] });
       await client.invalidateQueries({ queryKey: ["site", "website-pages"] });
       toast.success("Снапшот создан");
@@ -214,6 +273,7 @@ function Editor({ page, snapshot, initial, metadata, designSystem, builds }: {
   };
   return <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-7">
     {guard.dialog}
+    {localError && <p role="alert">Локальная копия недоступна или изменена в другой вкладке. Текущие изменения остаются в редакторе.</p>}
     <Link to="/site/pages" className="text-sm text-muted-foreground underline">Все страницы</Link>
     <h1 className="text-2xl font-semibold">Дерево страницы</h1>
     <Link className="inline-block text-sm text-primary underline" to={`/site/pages/${page.id}/design`}>Дизайн страницы</Link>
