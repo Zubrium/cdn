@@ -535,20 +535,18 @@ if (mode === "provision-services") {
   const featureKey = "e2e-page";
   const featureVersion = "1.0.0";
   const manifest = {
-    formatVersion: 1,
-    kind: "placement", dependencies: [],
+    formatVersion: 3,
     key: featureKey,
     name: "E2E Page",
     version: featureVersion,
-    engineApi: "website-runtime-api/v1",
-    slots: ["main"],
+    engineApi: "website-runtime-api/v2",
+    composition: { ui: true, document: false, modes: ["prerender", "client"], slots: [], exports: [] },
     arguments: { type: "object", properties: {
       secondary: { type: "string" },
       hero: { type: "string", format: "media", title: "Hero image", "x-media": { accept: "image" } },
     } },
     dataInputs: [{
-      key: "articles",
-      kind: "collection",
+      key: "articles", kind: "collection",
       fields: [
         { path: "/title", type: "text" },
         { path: "/cover", type: "media", profile: { "x-media": { accept: "file" } } },
@@ -614,69 +612,43 @@ export function dispose() {}
     throw new Error(`feature import failed: ${JSON.stringify(imported).slice(0, 400)}; workflows=${JSON.stringify(diagnostics).slice(0, 6000)}`);
   }
 
-  const page = await client.json(
-    "POST",
-    "/api/admin/pages",
-    { name: `E2E ${runId}` },
-    { "Idempotency-Key": key("page") },
-  );
-  const parent = await client.json(
-    "GET",
-    `/api/admin/snapshots/${encodeURIComponent(page.latest_snapshot_id)}`,
-  );
-  const placementID = "c1ad2ed7-2543-41e8-8b3a-4a06fe4f2aaa";
-  const child = await client.json(
-    "POST",
-    "/api/admin/snapshots",
-    {
-      page_id: page.id,
-      parent_id: parent.id,
-      name: "E2E configured snapshot",
-      expected_revision: parent.revision,
-      payload: {
-        config: {
-          format_version: 1,
-          pages: [{
-            id: page.id,
-            name: `E2E ${runId}`,
-            placements: [
-              {
-                id: placementID,
-                slot: "main",
-                build: { featureKey, version: featureVersion },
-                arguments: {},
-                dataBindings: [{
-                  inputKey: "articles",
-                  entityId: modelEntityID,
-                  fields: [
-                    { inputPath: "/title", fieldId: modelTitleFieldID },
-                    { inputPath: "/cover", fieldId: modelMediaFieldID },
-                  ],
-                }],
-              },
-              {
-                id: "c1ad2ed7-2543-41e8-8b3a-4a06fe4f2aab",
-                slot: "main",
-                build: { featureKey, version: featureVersion },
-                arguments: { secondary: "Sibling </script> marker" },
-                dataBindings: [],
-              },
-            ],
-          }],
-        },
-        metadata: parent.payload.metadata,
-      },
-    },
-    { "Idempotency-Key": key("snapshot") },
-  );
-  const snapshot = await client.poll(
-    `/api/admin/snapshots/${encodeURIComponent(child.id)}`,
-    (value) => value.state === "ready" || value.state === "failed",
-    "snapshot",
-  );
-  if (snapshot.state !== "ready") {
-    throw new Error(`snapshot failed: ${JSON.stringify(snapshot).slice(0, 400)}`);
-  }
+  const feature = await client.json("GET", `/api/admin/features/${featureKey}/versions/${featureVersion}`);
+  const documentManifest = JSON.parse(await readFile(new URL("../fixtures/feature-trees/document/manifest.json", import.meta.url), "utf8"));
+  documentManifest.key = "e2e-document";
+  documentManifest.composition.slots[0].accepts = [featureKey];
+  const documentEntry = await readFile(new URL("../fixtures/feature-trees/document/entry.mjs", import.meta.url));
+  const documentStyle = await readFile(new URL("../fixtures/feature-trees/document/style.css", import.meta.url));
+  const documentArchive = makeZip([
+    ["manifest.json", JSON.stringify(documentManifest)], ["entry.mjs", documentEntry], ["style.css", documentStyle],
+  ]);
+  const documentFile = await uploadFile(client, documentArchive, { name: "e2e-document.zip" });
+  const documentJob = await client.json("POST", "/api/admin/feature-imports",
+    { source_file_id: documentFile.id, expected_sha256: documentFile.digest },
+    { "Idempotency-Key": key("document-import") });
+  const documentImport = await client.poll(`/api/admin/feature-imports/${documentJob.id}`,
+    (value) => ["ready", "succeeded", "failed", "cancelled"].includes(value.state), "document import");
+  if (!["ready", "succeeded"].includes(documentImport.state)) throw new Error("document import failed");
+  const documentFeature = await client.json("GET", "/api/admin/features/e2e-document/versions/1.0.0");
+  const place = (id, pin, parent_id, slot) => ({
+    id, parent_id, slot, feature: { key: pin.feature_id, version: pin.version, digest: pin.digest },
+    mode: "prerender", arguments: {}, bindings: {},
+    policy: { insert_slots: [], argument_paths: [], binding_paths: [] },
+  });
+  const root = place("document", documentFeature, "", "");
+  const first = place("primary", feature, root.id, "content");
+  first.bindings = { articles: { inputKey: "articles", entityId: modelEntityID, fields: [
+    { inputPath: "/title", fieldId: modelTitleFieldID }, { inputPath: "/cover", fieldId: modelMediaFieldID },
+  ] } };
+  const second = place("secondary", feature, root.id, "content");
+  second.arguments = { secondary: "Sibling </script> marker" };
+  const page = await client.json("POST", "/api/admin/pages", {
+    name: `E2E ${runId}`,
+    feature_config: { format_version: 4, page: { id: "", name: `E2E ${runId}` },
+      tree: { placements: [root, first, second] } },
+  }, { "Idempotency-Key": key("page") });
+  const snapshot = await client.json("GET", `/api/admin/snapshots/${encodeURIComponent(page.latest_snapshot_id)}`);
+  if (snapshot.state !== "ready") throw new Error("created page snapshot is not ready");
+  const placementID = snapshot.payload.config.tree.placements[1].id;
 
   const logo = await uploadFile(client,
     Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+afo0AAAAASUVORK5CYII=", "base64"),
@@ -693,7 +665,7 @@ export function dispose() {}
   const breakpointID = randomUUID();
   const fontFamily = "Zubrium QA Display";
   const designSystem = {
-    formatVersion: 1,
+    formatVersion: 2,
     groups: [{ id: groupID, name: "Typography" }],
     baseTokens: [
       { id: sizeTokenID, name: "Heading size", groupId: groupID, kind: "length", value: { number: 20, unit: "px" } },
