@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -421,7 +422,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 	}
 	state, err := s.loadMediaState(ctx, jobID)
 	if err != nil {
-		return websiteapi.MediaJob{}, err
+		return websiteapi.MediaJob{}, mediaReconciliationError("media_load", err)
 	}
 	switch state.record.State {
 	case mediaStateReady:
@@ -451,7 +452,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 	}
 	workflow, err := s.config.MediaWorkflow.Get(ctx, workflowID)
 	if err != nil {
-		return websiteapi.MediaJob{}, mapCoreError(err)
+		return websiteapi.MediaJob{}, mapCoreError(mediaReconciliationError("media_workflow", err))
 	}
 	if workflow.ID != uuid.Nil && workflow.ID != workflowID || workflow.RootTaskID != uuid.Nil && workflow.RootTaskID != rootID {
 		return s.failMedia(ctx, state, "workflow_identity_mismatch")
@@ -490,7 +491,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 					return mediaJobFromRecord(state.record), nil
 				}
 				if !errors.Is(resultErr, platform.ErrTaskMissing) {
-					return websiteapi.MediaJob{}, mapCoreError(resultErr)
+					return websiteapi.MediaJob{}, mapCoreError(mediaReconciliationError("media_root", resultErr))
 				}
 				return s.failMedia(ctx, state, "media_root_missing")
 			}
@@ -526,7 +527,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 					return mediaJobFromRecord(state.record), nil
 				}
 				if !errors.Is(err, platform.ErrTaskMissing) {
-					return websiteapi.MediaJob{}, mapCoreError(err)
+					return websiteapi.MediaJob{}, mapCoreError(mediaReconciliationError("media_resolve", err))
 				}
 				return s.failMedia(ctx, state, "media_task_missing")
 			}
@@ -574,7 +575,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 				return mediaJobFromRecord(state.record), nil
 			}
 			if !errors.Is(err, platform.ErrTaskMissing) {
-				return websiteapi.MediaJob{}, mapCoreError(err)
+				return websiteapi.MediaJob{}, mapCoreError(mediaReconciliationError("media_child", err))
 			}
 			return s.failMedia(ctx, state, "media_result_missing")
 		}
@@ -587,7 +588,7 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 		}
 		file, err := s.config.MediaFiles.StatFile(ctx, session, decoded.FileID)
 		if err != nil {
-			return websiteapi.MediaJob{}, mapCoreError(err)
+			return websiteapi.MediaJob{}, mapCoreError(mediaReconciliationError("media_stat", err))
 		}
 		if file.ID != decoded.FileID || !strings.EqualFold(file.SHA256, decoded.Checksum) ||
 			file.ContentType != decoded.ContentType || file.Size != decoded.Size {
@@ -611,6 +612,27 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.Med
 	}
 	s.publishMediaStateChanged(ctx, updated)
 	return mediaJobFromRecord(updated), nil
+}
+
+// Log only bounded categories. Storage errors can contain credentials or paths.
+func mediaReconciliationError(stage string, err error) error {
+	reason := "failed"
+	switch {
+	case errors.Is(err, context.Canceled):
+		reason = "cancelled"
+	case errors.Is(err, context.DeadlineExceeded):
+		reason = "deadline"
+	case errors.Is(err, platform.ErrTaskMissing):
+		reason = "not_found"
+	case errors.Is(err, platform.ErrTaskNotOwned), errors.Is(err, platform.ErrForbidden):
+		reason = "forbidden"
+	case errors.Is(err, recorddata.ErrRecordConflict):
+		reason = "conflict"
+	case errors.Is(err, platform.ErrUnavailable), errors.Is(err, recorddata.ErrRecordUnavailable), errors.Is(err, websiteapi.ErrUnavailable):
+		reason = "record_unavailable"
+	}
+	slog.Warn("media reconciliation failed", "stage", stage, "reason", reason)
+	return err
 }
 
 func (s *Service) ensurePreparedMedia(ctx context.Context, state mediaState) error {

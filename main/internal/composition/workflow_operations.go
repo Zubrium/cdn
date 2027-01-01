@@ -82,42 +82,28 @@ func (adapter coreWorkflowOperations) GetTaskResult(ctx context.Context, workflo
 	return contractResult, nil
 }
 
+// ResolveTaskID addresses only direct children of the workflow root. The root
+// identity is obtained through the same owner-scoped client as the lookup.
 func (adapter coreWorkflowOperations) ResolveTaskID(ctx context.Context, workflowID uuid.UUID, emissionKey string) (uuid.UUID, error) {
 	if ctx == nil || workflowID == uuid.Nil || emissionKey == "" {
 		return uuid.Nil, contracts.ErrInvalidOperation
 	}
-	runtime := adapter.currentRuntime()
-	if runtime == nil || adapter.owner == "" {
-		return uuid.Nil, contracts.ErrWorkflowUnavailable
+	client, err := adapter.client()
+	if err != nil {
+		return uuid.Nil, err
 	}
-	control, err := runtime.Coordinator().WorkflowControl()
+	workflow, err := client.Get(ctx, workflowID)
 	if err != nil {
 		return uuid.Nil, mapWorkflowError(err)
 	}
-	var before *platform.TaskCursor
-	for page := 0; page < 1000; page++ {
-		detail, err := control.Get(ctx, workflowID, platform.WorkflowDetailFilter{Limit: 1000, Before: before})
-		if err != nil {
-			return uuid.Nil, mapWorkflowError(err)
-		}
-		if detail.Workflow.OwnerClassID != "" && detail.Workflow.OwnerClassID != adapter.owner {
-			return uuid.Nil, contracts.ErrWorkflowTaskNotOwned
-		}
-		for _, task := range detail.TaskPage.Items {
-			if task.EmissionKey == emissionKey && task.ID != uuid.Nil {
-				return task.ID, nil
-			}
-		}
-		if detail.TaskPage.Next == nil {
-			break
-		}
-		cursor := *detail.TaskPage.Next
-		if cursor.ID == uuid.Nil || cursor.CreatedAt.IsZero() {
-			return uuid.Nil, contracts.ErrInvalidOperation
-		}
-		before = &cursor
+	if workflow.ID != workflowID || workflow.RootTaskID == uuid.Nil || workflow.OwnerClassID != adapter.owner {
+		return uuid.Nil, contracts.ErrWorkflowTaskNotOwned
 	}
-	return uuid.Nil, contracts.ErrWorkflowTaskMissing
+	taskID, err := client.ResolveTaskID(ctx, workflowID, workflow.RootTaskID, emissionKey)
+	if err != nil {
+		return uuid.Nil, mapWorkflowError(err)
+	}
+	return taskID, nil
 }
 
 func mapWorkflowError(err error) error {

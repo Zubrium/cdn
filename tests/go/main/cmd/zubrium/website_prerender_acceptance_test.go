@@ -464,14 +464,10 @@ export function dispose() {}
 		if err != nil {
 			t.Fatalf("issue owner-scoped Website workflow client: %v", err)
 		}
-		workflowControl, err := runtime.Coordinator().WorkflowControl()
-		if err != nil {
-			t.Fatalf("issue workflow task-graph capability: %v", err)
-		}
 		tracking := &web020WorkflowClient{
 			client:     composition.NewWebsiteWorkflowClient(runtime, websiteworkflow.ComponentID, credential, []string{"features"}),
-			coreClient: workflowClient, control: workflowControl, maxPages: 4,
-			started: map[uuid.UUID]web020StartedWorkflow{},
+			coreClient: workflowClient,
+			started:    map[uuid.UUID]web020StartedWorkflow{},
 		}
 
 		serviceConfig := websiteapp.Config{
@@ -1030,8 +1026,6 @@ type web020StartedWorkflow struct {
 type web020WorkflowClient struct {
 	client        websiteapp.BuildWorkflowClient
 	coreClient    *core.WorkflowClient
-	control       *core.WorkflowControl
-	maxPages      int
 	started       map[uuid.UUID]web020StartedWorkflow
 	startOrder    []uuid.UUID
 	loseNextReply bool
@@ -1067,27 +1061,15 @@ func (c *web020WorkflowClient) GetTaskResult(ctx context.Context, workflowID, ta
 }
 
 func (c *web020WorkflowClient) ResolveTaskID(ctx context.Context, workflowID uuid.UUID, emissionKey string) (uuid.UUID, error) {
-	var before *core.TaskCursor
-	for page := 0; page < c.maxPages; page++ {
-		detail, err := c.control.Get(ctx, workflowID, core.WorkflowDetailFilter{Limit: 100, Before: before})
-		if err != nil {
-			return uuid.Nil, err
-		}
-		for _, task := range detail.TaskPage.Items {
-			if task.EmissionKey == emissionKey && task.ID != uuid.Nil {
-				return task.ID, nil
-			}
-		}
-		if detail.TaskPage.Next == nil {
-			break
-		}
-		cursor := *detail.TaskPage.Next
-		if cursor.ID == uuid.Nil || cursor.CreatedAt.IsZero() {
-			return uuid.Nil, contracts.ErrInvalidOperation
-		}
-		before = &cursor
+	workflow, err := c.coreClient.Get(ctx, workflowID)
+	if err != nil {
+		return uuid.Nil, err
 	}
-	return uuid.Nil, contracts.ErrWorkflowTaskMissing
+	id, err := c.coreClient.ResolveTaskID(ctx, workflowID, workflow.RootTaskID, emissionKey)
+	if errors.Is(err, core.ErrTaskMissing) {
+		return uuid.Nil, contracts.ErrWorkflowTaskMissing
+	}
+	return id, err
 }
 
 func (c *web020WorkflowClient) startedFor(buildID string) (web020StartedWorkflow, bool) {

@@ -35,3 +35,15 @@ CDN SHALL record exact run-owned resources and cleanup, correlate HTTP, bus, wor
 #### Scenario: A test target cannot be proven disposable
 - **WHEN** the run cannot establish ownership of a database, bucket or endpoint
 - **THEN** destructive injection is refused and the scenario remains unverified
+
+### Requirement: Resolve workflow children by parent
+
+CDN SHALL resolve a root child using the workflow ID, the owner-scoped workflow root task ID and the emission key through the Core address API. All current bridge, build and media emissions are direct children of the root. CDN SHALL NOT enumerate workflow graphs to find a child. A missing or foreign child remains unavailable until its parent commits.
+
+#### Scenario: Sibling emissions share a key
+- **WHEN** two parents emit the same key in one workflow
+- **THEN** the lookup returns only the direct child of the workflow root
+
+#### Scenario: Parent has not committed
+- **WHEN** a caller resolves an uncommitted or foreign parent
+- **THEN** no child identity is returned and no graph scan is performed
