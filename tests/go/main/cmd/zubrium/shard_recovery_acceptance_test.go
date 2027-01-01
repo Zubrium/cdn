@@ -119,6 +119,9 @@ func TestCDNShardLossAndRecovery(t *testing.T) {
 
 	cfg := websiteRuntimeConfig(websitePersistenceEnv{runID: run, runtimeDSN: system.String(), migrationDSN: systemMigration.String()}, websiteRunBootstrapSecret(run))
 	cfg.ObjectStore = core.ObjectStoreConfig{Type: "fs", Directory: filepath.Join(t.TempDir(), "objects")}
+	if err := os.MkdirAll(cfg.ObjectStore.Directory, 0700); err != nil {
+		t.Fatalf("create disposable object directory: %v", err)
+	}
 	cfg.SessionRenewInterval = time.Minute
 	cfg.Resources = core.ResourceConfig{Total: 3, PinnedConnections: 1,
 		Critical:    core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second},
