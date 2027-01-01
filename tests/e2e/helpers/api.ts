@@ -136,3 +136,29 @@ export async function waitFor<T>(
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+// Create a page with the same explicit document pin used by the browser fixture.
+export async function createDocumentPage(
+  request: APIRequestContext, headers: Record<string, string>, name: string, key: string,
+) {
+  const document = await adminGet<{ feature_id: string; version: string; digest: string }>(
+    request, headers, "/api/admin/features/e2e-document/versions/1.0.0",
+  );
+  expect(document.status).toBe(200);
+  const pin = document.body;
+  return adminWrite<{ id: string; latest_snapshot_id: string }>(request, headers, "POST", "/api/admin/pages", {
+    body: {
+      name, template_enabled: false,
+      feature_config: {
+        format_version: 4, page: { id: "", name },
+        tree: { placements: [{
+          id: "document", parent_id: "", slot: "",
+          feature: { key: pin.feature_id, version: pin.version, digest: pin.digest },
+          mode: "prerender", arguments: {}, bindings: {},
+          policy: { insert_slots: [], argument_paths: [], binding_paths: [] },
+        }] },
+      },
+    },
+    extraHeaders: { "Idempotency-Key": key },
+  });
+}

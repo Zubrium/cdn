@@ -8,22 +8,17 @@ interface ContentWorkspace {
 
 interface SnapshotView {
   id: string;
-  payload: { config: { pages: Array<{ id: string; placements: Array<{ id: string; arguments: Record<string, unknown> }> }> } };
+  payload: { config: { tree: { placements: Array<{ id: string; arguments: Record<string, unknown>; bindings: Record<string, unknown> }> } } };
 }
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function isLiteralArgument(value: unknown, expected: string): boolean {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const binding = value as Record<string, unknown>;
-  return binding.source === "literal" && binding.value === expected;
-}
-
-async function openMediaPicker(page: import("@playwright/test").Page, buttonName: RegExp | string) {
+async function openMediaPicker(page: import("@playwright/test").Page | import("@playwright/test").Locator, buttonName: RegExp | string) {
   await page.getByRole("button", { name: buttonName, exact: typeof buttonName === "string" }).click();
-  const dialog = page.getByRole("dialog", { name: /Выбрать медиа|Выбрать:/u });
+  const document = "page" in page ? page.page() : page;
+  const dialog = document.getByRole("dialog", { name: /Выбрать медиа|Выбрать:/u });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -64,22 +59,19 @@ test("E2E-MEDIA-001 prepares Site arguments and Content dataInputs without losin
     // the exact ready feature-catalog version, not a persisted placement.
     const siteQuery = new URLSearchParams({ snapshot: state.snapshotID, page_id: state.pageID });
     await page.goto(`/admin/site/pages/${encodeURIComponent(state.pageID)}?${siteQuery}`);
-    const pageName = page.getByRole("textbox", { name: "Название страницы" });
-    try {
-      await expect(pageName).toHaveValue(`E2E ${state.runId}`);
-    } catch (error) {
-      const visibleText = await page.locator("body").innerText().catch(() => "<body text unavailable>");
-      throw new Error(`Site page editor did not load at ${page.url()}: ${visibleText.slice(0, 2000)}; ${String(error)}`);
-    }
-    await page.getByLabel("Фича").selectOption({ label: `Версия ${state.featureVersion}` });
-    await page.getByRole("button", { name: "Добавить", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "E2E Page", exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Название", exact: true })).toHaveValue(`E2E ${state.runId}`);
+    const root = page.locator("article").filter({ has: page.getByLabel("Фича для слота content") }).first();
+    await root.getByLabel("Фича для слота content").selectOption({ label: `E2E Page · ${state.featureVersion}` });
+    await root.getByLabel("Режим для слота content").selectOption("prerender");
+    await root.getByRole("button", { name: "Добавить", exact: true }).click();
+    const added = page.locator("article").filter({ has: page.getByRole("heading", { name: `E2E Page · ${state.featureVersion}`, exact: true }) }).last();
+    await expect(added).toBeVisible();
 
     const argumentRequestPromise = page.waitForRequest((request) =>
       request.method() === "POST" && new URL(request.url()).pathname.endsWith("/api/admin/media/derivatives") &&
       request.postDataJSON().schema_kind === "arguments",
     );
-    const argumentDialog = await openMediaPicker(page, "Hero image");
+    const argumentDialog = await openMediaPicker(added, "Hero image");
     await selectMedia(argumentDialog, alternateName, true);
     const argumentRequest = await argumentRequestPromise;
     const argumentTarget = argumentRequest.postDataJSON() as Record<string, unknown>;
@@ -95,12 +87,12 @@ test("E2E-MEDIA-001 prepares Site arguments and Content dataInputs without losin
     expect(argumentTarget).not.toHaveProperty("snapshot_id");
     expect(argumentTarget).not.toHaveProperty("placement_id");
     expect(argumentRequest.headers()["idempotency-key"]).toBeTruthy();
-    await expect(page.getByRole("button", { name: "Hero image", exact: true })).toContainText("Файл выбран");
+    await expect(added.getByRole("button", { name: "Hero image", exact: true })).toContainText("Файл выбран");
 
     const saveSnapshotResponse = page.waitForResponse((response) =>
       response.request().method() === "POST" && new URL(response.url()).pathname === "/api/admin/snapshots",
     );
-    await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await page.getByRole("button", { name: "Создать снапшот", exact: true }).click();
     const savedSnapshot = await saveSnapshotResponse;
     expect(savedSnapshot.status()).toBe(202);
     childSnapshotID = ((await savedSnapshot.json()) as { id: string }).id;
@@ -108,17 +100,15 @@ test("E2E-MEDIA-001 prepares Site arguments and Content dataInputs without losin
       const current = await adminGet<{ state: string }>(context.request, headers, `/api/admin/snapshots/${encodeURIComponent(childSnapshotID)}`);
       return current.body.state;
     }).toBe("ready");
-    // Background refresh can remove the pending-state button between visibility and click.
-    // Reopen the selected child and verify that the saved choice survives a fresh editor.
-    await expect(page).toHaveURL((url) =>
-      url.searchParams.get("snapshot") === childSnapshotID && url.searchParams.get("page_id") === state.pageID,
-    );
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "E2E Page", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Hero image", exact: true })).toContainText("Файл выбран");
+    // The new snapshot keeps the new placement's stable ID and literal media value.
     const savedSite = await adminGet<SnapshotView>(context.request, headers, `/api/admin/snapshots/${encodeURIComponent(childSnapshotID)}`);
-    const savedPlacement = savedSite.body.payload.config.pages.find((item) => item.id === state.pageID)?.placements.find((item) => isLiteralArgument(item.arguments.hero, state.alternateMediaID));
-    expect(savedPlacement?.arguments.hero).toEqual({ source: "literal", value: state.alternateMediaID });
+    const savedPlacement = savedSite.body.payload.config.tree.placements.find((item) => item.arguments.hero === state.alternateMediaID);
+    expect(savedPlacement?.arguments.hero).toBe(state.alternateMediaID);
+    const placementID = savedPlacement!.id;
+    const contentPlacementID = savedSite.body.payload.config.tree.placements.find((item) => Boolean(item.bindings.articles))!.id;
+    await page.reload();
+    const savedArticle = page.locator("article").filter({ hasText: placementID });
+    await expect(savedArticle.getByRole("button", { name: "Hero image", exact: true })).toContainText("Файл выбран");
 
     await context.route("**/api/admin/media/derivatives", async (route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -131,17 +121,17 @@ test("E2E-MEDIA-001 prepares Site arguments and Content dataInputs without losin
     const failedArgumentRequest = page.waitForRequest((request) =>
       request.method() === "POST" && new URL(request.url()).pathname.endsWith("/api/admin/media/derivatives"),
     );
-    const failedArgumentDialog = await openMediaPicker(page, "Hero image");
+    const failedArgumentDialog = await openMediaPicker(savedArticle, "Hero image");
     await selectMedia(failedArgumentDialog, privateName, true);
     const rejectedArgumentRequest = await failedArgumentRequest;
     expect(rejectedArgumentRequest.postDataJSON()).toMatchObject({ schema_kind: "arguments", source_file_id: state.privateMediaID });
     expect((await rejectedArgumentRequest.response())?.status()).toBe(403);
     await expect(page.getByText(/permission denied|forbidden|Недостаточно прав/u)).toBeVisible();
     await failedArgumentDialog.getByRole("button", { name: "Отмена", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Hero image", exact: true })).toContainText("Файл выбран");
+    await expect(savedArticle.getByRole("button", { name: "Hero image", exact: true })).toContainText("Файл выбран");
     const afterArgumentFailure = await adminGet<SnapshotView>(context.request, headers, `/api/admin/snapshots/${encodeURIComponent(childSnapshotID)}`);
-    const unchangedSiteValue = afterArgumentFailure.body.payload.config.pages.find((item) => item.id === state.pageID)?.placements.find((item) => isLiteralArgument(item.arguments.hero, state.alternateMediaID));
-    expect(unchangedSiteValue?.arguments.hero).toEqual({ source: "literal", value: state.alternateMediaID });
+    const unchangedSiteValue = afterArgumentFailure.body.payload.config.tree.placements.find((item) => item.id === placementID);
+    expect(unchangedSiteValue?.arguments.hero).toBe(state.alternateMediaID);
     await context.unroute("**/api/admin/media/derivatives");
 
     // Global Content remains locale scoped. The editor resolves media profiles
@@ -166,7 +156,7 @@ test("E2E-MEDIA-001 prepares Site arguments and Content dataInputs without losin
     expect((await inputRequest.response())?.status()).toBe(202);
     expect(inputTarget).toMatchObject({
       snapshot_id: childSnapshotID,
-      placement_id: "c1ad2ed7-2543-41e8-8b3a-4a06fe4f2aaa",
+      placement_id: contentPlacementID,
       schema_kind: "dataInputs",
       field_path: "/articles/cover",
       source_file_id: state.alternateMediaID,

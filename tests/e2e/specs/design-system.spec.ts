@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { adminGet, adminWrite } from "../helpers/api";
+import { adminGet, adminWrite, createDocumentPage } from "../helpers/api";
 import { pngFixtureBytes, uploadPNGFixture, woff2FixtureBytes } from "../helpers/files";
 import { idempotencyKey, loadRunState, loginAdmin, publicURL } from "../helpers/target";
 
@@ -32,7 +32,7 @@ test("E2E-DESIGN-001 edits only feature-declared tokens and protects unsaved val
     const colorToken = workspace.body.featureTokens.find((token) => token.definition.kind === "color");
     expect(colorToken, "fixture must declare a color token").toBeTruthy();
 
-    const designPath = `/admin/site/design-system?${new URLSearchParams({ snapshot: state.themeSnapshotID, page_id: workspace.body.snapshot.page_id })}`;
+    const designPath = `/admin/site/pages/${workspace.body.snapshot.page_id}/design`;
     await page.goto(designPath);
     await expect(page.getByRole("heading", { name: "Дизайн-система" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Базовые токены", exact: true })).toHaveCount(0);
@@ -46,8 +46,7 @@ test("E2E-DESIGN-001 edits only feature-declared tokens and protects unsaved val
     await expect(value).toBeVisible();
     await value.fill("#765432");
 
-    const siteNav = page.getByRole("navigation", { name: "Режим редактора сайта" });
-    await siteNav.getByRole("link", { name: "Страницы", exact: true }).click();
+    await page.getByRole("link", { name: "К дереву страницы" }).click();
     await expect(page.getByRole("alertdialog", { name: "Есть несохранённые изменения" })).toBeVisible();
     await page.getByRole("button", { name: "Остаться" }).click();
     await expect(value).toHaveValue("#765432");
@@ -72,12 +71,7 @@ test("E2E-DESIGN-002 validates media by its intended use and retains the selecte
     const unique = randomUUID();
     const { id: fileID } = await uploadPNGFixture(session);
 
-    const creation = await adminWrite<{ id: string; latest_snapshot_id: string }>(
-      context.request, headers, "POST", "/api/admin/pages", {
-        body: { name: `QA Brand ${unique}` },
-        extraHeaders: { "Idempotency-Key": idempotencyKey(`design-brand-${unique}`) },
-      },
-    );
+    const creation = await createDocumentPage(context.request, headers, `QA Brand ${unique}`, idempotencyKey(`design-brand-${unique}`));
     expect(creation.status).toBe(201);
     const { id: pageID, latest_snapshot_id: parentID } = creation.body;
     const designPath = `/api/admin/snapshots/${encodeURIComponent(parentID)}/design-system`;
@@ -111,8 +105,7 @@ test("E2E-DESIGN-002 validates media by its intended use and retains the selecte
     expect(replay.status).toBe(201);
     expect(replay.body.id).toBe(childID);
 
-    const query = new URLSearchParams({ snapshot: childID, page_id: pageID });
-    await page.goto(`/admin/site/design-system?${query}`);
+    await page.goto(`/admin/site/pages/${pageID}/design`);
     await page.getByRole("button", { name: "Шрифты и бренд" }).click();
     const logo = page.getByRole("img", { name: "Логотип сайта" });
     await expect(logo).toBeVisible();

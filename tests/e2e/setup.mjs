@@ -642,7 +642,7 @@ export function dispose() {}
   const second = place("secondary", feature, root.id, "content");
   second.arguments = { secondary: "Sibling </script> marker" };
   const page = await client.json("POST", "/api/admin/pages", {
-    name: `E2E ${runId}`,
+    name: `E2E ${runId}`, template_enabled: false,
     feature_config: { format_version: 4, page: { id: "", name: `E2E ${runId}` },
       tree: { placements: [root, first, second] } },
   }, { "Idempotency-Key": key("page") });
@@ -1269,7 +1269,7 @@ if (mode === "provider-fixtures") {
       place("secondary", "qa-secondary-button", "document", "content", { label: `Secondary ${suffix.toUpperCase()} ${runId}` }),
     ];
     const page = await client.json("POST", "/api/admin/pages", {
-      name: pageName, feature_config: { format_version: 4, page: { id: "", name: pageName }, tree: { placements } },
+      name: pageName, template_enabled: false, feature_config: { format_version: 4, page: { id: "", name: pageName }, tree: { placements } },
     }, { "Idempotency-Key": key(`provider-page-${suffix}`) });
     const snapshot = await client.json("GET", `/api/admin/snapshots/${page.latest_snapshot_id}`);
     const config = snapshot.payload.config;

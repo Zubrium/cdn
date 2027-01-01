@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { expect, request, test } from "@playwright/test";
 import * as chromeLauncher from "chrome-launcher";
 import lighthouse from "lighthouse";
-import { adminGet, adminWrite } from "../helpers/api";
+import { adminGet, adminWrite, createDocumentPage } from "../helpers/api";
 import { uploadPNGFixture } from "../helpers/files";
 import { adminURL, credential, expectedBuildIdentity, idempotencyKey, loadRunState, loginAdmin, runId } from "../helpers/target";
 
@@ -331,25 +331,22 @@ test("UI-POL-006 confirms dirty Form, Content and Site navigation and preserves 
       .toBe(originalContentTitle);
 
     const siteUnique = randomUUID();
-    const created = await adminWrite<{ id: string; latest_snapshot_id: string }>(context.request, headers, "POST", "/api/admin/pages", {
-      body: { name: `QA Dirty ${siteUnique}` },
-      extraHeaders: { "Idempotency-Key": idempotencyKey(`ui-pol-dirty-${siteUnique}`) },
-    });
+    const created = await createDocumentPage(context.request, headers, `QA Dirty ${siteUnique}`, idempotencyKey(`ui-pol-dirty-${siteUnique}`));
     expect(created.status).toBe(201);
     const pagePath = `/admin/site/pages/${created.body.id}?${new URLSearchParams({ snapshot: created.body.latest_snapshot_id, page_id: created.body.id })}`;
     await page.goto(pagePath);
     const editedName = `Unsaved ${siteUnique}`;
-    await page.getByRole("textbox", { name: "Название страницы" }).fill(editedName);
+    await page.getByRole("textbox", { name: "Название", exact: true }).fill(editedName);
     await page.getByRole("link", { name: "Заявки", exact: true }).click();
     const siteGuard = page.getByRole("alertdialog", { name: "Есть несохранённые изменения" });
     await expect(siteGuard).toBeVisible();
     await siteGuard.getByRole("button", { name: "Остаться" }).click();
-    expect(await page.getByRole("textbox", { name: "Название страницы" }).inputValue()).toBe(editedName);
+    expect(await page.getByRole("textbox", { name: "Название", exact: true }).inputValue()).toBe(editedName);
     await page.getByRole("link", { name: "Заявки", exact: true }).click();
     await page.getByRole("alertdialog", { name: "Есть несохранённые изменения" }).getByRole("button", { name: "Покинуть страницу" }).click();
     await expect(page).toHaveURL(/\/admin\/submissions/);
     await page.goto(pagePath);
-    await expect(page.getByRole("textbox", { name: "Название страницы" })).toHaveValue(editedName);
+    await expect(page.getByRole("textbox", { name: "Название", exact: true })).toHaveValue(editedName);
   } finally {
     await context.close();
   }
@@ -396,23 +393,19 @@ test("UI-POL-008 opens Site tabs and restores the local draft after reload", asy
   const { context, headers, page } = await loginAdmin(browser);
   try {
     const unique = randomUUID();
-    const created = await adminWrite<{ id: string; latest_snapshot_id: string }>(context.request, headers, "POST", "/api/admin/pages", {
-      body: { name: `QA Draft ${unique}` },
-      extraHeaders: { "Idempotency-Key": idempotencyKey(`ui-pol-draft-${unique}`) },
-    });
+    const created = await createDocumentPage(context.request, headers, `QA Draft ${unique}`, idempotencyKey(`ui-pol-draft-${unique}`));
     expect(created.status).toBe(201);
     const pagePath = `/admin/site/pages/${created.body.id}?${new URLSearchParams({ snapshot: created.body.latest_snapshot_id, page_id: created.body.id })}`;
     await page.goto(pagePath);
     const name = `Restored ${unique}`;
-    await page.getByRole("textbox", { name: "Название страницы" }).fill(name);
-    await page.getByRole("button", { name: "SEO", exact: true }).click();
+    await page.getByRole("textbox", { name: "Название", exact: true }).fill(name);
+    await page.getByText("SEO страницы", { exact: true }).click();
     const description = `Draft metadata ${unique}`;
-    await page.locator("#page-seo-description").fill(description);
+    await page.getByRole("textbox", { name: "Описание", exact: true }).fill(description);
     await page.reload();
-    await expect(page.getByRole("button", { name: "SEO", exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator("#page-seo-description")).toHaveValue(description);
-    await page.getByRole("button", { name: "Фичи", exact: true }).click();
-    await expect(page.getByRole("textbox", { name: "Название страницы" })).toHaveValue(name);
+    await page.getByText("SEO страницы", { exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Описание", exact: true })).toHaveValue(description);
+    await expect(page.getByRole("textbox", { name: "Название", exact: true })).toHaveValue(name);
   } finally {
     await context.close();
   }

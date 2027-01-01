@@ -43,7 +43,7 @@ test("WEB-030 hydrates two prerendered placements on their original roots", asyn
     const roots = initial.locator("main [data-feature-placement]");
     await expect(initial.locator("main")).toHaveCount(1);
     await expect(roots).toHaveCount(2);
-    await expect(initial.locator("[data-feature-placement] [data-feature-placement]")).toHaveCount(0);
+    await expect(initial.locator("main [data-feature-placement] [data-feature-placement]")).toHaveCount(0);
     await expect(roots.nth(0).getByRole("heading", { level: 1 })).toHaveText(`published-${state.runId}`);
     await expect(roots.nth(1).getByRole("heading", { level: 2 })).toHaveText("Sibling </script> marker");
     await expect(roots.nth(1).locator("h2")).toHaveCSS("text-decoration-line", "underline");
@@ -66,7 +66,7 @@ test("WEB-030 hydrates two prerendered placements on their original roots", asyn
     }))).toEqual(initialMarkup);
     expect(pageErrors).toEqual([]);
     const bootstrap = JSON.parse((await page.locator("#website-bootstrap").textContent())!);
-    expect(bootstrap.placements.map((placement: { context: { route: { path: string } } }) => placement.context.route.path)).toEqual([path, path]);
+    expect(bootstrap.placements.map((placement: { context: { route: { path: string } } }) => placement.context.route.path)).toEqual([path, path, path]);
     for (const { context } of bootstrap.placements) {
       expect(Object.keys(context)).not.toContain("credential");
       expect(Object.keys(context)).not.toContain("token");
