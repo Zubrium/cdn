@@ -152,7 +152,7 @@ func TestShopQAProvision(t *testing.T) {
 	}
 	credentials := map[string]string{"fileset": set.ID}
 	for _, name := range []string{"ROUTER", "FORMS_FILE", "CONTENT", "WEBSITE", "FEATURE_IMPORT", "SHOP"} {
-		_, credential, err := r.CreatePrincipalWithAccess(ctx, session, "Shop QA "+name, nil, false, cfg.Core.AccessGroups)
+		_, credential, err := r.IdentityAdmin().CreatePrincipalWithAccess(ctx, session, "Shop QA "+name, nil, false, cfg.Core.AccessGroups)
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}

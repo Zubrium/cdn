@@ -15,7 +15,7 @@ var frozenLinterRules = map[string]string{
 	"lint_core_boundary.go":      "d50c98bd0a72b2e93582b50a27d5851133e0c0d74ddbfb97b226a6f82e22a45d",
 	"lint_core_boundary_test.go": "19bde83d2cc817c584919a1f3a107ba514119227dae311dd4584e8e606b01ec4",
 	"presentation_check.go":      "fdbb810d8229bb4277f4ca5d15136b02cbf4d1b85b0d4abac3bdc6e7b5f50d20",
-	"profile_check.go":           "cf66f225db3f7cadc3f1a9bb8c2cbcc42baa9b483a52a58d7f85c63f112d4f51",
+	"profile_check.go":           "9d7bbbc00390b299916e6949df00ee100b0e2a023a568dc3c6130e1760c75ea3",
 	"runtime_check.go":           "46a557dbdbd6b6d8411f487f86bd7291efca65a4c2485e51804889a896a81080",
 	"strict_boundary_check.go":   "9091bd2b94e7445a79cf7cb73c32f3767f99539c7db0de0362ea7f03d8f45c9f",
 }

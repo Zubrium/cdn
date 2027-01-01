@@ -48,7 +48,7 @@ class FeatureTreeAcceptance(module.ComposeAcceptance):
         self.append("preflight-manifest.txt",
                     f"tree_import_fileset=website-tree-{self.run_id} (new disposable FileSet)\n"
                     f"tree_import_principal=Website tree archive {self.run_id} (new disposable principal)\n"
-                    f"tree_import_staging={module.STAGING_ROOT / 'feature-import-staging'} (0700, run-owned)\n")
+                    f"tree_import_staging={module.PROVIDER_FIXTURE_STAGING} (0700, run-owned)\n")
         file_set = create("/api/files/sets", {"namespace": "tree-qa", "name": "website-tree-" + self.run_id,
                                              "managementGroup": "features"})
         principal = create("/api/admin/principals", {"name": "Website tree archive " + self.run_id,
@@ -62,22 +62,19 @@ class FeatureTreeAcceptance(module.ComposeAcceptance):
         self.values["OBS_TREE_ARCHIVE_CREDENTIAL"] = credential
         self.env_file.write_text("".join(f"{key}={value}\n" for key, value in self.values.items()), encoding="utf-8")
         self.env_file.chmod(0o600)
-        staging = module.STAGING_ROOT / "feature-import-staging"
-        self.command(["sudo", "install", "-d", "-o", "1000", "-g", "1000", "-m", "0700", str(staging)])
-        config = f"""
-feature_import:
-  target_file_set_id: "{file_set['id']}"
-  output_groups: [features]
-  staging_directory: "{staging}"
-  service_credential_env: ZUBRIUM_FEATURE_IMPORT_SERVICE_CREDENTIAL
-  max_archive_bytes: 1048576
-  max_entries: 16
-  max_entry_bytes: 65536
-  max_expanded_bytes: 262144
-  max_compression_ratio: 100
-"""
-        append = "import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.open('a').write(sys.argv[2])"
-        self.command(["sudo", "python3", "-c", append, str(self.config_file), config])
+        staging = module.PROVIDER_FIXTURE_STAGING
+        text = module.inject_provider_config(self.base_config_text, file_set["id"], str(staging))
+        old = "  service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL\n"
+        if text.count(old) != 1:
+            raise module.AcceptanceError("Unexpected feature-import credential configuration")
+        text = text.replace(old, "  service_credential_env: ZUBRIUM_FEATURE_IMPORT_SERVICE_CREDENTIAL\n", 1)
+        temporary = self.run_root / "config.tree.yaml.tmp"
+        with temporary.open("x", encoding="utf-8") as output:
+            output.write(text)
+        temporary.chmod(0o400)
+        self.command(["sudo", "chown", "1000:1000", str(temporary)])
+        os.replace(temporary, self.config_file)
+        self.record("config-tree-import.yaml", text)
         override = self.override_file.read_text(encoding="utf-8")
         marker = "      ZUBRIUM_BUILD_IDENTITY:"
         if override.count(marker) != 1:
@@ -93,8 +90,8 @@ feature_import:
         module.validate_health_readiness(health, identity, ready, self.values["WEBSITE_QA_BUILD_IDENTITY"], "tree import")
         self.append("tree-import-start.txt", f"fileset={file_set['id']} principal={principal['id']} readiness=204\n")
 
-    def run_smoke(self, executor_id: str) -> None:
-        super().run_smoke(executor_id)
+    def run_provider_acceptance(self, provider_state_file: Path) -> None:
+        # The feature-tree contract replaces the legacy provider fixture flow.
         self.enable_tree_import()
         zips = self.run_root / "feature-tree-zips"
         self.append("preflight-manifest.txt",

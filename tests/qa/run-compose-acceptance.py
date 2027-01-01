@@ -22,6 +22,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 from typing import Any
 from http.client import HTTPConnection
 from web038_compose import run_web038
@@ -566,6 +567,7 @@ class ComposeAcceptance:
                 f"task_root={self.run_root}",
                 f"task_docker_config={self.docker_config}",
                 f"temporary_files={self.docker_config / 'config.json'},{self.env_file},{self.config_file},{self.override_file},{self.run_root / 'feature-provider-state.json'}",
+                f"private_github_app_key={self.run_root / 'qa-github-app.pem'} (mode 0400, run-owned)\n"
                 f"private_service_identity_state={self.run_root / 'service-identities.json'} (mode 0600; generated credentials; removed with this run root)",
                 f"temporary_directories={self.executor_certs},{self.client_tls},{self.e2e_dir},{self.run_root / 'npm-cache'},{self.run_root / 'playwright-browsers'},{self.e2e_dir / 'node_modules'}",
                 f"executor_tls_files={self.executor_certs / 'server/cert.pem'},{self.executor_certs / 'server/key.pem'},{self.executor_certs / 'client/ca.pem'},{self.executor_certs / 'client/cert.pem'},{self.executor_certs / 'client/key.pem'}",
@@ -688,6 +690,11 @@ class ComposeAcceptance:
         (self.docker_config / "config.json").write_text('{"auths":{}}\n', encoding="utf-8")
         (self.docker_config / "config.json").chmod(0o600)
 
+        key = self.run_root / "qa-github-app.pem"
+        self.command(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(key)], timeout=60)
+        key.chmod(0o400)
+        self.command(["sudo", "chown", "1000:1000", str(key)])
+
         self.values = {
             "OBS_POSTGRES_USER": "obs_admin",
             "OBS_POSTGRES_DB": "zubrium_obs",
@@ -784,6 +791,8 @@ class ComposeAcceptance:
     image: ${ZUBRIUM_QA_IMAGE:?set unique product image}
     environment:
       ZUBRIUM_BUILD_IDENTITY: ${WEBSITE_QA_BUILD_IDENTITY:?set run-scoped build identity}
+    volumes:
+      - ${RUNNER_TEMP_ROOT:?set run root}/qa-github-app.pem:/run/secrets/qa-github-app.pem:ro
     depends_on:
       sandbox-executor:
         condition: service_healthy
@@ -904,14 +913,39 @@ volumes:
         if "public_listen_address: 0.0.0.0:8081" not in text:
             raise AcceptanceError("Router config does not select the single Compose public listener")
 
+        if re.search(r"(?m)^(?:shop|feature_import):", text):
+            raise AcceptanceError("base config already contains Shop or feature import")
+        shop = (
+            "shop:\n"
+            "  app_id: 1\n"
+            "  private_key_file: /run/secrets/qa-github-app.pem\n"
+            "  service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL\n"
+            "  output_groups: [features]\n"
+            "  timeout: 30s\n"
+            "  poll_tick: 30s\n"
+            "  max_preview_pages: 1000\n"
+            "  max_import_polls: 120\n"
+            "  max_json_bytes: 1048576\n"
+            "  max_manifest_bytes: 1048576\n"
+            "  max_archive_bytes: 67108864\n"
+            "  max_release_pages: 10\n"
+            "  max_asset_pages: 10\n"
+            "  max_redirects: 3\n\n"
+        )
+        if text.count("\nhttp:\n") != 1:
+            raise AcceptanceError("cannot insert Shop configuration")
+        text = text.replace("\nhttp:\n", "\n" + shop + "http:\n", 1)
         self.base_config_text = text
+        # The bootstrap FileSet is never used for imports. Replace it with the
+        # run-created FileSet before starting any import workflow.
+        bootstrap_text = inject_provider_config(text, str(uuid.uuid4()), str(PROVIDER_FIXTURE_STAGING))
         temporary = self.run_root / "config.yaml.tmp"
-        temporary.write_text(text, encoding="utf-8")
+        temporary.write_text(bootstrap_text, encoding="utf-8")
         temporary.chmod(0o400)
         self.command(["sudo", "chown", "1000:1000", str(temporary)])
         os.replace(temporary, self.config_file)
         self.command(["sudo", "chown", "1000:1000", str(self.config_file)])
-        self.record("config-used.yaml", text)
+        self.record("config-used.yaml", bootstrap_text)
 
     def install_provider_config(self, file_set_id: str, bindings: list[dict[str, str]] | None = None) -> None:
         if not self.base_config_text:
@@ -1510,7 +1544,9 @@ volumes:
             evidence_name="path-only-router-browser-smoke.txt",
         )
         self.record_router_smoke()
+        self.run_provider_acceptance(provider_state_file)
 
+    def run_provider_acceptance(self, provider_state_file: Path) -> None:
         self.command(
             ["node", str(self.e2e_dir / "setup.mjs"), "provider-prepare"],
             cwd=self.e2e_dir,

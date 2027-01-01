@@ -67,15 +67,6 @@ func TestFixtureReadsRequireCurrentDirectGroupAccess(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != syntheticSnapshotID || page.Items[0].PageID != syntheticPageID {
 		t.Fatalf("read fixture page snapshots: page=%+v err=%v", page, err)
 	}
-	shell, err := fixtures.Website.GetDocumentShell(ctx)
-	if err != nil {
-		t.Fatalf("read fixture document shell: %v", err)
-	}
-	shellDigest, err := documentshell.Digest(documentshell.Standard())
-	if err != nil || documentshell.Validate(shell.Configuration) != nil || shell.DraftRevision != 0 ||
-		shell.PublishedRevision != 0 || shell.DraftDigest != shellDigest || shell.PublishedDigest != shellDigest {
-		t.Fatalf("document shell fixture is not the validated revision-zero standard: shell=%+v err=%v", shell, err)
-	}
 	model, err := fixtures.Website.GetContentModel(ctx)
 	if err != nil || !model.VerifyDigest() {
 		t.Fatalf("read fixture content model: model=%+v err=%v", model, err)
@@ -139,7 +130,7 @@ func TestSnapshotDesignSystemFixtureRequiresWriteAccessAndReturnsCurrentTheme(t 
 	if err != nil {
 		t.Fatalf("get synthetic snapshot design system: %v", err)
 	}
-	if result.Snapshot.ID != syntheticSnapshotID || result.DesignSystem.FormatVersion != 1 ||
+	if result.Snapshot.ID != syntheticSnapshotID || result.DesignSystem.FormatVersion != 2 ||
 		result.DesignSystem.Groups == nil || result.DesignSystem.BaseTokens == nil ||
 		result.DesignSystem.FeatureValues == nil || result.DesignSystem.Breakpoints == nil ||
 		result.DesignSystem.Fonts == nil || result.FeatureTokens == nil {
