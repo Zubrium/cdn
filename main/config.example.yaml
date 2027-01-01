@@ -374,6 +374,11 @@ coordinator:
     mode: allow_queued
     freshness: keep_until_complete
     max_pending: 10000
+  # Core-owned partition migration and file repair tasks.
+  core_admission:
+    mode: allow_queued
+    freshness: keep_until_complete
+    max_pending: 10000
   workflow_access_group: coordinator_jobs
   workflows_page_default: 25
   workflows_page_maximum: 100

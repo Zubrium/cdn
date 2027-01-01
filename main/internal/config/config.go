@@ -356,22 +356,24 @@ type HTTPServerConfig struct {
 }
 
 type CoordinatorConfig struct {
-	Admission            AdmissionConfig `yaml:"admission"`
-	WorkflowAccessGroup  string          `yaml:"workflow_access_group"`
-	WorkflowsPageDefault int             `yaml:"workflows_page_default"`
-	WorkflowsPageMaximum int             `yaml:"workflows_page_maximum"`
-	InstanceLease        string          `yaml:"instance_lease"`
-	HeartbeatInterval    string          `yaml:"heartbeat_interval"`
-	RetryBase            string          `yaml:"retry_base"`
-	RetryMaximum         string          `yaml:"retry_maximum"`
-	MaxAttempts          int             `yaml:"max_attempts"`
-	MaxWorkflowTasks     int             `yaml:"max_workflow_tasks"`
-	MaxChildrenPerTask   int             `yaml:"max_children_per_task"`
-	WorkflowRetention    string          `yaml:"workflow_retention"`
+	Admission            AdmissionConfig  `yaml:"admission"`
+	CoreAdmission        *AdmissionConfig `yaml:"core_admission"`
+	WorkflowAccessGroup  string           `yaml:"workflow_access_group"`
+	WorkflowsPageDefault int              `yaml:"workflows_page_default"`
+	WorkflowsPageMaximum int              `yaml:"workflows_page_maximum"`
+	InstanceLease        string           `yaml:"instance_lease"`
+	HeartbeatInterval    string           `yaml:"heartbeat_interval"`
+	RetryBase            string           `yaml:"retry_base"`
+	RetryMaximum         string           `yaml:"retry_maximum"`
+	MaxAttempts          int              `yaml:"max_attempts"`
+	MaxWorkflowTasks     int              `yaml:"max_workflow_tasks"`
+	MaxChildrenPerTask   int              `yaml:"max_children_per_task"`
+	WorkflowRetention    string           `yaml:"workflow_retention"`
 }
 
 type CoordinatorSettings struct {
 	Admission            platform.AdmissionPolicy
+	CoreAdmission        platform.AdmissionPolicy
 	WorkflowAccessGroup  string
 	WorkflowsPageDefault int
 	WorkflowsPageMaximum int
@@ -1230,6 +1232,10 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	if err != nil {
 		return Resolved{}, err
 	}
+	coreAdmission, err := c.Coordinator.resolveCoreAdmission(c.Core.Sharding != nil || c.Core.FileReplication != nil)
+	if err != nil {
+		return Resolved{}, err
+	}
 	coreConfig := platform.RuntimeConfig{
 		ExecutionProfile: c.Core.ExecutionProfile, ResilienceProfile: c.Core.ResilienceProfile, FileReadPolicies: readPolicy,
 		Database:             platform.DatabaseConfig{PrimaryMode: c.Core.PrimaryMode, Type: c.Core.DatabaseType, URL: dbURL, SQLitePath: c.Core.SQLitePath, SQLiteBusyTimeout: sqliteBusyTimeout, MinConnections: c.Core.MinConnections, MaxConnections: c.Core.MaxConnections, ConnectTimeout: parsed[0], MaxLifetime: parsed[1], MaxIdleTime: parsed[2], HealthInterval: parsed[3]},
@@ -1376,7 +1382,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 			PIDsLimit: c.Media.PIDsLimit, MaxInputBytes: c.Media.MaxInputBytes, MaxOutputBytes: c.Media.MaxOutputBytes,
 			MaxPixels: c.Media.MaxPixels, MaxStreams: c.Media.MaxStreams, MaxFrames: c.Media.MaxFrames,
 			MaxConcurrency: c.Media.MaxConcurrency, Timeout: mediaTimeout},
-		Coordinator: CoordinatorSettings{Admission: admission,
+		Coordinator: CoordinatorSettings{Admission: admission, CoreAdmission: coreAdmission,
 			WorkflowAccessGroup:  c.Coordinator.WorkflowAccessGroup,
 			WorkflowsPageDefault: c.Coordinator.WorkflowsPageDefault, WorkflowsPageMaximum: c.Coordinator.WorkflowsPageMaximum,
 			InstanceLease: coordinatorDurations[0], HeartbeatInterval: coordinatorDurations[1],

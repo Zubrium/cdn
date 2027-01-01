@@ -242,7 +242,7 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		MaxAttempts: settings.MaxAttempts, MaxWorkflowTasks: settings.MaxWorkflowTasks,
 		MaxChildrenPerTask: settings.MaxChildrenPerTask, WorkflowRetention: settings.WorkflowRetention,
 		ShutdownTimeout: c.config.HTTP.ShutdownTimeout,
-		TaskClasses:     classes, Admissions: platform.UniformAdmission(classes, settings.Admission), Pools: pools,
+		TaskClasses:     classes, Admissions: platform.UniformAdmission(classes, settings.Admission), CoreAdmission: settings.CoreAdmission, Pools: pools,
 	}); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("start Core Coordinator: %w", err)

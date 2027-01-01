@@ -53,3 +53,28 @@ func TestCoreV3PoliciesRequireExplicitValues(t *testing.T) {
 		}
 	}
 }
+
+func TestCoreMaintenanceAdmissionIsExplicit(t *testing.T) {
+	cfg := CoordinatorConfig{}
+	if _, err := cfg.resolveCoreAdmission(true); err == nil {
+		t.Fatal("missing maintenance policy accepted")
+	}
+	if _, err := cfg.resolveCoreAdmission(false); err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range []AdmissionConfig{
+		{}, {Mode: "scheduled", Freshness: "keep_until_complete", MaxPending: 10},
+		{Mode: "allow_queued", Freshness: "latest", MaxPending: 10},
+		{Mode: "allow_queued", Freshness: "keep_until_complete"},
+	} {
+		cfg.CoreAdmission = &policy
+		if _, err := cfg.resolveCoreAdmission(true); err == nil {
+			t.Fatalf("invalid maintenance policy accepted: %+v", policy)
+		}
+	}
+	policy := AdmissionConfig{Mode: "allow_queued", Freshness: "keep_until_complete", MaxPending: 10}
+	cfg.CoreAdmission = &policy
+	if got, err := cfg.resolveCoreAdmission(true); err != nil || got.MaxPending != 10 {
+		t.Fatalf("explicit maintenance policy: %+v, %v", got, err)
+	}
+}

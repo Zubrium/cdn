@@ -90,3 +90,15 @@ func (c AdmissionConfig) resolve() (platform.AdmissionPolicy, error) {
 	}
 	return policy, nil
 }
+
+// resolveCoreAdmission requires an explicit policy when Core owns durable
+// maintenance tasks, including partition migrations and file repairs.
+func (c CoordinatorConfig) resolveCoreAdmission(required bool) (platform.AdmissionPolicy, error) {
+	if c.CoreAdmission == nil {
+		if required {
+			return platform.AdmissionPolicy{}, errors.New("Core maintenance admission policy is required")
+		}
+		return platform.AdmissionPolicy{}, nil
+	}
+	return c.CoreAdmission.resolve()
+}

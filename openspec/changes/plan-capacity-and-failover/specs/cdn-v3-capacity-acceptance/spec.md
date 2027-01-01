@@ -78,3 +78,17 @@ independent physical scaling or cross-node availability.
 #### Scenario: A shard layout is measured
 - **WHEN** the same product mix runs with a selected layout
 - **THEN** the report records the layout, per-operation results and run-owned database cleanup
+
+### Requirement: Core maintenance admission is explicit
+When sharding or file replication is configured, CDN SHALL require and pass a
+valid explicit Core maintenance admission policy to the Core Coordinator.
+Core-owned work must remain eligible until complete and cannot be scheduled
+with a caller-supplied freshness token.
+
+#### Scenario: Sharding is enabled without maintenance admission
+- **WHEN** configuration omits or invalidates `coordinator.core_admission`
+- **THEN** configuration validation fails before starting Core
+
+#### Scenario: A configured shard starts
+- **WHEN** the explicit maintenance policy is valid
+- **THEN** CDN passes it to Core and the partition worker can start
