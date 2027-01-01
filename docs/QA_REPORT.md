@@ -2,7 +2,7 @@
 
 ## Core v3 development candidate
 
-Core `3a18190352cb` is pinned as a development pseudo-version. The candidate
+Core `3c0865235e89` is pinned as a development pseudo-version. The candidate
 is not release-ready. Published RC acceptance and physical MultiZone
 verification remain open.
 

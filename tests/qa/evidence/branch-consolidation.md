@@ -1,6 +1,8 @@
 # Branch consolidation verification
 
-The tested code commit was `74878cf726528951e3091113bdcd2a2311b3079c`.
+The initial tested code commit was `74878cf726528951e3091113bdcd2a2311b3079c`,
+with Core `3a18190352cb`. The Core pin was subsequently advanced to
+`3c0865235e89` for the SQLite writer admission fix; see the final runs below.
 The subsequent documentation commit does not change runtime code.
 
 | Input | Expected | Result | Evidence |
