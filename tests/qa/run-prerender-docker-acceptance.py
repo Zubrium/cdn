@@ -56,7 +56,7 @@ def main() -> int:
         result = subprocess.run(command, cwd=ROOT / "workers/prerender", check=False)
     if result.returncode == 0:
         print(
-            "scenario=SITE-SHELL-010 result=PASS denominator=1/1 "
+            "scenario=PRERENDER-WORKER-LIFECYCLE result=PASS denominator=1/1 "
             "runtime=real-prerender-worker executor=run-scoped-mTLS"
         )
     return result.returncode

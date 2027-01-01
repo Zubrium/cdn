@@ -1746,10 +1746,10 @@ volumes:
         )
         self.append(
             "prerender-worker-shell-acceptance.txt",
-            "scenario=SITE-SHELL-010\n"
-            "input=exact route plan pinned to shell revision 3 and digest, typed semantic body tree, ordered head metadata/stylesheet and verified CSS bytes\n"
-            "expected=production DockerWorker uses the run-scoped mTLS executor and immutable image; artifact manifest retains the input digest, route-scoped CSS has exact SHA-256/SRI, shell text is escaped and feature markup hydrates\n"
-            "result=PASS\ndenominator=1/1 mTLS Docker worker shell-render scenario\n",
+            "scenario=PRERENDER-WORKER-LIFECYCLE\n"
+            "input=exact route plan pinned to document, layout, article and button features with a shared library\n"
+            "expected=production DockerWorker uses the run-scoped mTLS executor and immutable image; artifact retains the input digest, feature markup hydrates, replay is stable and cancellation writes no manifest\n"
+            "result=PASS\ndenominator=1/1 mTLS Docker worker lifecycle scenario\n",
         )
 
     def record_runtime_failure(self) -> None:

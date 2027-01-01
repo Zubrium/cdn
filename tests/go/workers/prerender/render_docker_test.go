@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 	wire "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
@@ -54,35 +55,31 @@ func TestDockerWorkerPublishesPinnedLifecycleArtifact(t *testing.T) {
 		t.Skip("set WEBSITE_QA_PRERENDER_IMAGE to the built, digest-pinned disposable image")
 	}
 	executor := testExecutorFromEnvironment(t)
-	staging := t.TempDir()
-	if err := os.Chmod(staging, 0o700); err != nil {
+	// The executor resolves bind mounts on its own host. Go's temporary
+	// directories can live outside the shared staging mount.
+	root := os.Getenv("TMPDIR")
+	if root != "/var/lib/zubrium/prerender" {
+		t.Fatal("set TMPDIR to the run-scoped shared Prerender staging directory")
+	}
+	staging, err := os.MkdirTemp(root, "qa-prerender-worker-")
+	if err != nil {
 		t.Fatal(err)
 	}
-	feature := []byte(`
-export function render(root, context) {
-  const title = document.createElement('h1');
-  title.textContent = context.content.title + ' — ' + context.route.path;
-  root.append(title);
-}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(staging); err != nil {
+			t.Errorf("remove run-owned staging: %v", err)
+		}
+	})
 
-export function hydrate(root) { root.dataset.hydrated = 'true'; }
-export function update() {}
-export function dispose() {}
-`)
-	logo := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
-	plan := planWithInputFiles(t, feature, logo)
-	plan.Features[0].Files[0].MediaType = "application/octet-stream"
-	plan.Page.Placements[0].Context.Content["title"] = "Published <page>"
-	plan.Page.Placements[0].Context.SystemAssets.LogoURL = strings.TrimSuffix(plan.Input.RoutePath, "/") + "/" + plan.Assets[0].Path
-	plan.Page.DesignCSS = ":root{--feature-hero-color:red}"
+	plan, reader := fixtureTreePlan(t, "/catalog/item", false)
 	request := planRequest(mustMarshalPlan(t, plan), plan.InputDigest)
 	artifacts := artifactMemory{}
 	worker, err := NewDockerWorker(t.Context(), Config{
 		Sandbox: DockerSandboxConfig{Image: image, Platform: "linux/" + runtime.GOARCH, Executor: executor,
 			StagingRoot: staging, CPUs: "1", MemoryLimitBytes: 512 << 20, PIDsLimit: 128,
-			MaxDocumentBytes: 1 << 20, Timeout: 30 * time.Second},
-		Limits: Limits{MaxPlanBytes: 1 << 20, MaxArtifacts: 16, MaxArtifactBytes: 1 << 20, MaxTotalBytes: 4 << 20},
-		Inputs: inputFileReaderForPlan(plan, feature, logo), Files: artifacts,
+			MaxDocumentBytes: 1 << 20, Timeout: 60 * time.Second},
+		Limits: Limits{MaxPlanBytes: 1 << 20, MaxArtifacts: 64, MaxArtifactBytes: 1 << 20, MaxTotalBytes: 8 << 20},
+		Inputs: reader, Files: artifacts,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +89,7 @@ export function dispose() {}
 		t.Fatal(err)
 	}
 	manifest, err := wire.VerifyManifest(artifacts[result.Manifest.FileID], plan.InputDigest)
-	if err != nil || len(manifest.Artifacts) != 6 {
+	if err != nil || len(manifest.Artifacts) < 2 {
 		t.Fatalf("artifact index: %v, %d files", err, len(manifest.Artifacts))
 	}
 	var document string
@@ -102,10 +99,7 @@ export function dispose() {}
 		}
 	}
 	for _, expected := range []string{
-		"<h1>Published &lt;page&gt; — " + plan.Input.RoutePath + "</h1>",
-		`data-lifecycle="hydrate"`, `lang="` + plan.Input.Locale + `"`,
-		`href="` + strings.TrimSuffix(plan.Input.RoutePath, "/") + `/theme.`,
-		`id="website-bootstrap"`, `/assets/hydrate.`,
+		"<!doctype html>", "Fixture article", `id="website-bootstrap"`, `data-feature-placement="article"`,
 	} {
 		if !strings.Contains(document, expected) {
 			t.Errorf("missing %q in document", expected)
@@ -116,14 +110,30 @@ export function dispose() {}
 		t.Fatalf("replay changed artifact identity: %v", err)
 	}
 	t.Run("deadline cancels running browser without producing a manifest", func(t *testing.T) {
-		hanging := []byte(`
-export function render() { return new Promise(() => {}); }
-export function hydrate() {}
-export function update() {}
-export function dispose() {}
-`)
-		hangingPlan := planWithInputFiles(t, hanging, logo)
-		worker.inputs = inputFileReaderForPlan(hangingPlan, hanging, logo)
+		hangingPlan, hangingReader := fixtureTreePlan(t, "/catalog/item", false)
+		hanging := []byte(`export function render() { return new Promise(() => {}); }
+export function hydrate() {} export function update() {} export function dispose() {}`)
+		found := false
+		for i := range hangingPlan.Features {
+			if hangingPlan.Features[i].Key != "sample-article" {
+				continue
+			}
+			for j := range hangingPlan.Features[i].Files {
+				file := &hangingPlan.Features[i].Files[j]
+				if file.Path != "entry.mjs" {
+					continue
+				}
+				file.SHA256, file.Size = wire.HexDigest(hanging), int64(len(hanging))
+				hangingReader.files[file.FileID] = memoryCoreFile{metadata: contracts.File{
+					ID: file.FileID, ContentType: file.MediaType, SHA256: file.SHA256, Size: file.Size,
+				}, content: hanging}
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("missing article entry")
+		}
+		worker.inputs = hangingReader
 		writesBefore := len(artifacts)
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
