@@ -31,7 +31,6 @@ const (
 	mediaStateCancelled   = "cancelled"
 
 	mediaRootFormat      = "website.media-root/v1"
-	mediaWorkerResultVer = 2
 	mediaWorkerComponent = "worker.media"
 	mediaWorkerOperation = "derivative"
 	mediaMaxTaskResults  = 16
@@ -130,19 +129,6 @@ type mediaRootResult struct {
 	InputDigest      string            `json:"input_digest"`
 	OutputNames      []string          `json:"output_names"`
 	EmissionKeys     map[string]string `json:"emission_keys"`
-}
-
-type mediaWorkerResult struct {
-	Version          int    `json:"version"`
-	Ready            bool   `json:"ready"`
-	OutputName       string `json:"output_name"`
-	FileID           string `json:"file_id"`
-	Checksum         string `json:"checksum"`
-	ContentType      string `json:"content_type"`
-	Size             int64  `json:"size"`
-	ProfileDigest    string `json:"profile_digest"`
-	ProcessorVersion string `json:"processor_version"`
-	Fingerprint      string `json:"fingerprint"`
 }
 
 // CreateMediaDerivative resolves x-media from a ready catalog build, addressed
@@ -881,30 +867,20 @@ func parseMediaRootResult(raw []byte, record mediaJobRecord, limit int) (mediaRo
 	return result, nil
 }
 
-func parseMediaWorkerResult(result platform.TaskResult, record mediaJobRecord, outputName string, workflowID, taskID uuid.UUID, limit int) (mediaWorkerResult, error) {
+func parseMediaWorkerResult(result platform.TaskResult, record mediaJobRecord, outputName string, workflowID, taskID uuid.UUID, limit int) (mediaprofile.WorkResult, error) {
 	if result.WorkflowID != uuid.Nil && result.WorkflowID != workflowID ||
 		result.TaskID != uuid.Nil && result.TaskID != taskID ||
 		result.State != "" && result.State != "succeeded" ||
 		result.Operation != nil && (result.Operation.ClassID != mediaWorkerComponent ||
 			result.Operation.ID != mediaWorkerOperation || result.Operation.Version != mediaprofile.WorkContractVersion) ||
-		len(result.Result) == 0 || len(result.Result) > limit {
-		return mediaWorkerResult{}, errMediaInvalidResult
+		len(result.Result) == 0 || limit <= 0 || len(result.Result) > limit {
+		return mediaprofile.WorkResult{}, errMediaInvalidResult
 	}
-	decoder := json.NewDecoder(bytes.NewReader(result.Result))
-	decoder.DisallowUnknownFields()
-	var decoded mediaWorkerResult
-	if err := decoder.Decode(&decoded); err != nil {
-		return mediaWorkerResult{}, errMediaInvalidResult
-	}
-	var trailing any
-	if !errors.Is(decoder.Decode(&trailing), io.EOF) {
-		return mediaWorkerResult{}, errMediaInvalidResult
-	}
-	if decoded.Version != mediaWorkerResultVer || !decoded.Ready || decoded.OutputName != outputName ||
-		!snapshotIDPattern.MatchString(decoded.FileID) || !sha256HexPattern.MatchString(decoded.Checksum) ||
-		decoded.ContentType == "" || decoded.Size <= 0 || decoded.ProfileDigest != record.ProfileDigest ||
-		decoded.ProcessorVersion != record.ProcessorVersion || decoded.Fingerprint != record.Fingerprint {
-		return mediaWorkerResult{}, errMediaInvalidResult
+	decoded, err := mediaprofile.ValidateWorkResult(result.Result)
+	if err != nil || decoded.OutputName != outputName ||
+		decoded.ProfileDigest != record.ProfileDigest || decoded.ProcessorVersion != record.ProcessorVersion ||
+		decoded.Fingerprint != record.Fingerprint {
+		return mediaprofile.WorkResult{}, errMediaInvalidResult
 	}
 	return decoded, nil
 }

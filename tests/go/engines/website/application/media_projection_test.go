@@ -263,8 +263,8 @@ func testGetMediaJobUsesRootTaskResultBeforeWorkflowFinalizerCompletes(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	workerResult, err := json.Marshal(mediaWorkerResult{
-		Version: mediaWorkerResultVer, Ready: true, OutputName: "card", FileID: outputID,
+	workerResult, err := json.Marshal(mediaprofile.WorkResult{
+		Version: mediaprofile.WorkContractVersion, Ready: true, OutputName: "card", FileID: outputID,
 		Checksum: strings.Repeat("d", 64), ContentType: "image/webp", Size: 64,
 		ProfileDigest: job.ProfileDigest, ProcessorVersion: job.ProcessorVersion, Fingerprint: job.Fingerprint,
 	})
@@ -272,8 +272,8 @@ func testGetMediaJobUsesRootTaskResultBeforeWorkflowFinalizerCompletes(t *testin
 		t.Fatal(err)
 	}
 	workflow := &recoveringMediaWorkflow{
-		getState:      "running",
-		workflowResult: json.RawMessage(`null`),
+		getState:        "running",
+		workflowResult:  json.RawMessage(`null`),
 		emissionTaskIDs: map[string]uuid.UUID{"output/card": uuid.MustParse(outputTaskID)},
 		taskResults: map[uuid.UUID]platform.TaskResult{
 			rootTaskIDForTest: {WorkflowID: workflowIDForTest, TaskID: rootTaskIDForTest, State: "succeeded", Result: rootResult},
@@ -414,4 +414,41 @@ func (mediaWorkflowTestFiles) ListManagedFileSets(context.Context, platform.Sess
 
 func (mediaWorkflowTestFiles) ListFileSet(context.Context, platform.Session, string, string, int) ([]platform.File, string, error) {
 	return nil, "", errors.New("unexpected FileSet listing")
+}
+
+func TestMediaWorkerResultUsesSharedContract(t *testing.T) {
+	job := queuedMediaJobForTest("55555555-5555-4555-8555-555555555555")
+	taskID := uuid.MustParse("77777777-7777-4777-8777-777777777777")
+	valid := mediaprofile.WorkResult{
+		Version: mediaprofile.WorkContractVersion, Ready: true, OutputName: "card",
+		FileID: "66666666-6666-4666-8666-666666666666", Checksum: strings.Repeat("d", 64),
+		ContentType: "image/webp", Size: 64, ProfileDigest: job.ProfileDigest,
+		ProcessorVersion: job.ProcessorVersion, Fingerprint: job.Fingerprint,
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*mediaprofile.WorkResult)
+		valid  bool
+	}{
+		{"shared version", func(*mediaprofile.WorkResult) {}, true},
+		{"incompatible version", func(r *mediaprofile.WorkResult) { r.Version++ }, false},
+		{"different output", func(r *mediaprofile.WorkResult) { r.OutputName = "other" }, false},
+		{"different fingerprint", func(r *mediaprofile.WorkResult) { r.Fingerprint = strings.Repeat("e", 64) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := valid
+			tc.mutate(&result)
+			raw, err := json.Marshal(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = parseMediaWorkerResult(platform.TaskResult{
+				WorkflowID: workflowIDForTest, TaskID: taskID, State: "succeeded", Result: raw,
+				Operation: &platform.OperationRef{ClassID: mediaWorkerComponent, ID: mediaWorkerOperation, Version: mediaprofile.WorkContractVersion},
+			}, job, "card", workflowIDForTest, taskID, 1<<20)
+			if (err == nil) != tc.valid {
+				t.Fatalf("valid=%v, error=%v", tc.valid, err)
+			}
+		})
+	}
 }
