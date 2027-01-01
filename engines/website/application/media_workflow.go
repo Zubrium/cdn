@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -31,6 +30,7 @@ const (
 	mediaStateCancelled   = "cancelled"
 
 	mediaRootFormat      = "website.media-root/v1"
+	mediaWorkerResultVer = 2
 	mediaWorkerComponent = "worker.media"
 	mediaWorkerOperation = "derivative"
 	mediaMaxTaskResults  = 16
@@ -129,6 +129,19 @@ type mediaRootResult struct {
 	InputDigest      string            `json:"input_digest"`
 	OutputNames      []string          `json:"output_names"`
 	EmissionKeys     map[string]string `json:"emission_keys"`
+}
+
+type mediaWorkerResult struct {
+	Version          int    `json:"version"`
+	Ready            bool   `json:"ready"`
+	OutputName       string `json:"output_name"`
+	FileID           string `json:"file_id"`
+	Checksum         string `json:"checksum"`
+	ContentType      string `json:"content_type"`
+	Size             int64  `json:"size"`
+	ProfileDigest    string `json:"profile_digest"`
+	ProcessorVersion string `json:"processor_version"`
+	Fingerprint      string `json:"fingerprint"`
 }
 
 // CreateMediaDerivative resolves x-media from a ready catalog build, addressed
@@ -399,27 +412,19 @@ func (s *Service) mediaPlacementFeature(ctx context.Context, snapshotID, placeme
 // GetMediaJob reconciles one durable media job. Outputs are exposed only after
 // every child task has been verified; transient coordinator reads never mutate
 // the job or its previous field value.
-func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi.MediaJob, err error) {
-	stage := "media_config"
-	defer func() {
-		if errors.Is(err, websiteapi.ErrUnavailable) {
-			slog.WarnContext(ctx, "media reconciliation failed", "stage", stage, "reason", "failed")
-		}
-	}()
+func (s *Service) GetMediaJob(ctx context.Context, jobID string) (websiteapi.MediaJob, error) {
 	if err := s.requireLevel(ctx, platform.AccessLevelRead); err != nil {
 		return websiteapi.MediaJob{}, err
 	}
 	if !validInterface(s.config.MediaWorkflow) || !validInterface(s.config.MediaFiles) {
 		return websiteapi.MediaJob{}, websiteapi.ErrUnavailable
 	}
-	stage = "media_load"
 	state, err := s.loadMediaState(ctx, jobID)
 	if err != nil {
 		return websiteapi.MediaJob{}, err
 	}
 	switch state.record.State {
 	case mediaStateReady:
-		stage = "media_prepared"
 		if err := s.ensurePreparedMedia(ctx, state); err != nil {
 			return websiteapi.MediaJob{}, err
 		}
@@ -428,7 +433,6 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi
 		return mediaJobFromRecord(state.record), nil
 	}
 	if state.record.State == mediaStateQueued {
-		stage = "media_start"
 		state, err = s.ensureMediaWorkflowStarted(ctx, state)
 		if err != nil {
 			return websiteapi.MediaJob{}, err
@@ -445,7 +449,6 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi
 	if err != nil || rootID == uuid.Nil {
 		return s.failMedia(ctx, state, "invalid_task_identity")
 	}
-	stage = "media_workflow"
 	workflow, err := s.config.MediaWorkflow.Get(ctx, workflowID)
 	if err != nil {
 		return websiteapi.MediaJob{}, mapCoreError(err)
@@ -481,7 +484,6 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi
 		// the workflow is queued/running always read the completed root task
 		// directly instead of treating aggregate bytes as a readiness signal.
 		if workflow.State != "succeeded" || len(rootResult) == 0 {
-			stage = "media_root"
 			result, resultErr := s.config.MediaWorkflow.GetTaskResult(ctx, workflowID, rootID)
 			if resultErr != nil {
 				if errors.Is(resultErr, platform.ErrTaskMissing) && workflow.State != "succeeded" {
@@ -518,7 +520,6 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi
 			if !ok || emissionKey == "" {
 				return s.failMedia(ctx, state, "invalid_root_result")
 			}
-			stage = "media_resolve"
 			taskID, err := s.config.MediaWorkflow.ResolveTaskID(ctx, workflowID, emissionKey)
 			if err != nil {
 				if errors.Is(err, platform.ErrTaskMissing) && workflow.State != "succeeded" {
@@ -547,7 +548,6 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi
 		} else {
 			// Core assigns revisions from a database-wide sequence. Reload the
 			// record before the next CAS instead of reusing the prior revision.
-			stage = "media_reload"
 			state, err = s.loadMediaState(ctx, state.record.ID)
 			if err != nil {
 				return websiteapi.MediaJob{}, err
@@ -568,7 +568,6 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi
 		if err != nil || taskID == uuid.Nil {
 			return s.failMedia(ctx, state, "invalid_task_identity")
 		}
-		stage = "media_child"
 		result, err := s.config.MediaWorkflow.GetTaskResult(ctx, workflowID, taskID)
 		if err != nil {
 			if errors.Is(err, platform.ErrTaskMissing) && workflow.State != "succeeded" {
@@ -586,7 +585,6 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi
 			}
 			return s.failMedia(ctx, state, "invalid_task_result")
 		}
-		stage = "media_stat"
 		file, err := s.config.MediaFiles.StatFile(ctx, session, decoded.FileID)
 		if err != nil {
 			return websiteapi.MediaJob{}, mapCoreError(err)
@@ -604,7 +602,6 @@ func (s *Service) GetMediaJob(ctx context.Context, jobID string) (job websiteapi
 	updated.ErrorCode = ""
 	updated.Revision = state.revision
 	updated.UpdatedAt = time.Now().UTC()
-	stage = "media_publish"
 	if err := s.publishPreparedMedia(ctx, state, updated); err != nil {
 		current, loadErr := s.loadMediaState(ctx, state.record.ID)
 		if loadErr == nil {
@@ -862,19 +859,30 @@ func parseMediaRootResult(raw []byte, record mediaJobRecord, limit int) (mediaRo
 	return result, nil
 }
 
-func parseMediaWorkerResult(result platform.TaskResult, record mediaJobRecord, outputName string, workflowID, taskID uuid.UUID, limit int) (mediaprofile.WorkResult, error) {
+func parseMediaWorkerResult(result platform.TaskResult, record mediaJobRecord, outputName string, workflowID, taskID uuid.UUID, limit int) (mediaWorkerResult, error) {
 	if result.WorkflowID != uuid.Nil && result.WorkflowID != workflowID ||
 		result.TaskID != uuid.Nil && result.TaskID != taskID ||
 		result.State != "" && result.State != "succeeded" ||
 		result.Operation != nil && (result.Operation.ClassID != mediaWorkerComponent ||
 			result.Operation.ID != mediaWorkerOperation || result.Operation.Version != mediaprofile.WorkContractVersion) ||
 		len(result.Result) == 0 || len(result.Result) > limit {
-		return mediaprofile.WorkResult{}, errMediaInvalidResult
+		return mediaWorkerResult{}, errMediaInvalidResult
 	}
-	decoded, err := mediaprofile.ValidateWorkResult(result.Result)
-	if err != nil || decoded.OutputName != outputName || decoded.ProfileDigest != record.ProfileDigest ||
+	decoder := json.NewDecoder(bytes.NewReader(result.Result))
+	decoder.DisallowUnknownFields()
+	var decoded mediaWorkerResult
+	if err := decoder.Decode(&decoded); err != nil {
+		return mediaWorkerResult{}, errMediaInvalidResult
+	}
+	var trailing any
+	if !errors.Is(decoder.Decode(&trailing), io.EOF) {
+		return mediaWorkerResult{}, errMediaInvalidResult
+	}
+	if decoded.Version != mediaWorkerResultVer || !decoded.Ready || decoded.OutputName != outputName ||
+		!snapshotIDPattern.MatchString(decoded.FileID) || !sha256HexPattern.MatchString(decoded.Checksum) ||
+		decoded.ContentType == "" || decoded.Size <= 0 || decoded.ProfileDigest != record.ProfileDigest ||
 		decoded.ProcessorVersion != record.ProcessorVersion || decoded.Fingerprint != record.Fingerprint {
-		return mediaprofile.WorkResult{}, errMediaInvalidResult
+		return mediaWorkerResult{}, errMediaInvalidResult
 	}
 	return decoded, nil
 }

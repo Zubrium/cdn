@@ -8,7 +8,7 @@
 
 #### Границы владения
 
-Go `html/template` формирует полный публичный HTML document: `head`, status, route output, metadata, placement roots и inert runtime bootstrap. Go владеет path-маршрутизацией, snapshot resolution, published data projection, robots/OG metadata и начальным HTML. Домен, canonical URL и redirects принадлежат внешнему proxy; приложение не строит их из запроса. Публичные маршруты не используют Vite shell или SPA fallback. В `pkg/runtime/scripts` остаётся только browser runtime для target feature ABI и последующих navigation events.
+Prerender worker исполняет закреплённую document feature и формирует публичный HTML document: `head`, status, route output, metadata, placement roots и inert runtime bootstrap. Go владеет path-маршрутизацией, snapshot resolution, published data projection, robots/OG metadata и начальным HTML. Домен, canonical URL и redirects принадлежат внешнему proxy; приложение не строит их из запроса. Публичные маршруты не используют Vite shell или SPA fallback. В `pkg/runtime/scripts` остаётся только browser runtime для target feature ABI и последующих navigation events.
 
 `/api/runtime` остаётся отдельным JSON API-контрактом. Начальный document получает разрешённую composition и опубликованные данные через `PageDocument`; browser runtime не обязан повторно загружать ту же composition при первоначальной загрузке. Последующие запросы и навигация используют только явно разрешённые API-контракты.
 
@@ -16,7 +16,7 @@ Feature runtime использует только `static-lifecycle`, описа
 
 #### HTML template, escaping и DOM
 
-Шаблон получает строго типизированный готовый view model. Пользовательские данные не преобразуются в `template.HTML`, `template.JS` или иные trusted types. Metadata, attributes и bootstrap проходят contextual escaping. Bootstrap сериализуется `encoding/json` с HTML escaping и размещается только в inert `script type="application/json"`.
+Document feature получает типизированный публичный context. Пользовательские данные не преобразуются в `template.HTML`, `template.JS` или иные trusted types. Metadata, attributes и bootstrap проходят contextual escaping. Bootstrap сериализуется `encoding/json` с HTML escaping и размещается только в inert `script type="application/json"`.
 
 Полный документ содержит корректный `<head>`, ровно один page-level `<main>`, упорядоченные placement roots и content-addressed runtime assets. `#root` не получает общих page/slot wrappers. Основные placements находятся внутри единственного `<main>`; остальные располагаются без shared slot wrappers. Каждый placement имеет один нейтральный lifecycle root, roots не вкладываются друг в друга, а feature markup не создаёт вложенный `<main>`.
 

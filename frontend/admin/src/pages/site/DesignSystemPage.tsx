@@ -4,7 +4,7 @@ import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, isApiError } from "@/api";
 import { useConfirm } from "@/components/common/confirm";
-import { ErrorState, LoadingPage, useDocumentTitle } from "@/components/common/page";
+import { ErrorState, LoadingPage, useDocumentTitle, useUnsavedChangesGuard } from "@/components/common/page";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { BrandAssetEditor } from "@/domains/design-system/BrandAssetEditor";
@@ -28,7 +28,7 @@ function ParentDifference({ difference }: { difference?: ParentTokenDifference }
 
 export default function DesignSystemPage() {
   useDocumentTitle("Дизайн-система");
-  const { snapshot, structureDirty } = useSiteWorkspace();
+  const { snapshot, structureDirty, selectDesignChild } = useSiteWorkspace();
   const snapshotId = snapshot?.id ?? "";
   const workspace = useQuery({
     queryKey: ["snapshot-design-system", snapshotId],
@@ -39,12 +39,11 @@ export default function DesignSystemPage() {
   if (structureDirty) return <p className="p-4 text-sm">Сохраните изменения страницы и модели перед редактированием дизайна.</p>;
   if (workspace.error && !workspace.data) return <ErrorState error={workspace.error} onRetry={() => void workspace.refetch()} />;
   if (!workspace.data) return <LoadingPage label="Загружаем дизайн снапшота…" />;
-  return <DesignEditor key={snapshot.id} workspace={workspace.data} />;
+  return <DesignEditor key={snapshot.id} workspace={workspace.data} onSaved={selectDesignChild} />;
 }
 
-function DesignEditor({ workspace }: { workspace: SnapshotDesignWorkspace }) {
+export function DesignEditor({ workspace, onSaved }: { workspace: SnapshotDesignWorkspace; onSaved: (child: import("@/types").SiteSnapshot) => void }) {
   const confirm = useConfirm();
-  const { selectDesignChild, setDesignDirty } = useSiteWorkspace();
   const { snapshot, featureTokens } = workspace;
   const parentId = snapshot.parentSnapshotId ?? "";
   const [draft, setDraft] = useState<StructuredDesignSystem>(() => featureOwnedDesign(workspace.designSystem, featureTokens));
@@ -53,6 +52,7 @@ function DesignEditor({ workspace }: { workspace: SnapshotDesignWorkspace }) {
     return Array.from(snapshot.name).slice(0, 120 - suffix.length).join("").trimEnd() + suffix;
   });
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>();
   const attempt = useRef<{ fingerprint: string; key: string }>();
   const editorActive = useRef(false);
@@ -63,10 +63,7 @@ function DesignEditor({ workspace }: { workspace: SnapshotDesignWorkspace }) {
     editorActive.current = true;
     return () => { editorActive.current = false; };
   }, []);
-  useEffect(() => {
-    setDesignDirty(dirty || saving);
-    return () => setDesignDirty(false);
-  }, [dirty, saving, setDesignDirty]);
+  const guard = useUnsavedChangesGuard((dirty || saving) && !saved);
 
   const save = async () => {
     if (saving || !dirty || !name.trim() || snapshot.revision === undefined) return;
@@ -79,7 +76,7 @@ function DesignEditor({ workspace }: { workspace: SnapshotDesignWorkspace }) {
     setError(undefined);
     try {
       const child = await api.website.saveSnapshotDesignSystem(snapshot.id, snapshot.revision, input, attempt.current.key);
-      if (editorActive.current) selectDesignChild(child);
+      if (editorActive.current) { setSaved(true); onSaved(child); }
     } catch (error) {
       setError(error);
     } finally {
@@ -122,6 +119,7 @@ function DesignEditor({ workspace }: { workspace: SnapshotDesignWorkspace }) {
   };
 
   return <div className="page-grid min-w-0">
+    {guard.dialog}
     <header className="flex flex-col gap-4 border-b border-border pb-4 lg:flex-row lg:items-end lg:justify-between">
       <h1 className="text-xl font-semibold tracking-tight">Дизайн-система</h1>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>

@@ -46,15 +46,10 @@ func web016Manifest(t *testing.T, origins []string, requests []any) []byte {
 	}
 	manifest := map[string]any{
 		"formatVersion": runtime.ManifestFormatVersion,
-		"kind":          runtime.ManifestKindProvider,
 		"key":           "hero",
 		"name":          "Hero",
 		"version":       "1.2.3",
-		"engineApi":     runtime.EngineAPI,
-		"apiVersion":    "1.0.0",
-		"exports":       []string{"render"},
-		"dependencies":  []any{},
-		"slots":         []string{},
+		"engineApi":     "website-runtime-api/v2", "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}},
 		"arguments":     map[string]any{"title": "text"},
 		"dataInputs": []any{
 			map[string]any{
@@ -79,7 +74,7 @@ func web016Manifest(t *testing.T, origins []string, requests []any) []byte {
 func web016ManifestNetworkPolicy(t *testing.T) {
 	files := map[string]struct{}{"assets/app.js": {}, "assets/app.css": {}}
 	validBytes := web016Manifest(t, []string{"https://api.example.com"}, nil)
-	_, err := runtime.ValidateManifest(validBytes, files)
+	valid, err := runtime.ValidateManifest(validBytes, files)
 	if err != nil {
 		t.Fatalf("baseline manifest rejected: %v", err)
 	}
@@ -143,24 +138,6 @@ func web016ManifestNetworkPolicy(t *testing.T) {
 		t.Fatalf("credential-like manifest argument: err=%v, want ErrSecret", err)
 	}
 
-	// Bindings belong to placements, while network access belongs to providers.
-	var placement map[string]any
-	if err := json.Unmarshal(validBytes, &placement); err != nil {
-		t.Fatal(err)
-	}
-	placement["kind"] = runtime.ManifestKindPlacement
-	placement["slots"] = []string{"main"}
-	delete(placement, "apiVersion")
-	delete(placement, "exports")
-	placement["runtime"].(map[string]any)["origins"] = []string{}
-	placementBytes, err := json.Marshal(placement)
-	if err != nil {
-		t.Fatal(err)
-	}
-	valid, err := runtime.ValidateManifest(placementBytes, files)
-	if err != nil {
-		t.Fatalf("baseline placement rejected: %v", err)
-	}
 	if err := runtime.ValidateBindings(valid, map[string]runtime.Binding{
 		"items": {Port: "items", EntityKey: "item", Field: "/title", OutputType: "text"},
 	}); err != nil {

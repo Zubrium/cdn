@@ -22,31 +22,16 @@ import (
 
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 var (
 	ErrManifestMissing   = errors.New("archive root manifest missing")
 	requestKeyNamespace  = [16]byte{0x5f, 0xe6, 0x21, 0xc9, 0x2a, 0x7b, 0x5d, 0x42, 0x92, 0x39, 0x8a, 0x43, 0x27, 0xf9, 0x10, 0x6c}
 	semverPattern        = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
-	stableSemverPattern  = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
-	providerKeyPattern   = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,127}$`)
-	exportNamePattern    = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 	featureOriginPattern = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
 	ipLiteralPattern     = regexp.MustCompile(`^[0-9.]+$`)
 )
-
-const (
-	manifestFormatVersion   = 1
-	providerEngineAPI       = "website-runtime-api/v1"
-	maxProviderDependencies = 128
-)
-
-type archiveManifestDependency struct {
-	FeatureKey string   `json:"featureKey"`
-	Range      string   `json:"range"`
-	APIVersion string   `json:"apiVersion"`
-	Exports    []string `json:"exports"`
-}
 
 func validFeatureOrigin(value string) bool {
 	if !featureOriginPattern.MatchString(value) {
@@ -108,16 +93,35 @@ func NewHandler(files CoreFiles, config Config) (*Handler, error) {
 		targetFileSetID: config.TargetFileSetID, outputGroups: groups}, nil
 }
 
-// WorkerHandler accepts the versioned opaque correlation ID consumed by
-// static composition. Archive still scopes durable progress by Coordinator
-// Task.ID and treats the correlation ID as uninterpreted metadata.
+// WorkerHandler adapts one registered Coordinator task to the Archive operation.
 func (h *Handler) WorkerHandler(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
 	if h == nil || task.TaskID == "" || len(task.Payload) == 0 || len(task.Payload) > 16<<10 {
 		return contracts.OperationOutcome{}, errors.New("invalid archive task")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(task.Payload))
 	decoder.DisallowUnknownFields()
-	var request ImportRequest
+	var request Request
+	if err := decoder.Decode(&request); err != nil {
+		return contracts.OperationOutcome{}, errors.New("invalid archive task")
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) || (request.TaskID != "" && request.TaskID != task.TaskID) {
+		return contracts.OperationOutcome{}, errors.New("invalid archive task")
+	}
+	request.TaskID = task.TaskID
+	return h.executeWorkerImport(ctx, request)
+}
+
+// WorkerHandlerV2 accepts the versioned opaque correlation ID consumed by
+// static composition. Archive still scopes durable progress by Coordinator
+// Task.ID and treats the correlation ID as uninterpreted metadata.
+func (h *Handler) WorkerHandlerV2(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
+	if h == nil || task.TaskID == "" || len(task.Payload) == 0 || len(task.Payload) > 16<<10 {
+		return contracts.OperationOutcome{}, errors.New("invalid archive task")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(task.Payload))
+	decoder.DisallowUnknownFields()
+	var request RequestV2
 	if err := decoder.Decode(&request); err != nil {
 		return contracts.OperationOutcome{}, errors.New("invalid archive task")
 	}
@@ -153,54 +157,6 @@ func (h *Handler) executeWorkerImport(ctx context.Context, request Request) (con
 	return contracts.OperationOutcome{Result: encoded}, nil
 }
 
-// importFailure carries a bounded stage name while preserving the original cause.
-type importFailure struct {
-	stage string
-	cause error
-}
-
-func (e *importFailure) Error() string { return "archive " + e.stage + ": " + e.cause.Error() }
-func (e *importFailure) Unwrap() error { return e.cause }
-func atStage(stage string, err error) error {
-	if err == nil {
-		return nil
-	}
-	var failure *importFailure
-	if errors.As(err, &failure) {
-		return err
-	}
-	return &importFailure{stage: stage, cause: err}
-}
-
-// FailureDetails exposes only fixed stage and cause classes for operational logs.
-func FailureDetails(err error) (string, string) {
-	stage := "dispatch"
-	var failure *importFailure
-	if errors.As(err, &failure) {
-		stage = failure.stage
-	}
-	switch {
-	case errors.Is(err, context.Canceled):
-		return stage, "cancelled"
-	case errors.Is(err, context.DeadlineExceeded):
-		return stage, "deadline"
-	case errors.Is(err, contracts.ErrRecordNotFound), errors.Is(err, contracts.ErrFileNotFound):
-		return stage, "not_found"
-	case errors.Is(err, contracts.ErrRecordConflict), errors.Is(err, contracts.ErrFileRevisionConflict), errors.Is(err, contracts.ErrFileSetConflict):
-		return stage, "conflict"
-	case errors.Is(err, contracts.ErrFileForbidden):
-		return stage, "forbidden"
-	case errors.Is(err, contracts.ErrRecordInvalid):
-		return stage, "invalid_record"
-	case errors.Is(err, contracts.ErrRecordLimit):
-		return stage, "limit"
-	case errors.Is(err, contracts.ErrRecordUnavailable):
-		return stage, "record_unavailable"
-	default:
-		return stage, "failed"
-	}
-}
-
 // Import spools the source with a strict byte bound, fully verifies all entries
 // and the manifest, then persists progress around idempotent Core writes.
 func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
@@ -212,7 +168,7 @@ func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
 	}
 	state, revision, err := h.loadProgress(ctx, request)
 	if err != nil {
-		return Result{}, atStage("load_progress", err)
+		return Result{}, err
 	}
 	if state.Ready {
 		return h.reconcileReady(ctx, request, state)
@@ -222,7 +178,7 @@ func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
 	}
 	body, source, err := h.files.ReadFile(ctx, request.SourceFileID)
 	if err != nil {
-		return Result{}, atStage("read_source", err)
+		return Result{}, err
 	}
 	if body == nil || source.ID != request.SourceFileID || source.SHA256 == "" {
 		return Result{}, errors.New("Core returned incomplete archive source metadata")
@@ -258,20 +214,19 @@ func (h *Handler) Import(ctx context.Context, request Request) (Result, error) {
 	}
 	entries, err := Inspect(ctx, spool, written, h.limits)
 	if err != nil {
-		return Result{}, atStage("inspect", err)
+		return Result{}, err
 	}
 	manifest, err := readManifest(spool, written, h.limits.MaxEntryBytes)
 	if err != nil {
-		return Result{}, atStage("manifest", err)
+		return Result{}, err
 	}
 	if err := validateManifest(manifest, entries); err != nil {
-		return Result{}, atStage("manifest", err)
+		return Result{}, err
 	}
 	if state.SourceFileID != request.SourceFileID {
 		return Result{}, errors.New("archive progress belongs to another source")
 	}
-	result, err := h.importEntries(ctx, request, source, spool, written, entries, state, revision)
-	return result, atStage("import_entries", err)
+	return h.importEntries(ctx, request, source, spool, written, entries, state, revision)
 }
 
 type importProgress struct {
@@ -320,7 +275,7 @@ func (h *Handler) saveProgress(ctx context.Context, request Request, state impor
 
 func (h *Handler) importEntries(ctx context.Context, request Request, source contracts.File, spool *os.File, size int64, entries []File, state importProgress, revision int64) (Result, error) {
 	if _, err := h.index.GetManagedFileSet(ctx, h.targetFileSetID); err != nil {
-		return Result{}, atStage("target_set", err)
+		return Result{}, fmt.Errorf("resolve configured archive target set: %w", err)
 	}
 	verifiedPaths := make(map[string]File, len(entries))
 	for _, entry := range entries {
@@ -341,7 +296,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 	state.SourceRevision = source.Revision
 	state.SourceSHA256 = strings.ToLower(source.SHA256)
 	if err := h.ensureMembership(ctx, request.SourceFileID); err != nil {
-		return Result{}, atStage("source_membership", err)
+		return Result{}, fmt.Errorf("add archive source to target set: %w", err)
 	}
 	archive, err := zip.NewReader(spool, size)
 	if err != nil {
@@ -373,7 +328,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 				&contextReader{ctx: ctx, reader: reader})
 			closeErr := reader.Close()
 			if writeErr != nil {
-				return Result{}, atStage("write_output", writeErr)
+				return Result{}, writeErr
 			}
 			if closeErr != nil || strings.TrimSpace(id) == "" {
 				return Result{}, errors.New("Core returned an invalid archive output")
@@ -382,7 +337,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 			state.EntryFiles[item.Path] = item
 			revision, err = h.saveProgress(ctx, request, state, revision)
 			if err != nil {
-				return Result{}, atStage("save_progress", err)
+				return Result{}, fmt.Errorf("persist archive output progress: %w", err)
 			}
 		}
 	}
@@ -393,7 +348,7 @@ func (h *Handler) importEntries(ctx context.Context, request Request, source con
 	state.OutputsVerified = true
 	revision, err = h.saveProgress(ctx, request, state, revision)
 	if err != nil {
-		return Result{}, atStage("verify_progress", err)
+		return Result{}, fmt.Errorf("persist verified archive result before source cleanup: %w", err)
 	}
 	return h.finishSourceCleanup(ctx, request, state, revision)
 }
@@ -438,14 +393,14 @@ func (h *Handler) finishSourceCleanup(ctx context.Context, request Request, stat
 		return Result{}, err
 	}
 	if err := h.removeMembership(ctx, request.SourceFileID); err != nil {
-		return Result{}, atStage("remove_membership", err)
+		return Result{}, fmt.Errorf("remove source archive from target set: %w", err)
 	}
 	if err := h.files.DeleteFile(ctx, request.SourceFileID, state.SourceRevision); err != nil && !errors.Is(err, contracts.ErrFileNotFound) {
-		return Result{}, atStage("delete_source", err)
+		return Result{}, fmt.Errorf("delete source archive after durable output verification: %w", err)
 	}
 	state.Ready = true
 	if _, err := h.saveProgress(ctx, request, state, revision); err != nil {
-		return Result{}, atStage("complete_progress", err)
+		return Result{}, fmt.Errorf("persist archive cleanup completion: %w", err)
 	}
 	return Result{Ready: true, FileIDs: ids}, nil
 }
@@ -576,9 +531,9 @@ func readManifest(input io.ReaderAt, size, maximum int64) ([]byte, error) {
 	return nil, ErrManifestMissing
 }
 
-// validateManifest enforces the target feature manifest fields identified by
-// the placement/provider contract and checks all runtime asset references
-// against the already verified ZIP. It does not execute or import feature code.
+// validateManifest enforces the target format-3 fields explicitly identified
+// by the target contract and checks all runtime asset references against the
+// already verified ZIP. It does not execute or import feature code.
 func validateManifest(data []byte, files []File) error {
 	if err := rejectDuplicateJSONKeys(data); err != nil {
 		return errors.New("invalid archive manifest JSON")
@@ -588,38 +543,29 @@ func validateManifest(data []byte, files []File) error {
 		return errors.New("invalid archive manifest JSON")
 	}
 	var base struct {
-		FormatVersion int                         `json:"formatVersion"`
-		Kind          string                      `json:"kind"`
-		Key           string                      `json:"key"`
-		Name          string                      `json:"name"`
-		Version       string                      `json:"version"`
-		EngineAPI     string                      `json:"engineApi"`
-		APIVersion    string                      `json:"apiVersion"`
-		Exports       []string                    `json:"exports"`
-		Dependencies  []archiveManifestDependency `json:"dependencies"`
-		Slots         []string                    `json:"slots"`
-		Arguments     map[string]any              `json:"arguments"`
-		DataInputs    []json.RawMessage           `json:"dataInputs"`
-		Content       json.RawMessage             `json:"content"`
-		Form          json.RawMessage             `json:"form"`
-		Runtime       json.RawMessage             `json:"runtime"`
-		Requests      json.RawMessage             `json:"requests"`
-		DesignTokens  designtokens.Definitions    `json:"designTokens,omitempty"`
+		FormatVersion int                       `json:"formatVersion"`
+		Key           string                    `json:"key"`
+		Name          string                    `json:"name"`
+		Version       string                    `json:"version"`
+		EngineAPI     string                    `json:"engineApi"`
+		Composition   *featuretree.Capabilities `json:"composition"`
+		Arguments     map[string]any            `json:"arguments"`
+		DataInputs    []json.RawMessage         `json:"dataInputs"`
+		Content       json.RawMessage           `json:"content"`
+		Form          json.RawMessage           `json:"form"`
+		Runtime       json.RawMessage           `json:"runtime"`
+		Requests      json.RawMessage           `json:"requests"`
+		DesignTokens  designtokens.Definitions  `json:"designTokens,omitempty"`
 	}
 	decoderTop := json.NewDecoder(bytes.NewReader(data))
 	decoderTop.DisallowUnknownFields()
-	if decoderTop.Decode(&base) != nil || base.FormatVersion != manifestFormatVersion || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
-		base.Name == "" || base.Version == "" || !semverPattern.MatchString(base.Version) || base.EngineAPI == "" || base.Slots == nil ||
+	if decoderTop.Decode(&base) != nil || base.FormatVersion != 3 || base.Key == "" || strings.TrimSpace(base.Key) != base.Key ||
+		base.Name == "" || base.Version == "" || !semverPattern.MatchString(base.Version) || base.EngineAPI == "" ||
 		base.Arguments == nil || base.DataInputs == nil || (len(base.Content) > 0 && string(base.Content) != "null") {
-		return errors.New("manifest is not a valid target feature manifest")
+		return errors.New("manifest is not a valid target format-3 manifest")
 	}
-	if err := validateV3PackageContract(base.Key, base.Kind, base.EngineAPI, base.APIVersion, base.Exports, base.Dependencies, base.Slots, manifest); err != nil {
+	if err := featuretree.ValidateCapabilities(base.Composition); err != nil {
 		return err
-	}
-	for _, slot := range base.Slots {
-		if slot == "" || strings.TrimSpace(slot) != slot {
-			return errors.New("invalid manifest slot")
-		}
 	}
 	inputKeys := make(map[string]struct{}, len(base.DataInputs))
 	for _, input := range base.DataInputs {
@@ -683,20 +629,6 @@ func validateManifest(data []byte, files []File) error {
 		!validPath(runtime.Entry) || (path.Ext(runtime.Entry) != ".js" && path.Ext(runtime.Entry) != ".mjs") {
 		return errors.New("manifest runtime must use static-lifecycle and a local ESM entry")
 	}
-	{
-		var runtimeFields map[string]json.RawMessage
-		if json.Unmarshal(base.Runtime, &runtimeFields) != nil || runtime.Origins == nil {
-			return errors.New("runtime requires an origins array")
-		}
-		for _, name := range []string{"styles", "sharedStyles", "sdk"} {
-			if raw, present := runtimeFields[name]; present && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-				return errors.New("runtime list must be an array when present")
-			}
-		}
-		if base.Kind == "placement" && len(runtime.Origins) != 0 {
-			return errors.New("placement packages cannot declare runtime origins")
-		}
-	}
 	for _, origin := range runtime.Origins {
 		if !validFeatureOrigin(origin) {
 			return errors.New("manifest runtime declares an unsafe origin")
@@ -716,7 +648,7 @@ func validateManifest(data []byte, files []File) error {
 	}
 	for _, group := range [][]string{runtime.Styles, runtime.SharedStyles} {
 		for _, asset := range group {
-			if strings.TrimSpace(asset) != asset || !validPath(asset) || path.Ext(asset) != ".css" {
+			if !validPath(asset) || path.Ext(asset) != ".css" {
 				return errors.New("invalid manifest stylesheet path")
 			}
 			if _, ok := available[asset]; !ok {
@@ -725,86 +657,6 @@ func validateManifest(data []byte, files []File) error {
 		}
 	}
 	return nil
-}
-
-func validateV3PackageContract(
-	owner, kind, engineAPI, apiVersion string,
-	exports []string,
-	dependencies []archiveManifestDependency,
-	slots []string,
-	fields map[string]json.RawMessage,
-) error {
-	if engineAPI != providerEngineAPI || (kind != "placement" && kind != "provider") || dependencies == nil || len(dependencies) > maxProviderDependencies {
-		return errors.New("invalid format-3 feature package metadata")
-	}
-	for _, required := range []string{"kind", "dependencies"} {
-		if _, present := fields[required]; !present {
-			return errors.New("format-3 package is missing required metadata")
-		}
-	}
-	switch kind {
-	case "placement":
-		if len(slots) == 0 || apiVersion != "" || len(exports) != 0 {
-			return errors.New("placement package has provider-only metadata or no slots")
-		}
-		if _, present := fields["apiVersion"]; present {
-			return errors.New("placement package cannot declare apiVersion")
-		}
-		if _, present := fields["exports"]; present {
-			return errors.New("placement package cannot declare exports")
-		}
-	case "provider":
-		if len(slots) != 0 || !semverPattern.MatchString(apiVersion) || len(exports) == 0 {
-			return errors.New("format-3 provider requires an API version and exports and cannot declare slots")
-		}
-		if _, present := fields["apiVersion"]; !present {
-			return errors.New("format-3 provider is missing apiVersion")
-		}
-		if _, present := fields["exports"]; !present {
-			return errors.New("format-3 provider is missing exports")
-		}
-	}
-	if !uniqueProviderExports(exports) {
-		return errors.New("format-3 package declares an invalid or duplicate provider export")
-	}
-	seen := make(map[string]struct{}, len(dependencies))
-	for _, dependency := range dependencies {
-		if !providerKeyPattern.MatchString(dependency.FeatureKey) || dependency.FeatureKey == owner ||
-			!validProviderVersionRange(dependency.Range) || !semverPattern.MatchString(dependency.APIVersion) ||
-			len(dependency.Exports) == 0 || !uniqueProviderExports(dependency.Exports) {
-			return errors.New("format-3 package declares an invalid provider dependency")
-		}
-		if _, exists := seen[dependency.FeatureKey]; exists {
-			return errors.New("format-3 package declares a duplicate provider dependency")
-		}
-		seen[dependency.FeatureKey] = struct{}{}
-	}
-	return nil
-}
-
-func validProviderVersionRange(expression string) bool {
-	value := strings.TrimSpace(expression)
-	for _, prefix := range []string{"^", "~", ">=", "<"} {
-		if strings.HasPrefix(value, prefix) {
-			value = strings.TrimPrefix(value, prefix)
-			break
-		}
-	}
-	return stableSemverPattern.MatchString(value)
-}
-
-func uniqueProviderExports(exports []string) bool {
-	seen := make(map[string]struct{}, len(exports))
-	for _, name := range exports {
-		if !exportNamePattern.MatchString(name) {
-			return false
-		}
-		if _, exists := seen[name]; exists {
-			return false
-		}
-		seen[name] = struct{}{}
-	}
-	return true
 }
 
 func validDataFieldType(value string) bool {
@@ -895,3 +747,51 @@ func FileRequestKey(taskID, sourceFileID, entryPath string) (string, error) {
 }
 
 var _ Worker = (*Handler)(nil)
+
+// FailureDetails exposes only fixed stage and cause classes for operational logs.
+func FailureDetails(err error) (string, string) {
+	stage := "dispatch"
+	var failure *importFailure
+	if errors.As(err, &failure) {
+		stage = failure.stage
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		return stage, "cancelled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return stage, "deadline"
+	case errors.Is(err, contracts.ErrRecordNotFound), errors.Is(err, contracts.ErrFileNotFound):
+		return stage, "not_found"
+	case errors.Is(err, contracts.ErrRecordConflict), errors.Is(err, contracts.ErrFileRevisionConflict), errors.Is(err, contracts.ErrFileSetConflict):
+		return stage, "conflict"
+	case errors.Is(err, contracts.ErrFileForbidden):
+		return stage, "forbidden"
+	case errors.Is(err, contracts.ErrRecordInvalid):
+		return stage, "invalid_record"
+	case errors.Is(err, contracts.ErrRecordLimit):
+		return stage, "limit"
+	case errors.Is(err, contracts.ErrRecordUnavailable):
+		return stage, "record_unavailable"
+	default:
+		return stage, "failed"
+	}
+}
+
+// importFailure carries a bounded stage name while preserving the original cause.
+type importFailure struct {
+	stage string
+	cause error
+}
+
+func (e *importFailure) Error() string { return "archive " + e.stage + ": " + e.cause.Error() }
+func (e *importFailure) Unwrap() error { return e.cause }
+func atStage(stage string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var failure *importFailure
+	if errors.As(err, &failure) {
+		return err
+	}
+	return &importFailure{stage: stage, cause: err}
+}

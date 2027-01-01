@@ -19,7 +19,7 @@ import (
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 type web001CountingStore struct {
@@ -117,7 +117,7 @@ func TestWebsiteScenarioSystemModelGrantCoverage(t *testing.T) {
 func TestWebsiteScenarioModelCASHardeningCoverage(t *testing.T) {
 	t.Run("WEB-005", func(t *testing.T) {
 		store := newMemoryStore()
-		putScenarioCatalogFeature(t, store)
+		seedScenarioDocument(t, store)
 		service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 		ctx, err := service.Authenticate(context.Background(), "credential")
 		if err != nil {
@@ -231,131 +231,34 @@ func TestWebsiteScenarioDataModelCardinalityCoverage(t *testing.T) {
 
 func TestWebsiteScenarioTemplateApplicationCoverage(t *testing.T) {
 	t.Run("WEB-009", func(t *testing.T) {
-		store := newMemoryStore()
-		service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
-		ctx, err := service.Authenticate(context.Background(), "credential")
+		_, service, ctx := newWebsiteScenarioService(t)
+		base, child, pinned := createScenarioInheritedPage(t, service, ctx, "Update")
+		root, err := service.GetSnapshot(ctx, base.LatestSnapshotID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Original", IdempotencyKey: "web009-template-page-0001"})
+		config := *treePageRequest("Changed base", "scenario-update-base-001").FeatureConfig
+		config.Page.ID = base.ID
+		raw, err := json.Marshal(config)
 		if err != nil {
 			t.Fatal(err)
 		}
-		root, err := service.GetSnapshot(ctx, page.LatestSnapshotID)
+		_, err = service.CreateSnapshot(ctx, scenarioSnapshotRequest(t, base.ID, root.ID, root.Revision,
+			"Changed base", "scenario-update-snapshot-001", websiteapi.SnapshotPayload{Config: raw, Metadata: json.RawMessage(`{}`)}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		documentShell := documentshell.Standard()
-		configuration := websiteapi.PageTemplateConfiguration{
-			SchemaVersion: 1, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: &websiteapi.PageCustomFields{Schema: []websiteapi.PageCustomField{}, Values: map[string]json.RawMessage{}},
-			Payload: scenarioPagePayload(t, "", "Replacement", nil),
-		}
-		template, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{
-			Name: "Replacement", Description: "Structural replacement", Configuration: configuration,
-			IdempotencyKey: "web009-template-create-0001",
-		})
+		after, err := service.GetSnapshot(ctx, child.LatestSnapshotID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		apply := websiteapi.ApplyPageTemplateRequest{
-			PageID: page.ID, TemplateID: template.ID, TemplateRevision: template.Revision,
-			ExpectedSnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision,
-			Confirmed: true, IdempotencyKey: "web009-template-apply-0001",
-		}
-
-		beforeRejected := len(store.records)
-		unconfirmed := apply
-		unconfirmed.Confirmed = false
-		unconfirmed.IdempotencyKey = "web009-template-unconfirmed-01"
-		if _, err := service.ApplyPageTemplate(ctx, unconfirmed); !errors.Is(err, websiteapi.ErrInvalid) {
-			t.Fatalf("unconfirmed replacement = %v, want invalid", err)
-		}
-		staleSnapshot := apply
-		staleSnapshot.ExpectedSnapshotRevision = root.Revision + 1
-		staleSnapshot.IdempotencyKey = "web009-template-stale-snap-001"
-		if _, err := service.ApplyPageTemplate(ctx, staleSnapshot); !errors.Is(err, websiteapi.ErrConflict) {
-			t.Fatalf("stale snapshot revision = %v, want conflict", err)
-		}
-		staleTemplate := apply
-		staleTemplate.TemplateRevision = template.Revision + 1
-		staleTemplate.IdempotencyKey = "web009-template-stale-tmpl-001"
-		if _, err := service.ApplyPageTemplate(ctx, staleTemplate); !errors.Is(err, websiteapi.ErrConflict) {
-			t.Fatalf("stale template revision = %v, want conflict", err)
-		}
-		if len(store.records) != beforeRejected {
-			t.Fatalf("rejected template applications wrote records: before=%d after=%d", beforeRejected, len(store.records))
-		}
-
-		child, err := service.ApplyPageTemplate(ctx, apply)
-		if err != nil {
-			t.Fatalf("confirmed replacement: %v", err)
-		}
-		if child.PageID != page.ID || child.ParentID != root.ID || child.State != "provisioning" || child.Sequence != root.Sequence+1 {
-			t.Fatalf("replacement child = %#v", child)
-		}
-		var metadata map[string]map[string]any
-		if err := json.Unmarshal(child.Payload.Metadata, &metadata); err != nil ||
-			metadata["template_application"]["selection_policy"] != "preserve_stable_ids" ||
-			metadata["template_application"]["template_revision"] != float64(template.Revision) {
-			t.Fatalf("replacement provenance = %#v, %v", metadata, err)
-		}
-		parentAfter, err := service.GetSnapshot(ctx, root.ID)
-		if err != nil || parentAfter.State != root.State || string(parentAfter.Payload.Config) != string(root.Payload.Config) || parentAfter.Revision != root.Revision {
-			t.Fatalf("replacement mutated parent: %#v, %v", parentAfter, err)
-		}
-		replayed, err := service.ApplyPageTemplate(ctx, apply)
-		if err != nil || replayed.ID != child.ID {
-			t.Fatalf("replacement replay = %#v, %v", replayed, err)
-		}
-
-		incompatibleStore := newMemoryStore()
-		incompatible := newService(t, incompatibleStore, platform.AccessLevelWrite, websiteConfig())
-		incompatibleCtx, err := incompatible.Authenticate(context.Background(), "credential")
-		if err != nil {
+		var saved wire.PageConfig
+		if err := json.Unmarshal(after.Payload.Config, &saved); err != nil {
 			t.Fatal(err)
 		}
-		const entityID = "11111111-1111-4111-8111-111111111111"
-		const fieldID = "22222222-2222-4222-8222-222222222222"
-		validModel := json.RawMessage(`{"formatVersion":1,"entities":[{"id":"11111111-1111-4111-8111-111111111111","key":"product","name":"Product","cardinality":"many","fields":[{"id":"22222222-2222-4222-8222-222222222222","key":"title","name":"Title","type":"text"}]}]}`)
-		if _, err := incompatible.SaveContentModel(incompatibleCtx, websiteapi.SaveContentModelRequest{ExpectedRevision: 0, DataModel: validModel}); err != nil {
-			t.Fatal(err)
-		}
-		boundPayload := scenarioPagePayload(t, "", "Bound replacement", []any{map[string]any{
-			"id": "bound-1", "build": map[string]any{"featureKey": "catalog", "version": "1.2.0"},
-			"dataBindings": []any{map[string]any{"inputKey": "items", "entityId": entityID, "fields": []any{map[string]any{"inputPath": "/title", "fieldId": fieldID}}}},
-		}})
-		boundConfig := configuration
-		boundConfig.FeaturePins = map[string]string{"catalog": "1.2.0"}
-		boundConfig.Payload = boundPayload
-		boundTemplate, err := incompatible.CreatePageTemplate(incompatibleCtx, websiteapi.CreatePageTemplateRequest{
-			Name: "Bound", Description: "Invalidated replacement", Configuration: boundConfig,
-			IdempotencyKey: "web009-bound-template-0001",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		emptyModel := json.RawMessage(`{"formatVersion":1,"entities":[]}`)
-		if _, err := incompatible.SaveContentModel(incompatibleCtx, websiteapi.SaveContentModelRequest{ExpectedRevision: 1, DataModel: emptyModel}); err != nil {
-			t.Fatalf("model change after template lock: %v", err)
-		}
-		incompatiblePage, err := incompatible.CreatePage(incompatibleCtx, websiteapi.CreatePageRequest{Name: "Bound page", IdempotencyKey: "web009-bound-page-00001"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		incompatibleRoot, err := incompatible.GetSnapshot(incompatibleCtx, incompatiblePage.LatestSnapshotID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		beforeIncompatible := len(incompatibleStore.records)
-		if _, err := incompatible.ApplyPageTemplate(incompatibleCtx, websiteapi.ApplyPageTemplateRequest{
-			PageID: incompatiblePage.ID, TemplateID: boundTemplate.ID, TemplateRevision: boundTemplate.Revision,
-			ExpectedSnapshotID: incompatibleRoot.ID, ExpectedSnapshotRevision: incompatibleRoot.Revision,
-			Confirmed: true, IdempotencyKey: "web009-bound-apply-000001",
-		}); !errors.Is(err, websiteapi.ErrConflict) {
-			t.Fatalf("incompatible structural replacement = %v, want conflict", err)
-		}
-		if len(incompatibleStore.records) != beforeIncompatible {
-			t.Fatalf("incompatible replacement wrote partial state: before=%d after=%d", beforeIncompatible, len(incompatibleStore.records))
+		if saved.Inheritance == nil || saved.Inheritance.Parent != pinned.Inheritance.Parent ||
+			saved.Inheritance.Parent.SnapshotID != root.ID {
+			t.Fatalf("parent save changed child pin: %+v", saved.Inheritance)
 		}
 	})
 }
@@ -363,12 +266,13 @@ func TestWebsiteScenarioTemplateApplicationCoverage(t *testing.T) {
 func TestWebsiteScenarioStructuralBoundaryCoverage(t *testing.T) {
 	t.Run("WEB-010", func(t *testing.T) {
 		store := newMemoryStore()
+		seedTreeDocumentRecord(t, store)
 		service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 		ctx, err := service.Authenticate(context.Background(), "credential")
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Boundary", IdempotencyKey: "web010-boundary-page-0001"})
+		page, err := service.CreatePage(ctx, treePageRequest("Boundary", "web010-boundary-page-0001"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -377,7 +281,7 @@ func TestWebsiteScenarioStructuralBoundaryCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		beforeInvalid := len(store.records)
-		leakingConfig := json.RawMessage(`{"format_version":1,"route":"/public","url":"https://example.test","dataModel":{"formatVersion":1,"entities":[]},"records":[{"id":"record-1"}],"pages":[{"id":"` + page.ID + `","name":"Boundary","placements":[]}]}`)
+		leakingConfig := json.RawMessage(`{"format_version":3,"route":"/public","url":"https://example.test","dataModel":{"formatVersion":1,"entities":[]},"records":[{"id":"record-1"}],"page":{"id":"` + page.ID + `","name":"Boundary","placements":[]}}`)
 		request := scenarioSnapshotRequest(t, page.ID, root.ID, root.Revision, "Invalid boundary", "web010-boundary-snap-0001", websiteapi.SnapshotPayload{Config: leakingConfig, Metadata: json.RawMessage(`{}`)})
 		if _, err := service.CreateSnapshot(ctx, request); !errors.Is(err, websiteapi.ErrInvalid) {
 			t.Fatalf("snapshot with Router/record fields = %v, want invalid", err)
@@ -421,46 +325,46 @@ func TestWebsiteScenarioStructuralBoundaryCoverage(t *testing.T) {
 func TestWebsiteScenarioDependencyResolverCoverage(t *testing.T) {
 	t.Run("WEB-013", func(t *testing.T) {
 		resolver, err := runtime.NewResolver([]runtime.Candidate{
-			{FeatureID: "api", Version: "1.2.0", Digest: "sha256:api-120", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}},
-			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}},
-			{FeatureID: "ui", Version: "2.0.0", Digest: "sha256:ui-200", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"renderProducts"}, Depends: []runtime.Dependency{{FeatureID: "api", Range: "^1.0.0", APIVersion: "1.0.0", Exports: []string{"getProducts"}}}},
+			{FeatureID: "api", Version: "1.2.0", Digest: "sha256:api-120", APIVersion: "v1"},
+			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130", APIVersion: "v1"},
+			{FeatureID: "ui", Version: "2.0.0", Digest: "sha256:ui-200", APIVersion: "v1", Depends: []runtime.Dependency{{FeatureID: "api", Range: "^1.0.0"}}},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		lock, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0", APIVersion: "1.0.0", Exports: []string{"renderProducts"}}}, nil)
+		lock, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0"}}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(lock) != 2 || lock[0].FeatureID != "api" || lock[0].Version != "1.3.0" || lock[0].Digest != "sha256:api-130" || lock[0].APIVersion != "1.0.0" ||
+		if len(lock) != 2 || lock[0].FeatureID != "api" || lock[0].Version != "1.3.0" || lock[0].Digest != "sha256:api-130" || lock[0].APIVersion != "v1" ||
 			lock[1].FeatureID != "ui" || lock[1].Version != "2.0.0" {
 			t.Fatalf("resolved dependency lock = %#v", lock)
 		}
-		replayed, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0", APIVersion: "1.0.0", Exports: []string{"renderProducts"}}}, lock)
+		replayed, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0"}}, lock)
 		if err != nil || !reflect.DeepEqual(lock, replayed) {
 			t.Fatalf("locked dependency closure changed: lock=%#v replayed=%#v err=%v", lock, replayed, err)
 		}
 
 		ambiguous, err := runtime.NewResolver([]runtime.Candidate{
-			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}},
-			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130-alt", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}},
+			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130", APIVersion: "v1"},
+			{FeatureID: "api", Version: "1.3.0", Digest: "sha256:api-130-alt", APIVersion: "v1"},
 		})
 		if err == nil || !errors.Is(err, runtime.ErrDependency) {
 			t.Fatalf("ambiguous catalog version was accepted: resolver=%#v err=%v", ambiguous, err)
 		}
 
 		cycleResolver, err := runtime.NewResolver([]runtime.Candidate{
-			{FeatureID: "api", Version: "1.0.0", Digest: "sha256:a", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"getProducts"}, Depends: []runtime.Dependency{{FeatureID: "ui", Range: "^1.0.0", APIVersion: "1.0.0", Exports: []string{"renderProducts"}}}},
-			{FeatureID: "ui", Version: "1.0.0", Digest: "sha256:b", APIVersion: "1.0.0", Kind: runtime.ManifestKindProvider, Exports: []string{"renderProducts"}, Depends: []runtime.Dependency{{FeatureID: "api", Range: "^1.0.0", APIVersion: "1.0.0", Exports: []string{"getProducts"}}}},
+			{FeatureID: "api", Version: "1.0.0", Digest: "sha256:a", APIVersion: "v1", Depends: []runtime.Dependency{{FeatureID: "ui", Range: "^1.0.0"}}},
+			{FeatureID: "ui", Version: "1.0.0", Digest: "sha256:b", APIVersion: "v1", Depends: []runtime.Dependency{{FeatureID: "api", Range: "^1.0.0"}}},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cycleResolver.Resolve([]runtime.Dependency{{FeatureID: "api", Range: "^1.0.0", APIVersion: "1.0.0", Exports: []string{"getProducts"}}}, nil); !errors.Is(err, runtime.ErrCycle) {
+		if _, err := cycleResolver.Resolve([]runtime.Dependency{{FeatureID: "api", Range: "^1.0.0"}}, nil); !errors.Is(err, runtime.ErrCycle) {
 			t.Fatalf("dependency cycle = %v, want cycle", err)
 		}
-		changed := []runtime.LockEntry{{FeatureID: "ui", Version: "2.0.0", Digest: "sha256:ui-changed", APIVersion: "1.0.0"}}
-		if _, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0", APIVersion: "1.0.0", Exports: []string{"renderProducts"}}}, changed); !errors.Is(err, runtime.ErrLock) {
+		changed := []runtime.LockEntry{{FeatureID: "ui", Version: "2.0.0", Digest: "sha256:ui-changed", APIVersion: "v1"}}
+		if _, err := resolver.Resolve([]runtime.Dependency{{FeatureID: "ui", Range: "^2.0.0"}}, changed); !errors.Is(err, runtime.ErrLock) {
 			t.Fatalf("changed locked dependency = %v, want lock mismatch", err)
 		}
 	})

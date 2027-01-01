@@ -10,7 +10,7 @@ export interface FeatureTokenDefinition { key: string; label: string; group: str
 export interface SnapshotFeatureToken { featureKey: string; featureName: string; definition: FeatureTokenDefinition }
 export interface TokenBreakpoint { id: string; name: string; minWidthPx: number; baseValues: Record<string, TokenValue>; featureValues: Record<string, TokenValue> }
 export interface StructuredDesignSystem {
-  formatVersion: 1;
+  formatVersion: 2;
   groups: TokenGroup[];
   baseTokens: BaseToken[];
   featureValues: Record<string, TokenValue>;

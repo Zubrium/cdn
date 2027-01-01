@@ -2,8 +2,6 @@ package prerender
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -11,14 +9,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"sort"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	wire "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -75,64 +70,19 @@ export function update() {}
 export function dispose() {}
 `)
 	logo := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
-	css := []byte(".site-header{font-family:system-ui}")
 	plan := planWithInputFiles(t, feature, logo)
 	plan.Features[0].Files[0].MediaType = "application/octet-stream"
 	plan.Page.Placements[0].Context.Content["title"] = "Published <page>"
 	plan.Page.Placements[0].Context.SystemAssets.LogoURL = strings.TrimSuffix(plan.Input.RoutePath, "/") + "/" + plan.Assets[0].Path
 	plan.Page.DesignCSS = ":root{--feature-hero-color:red}"
-	logoID := plan.Assets[0].FileID
-	shellCSSID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-	shell := documentshell.Standard()
-	shell.Head = []documentshell.HeadNode{
-		{Kind: documentshell.HeadMeta, Name: "theme-color", Content: "#123456"},
-		{Kind: documentshell.HeadStylesheet, FileID: shellCSSID},
-		{Kind: documentshell.HeadSEO},
-	}
-	shell.Body = []documentshell.BodyNode{
-		{Kind: documentshell.BodyElement, Tag: "header", Attributes: map[string]string{"class": "site-header"},
-			Children: []documentshell.BodyNode{{Kind: documentshell.BodyText, Text: "Shell <title>"}}},
-		{Kind: documentshell.BodyElement, Tag: "main", Children: []documentshell.BodyNode{{Kind: documentshell.BodyMainPlacements}}},
-		{Kind: documentshell.BodyOutsidePlacements},
-	}
-	shellDigest, err := documentshell.Digest(shell)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan.Input.DocumentShellRevision = 3
-	plan.Input.DocumentShellDigest = shellDigest
-	plan.Page.DocumentShell = shell
-	cssDigest := wire.HexDigest(css)
-	cssPath := "assets/document-shell/" + cssDigest + ".css"
-	plan.Assets = append(plan.Assets, wire.InputAsset{
-		Path: cssPath, FileID: shellCSSID, MediaType: "text/css", ContentType: "text/css",
-		SHA256: cssDigest, Size: int64(len(css)),
-	})
-	sort.Slice(plan.Assets, func(i, j int) bool { return plan.Assets[i].Path < plan.Assets[j].Path })
-	plan.InputDigest, err = wire.InputDigest(plan.Input)
-	if err != nil {
-		t.Fatal(err)
-	}
 	request := planRequest(mustMarshalPlan(t, plan), plan.InputDigest)
 	artifacts := artifactMemory{}
-	inputs := inputFileReaderForPlan(plan, feature, logo)
-	for _, asset := range plan.Assets {
-		body := logo
-		if asset.FileID == shellCSSID {
-			body = css
-		}
-		inputs.files[asset.FileID] = memoryCoreFile{metadata: contracts.File{ID: asset.FileID, ContentType: asset.ContentType,
-			SHA256: asset.SHA256, Size: asset.Size}, content: body}
-	}
-	if logoID == shellCSSID {
-		t.Fatal("shell stylesheet unexpectedly reused the logo Core file ID")
-	}
 	worker, err := NewDockerWorker(t.Context(), Config{
 		Sandbox: DockerSandboxConfig{Image: image, Platform: "linux/" + runtime.GOARCH, Executor: executor,
 			StagingRoot: staging, CPUs: "1", MemoryLimitBytes: 512 << 20, PIDsLimit: 128,
 			MaxDocumentBytes: 1 << 20, Timeout: 30 * time.Second},
 		Limits: Limits{MaxPlanBytes: 1 << 20, MaxArtifacts: 16, MaxArtifactBytes: 1 << 20, MaxTotalBytes: 4 << 20},
-		Inputs: inputs, Files: artifacts,
+		Inputs: inputFileReaderForPlan(plan, feature, logo), Files: artifacts,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -142,31 +92,17 @@ export function dispose() {}
 		t.Fatal(err)
 	}
 	manifest, err := wire.VerifyManifest(artifacts[result.Manifest.FileID], plan.InputDigest)
-	if err != nil || manifest.InputDigest != plan.InputDigest {
-		t.Fatalf("artifact index did not preserve the exact shell-pinned input: %v, %+v", err, manifest)
+	if err != nil || len(manifest.Artifacts) != 6 {
+		t.Fatalf("artifact index: %v, %d files", err, len(manifest.Artifacts))
 	}
 	var document string
-	var shellCSS []byte
 	for _, entry := range manifest.Artifacts {
 		if entry.Path == "index.html" {
 			document = string(artifacts[entry.FileID])
 		}
-		if entry.Path == cssPath {
-			if entry.SHA256 != cssDigest || entry.Size != int64(len(css)) {
-				t.Fatalf("shell CSS artifact metadata = %+v, want the verified immutable input", entry)
-			}
-			shellCSS = artifacts[entry.FileID]
-		}
 	}
-	cssSum := sha256.Sum256(css)
-	wantIntegrity := "sha256-" + base64.StdEncoding.EncodeToString(cssSum[:])
-	shellCSSURL := strings.TrimSuffix(plan.Input.RoutePath, "/") + "/" + cssPath
 	for _, expected := range []string{
 		"<h1>Published &lt;page&gt; — " + plan.Input.RoutePath + "</h1>",
-		`<meta name="theme-color" content="#123456">`,
-		`href="` + shellCSSURL + `"`,
-		`integrity="` + wantIntegrity + `"`,
-		`<header class="site-header">Shell &lt;title&gt;</header>`,
 		`data-lifecycle="hydrate"`, `lang="` + plan.Input.Locale + `"`,
 		`href="` + strings.TrimSuffix(plan.Input.RoutePath, "/") + `/theme.`,
 		`id="website-bootstrap"`, `/assets/hydrate.`,
@@ -175,11 +111,6 @@ export function dispose() {}
 			t.Errorf("missing %q in document", expected)
 		}
 	}
-	if !reflect.DeepEqual(shellCSS, css) {
-		t.Fatalf("immutable shell CSS artifact = %q, want %q", shellCSS, css)
-	}
-	t.Logf("scenario=SITE-SHELL-010 route=%s shell_revision=%d shell_digest=%s input_digest=%s css_sha256=%s artifact_count=%d result=PASS",
-		plan.Input.RoutePath, plan.Input.DocumentShellRevision, shellDigest, plan.InputDigest, cssDigest, len(manifest.Artifacts))
 	replay, err := worker.Render(t.Context(), request)
 	if err != nil || !reflect.DeepEqual(replay, result) {
 		t.Fatalf("replay changed artifact identity: %v", err)

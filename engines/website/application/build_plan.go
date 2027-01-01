@@ -12,9 +12,9 @@ import (
 	"github.com/Zubrium/cdn/engines/website/features/design"
 	featureruntime "github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
+	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	prerender "github.com/Zubrium/cdn/pkg/contracts/prerender"
 )
@@ -61,9 +61,12 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 	if err != nil || pinsErr != nil || pageProjection.ID != snapshot.PageID || !sameFeaturePins(configPins, snapshot.FeaturePins) {
 		return prerender.Plan{}, websiteapi.ErrUnavailable
 	}
-	shellRevision, shellDigest, shellConfiguration, err := resolveDocumentShellBuildPin(ctx, resolver.store, &input.DocumentShellRevision)
-	if err != nil || shellRevision != input.DocumentShellRevision || shellDigest != input.DocumentShellDigest {
-		return prerender.Plan{}, websiteapi.ErrConflict
+	if config, tree, err := decodeFeaturePage(snapshot.Payload.Config); err != nil {
+		return prerender.Plan{}, err
+	} else if tree {
+		if err := validatePinnedFeatureLibraries(ctx, resolver.store, config); err != nil {
+			return prerender.Plan{}, err
+		}
 	}
 	content, err := resolver.resolveContentProjection(ctx, snapshot.ID, input.Locale, input)
 	if err != nil {
@@ -73,8 +76,7 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 	if err != nil {
 		return prerender.Plan{}, err
 	}
-	page.DocumentShell = shellConfiguration
-	features, featureTokens, featureManifests, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, snapshot.DependencyLock, input.FeaturePackageDigest, input.DependencyLockDigest)
+	features, featureTokens, featureManifests, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, input.FeaturePackageDigest, input.DependencyLockDigest)
 	if err != nil {
 		return prerender.Plan{}, err
 	}
@@ -140,31 +142,6 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		assetPath := prefix + strings.ToLower(file.SHA256) + ext
 		return addAssetPath(file, assetPath, file.ContentType)
 	}
-	shellUsages, err := documentshell.AssetUsages(page.DocumentShell)
-	if err != nil {
-		return prerender.Plan{}, websiteapi.ErrUnavailable
-	}
-	for fileID, usage := range shellUsages {
-		file, statErr := resolver.stat(ctx, fileID)
-		if statErr != nil {
-			return prerender.Plan{}, statErr
-		}
-		mediaType, _, parseErr := mime.ParseMediaType(file.ContentType)
-		if parseErr != nil || !validDocumentShellAssetType(mediaType, usage) {
-			return prerender.Plan{}, websiteapi.ErrUnavailable
-		}
-		extension := buildAssetExtension(mediaType)
-		if extension == "" {
-			return prerender.Plan{}, websiteapi.ErrUnavailable
-		}
-		if _, alreadyIncluded := assetPaths[fileID]; alreadyIncluded {
-			continue
-		}
-		assetPath := "assets/document-shell/" + strings.ToLower(file.SHA256) + extension
-		if _, addErr := addAssetPath(file, assetPath, file.ContentType); addErr != nil {
-			return prerender.Plan{}, addErr
-		}
-	}
 	theme := designtokens.EmptyTheme()
 	if snapshot.Payload.DesignSystem != nil {
 		theme = *snapshot.Payload.DesignSystem
@@ -197,9 +174,18 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		if page.OGMetadata == nil {
 			page.OGMetadata = map[string]string{}
 		}
-		page.OGMetadata["image"] = imagePath
+		if page.TreeVersion == 1 {
+			page.OGMetadata["image"] = routeAssetURL(input.RoutePath, imagePath)
+		} else {
+			page.OGMetadata["image"] = imagePath
+		}
 	}
 	placementsByID := make(map[string]snapshotPlacementProjection, len(pageProjection.Placements))
+	if page.TreeVersion == 1 {
+		page.Placements[0].Context.Document = &prerender.DocumentContext{
+			Title: page.Title, Description: page.Description, Robots: page.Robots, OGMetadata: page.OGMetadata,
+		}
+	}
 	for _, placement := range pageProjection.Placements {
 		placementsByID[placement.ID] = placement
 	}
@@ -208,6 +194,25 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		manifest, manifestExists := featureManifests[page.Placements[index].FeatureKey]
 		if !exists || !manifestExists {
 			return prerender.Plan{}, websiteapi.ErrUnavailable
+		}
+		if page.TreeVersion == 1 {
+			if manifest.Composition == nil {
+				return prerender.Plan{}, websiteapi.ErrUnavailable
+			}
+			for _, slot := range manifest.Composition.Slots {
+				page.Placements[index].Slots = append(page.Placements[index].Slots, slot.ID)
+			}
+			matched := false
+			for _, feature := range features {
+				if feature.Key == sourcePlacement.Build.FeatureKey && feature.Version == sourcePlacement.Build.Version &&
+					feature.Digest == sourcePlacement.Build.Digest {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return prerender.Plan{}, websiteapi.ErrConflict
+			}
 		}
 		projectedContent, projectErr := resolvePlacementContent(snapshot.PageID, sourcePlacement, manifest, modelData, content)
 		if projectErr != nil {
@@ -279,29 +284,41 @@ func (resolver *ModuleBuildPlanResolver) resolveContentProjection(ctx context.Co
 	return projection, nil
 }
 
-func (resolver *ModuleBuildPlanResolver) resolveFeaturePackages(ctx context.Context, pins map[string]string, dependencyLock []contracts.AdminWebsiteFeatureDependencyLockEntry, expectedPackageDigest, expectedLockDigest string) ([]prerender.FeaturePackage, []designtokens.FeatureToken, map[string]featureruntime.Manifest, error) {
+func (resolver *ModuleBuildPlanResolver) resolveFeaturePackages(ctx context.Context, pins map[string]string, expectedPackageDigest, expectedLockDigest string) ([]prerender.FeaturePackage, []designtokens.FeatureToken, map[string]featureruntime.Manifest, error) {
 	if len(pins) == 0 {
 		return nil, nil, nil, websiteapi.ErrUnavailable
 	}
-	pinned, err := loadSnapshotFeaturePackages(ctx, resolver.store, pins, dependencyLock)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	packageDigest, lockDigest, err := pinnedFeatureDigests(pinned)
-	if err != nil || packageDigest != expectedPackageDigest || lockDigest != expectedLockDigest {
-		return nil, nil, nil, websiteapi.ErrConflict
-	}
-	keys := make([]string, 0, len(pinned))
-	for key := range pinned {
+	keys := make([]string, 0, len(pins))
+	for key := range pins {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	packages := make([]prerender.FeaturePackage, 0, len(pinned))
+	packages := make([]prerender.FeaturePackage, 0, len(keys))
 	tokens := make([]designtokens.FeatureToken, 0)
-	manifests := make(map[string]featureruntime.Manifest, len(pinned))
+	manifests := make(map[string]featureruntime.Manifest, len(keys))
+	packageDigests := make(map[string]string, len(keys))
+	lockDigests := make(map[string]string, len(keys))
 	for _, key := range keys {
-		feature := pinned[key]
-		build, manifest := feature.Build, feature.Manifest
+		version := pins[key]
+		if !identifierPattern.MatchString(key) || !featureVersionPattern.MatchString(version) {
+			return nil, nil, nil, websiteapi.ErrUnavailable
+		}
+		record, err := resolver.store.Get(ctx, websiterepo.FeatureVersionKey(key, version))
+		if err != nil {
+			return nil, nil, nil, mapCoreError(err)
+		}
+		build, err := decodeFeatureVersionRecord(record, key, version)
+		if err != nil {
+			return nil, nil, nil, websiteapi.ErrUnavailable
+		}
+		paths := make(map[string]struct{}, len(build.Files))
+		for filePath := range build.Files {
+			paths[filePath] = struct{}{}
+		}
+		manifest, err := featureruntime.ValidateManifest(build.Manifest, paths)
+		if err != nil {
+			return nil, nil, nil, websiteapi.ErrUnavailable
+		}
 		manifests[key] = manifest
 		filePaths := make([]string, 0, len(build.Files))
 		for filePath := range build.Files {
@@ -309,6 +326,7 @@ func (resolver *ModuleBuildPlanResolver) resolveFeaturePackages(ctx context.Cont
 		}
 		sort.Strings(filePaths)
 		files := make([]prerender.FeatureFile, 0, len(filePaths))
+		fileIDs := make([]string, 0, len(filePaths))
 		for _, filePath := range filePaths {
 			fileID := build.Files[filePath]
 			file, err := resolver.stat(ctx, fileID)
@@ -316,12 +334,39 @@ func (resolver *ModuleBuildPlanResolver) resolveFeaturePackages(ctx context.Cont
 				return nil, nil, nil, err
 			}
 			files = append(files, prerender.FeatureFile{Path: filePath, FileID: file.ID, MediaType: file.ContentType, SHA256: file.SHA256, Size: file.Size})
+			fileIDs = append(fileIDs, fileID)
 		}
-		packages = append(packages, prerender.FeaturePackage{Key: key, Version: build.Version, Digest: build.Digest,
+		packageDigest, err := prerender.FeatureManifestDigest(build.Manifest, fileIDs)
+		if err != nil {
+			return nil, nil, nil, websiteapi.ErrUnavailable
+		}
+		packageDigests[key] = packageDigest
+		lockPayload, err := json.Marshal(struct {
+			FeatureID string            `json:"feature_id"`
+			Version   string            `json:"version"`
+			Digest    string            `json:"digest"`
+			Files     map[string]string `json:"files"`
+		}{FeatureID: key, Version: version, Digest: build.Digest, Files: build.Files})
+		if err != nil {
+			return nil, nil, nil, websiteapi.ErrUnavailable
+		}
+		lockDigests[key] = prerender.HexDigest(lockPayload)
+		packages = append(packages, prerender.FeaturePackage{Key: key, Version: version, Digest: build.Digest,
 			Manifest: append(json.RawMessage(nil), build.Manifest...), Files: files})
 		for _, definition := range manifest.DesignTokens {
 			tokens = append(tokens, designtokens.FeatureToken{FeatureKey: key, FeatureName: manifest.Name, Definition: definition})
 		}
+	}
+	packageDigest, err := prerender.MergeInputDigests(packageDigests)
+	if err != nil {
+		return nil, nil, nil, websiteapi.ErrUnavailable
+	}
+	lockDigest, err := prerender.MergeInputDigests(lockDigests)
+	if err != nil {
+		return nil, nil, nil, websiteapi.ErrUnavailable
+	}
+	if packageDigest != expectedPackageDigest || lockDigest != expectedLockDigest {
+		return nil, nil, nil, websiteapi.ErrConflict
 	}
 	return packages, tokens, manifests, nil
 }
@@ -345,6 +390,7 @@ func resolvePlacementContent(pageID string, placement snapshotPlacementProjectio
 		bindings[binding.InputKey] = binding
 	}
 	content := make(map[string]any)
+	declaredInputs := make(map[string]bool, len(manifest.DataInputs))
 	for _, raw := range manifest.DataInputs {
 		var input struct {
 			Key    string `json:"key"`
@@ -358,11 +404,16 @@ func resolvePlacementContent(pageID string, placement snapshotPlacementProjectio
 		if json.Unmarshal(raw, &input) != nil {
 			return nil, websiteapi.ErrUnavailable
 		}
+		declaredInputs[input.Key] = true
 		binding, bound := bindings[input.Key]
 		if !bound {
 			continue
 		}
 		if binding.Lookup != nil || len(binding.Fields) != 0 && binding.FieldID != "" {
+			return nil, websiteapi.ErrUnavailable
+		}
+		if input.Kind == "scalar" && (binding.FieldID == "" || len(binding.Fields) != 0) ||
+			input.Kind != "scalar" && (binding.FieldID != "" || len(binding.Fields) == 0) {
 			return nil, websiteapi.ErrUnavailable
 		}
 		entity, entityExists := entities[binding.EntityID]
@@ -437,6 +488,11 @@ func resolvePlacementContent(pageID string, placement snapshotPlacementProjectio
 			}
 			content[input.Key] = values
 		default:
+			return nil, websiteapi.ErrUnavailable
+		}
+	}
+	for key := range bindings {
+		if !declaredInputs[key] {
 			return nil, websiteapi.ErrUnavailable
 		}
 	}
@@ -633,19 +689,6 @@ func buildAssetExtension(mediaType string) string {
 	default:
 		return ""
 	}
-}
-
-func validDocumentShellAssetType(mediaType string, usage documentshell.AssetUsage) bool {
-	if usage.Stylesheet && mediaType != "text/css" {
-		return false
-	}
-	if usage.Script && !isJavaScriptMediaType(mediaType) {
-		return false
-	}
-	if usage.Image && !validDocumentShellImageType(mediaType) {
-		return false
-	}
-	return true
 }
 
 func (resolver *ModuleBuildPlanResolver) resolvePreparedMedia(ctx context.Context, sourceID string, profile mediaprofile.Profile,

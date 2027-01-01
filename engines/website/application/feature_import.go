@@ -28,13 +28,13 @@ const (
 	importStateReady         = "ready"
 	importStateFailed        = "failed"
 	importDefaultOperationID = "feature-import"
-	importContractVersion    = 1
+	importContractVersion    = 2
 	importLeaseDuration      = time.Minute
 	importManifestLimit      = 1 << 16
 	importSourceReadLimit    = 1 << 20
 	importWorkerComponentID  = "worker.archive"
 	importWorkerOperationID  = "feature-import"
-	importWorkerContractVer  = 1
+	importWorkerContractVer  = 2
 )
 
 var errImportInvalidResult = errors.New("invalid feature import workflow result")

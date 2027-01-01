@@ -19,12 +19,14 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 const (
 	pageRecordVersion         = 1
 	pageTemplateRecordVersion = 1
-	pageTemplateConfigVersion = 1
+	pageTemplateConfigVersion = 3
+	pageTemplateLegacyVersion = 2
 	pageCursorVersion         = 1
 	maxPageNameRunes          = 120
 	maxTemplateDescription    = 1000
@@ -53,9 +55,11 @@ type templateCursor struct {
 }
 
 type pageCreateFingerprintInput struct {
-	Name             string `json:"name"`
-	TemplateID       string `json:"template_id,omitempty"`
-	TemplateRevision int64  `json:"template_revision,omitempty"`
+	Name             string           `json:"name"`
+	TemplateEnabled  bool             `json:"template_enabled"`
+	FeatureConfig    *wire.PageConfig `json:"feature_config,omitempty"`
+	TemplateID       string           `json:"template_id,omitempty"`
+	TemplateRevision int64            `json:"template_revision,omitempty"`
 }
 
 type templateCreateFingerprintInput struct {
@@ -123,7 +127,8 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 	if !validSnapshotName(request.Name) || !snapshotIdempotencyKeyPattern.MatchString(request.IdempotencyKey) {
 		return websiteapi.Page{}, websiteapi.ErrInvalid
 	}
-	if (request.TemplateID == "") != (request.TemplateRevision == 0) {
+	if request.FeatureConfig == nil || request.TemplateID != "" || request.TemplateRevision != 0 ||
+		request.FeatureConfig.Page.ID != "" || request.FeatureConfig.Page.Name != request.Name {
 		return websiteapi.Page{}, websiteapi.ErrInvalid
 	}
 	fingerprint, err := pageCreateFingerprint(request)
@@ -134,27 +139,6 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 		return websiteapi.Page{}, err
 	} else if found {
 		return page, nil
-	}
-	var template websiteapi.PageTemplate
-	if request.TemplateID != "" {
-		if !snapshotIDPattern.MatchString(request.TemplateID) || request.TemplateRevision < 1 {
-			return websiteapi.Page{}, websiteapi.ErrInvalid
-		}
-		value, _, err := s.loadPageTemplate(ctx, request.TemplateID)
-		if err != nil {
-			return websiteapi.Page{}, err
-		}
-		if value.Revision != request.TemplateRevision {
-			return websiteapi.Page{}, websiteapi.ErrConflict
-		}
-		if value.Configuration.SchemaVersion != pageTemplateConfigVersion {
-			return websiteapi.Page{}, websiteapi.ErrConflict
-		}
-		value.Configuration, err = s.validateTemplateConfiguration(ctx, value.Configuration)
-		if err != nil {
-			return websiteapi.Page{}, err
-		}
-		template = value
 	}
 	if s.store.MaxBatchSize() < 4 {
 		return websiteapi.Page{}, websiteapi.ErrTooLarge
@@ -167,27 +151,54 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrUnavailable
 	}
-	payload := emptyPagePayload(pageID, request.Name)
-	if request.TemplateID != "" {
-		payload, err = materializeTemplate(template.Configuration, pageID, request.Name)
-		if err != nil {
-			return websiteapi.Page{}, err
-		}
-		payload.Metadata, err = addTemplateMetadata(payload.Metadata, "template_source", template.ID, template.Revision)
-		if err != nil {
-			return websiteapi.Page{}, websiteapi.ErrUnavailable
-		}
+	config := *request.FeatureConfig
+	config.Page.ID = pageID
+	if err := s.validateFeaturePage(ctx, config); err != nil {
+		return websiteapi.Page{}, err
 	}
+	previous, err := s.pinnedParentConfig(ctx, config)
+	if err != nil {
+		return websiteapi.Page{}, err
+	}
+	if err := allocatePlacementIDs(&config, previous); err != nil {
+		return websiteapi.Page{}, err
+	}
+	if err := s.lockFeaturePage(ctx, &config, previous); err != nil {
+		return websiteapi.Page{}, err
+	}
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		return websiteapi.Page{}, websiteapi.ErrUnavailable
+	}
+	metadata, err := json.Marshal(map[string]any{"formatVersion": 1, "siteName": request.Name})
+	if err != nil {
+		return websiteapi.Page{}, websiteapi.ErrUnavailable
+	}
+	payload := websiteapi.SnapshotPayload{Config: configJSON, Metadata: metadata}
 	pins, err := featurePinsFromConfig(payload.Config)
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrInvalid
 	}
-	dependencyLock, err := s.resolveSnapshotDependencyLock(ctx, pins, nil)
-	if err != nil {
-		return websiteapi.Page{}, err
+	if config.Inheritance != nil {
+		pin := config.Inheritance.Parent
+		parent, _, err := s.snapshotInPage(ctx, pin.PageID, pin.SnapshotID)
+		if err != nil {
+			return websiteapi.Page{}, err
+		}
+		if parent.Payload == nil || parent.State != "ready" || parent.Revision != pin.Revision {
+			return websiteapi.Page{}, websiteapi.ErrConflict
+		}
+		payload.Metadata, err = inheritPageCustomFields(payload.Metadata, pageID, *parent.Payload, pin.PageID)
+		if err != nil {
+			return websiteapi.Page{}, err
+		}
+		payload.DesignSystem, err = s.prepareSnapshotDesign(ctx, nil, &parent, pins)
+		if err != nil {
+			return websiteapi.Page{}, err
+		}
 	}
 	root := websiteapi.Snapshot{ID: rootID, PageID: pageID, Name: request.Name,
-		Sequence: 1, Revision: 1, FeaturePins: pins, DependencyLock: dependencyLock, State: "ready", CreatedAt: time.Now().UTC(), Payload: cloneSnapshotPayload(payload)}
+		Sequence: 1, Revision: 1, FeaturePins: pins, State: "ready", CreatedAt: time.Now().UTC(), Payload: cloneSnapshotPayload(payload)}
 	root.Digest, err = snapshotContentDigest(root)
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrUnavailable
@@ -203,7 +214,7 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 	if err != nil {
 		return websiteapi.Page{}, websiteapi.ErrUnavailable
 	}
-	page := websiteapi.Page{ID: pageID, Name: request.Name, Revision: 1,
+	page := websiteapi.Page{ID: pageID, Name: request.Name, Revision: 1, TemplateEnabled: request.TemplateEnabled,
 		LifecycleState: "active", LatestSnapshotID: rootID,
 		LatestSnapshotState: "ready", CreatedAt: root.CreatedAt}
 	pageValue, err := pageModuleDataValue(page, 1)
@@ -224,6 +235,16 @@ func (s *Service) CreatePage(ctx context.Context, request websiteapi.CreatePageR
 		{Key: websiterepo.PageKey(pageID), ExpectedRevision: 0, Value: pageValue},
 		treeMutation,
 		{Key: websiterepo.PageCreateReceiptKey(request.IdempotencyKey), ExpectedRevision: 0, Value: &recorddata.RecordValue{Payload: receiptPayload, PayloadVersion: 1, IndexData: receiptIndex}},
+	}
+	fence, err := s.templateParentFence(ctx, *request.FeatureConfig)
+	if err != nil {
+		return websiteapi.Page{}, err
+	}
+	if fence != nil {
+		mutations = append(mutations, *fence)
+	}
+	if len(mutations) > s.store.MaxBatchSize() {
+		return websiteapi.Page{}, websiteapi.ErrTooLarge
 	}
 	if err := s.store.Batch(ctx, mutations); err != nil {
 		if errors.Is(mapCoreError(err), websiteapi.ErrConflict) {
@@ -357,24 +378,12 @@ func (s *Service) readPageCreateReceipt(ctx context.Context, idempotencyKey, fin
 }
 
 func pageCreateFingerprint(request websiteapi.CreatePageRequest) (string, error) {
-	payload, err := json.Marshal(pageCreateFingerprintInput{Name: request.Name, TemplateID: strings.ToLower(request.TemplateID), TemplateRevision: request.TemplateRevision})
+	payload, err := json.Marshal(pageCreateFingerprintInput{Name: request.Name, TemplateEnabled: request.TemplateEnabled, FeatureConfig: request.FeatureConfig, TemplateID: strings.ToLower(request.TemplateID), TemplateRevision: request.TemplateRevision})
 	if err != nil {
 		return "", err
 	}
 	digest := sha256.Sum256(payload)
 	return hex.EncodeToString(digest[:]), nil
-}
-
-func emptyPagePayload(pageID, name string) websiteapi.SnapshotPayload {
-	return websiteapi.SnapshotPayload{
-		Config:   json.RawMessage(`{"format_version":1,"pages":[{"id":"` + pageID + `","name":"` + jsonEscape(name) + `","placements":[]}]}`),
-		Metadata: json.RawMessage(`{"formatVersion":1,"siteName":"` + jsonEscape(name) + `"}`),
-	}
-}
-
-func jsonEscape(value string) string {
-	encoded, _ := json.Marshal(value)
-	return string(encoded[1 : len(encoded)-1])
 }
 
 func (s *Service) ListPageTemplates(ctx context.Context, cursor string, limit int) (websiteapi.PageTemplatePage, error) {
@@ -645,7 +654,23 @@ func decodePageTemplate(key recorddata.RecordKey, record recorddata.Record) (web
 	if err != nil || digest != value.Digest {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 	}
-	canonical, err := validatePageTemplateConfiguration(value.Configuration)
+	if value.Configuration.SchemaVersion == 1 {
+		if value.Configuration.CustomFields != nil {
+			return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
+		}
+		value.Configuration.SchemaVersion = pageTemplateLegacyVersion
+		value.Configuration.CustomFields = emptyPageCustomFields()
+		value.Digest, err = pageTemplateDigest(value)
+		if err != nil {
+			return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
+		}
+	}
+	var canonical websiteapi.PageTemplateConfiguration
+	if value.Configuration.SchemaVersion == pageTemplateLegacyVersion {
+		canonical, err = validateLegacyPageTemplateConfiguration(value.Configuration)
+	} else {
+		canonical, err = validatePageTemplateConfiguration(value.Configuration)
+	}
 	if err != nil {
 		return websiteapi.PageTemplate{}, websiteapi.ErrUnavailable
 	}
@@ -711,6 +736,13 @@ func (s *Service) validateTemplateConfiguration(ctx context.Context, configurati
 
 func validatePageTemplateConfiguration(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
 	if configuration.SchemaVersion != pageTemplateConfigVersion || configuration.DocumentShell == nil || documentshell.Validate(*configuration.DocumentShell) != nil {
+		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
+	}
+	return canonicalPageTemplateFields(configuration)
+}
+
+func validateLegacyPageTemplateConfiguration(configuration websiteapi.PageTemplateConfiguration) (websiteapi.PageTemplateConfiguration, error) {
+	if configuration.SchemaVersion != pageTemplateLegacyVersion || configuration.DocumentShell != nil {
 		return websiteapi.PageTemplateConfiguration{}, websiteapi.ErrInvalid
 	}
 	return canonicalPageTemplateFields(configuration)

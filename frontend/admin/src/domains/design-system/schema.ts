@@ -25,7 +25,7 @@ const value = z.object({
 const values = z.record(z.string(), value);
 
 export const themeSchema = z.object({
-  formatVersion: z.literal(1),
+  formatVersion: z.literal(2),
   groups: z.array(z.object({ id, name: label }).strict()),
   baseTokens: z.array(z.object({ id, name: label, groupId: id, kind, value }).strict()),
   featureValues: values,

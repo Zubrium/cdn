@@ -85,7 +85,6 @@ func (engine *adminTestFormsEngine) SetSubmissionStatus(_ context.Context, reque
 
 type adminTestWebsiteEngine struct {
 	bus.AdminWebsiteEngine
-	deleteTemplate contracts.AdminWebsiteDeletePageTemplateRequest
 	createSnapshot contracts.AdminWebsiteCreateSnapshotRequest
 }
 
@@ -101,11 +100,6 @@ func (engine *adminTestWebsiteEngine) AuthenticateSession(_ context.Context, tok
 		return nil, contracts.ErrAdminWebsiteUnauthorized
 	}
 	return context.Background(), nil
-}
-
-func (engine *adminTestWebsiteEngine) DeletePageTemplate(_ context.Context, request contracts.AdminWebsiteDeletePageTemplateRequest) error {
-	engine.deleteTemplate = request
-	return nil
 }
 
 func (engine *adminTestWebsiteEngine) CreateSnapshot(_ context.Context, request contracts.AdminWebsiteCreateSnapshotRequest) (contracts.AdminWebsiteSnapshot, error) {
@@ -220,20 +214,12 @@ func TestAdminAdaptersCarryServerOnlyFields(t *testing.T) {
 	if forms.status.SubmissionID != "submission-1" || forms.status.ExpectedRevision != 9 {
 		t.Fatalf("forms CAS fields were lost: %+v", forms.status)
 	}
-	if err := (&adminWebsiteAdapter{dispatcher: dispatcher}).DeletePageTemplate(ctx, contracts.AdminWebsiteDeletePageTemplateRequest{
-		TemplateID: "template-1", ExpectedRevision: 12,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if website.deleteTemplate.TemplateID != "template-1" || website.deleteTemplate.ExpectedRevision != 12 {
-		t.Fatalf("website template CAS fields were lost: %+v", website.deleteTemplate)
-	}
 	if _, err := (&adminWebsiteAdapter{dispatcher: dispatcher}).CreateSnapshot(ctx, contracts.AdminWebsiteCreateSnapshotRequest{
-		PageID: "page-1", Name: "v1", IdempotencyKey: "idem-snapshot-1234",
+		PageID: "page-1", ParentID: "parent-1", ExpectedRevision: 12, Name: "v1", IdempotencyKey: "idem-snapshot-1234",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if website.createSnapshot.IdempotencyKey != "idem-snapshot-1234" {
+	if website.createSnapshot.IdempotencyKey != "idem-snapshot-1234" || website.createSnapshot.ParentID != "parent-1" || website.createSnapshot.ExpectedRevision != 12 {
 		t.Fatalf("snapshot idempotency key was lost: %+v", website.createSnapshot)
 	}
 }
@@ -353,14 +339,14 @@ func TestAdminEngineBusOperationKeysAreExact(t *testing.T) {
 		}
 	}
 	for prefix, want := range map[string]int{
-		"admin.content.": 10, "admin.forms.": 9, "admin.website.": 32, "admin.files.": 22,
+		"admin.content.": 10, "admin.forms.": 9, "admin.website.": 22, "admin.files.": 22,
 	} {
 		if counts[prefix] != want {
 			t.Errorf("%s has %d keys, want %d", prefix, counts[prefix], want)
 		}
 	}
-	if len(keys) != 73 {
-		t.Fatalf("Admin engine bus has %d keys, want 73", len(keys))
+	if len(keys) != 63 {
+		t.Fatalf("Admin engine bus has %d keys, want 63", len(keys))
 	}
 
 	dispatcher := adminTestBus(t, &adminTestContentEngine{}, &adminTestFormsEngine{}, &adminTestWebsiteEngine{}, &adminTestFilesEngine{})

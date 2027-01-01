@@ -236,3 +236,21 @@ func materializePageCustomFields(metadataRaw json.RawMessage, pageID string, fie
 	}
 	return encoded, nil
 }
+
+// inheritPageCustomFields copies only the pinned parent's editor fields. SEO
+// remains local to the new page and never follows the parent.
+func inheritPageCustomFields(metadata json.RawMessage, pageID string, parent websiteapi.SnapshotPayload, parentID string) (json.RawMessage, error) {
+	var root struct {
+		Pages map[string]struct {
+			CustomFields *websiteapi.PageCustomFields `json:"customFields"`
+		} `json:"pages"`
+	}
+	if json.Unmarshal(parent.Metadata, &root) != nil {
+		return nil, websiteapi.ErrInvalid
+	}
+	fields := root.Pages[parentID].CustomFields
+	if fields == nil {
+		return metadata, nil
+	}
+	return materializePageCustomFields(metadata, pageID, fields)
+}

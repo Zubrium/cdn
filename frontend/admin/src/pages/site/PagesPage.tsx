@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, FilePlus2, LayoutTemplate, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowRight, FilePlus2, Plus, Search, Trash2 } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api";
@@ -13,13 +13,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
-import type { WebsitePage, WebsitePageRetirement, WebsitePageTemplate } from "@/types";
+import type { WebsitePage, WebsitePageRetirement } from "@/types";
 import { errorMessage } from "@/lib/errors";
 import { hasGroupAccess } from "@/lib/permissions";
 import { siteContextQuery } from "./site-query";
+import { inheritedFeaturePage, newFeaturePage } from "./feature-tree";
 
 const PAGE_LIST_LIMIT = 100;
-const TEMPLATE_LIST_LIMIT = 100;
 const RETIREMENT_POLL_MS = 1000;
 const RETIREMENT_POLL_LIMIT = 120;
 
@@ -67,6 +67,8 @@ export default function PagesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [templateID, setTemplateID] = useState("");
+  const [documentID, setDocumentID] = useState("");
+  const [templateEnabled, setTemplateEnabled] = useState(false);
   const [creating, setCreating] = useState(false);
   const createAttempt = useRef<CreateAttempt | null>(null);
   const [retireTarget, setRetireTarget] = useState<WebsitePage | null>(null);
@@ -83,21 +85,11 @@ export default function PagesPage() {
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.next_cursor || undefined,
   });
-  const templates = useInfiniteQuery({
-    queryKey: ["site", "website-page-templates"],
-    queryFn: ({ pageParam, signal }) => api.website.pageTemplates(pageParam ?? undefined, TEMPLATE_LIST_LIMIT, signal),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) => lastPage.next_cursor || undefined,
-    enabled: createOpen,
-  });
-
+  const builds = useQuery({ queryKey: ["site", "feature-builds"], queryFn: ({ signal }) => api.website.featureBuilds(signal), enabled: createOpen });
   const allPages = useMemo(() => pages.data?.pages.flatMap((page) => page.items) ?? [], [pages.data]);
-  const allTemplates = useMemo(() => templates.data?.pages.flatMap((page) => page.items) ?? [], [templates.data]);
-  const selectedTemplateQuery = useQuery({
-    queryKey: ["site", "website-page-template", templateID],
-    queryFn: () => api.website.pageTemplate(templateID),
-    enabled: Boolean(createOpen && templateID && !allTemplates.some((item) => item.id === templateID)),
-  });
+  const templates = allPages.filter((page) => page.template_enabled && page.lifecycle_state === "active" && page.latest_snapshot_state === "ready");
+  const documents = (builds.data?.items ?? []).filter((build) => build.manifest.composition.ui &&
+    build.manifest.composition.document && build.manifest.composition.modes.includes("prerender"));
   const visiblePages = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("ru-RU");
     if (!query) return allPages;
@@ -123,6 +115,8 @@ export default function PagesPage() {
   const openCreate = (selectedTemplate = "") => {
     setName("");
     setTemplateID(selectedTemplate);
+    setDocumentID("");
+    setTemplateEnabled(false);
     createAttempt.current = null;
     setCreateOpen(true);
   };
@@ -133,6 +127,8 @@ export default function PagesPage() {
     if (!open) {
       setName("");
       setTemplateID("");
+      setDocumentID("");
+      setTemplateEnabled(false);
       createAttempt.current = null;
     }
   };
@@ -216,20 +212,21 @@ export default function PagesPage() {
     event.preventDefault();
     const cleanName = name.trim();
     if (!cleanName || creating) return;
-    const selectedTemplate = allTemplates.find((item) => item.id === templateID) ?? selectedTemplateQuery.data;
-    if (templateID && !selectedTemplate) {
-      toast.error(selectedTemplateQuery.error ? errorMessage(selectedTemplateQuery.error) : "Шаблон ещё загружается. Повторите создание через мгновение.");
-      return;
-    }
-    const fingerprint = `${cleanName}\u0000${selectedTemplate?.id ?? ""}\u0000${selectedTemplate?.revision ?? 0}`;
+    const selectedTemplate = templates.find((item) => item.id === templateID);
+    const document = documents.find((item) => item.id === documentID);
+    if (templateID ? !selectedTemplate : !document) return;
+    const fingerprint = JSON.stringify([cleanName, templateID, documentID, templateEnabled]);
     if (createAttempt.current?.fingerprint !== fingerprint) {
       createAttempt.current = { fingerprint, key: `page-create-${crypto.randomUUID()}` };
     }
     setCreating(true);
     try {
+      const parent = selectedTemplate ? await api.website.featureTreeSnapshot(selectedTemplate.latest_snapshot_id) : null;
+      const featureConfig = parent
+        ? inheritedFeaturePage(cleanName, parent.config, parent.snapshot.id, parent.snapshot.revision)
+        : newFeaturePage(cleanName, document!);
       const page = await api.website.createPage({
-        name: cleanName,
-        ...(selectedTemplate ? { template_id: selectedTemplate.id, template_revision: selectedTemplate.revision } : {}),
+        name: cleanName, template_enabled: templateEnabled, feature_config: featureConfig,
       }, createAttempt.current.key);
       if (page.latest_snapshot_state !== "ready") {
         throw new Error("Сервер не подтвердил готовность корневого снапшота страницы.");
@@ -238,7 +235,6 @@ export default function PagesPage() {
       setCreateOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["site", "website-pages"] }),
-        queryClient.invalidateQueries({ queryKey: ["site", "website-page-templates"] }),
         queryClient.invalidateQueries({ queryKey: ["site", "snapshot-choices"] }),
       ]);
       toast.success("Страница создана");
@@ -252,16 +248,12 @@ export default function PagesPage() {
 
   if (pages.error) return <ErrorState error={pages.error} title="Не удалось загрузить страницы сайта" onRetry={() => void pages.refetch()} />;
 
-  const selectedTemplate = allTemplates.find((item) => item.id === templateID) ?? selectedTemplateQuery.data;
-  const selectedTemplateLoading = Boolean(templateID && !selectedTemplate && selectedTemplateQuery.isLoading);
-  const filteredTemplates = allTemplates;
 
   return <div className="h-full min-h-0 overflow-y-auto bg-background">
     <div className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-7 sm:py-7">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
         <div className="min-w-0"><h1 className="text-2xl font-semibold tracking-tight">Страницы</h1><p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Страницы создаются отдельно от публичных маршрутов. URL и привязки настраиваются в Router.</p></div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild type="button" variant="outline" className="min-h-11"><Link to="/site/templates"><LayoutTemplate />Шаблоны</Link></Button>
           {canEdit && <Button type="button" className="min-h-11" onClick={() => openCreate()}><Plus />Новая страница</Button>}
         </div>
       </header>
@@ -308,21 +300,28 @@ export default function PagesPage() {
             <DialogDescription>Website создаст страницу с новым ID и готовым корневым снапшотом. Маршрут можно настроить позже в Router.</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5"><Label htmlFor="website-page-name">Название страницы</Label><Input id="website-page-name" className="min-h-11" required maxLength={120} autoFocus value={name} onChange={(event) => { setName(event.currentTarget.value); createAttempt.current = null; }} placeholder="Например, Каталог" /></div>
-          <div className="space-y-1.5"><Label htmlFor="website-page-template">Начать с шаблона</Label><select id="website-page-template" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={templateID} onChange={(event) => { setTemplateID(event.currentTarget.value); createAttempt.current = null; }} disabled={templates.isLoading || selectedTemplateLoading}>
-            <option value="">Пустая страница</option>
-            {selectedTemplate && !allTemplates.some((item) => item.id === selectedTemplate.id) && <option value={selectedTemplate.id}>{selectedTemplate.name} · ревизия {selectedTemplate.revision}</option>}
-            {filteredTemplates.map((template: WebsitePageTemplate) => <option key={template.id} value={template.id}>{template.name} · ревизия {template.revision}</option>)}
-          </select>
-          {selectedTemplateQuery.error && templateID && <p role="alert" className="text-xs text-destructive">Не удалось загрузить выбранный шаблон: {errorMessage(selectedTemplateQuery.error)} <button type="button" className="underline underline-offset-2" onClick={() => void selectedTemplateQuery.refetch()}>Повторить</button></p>}
-          {selectedTemplateLoading && <p role="status" className="text-xs text-muted-foreground">Загружаем выбранный шаблон…</p>}
-          {templates.error && <p role="alert" className="text-xs text-destructive">Не удалось загрузить список шаблонов. <button type="button" className="underline underline-offset-2" onClick={() => void templates.refetch()}>Повторить</button></p>}
-          {templates.hasNextPage && <Button type="button" size="sm" variant="ghost" onClick={() => void templates.fetchNextPage()}>Загрузить ещё шаблоны</Button>}
-          {selectedTemplate && <p className="text-xs leading-5 text-muted-foreground">Будет использована ревизия {selectedTemplate.revision}. Название страницы выше заменит имя из шаблона.</p>}
-          {!templates.isLoading && allTemplates.length === 0 && !templateID && <p className="text-xs text-muted-foreground">Шаблонов пока нет. Вы сможете создать страницу без шаблона.</p>}
+          <div className="space-y-1.5"><Label htmlFor="website-page-template">Родительская страница</Label>
+            <select id="website-page-template" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={templateID}
+              onChange={(event) => { setTemplateID(event.currentTarget.value); createAttempt.current = null; }}>
+              <option value="">Без наследования</option>
+              {templates.map((page) => <option key={page.id} value={page.id}>{page.name}</option>)}
+            </select>
+            {pages.hasNextPage && <Button type="button" variant="ghost" onClick={() => void pages.fetchNextPage()}>Загрузить ещё страницы</Button>}
           </div>
+          {!templateID && <div className="space-y-1.5"><Label htmlFor="website-page-document">Фича документа</Label>
+            <select id="website-page-document" className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm" value={documentID}
+              onChange={(event) => { setDocumentID(event.currentTarget.value); createAttempt.current = null; }}>
+              <option value="">Выберите версию фичи</option>
+              {documents.map((build) => <option key={build.id} value={build.id}>{build.name} · {build.version}</option>)}
+            </select>
+            {builds.error && <p role="alert">{errorMessage(builds.error)}</p>}
+            {!builds.isLoading && !documents.length && <p className="text-sm text-muted-foreground">Сначала импортируйте фичу документа.</p>}
+          </div>}
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={templateEnabled}
+            onChange={(event) => { setTemplateEnabled(event.currentTarget.checked); createAttempt.current = null; }} />Разрешить наследование этой страницы</label>
           <DialogFooter>
             <Button type="button" variant="outline" className="min-h-11" disabled={creating} onClick={() => closeCreate(false)}>Отмена</Button>
-            <Button type="submit" className="min-h-11" disabled={creating || !name.trim() || selectedTemplateLoading || Boolean(templateID && (selectedTemplateQuery.error || templates.error && !selectedTemplate))} loading={creating}>Создать страницу</Button>
+            <Button type="submit" className="min-h-11" disabled={creating || !name.trim() || (templateID ? !templates.some((page) => page.id === templateID) : !documentID)} loading={creating}>Создать страницу</Button>
           </DialogFooter>
         </form>
       </DialogContent>

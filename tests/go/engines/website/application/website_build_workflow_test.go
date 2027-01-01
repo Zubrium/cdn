@@ -19,7 +19,7 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/google/uuid"
 )
@@ -27,7 +27,7 @@ import (
 const (
 	buildOperationID    = "engine.website.build-page"
 	buildRouteID        = "11111111-1111-4111-8111-111111111111"
-	buildRootFormat     = "website.build-root/v1"
+	buildRootFormat     = "website.build-root/v3"
 	buildTaskFormat     = prerendercontract.BuildResultFormat
 	buildLocale         = "en-US"
 	buildIdempotencyKey = "web-build-workflow-key-000001"
@@ -140,13 +140,12 @@ type buildInputFake struct{}
 func (buildInputFake) ResolveBuildInput(_ context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision int64) (prerendercontract.TrustedInput, error) {
 	selectionDigest, _ := recorddata.ContentSelectionDigest([]recorddata.PublishedContentSelection{})
 	contentDigest, _ := recorddata.ContentDataDigest([]recorddata.PublishedContentRecord{}, []recorddata.PublishedContentSelection{})
-	shellDigest, _ := documentshell.Digest(documentshell.Standard())
 	featureDigest, lockDigest := buildFeatureDigests()
 	return prerendercontract.TrustedInput{
-		Version: prerendercontract.TrustedInputVersion, SnapshotID: snapshot.ID, SnapshotRevision: snapshot.Revision,
+		Version: prerendercontract.TreeTrustedInputVersion, SnapshotID: snapshot.ID, SnapshotRevision: snapshot.Revision,
 		SnapshotDigest: snapshot.Digest, SystemModelRevision: 1, SystemModelDigest: strings.Repeat("b", 64),
 		Locale: locale, LocaleCatalogRevision: catalogRevision, ContentPublicationRevision: 1,
-		DocumentShellRevision: 0, DocumentShellDigest: shellDigest,
+		DocumentShellRevision: 0, DocumentShellDigest: "",
 		LocaleSelectionDigest: selectionDigest, ContentDataDigest: contentDigest, FeaturePackageDigest: featureDigest,
 		DependencyLockDigest: lockDigest, RuntimeABI: prerendercontract.RuntimeABI,
 		RuntimeAPIVersion: prerendercontract.RuntimeAPIVersion,
@@ -165,9 +164,9 @@ func (buildPlanResolverFake) ResolveBuildPlan(_ context.Context, _ websiteapi.Sn
 	digest, _ := prerendercontract.InputDigest(input)
 	return prerendercontract.Plan{
 		Version: prerendercontract.PlanVersion, InputDigest: digest, Input: input,
-		Page: prerendercontract.PagePlan{Title: "Catalog", DocumentShell: documentshell.Standard(), Placements: []prerendercontract.PlacementPlan{{
-			ID: "placement-1", Slot: "main", Region: "main", FeatureKey: "catalog-card", Version: "1.0.0",
-			Context: prerendercontract.FeatureContextPlan{Arguments: map[string]any{}, Content: map[string]any{},
+		Page: prerendercontract.PagePlan{Title: "Catalog", TreeVersion: 1, Placements: []prerendercontract.PlacementPlan{{
+			ID: "placement-1", Mode: "prerender", Region: "main", FeatureKey: "catalog-card", Version: "1.0.0",
+			Context: prerendercontract.FeatureContextPlan{Document: &prerendercontract.DocumentContext{Title: "Catalog"}, Arguments: map[string]any{}, Content: map[string]any{},
 				Route: prerendercontract.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
 				SDK:   []string{}, Locale: input.Locale},
 		}}},
@@ -179,7 +178,7 @@ func (buildPlanResolverFake) ResolveBuildPlan(_ context.Context, _ websiteapi.Sn
 }
 
 func buildFeatureManifest() json.RawMessage {
-	return json.RawMessage(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	return json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":true,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 }
 
 func buildFeatureDigests() (string, string) {
@@ -188,13 +187,11 @@ func buildFeatureDigests() (string, string) {
 	packageDigest, _ := prerendercontract.FeatureManifestDigest(manifest, []string{fileID})
 	fileMap := map[string]string{"entry.mjs": fileID}
 	lockPayload, _ := json.Marshal(struct {
-		FeatureID  string            `json:"feature_id"`
-		Version    string            `json:"version"`
-		Digest     string            `json:"digest"`
-		Kind       string            `json:"kind"`
-		APIVersion string            `json:"api_version,omitempty"`
-		Files      map[string]string `json:"files"`
-	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Kind: "placement", Files: fileMap})
+		FeatureID string            `json:"feature_id"`
+		Version   string            `json:"version"`
+		Digest    string            `json:"digest"`
+		Files     map[string]string `json:"files"`
+	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Files: fileMap})
 	lockDigest, _ := prerendercontract.MergeInputDigests(map[string]string{"catalog-card": prerendercontract.HexDigest(lockPayload)})
 	mergedPackageDigest, _ := prerendercontract.MergeInputDigests(map[string]string{"catalog-card": packageDigest})
 	return mergedPackageDigest, lockDigest
@@ -269,14 +266,7 @@ func TestModuleBuildInputResolverUsesPageSnapshotIDForContentProjection(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	featurePayload, err := json.Marshal(map[string]any{
-		"record_type": "feature_version", "manifest": []byte(`{}`), "files": map[string]string{"index.html": strings.Repeat("a", 64)},
-		"digest": strings.Repeat("b", 64), "state": "ready",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.records[websiterepo.FeatureVersionKey("feature", "1.0.0")] = recorddata.Record{Payload: featurePayload, PayloadVersion: 1}
+	seedTreeDocumentRecord(t, store)
 	projection := &buildContentProjectionResolverFake{
 		wantSnapshotID: snapshotA,
 		projection: websiteapp.ContentBuildProjection{PublicationRevision: 1, SelectionDigest: strings.Repeat("c", 64),
@@ -292,11 +282,17 @@ func TestModuleBuildInputResolverUsesPageSnapshotIDForContentProjection(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	config := *treePageRequest("Catalog", "build-fixture-001").FeatureConfig
+	config.Page.ID = pageA
+	config.DependencyLock = []wire.LibraryPin{}
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot := websiteapi.Snapshot{
 		ID: snapshotA, PageID: pageA, Revision: 1, Digest: buildSnapshotDigest, State: "ready",
-		FeaturePins:    map[string]string{"feature": "1.0.0"},
-		DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{},
-		Payload:        &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"formatVersion":1}`), Metadata: json.RawMessage(`{}`)},
+		FeaturePins: map[string]string{"document": "1.0.0"},
+		Payload:     &websiteapi.SnapshotPayload{Config: configJSON, Metadata: json.RawMessage(`{}`)},
 	}
 	input, err := resolver.ResolveBuildInput(ctx, snapshot, routeID, buildLocale, 1)
 	if err != nil {
@@ -560,7 +556,7 @@ func TestWebsiteBuildWorkflowCreateIdempotentReplayAndTypedPayload(t *testing.T)
 		}
 	}
 	input, ok := startPayload["input"].(map[string]any)
-	if !ok || startPayload["version"] != float64(3) || startPayload["build_id"] != job.ID || input["snapshot_id"] != snapshot.ID || input["locale"] != buildLocale ||
+	if !ok || startPayload["version"] != float64(prerendercontract.BuildPayloadVersion) || startPayload["build_id"] != job.ID || input["snapshot_id"] != snapshot.ID || input["locale"] != buildLocale ||
 		startPayload["input_digest"] != job.InputDigest || input["locale_catalog_revision"] != float64(7) {
 		t.Fatalf("typed workflow payload = %#v", startPayload)
 	}

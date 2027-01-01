@@ -13,6 +13,7 @@ import NotFoundPage, { RouteErrorPage } from "@/app/pages/NotFoundPage";
 import { LoadingPage } from "@/components/common/page";
 import { canManageAdministrators, hasAnyGroupAccess, hasGroupAccess } from "@/lib/permissions";
 
+const ShopPage = lazy(() => import("@/pages/shop/ShopPage"));
 const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"));
 const ContentHomePage = lazy(() => import("@/pages/content/ContentHomePage"));
 const SubmissionsPage = lazy(() => import("@/pages/submissions/SubmissionsPage"));
@@ -23,20 +24,14 @@ const AccessLayout = lazy(() => import("@/pages/access/AccessLayout"));
 const UsersPage = lazy(() => import("@/pages/access/UsersPage"));
 const SettingsPage = lazy(() => import("@/pages/settings/SettingsPage"));
 const PagesPage = lazy(() => import("@/pages/site/PagesPage"));
-const PageTemplatesPage = lazy(() => import("@/pages/site/PageTemplatesPage"));
-const SiteDocumentShellPage = lazy(() => import("@/pages/site/SiteDocumentShellPage"));
-const PageDetailPage = lazy(() => import("@/pages/site/PageDetailPage"));
-const FeatureEditorPage = lazy(() => import("@/pages/site/FeatureEditorPage"));
-const FeatureRegistryPage = lazy(() => import("@/pages/site/FeatureRegistryPage"));
+const PageDesignPage = lazy(() => import("@/pages/site/PageDesignPage"));
+const FeatureTreePage = lazy(() => import("@/pages/site/FeatureTreePage"));
 const DataModelPage = lazy(() => import("@/pages/site/DataModelPage"));
 const DataModelWorkspace = lazy(() => import("@/pages/site/DataModelWorkspace"));
-const DesignSystemPage = lazy(() => import("@/pages/site/DesignSystemPage"));
 const DataModelEntityPage = lazy(() => import("@/pages/site/DataModelEntityPage"));
 const SnapshotManagementLayout = lazy(() => import("@/pages/site/SnapshotManagementLayout"));
 const FeatureBuildRegistryPage = lazy(() => import("@/pages/site/FeatureBuildRegistryPage"));
 const SnapshotsPage = lazy(() => import("@/pages/site/SnapshotsPage"));
-const SiteWorkspace = lazy(() => import("@/pages/site/SiteWorkspace").then((module) => ({ default: module.SiteWorkspace })));
-const SiteMetadataPage = lazy(() => import("@/pages/content/SiteMetadataPage"));
 const CoordinatorWorkflowsPage = lazy(() => import("@/pages/coordinator/CoordinatorWorkflowsPage"));
 const ShardingPage = lazy(() => import("@/pages/coordinator/ShardingPage"));
 const RouterRoutesPage = lazy(() => import("@/pages/router/RouterRoutesPage"));
@@ -172,21 +167,11 @@ export const router = createBrowserRouter(
               children: [
                 { path: "site/data-model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
                 { path: "site/data-model/:model", element: <RequireSiteManager><LegacyDataModelRedirect /></RequireSiteManager> },
-                { path: "site/templates", element: <PageTemplatesPage /> },
-                { path: "site/document-shell", element: <SiteDocumentShellPage /> },
-                {
-                  path: "site",
-                  element: <SiteWorkspace />,
-                  children: [
-                  { index: true, element: <Navigate to="pages" replace /> },
-                  { path: "pages", element: <PagesPage /> },
-                  { path: "features", element: <RequireSiteManager><FeatureRegistryPage /></RequireSiteManager> },
-                  { path: "pages/:pageId", element: <RequireSiteManager><PageDetailPage /></RequireSiteManager> },
-                  { path: "pages/:pageId/features/:placementId", element: <RequireSiteManager><FeatureEditorPage /></RequireSiteManager> },
-                  { path: "settings", element: <RequireSiteManager><SiteMetadataPage /></RequireSiteManager> },
-                  { path: "design-system", element: <RequireSiteManager><DesignSystemPage /></RequireSiteManager> },
-                  ],
-                },
+                { path: "shop", element: <ShopPage /> },
+                { path: "site/pages", element: <PagesPage /> },
+                { path: "site/pages/:pageId", element: <RequireSiteManager><FeatureTreePage /></RequireSiteManager> },
+                { path: "site", element: <Navigate to="/site/pages" replace /> },
+                { path: "site/pages/:pageId/design", element: <RequireSiteManager><PageDesignPage /></RequireSiteManager> },
               ],
             },
             {

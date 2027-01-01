@@ -12,19 +12,18 @@ import (
 )
 
 const validFeatureManifest = `{
-  "formatVersion": 1, "kind":"placement", "dependencies":[],
+  "formatVersion": 3,
   "key": "hero",
   "name": "Hero",
   "version": "1.2.3",
-  "engineApi": "website-runtime-api/v1",
-  "slots": ["main"],
+  "engineApi": "website-runtime-api/v2", "composition": {"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
   "arguments": {"title": "text"},
   "dataInputs": [{"key": "items", "kind": "collection", "type": "text", "fields": [{"path": "/title", "type": "text"}]}],
   "runtime": {
     "abi": "static-lifecycle",
     "entry": "assets/app.js",
     "styles": ["assets/app.css"],
-    "origins": [],
+    "origins": ["https://api.example.com"],
     "sdk": ["api"]
   }
 }`

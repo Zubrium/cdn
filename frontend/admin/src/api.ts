@@ -1,4 +1,6 @@
 import { shardingSchemas, type MigrationInput } from "@/domains/sharding/types";
+import { parseShopList, shopSourceSchema, shopPolicySchema, shopWorkflowSchema } from "@/domains/shop/schema";
+import type { ShopKind, ShopList, ShopSource, ShopRelease, ShopPolicy } from "@/domains/shop/types";
 import type {
   ApiErrorDetail,
   ApiErrorPayload,
@@ -12,6 +14,7 @@ import type {
   GroupLevel,
   IssuedCredential,
   FeatureBuild,
+  FeaturePageConfig,
   FeatureManifest,
   FeatureArgumentRouteBinding,
   FormSchema,
@@ -54,11 +57,6 @@ import type {
   WebsiteFeatureVersion,
   WebsiteFeatureVersionPage,
   WebsiteBuild,
-  WebsiteDocumentShell,
-  WebsiteDocumentShellPublication,
-  WebsiteDocumentShellPublicationAccepted,
-  WebsiteDocumentShellPublicationRun,
-  SiteDocumentShell,
   WebsiteMediaJob,
   WebsiteSnapshot,
   WebsiteSnapshotPage,
@@ -66,23 +64,13 @@ import type {
   WebsitePage,
   WebsitePagePage,
   WebsitePageRetirement,
-  WebsitePageTemplate,
-  WebsitePageTemplatePage,
-  WebsitePageTemplateConfiguration,
   ContentModel,
 } from "./types";
 
 import { hasControlCharacters, isActiveFormContentType } from "@/domains/forms/schema-draft";
 import { stripDomainMetadata } from "@/domains/site/metadata";
-import { hasValidPageCustomFieldsMetadata, isPageCustomFields } from "@/domains/site/page-custom-fields";
+import { hasValidPageCustomFieldsMetadata } from "@/domains/site/page-custom-fields";
 import { designWorkspaceSchema } from "@/domains/design-system/schema";
-import {
-  documentShellSchema,
-  websiteDocumentShellPublicationAcceptedSchema,
-  websiteDocumentShellPublicationRunSchema,
-  websiteDocumentShellPublicationSchema,
-  websiteDocumentShellSchema,
-} from "@/domains/site/document-shell-schema";
 import type { SnapshotDesignWorkspace, StructuredDesignSystem } from "@/domains/design-system/types";
 
 export const UNAUTHORIZED_EVENT = "we:unauthorized";
@@ -453,20 +441,12 @@ function siteSnapshotFromWebsite(snapshot: WebsiteSnapshot): SiteSnapshot {
 }
 
 function validateWebsiteSnapshot(value: unknown): WebsiteSnapshot {
-  const dependencyLock = isRecord(value) && Array.isArray(value.dependency_lock) ? value.dependency_lock : null;
   if (!isRecord(value) || typeof value.id !== "string" || !value.id ||
     typeof value.page_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.page_id) ||
     typeof value.name !== "string" || !value.name || typeof value.sequence !== "number" || !Number.isSafeInteger(value.sequence) || value.sequence < 1 ||
     typeof value.revision !== "number" || !Number.isSafeInteger(value.revision) || value.revision < 1 ||
     (value.state !== "provisioning" && value.state !== "ready" && value.state !== "failed") ||
     !isRecord(value.feature_pins) || !Object.values(value.feature_pins).every((version) => typeof version === "string") ||
-    !dependencyLock || dependencyLock.length > 128 || dependencyLock.some((entry, index) =>
-      !isRecord(entry) || typeof entry.feature_id !== "string" || !entry.feature_id ||
-      typeof entry.version !== "string" || !entry.version ||
-      typeof entry.digest !== "string" || !/^[a-f0-9]{64}$/i.test(entry.digest) ||
-      typeof entry.api_version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(entry.api_version) ||
-      (index > 0 && isRecord(dependencyLock[index - 1]) &&
-        String(dependencyLock[index - 1].feature_id) >= entry.feature_id)) ||
     (value.parent_id !== undefined && typeof value.parent_id !== "string") ||
     (value.parent_name !== undefined && typeof value.parent_name !== "string") ||
     (value.parent_sequence !== undefined && (typeof value.parent_sequence !== "number" || !Number.isSafeInteger(value.parent_sequence) || value.parent_sequence < 1)) ||
@@ -508,7 +488,7 @@ function snapshotPayloadFromWebsite(payload: { config: unknown; metadata: unknow
   }
   const config = resolveSiteConfigRouteArguments(rawConfig, invalid) as Record<string, unknown>;
   const formatVersion = config.format_version ?? (request ? config.formatVersion : undefined);
-  if (formatVersion !== 1 || (!request && (("dataModel" in config) || ("routeTree" in config)))) {
+  if (![2, 3].includes(Number(formatVersion)) || (!request && (("dataModel" in config) || ("routeTree" in config)))) {
     return invalid("Конфигурация снапшота должна соответствовать page-snapshot контракту и не содержать dataModel или маршруты");
   }
   if (config.page !== undefined && config.pages !== undefined) return invalid("Снапшот должен содержать одну страницу");
@@ -543,56 +523,24 @@ function decodeFeatureManifest(encoded: string): FeatureManifest {
     const binary = atob(encoded);
     const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
     const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!isRecord(value) || value.formatVersion !== 1 ||
+    if (!isRecord(value) || value.formatVersion !== 3 ||
       typeof value.key !== "string" || !value.key ||
       typeof value.name !== "string" ||
       typeof value.version !== "string" ||
       typeof value.engineApi !== "string" ||
-      !Array.isArray(value.slots) || !value.slots.every((slot) => typeof slot === "string") ||
+      "slots" in value ||
+      !isRecord(value.composition) || typeof value.composition.ui !== "boolean" ||
+      typeof value.composition.document !== "boolean" ||
+      !Array.isArray(value.composition.modes) || !value.composition.modes.every((mode) => mode === "prerender" || mode === "client") ||
+      !Array.isArray(value.composition.slots) || !value.composition.slots.every((slot) =>
+        isRecord(slot) && typeof slot.id === "string" && Array.isArray(slot.accepts) &&
+        slot.accepts.every((key) => typeof key === "string") && Number.isSafeInteger(slot.min) && Number.isSafeInteger(slot.max)) ||
+      !Array.isArray(value.composition.exports) || !value.composition.exports.every((name) => typeof name === "string") ||
+      (value.composition.library_api !== undefined && typeof value.composition.library_api !== "string") ||
+      (value.composition.dependencies !== undefined && (!Array.isArray(value.composition.dependencies) ||
+        !value.composition.dependencies.every((dep) => isRecord(dep) && typeof dep.key === "string" &&
+          typeof dep.range === "string" && typeof dep.api_version === "string"))) ||
       !isRecord(value.arguments) || !Array.isArray(value.dataInputs)) {
-      throw invalidFeatureCatalog();
-    }
-    const runtime = isRecord(value.runtime) ? value.runtime : null;
-    const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
-    const stableRange = /^(?:\^|~|>=|<)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-    const providerKey = /^[a-z][a-z0-9._-]{0,127}$/;
-    const exportName = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-    const validExports = (exports: unknown): exports is string[] => Array.isArray(exports) && exports.length > 0 &&
-      exports.every((name) => typeof name === "string" && exportName.test(name)) && new Set(exports).size === exports.length;
-    const validOrigin = (origin: unknown) => {
-      if (typeof origin !== "string") return false;
-      try {
-        const parsed = new URL(origin);
-        return parsed.protocol === "https:" && parsed.origin === origin && parsed.username === "" && parsed.password === "" &&
-          parsed.pathname === "/" && parsed.search === "" && parsed.hash === "" &&
-          /^[A-Za-z0-9.-]+$/.test(parsed.hostname) && parsed.hostname.toLowerCase() !== "localhost" &&
-          !/^\d+(?:\.\d+){3}$/.test(parsed.hostname);
-      } catch {
-        return false;
-      }
-    };
-    if (!runtime || !Array.isArray(runtime.origins)) throw invalidFeatureCatalog();
-    const runtimeOrigins = runtime.origins;
-    const optionalList = (field: unknown) => field === undefined ||
-      (Array.isArray(field) && field.every((item) => typeof item === "string" && item.length > 0 && item.trim() === item));
-    const validRuntime = runtime.abi === "static-lifecycle" && typeof runtime.entry === "string" &&
-      optionalList(runtime.styles) && optionalList(runtime.sharedStyles) && optionalList(runtime.sdk) &&
-      runtimeOrigins.every(validOrigin) && new Set(runtimeOrigins).size === runtimeOrigins.length;
-    const dependencyKeys = new Set<string>();
-    const validDependencies = Array.isArray(value.dependencies) && value.dependencies.length <= 128 && value.dependencies.every((dependency) => {
-      if (!isRecord(dependency) || typeof dependency.featureKey !== "string" || !providerKey.test(dependency.featureKey) ||
-        dependency.featureKey === value.key || typeof dependency.range !== "string" || !stableRange.test(dependency.range) ||
-        typeof dependency.apiVersion !== "string" || !semver.test(dependency.apiVersion) || !validExports(dependency.exports) ||
-        dependencyKeys.has(dependency.featureKey)) return false;
-      dependencyKeys.add(dependency.featureKey);
-      return true;
-    });
-    if (value.engineApi !== "website-runtime-api/v1" ||
-      (value.kind !== "placement" && value.kind !== "provider") || !validDependencies || !validRuntime ||
-      (value.kind === "provider" && (typeof value.apiVersion !== "string" || !semver.test(value.apiVersion) ||
-        !validExports(value.exports) || value.slots.length !== 0 || runtimeOrigins.length > 32)) ||
-      (value.kind === "placement" && (Object.hasOwn(value, "apiVersion") || Object.hasOwn(value, "exports") ||
-        value.slots.length === 0 || runtimeOrigins.length !== 0))) {
       throw invalidFeatureCatalog();
     }
     return value as unknown as FeatureManifest;
@@ -1111,71 +1059,44 @@ function parseWebsitePage(value: unknown): WebsitePage {
   return value as unknown as WebsitePage;
 }
 
-function parseWebsitePageTemplate(value: unknown): WebsitePageTemplate {
-  if (!isRecord(value) || typeof value.id !== "string" || !uuidValuePattern.test(value.id) ||
-    typeof value.name !== "string" || typeof value.description !== "string" || !Number.isSafeInteger(value.revision) ||
-    (value.revision as number) < 1 || typeof value.digest !== "string" || !/^[a-f0-9]{64}$/i.test(value.digest) ||
-    typeof value.updated_at !== "string" || !isRecord(value.configuration) || value.configuration.schema_version !== 1 ||
-    !isRecord(value.configuration.payload) || !isRecord(value.configuration.payload.config) || !isRecord(value.configuration.payload.metadata) ||
-    !isRecord(value.configuration.feature_pins) || !isPageCustomFields(value.configuration.custom_fields) ||
-    (value.configuration.placement_slots !== undefined && !Array.isArray(value.configuration.placement_slots))) {
-    throw new ApiError(502, "invalid_response", "Сервер вернул некорректный шаблон страницы");
-  }
-  const shell = documentShellSchema.safeParse(value.configuration.document_shell);
-  if (!shell.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный снимок оболочки в шаблоне");
-  return value as unknown as WebsitePageTemplate;
-}
-
 export const api = {
+  shop: {
+    list<T>(kind: ShopKind, cursor?: string, sourceId?: string, signal?: AbortSignal): Promise<ShopList<T>> {
+      return request<unknown>(`${ADMIN_ROOT}/shop/${kind}`, { query: { cursor, source_id: sourceId }, signal }).then((value) => parseShopList<T>(kind, value));
+    },
+    releases(id: string, cursor?: string, signal?: AbortSignal): Promise<ShopList<ShopRelease>> {
+      return request<unknown>(`${ADMIN_ROOT}/shop/sources/${encoded(id)}/releases`, { query: { cursor }, signal }).then((value) => parseShopList<ShopRelease>("releases", value));
+    },
+    register(input: { owner: string; repository: string; poll_interval_seconds: number }, key: string): Promise<ShopSource> {
+      return request(`${ADMIN_ROOT}/shop/sources`, { method: "POST", body: input, headers: { "Idempotency-Key": key } }).then((value) => shopSourceSchema.parse(value));
+    },
+    enable(id: string, revision: number, enabled: boolean): Promise<ShopSource> {
+      return request(`${ADMIN_ROOT}/shop/sources/${encoded(id)}`, { method: "PATCH", body: { revision, enabled } }).then((value) => shopSourceSchema.parse(value));
+    },
+    check(id: string, key: string): Promise<{ workflow_id: string }> {
+      return request(`${ADMIN_ROOT}/shop/sources/${encoded(id)}/check`, { method: "POST", headers: { "Idempotency-Key": key } }).then((value) => shopWorkflowSchema.parse(value));
+    },
+    importFeature(id: string, release: number, key: string, version: string, preview: boolean, idem: string): Promise<{ workflow_id: string }> {
+      return request(`${ADMIN_ROOT}/shop/sources/${encoded(id)}/imports`, {
+        method: "POST", body: { release_id: release, key, version, preview }, headers: { "Idempotency-Key": idem },
+      }).then((value) => shopWorkflowSchema.parse(value));
+    },
+    policy(policy: ShopPolicy, revision: number): Promise<ShopPolicy> {
+      return request(`${ADMIN_ROOT}/shop/policies/${encoded(policy.key)}`, { method: "PUT", body: { policy, revision } }).then((value) => shopPolicySchema.parse(value));
+    },
+    transfer(key: string, from: string, to: string, revision: number): Promise<void> {
+      return request(`${ADMIN_ROOT}/shop/ownership/transfer`, { method: "POST", body: { key, from, to, revision } });
+    },
+    draft(id: string, revision: number, candidate: FeaturePageConfig, key: string): Promise<{ workflow_id: string }> {
+      return request(`${ADMIN_ROOT}/shop/proposals/${encoded(id)}/draft`, {
+        method: "POST", body: { revision, candidate }, headers: { "Idempotency-Key": key },
+      }).then((value) => shopWorkflowSchema.parse(value));
+    },
+    apply(ids: string[], key: string): Promise<{ workflow_id: string }> {
+      return request(`${ADMIN_ROOT}/shop/proposals/apply`, { method: "POST", body: { ids }, headers: { "Idempotency-Key": key } }).then((value) => shopWorkflowSchema.parse(value));
+    },
+  },
   website: {
-    async documentShell(signal?: AbortSignal): Promise<WebsiteDocumentShell> {
-      const result = websiteDocumentShellSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell`, { signal }));
-      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректную оболочку сайта");
-      return result.data as WebsiteDocumentShell;
-    },
-    async saveDocumentShell(expectedRevision: number, configuration: SiteDocumentShell, idempotencyKey: string): Promise<WebsiteDocumentShell> {
-      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || !idempotencyKey.trim()) {
-        throw new ApiError(400, "invalid_request", "Для сохранения оболочки нужны ревизия и ключ идемпотентности");
-      }
-      const result = websiteDocumentShellSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell`, {
-        method: "PUT",
-        headers: { "If-Match": `"${expectedRevision}"`, "Idempotency-Key": idempotencyKey },
-        body: { configuration },
-      }));
-      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректную сохранённую оболочку сайта");
-      return result.data as WebsiteDocumentShell;
-    },
-    async publishDocumentShell(expectedDraftRevision: number, expectedPublishedRevision: number, idempotencyKey: string): Promise<WebsiteDocumentShellPublicationAccepted> {
-      if (!Number.isSafeInteger(expectedDraftRevision) || expectedDraftRevision < 1 ||
-        !Number.isSafeInteger(expectedPublishedRevision) || expectedPublishedRevision < 0 || !idempotencyKey.trim()) {
-        throw new ApiError(400, "invalid_request", "Для публикации оболочки нужны ревизии и ключ идемпотентности");
-      }
-      const result = websiteDocumentShellPublicationAcceptedSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell/publications`, {
-        method: "POST",
-        headers: { "If-Match": `"${expectedDraftRevision}"`, "Idempotency-Key": idempotencyKey },
-        body: { expected_published_revision: expectedPublishedRevision },
-      }));
-      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный результат публикации оболочки сайта");
-      return result.data as WebsiteDocumentShellPublicationAccepted;
-    },
-    async documentShellPublication(revision: number, signal?: AbortSignal): Promise<WebsiteDocumentShellPublication> {
-      if (!Number.isSafeInteger(revision) || revision < 1) throw new ApiError(400, "invalid_request", "Некорректная ревизия оболочки");
-      const result = websiteDocumentShellPublicationSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell/publications/${revision}`, { signal }));
-      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный статус публикации оболочки сайта");
-      return result.data as WebsiteDocumentShellPublication;
-    },
-    async retryDocumentShellPublication(revision: number, expectedDraftRevision: number, runID: string, idempotencyKey: string): Promise<WebsiteDocumentShellPublicationRun> {
-      if (!Number.isSafeInteger(revision) || revision < 1 || !Number.isSafeInteger(expectedDraftRevision) || expectedDraftRevision < 0 ||
-        !uuidValuePattern.test(runID) || !idempotencyKey.trim()) {
-        throw new ApiError(400, "invalid_request", "Для повтора публикации оболочки нужны ревизия, запуск и ключ идемпотентности");
-      }
-      const result = websiteDocumentShellPublicationRunSchema.safeParse(await request<unknown>(`${ADMIN_ROOT}/site/document-shell/publications/${revision}/runs/${encoded(runID)}/retry`, {
-        method: "POST",
-        headers: { "If-Match": `"${expectedDraftRevision}"`, "Idempotency-Key": idempotencyKey },
-      }));
-      if (!result.success) throw new ApiError(502, "invalid_response", "Сервер вернул некорректный результат повтора публикации оболочки сайта");
-      return result.data as WebsiteDocumentShellPublicationRun;
-    },
     async contentModel(signal?: AbortSignal): Promise<ContentModel> {
       return parseContentModel(await request<unknown>(`${ADMIN_ROOT}/model`, { signal }));
     },
@@ -1191,13 +1112,39 @@ export const api = {
       const page = await requestList<WebsitePage>(`${ADMIN_ROOT}/pages`, { signal, query: { cursor, limit } });
       return { ...page, items: page.items.map((item) => parseWebsitePage(item)) };
     },
-    async page(pageID: string): Promise<WebsitePage> {
-      return parseWebsitePage(await request<unknown>(`${ADMIN_ROOT}/pages/${encoded(pageID)}`));
+    async page(pageID: string, signal?: AbortSignal): Promise<WebsitePage> {
+      return parseWebsitePage(await request<unknown>(`${ADMIN_ROOT}/pages/${encoded(pageID)}`, { signal }));
     },
-    async createPage(input: { name: string; template_id?: string; template_revision?: number }, idempotencyKey: string): Promise<WebsitePage> {
+    async createPage(input: { name: string; template_enabled: boolean; feature_config: FeaturePageConfig }, idempotencyKey: string): Promise<WebsitePage> {
       return parseWebsitePage(await request<unknown>(`${ADMIN_ROOT}/pages`, {
         method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: input,
       }));
+    },
+    featureTreeSnapshot(id: string, signal?: AbortSignal): Promise<{ snapshot: WebsiteSnapshot; config: FeaturePageConfig; metadata: SiteMetadata; designSystem?: StructuredDesignSystem }> {
+      return request<unknown>(`${ADMIN_ROOT}/snapshots/${encoded(id)}`, { signal }).then((value) => {
+        const snapshot = validateWebsiteSnapshot(value);
+        const payload = snapshot.payload;
+        const config: unknown = payload?.config;
+        if (snapshot.id !== id || !payload || !isRecord(config) || config.format_version !== 4 ||
+          !isRecord(config.page) || config.page.id !== snapshot.page_id || typeof config.page.name !== "string" ||
+          !isRecord(config.tree) || !Array.isArray(config.tree.placements) || !config.tree.placements.length ||
+          !config.tree.placements.every((p: unknown) => isRecord(p) && typeof p.id === "string" &&
+            typeof p.parent_id === "string" && typeof p.slot === "string" && isRecord(p.feature) &&
+            typeof p.feature.key === "string" && typeof p.feature.version === "string" &&
+            typeof p.feature.digest === "string" && /^[a-f0-9]{64}$/.test(p.feature.digest) &&
+            (p.mode === "prerender" || p.mode === "client") && isRecord(p.arguments) &&
+            isRecord(p.bindings) && isRecord(p.policy) &&
+            [p.policy.insert_slots, p.policy.argument_paths, p.policy.binding_paths].every((v) =>
+              Array.isArray(v) && v.every((item) => typeof item === "string")))) {
+          throw new ApiError(502, "invalid_response", "Сервер вернул некорректное дерево фич");
+        }
+        return { snapshot, config: config as unknown as FeaturePageConfig, metadata: payload.metadata, designSystem: payload.designSystem };
+      });
+    },
+    createFeatureTreeSnapshot(input: { page_id: string; parent_id: string; name: string; expected_revision: number; detach_from_template?: boolean; template_enabled?: boolean; payload: { config: FeaturePageConfig; metadata: SiteMetadata; designSystem?: StructuredDesignSystem } }, key: string): Promise<WebsiteSnapshot> {
+      return request<unknown>(`${ADMIN_ROOT}/snapshots`, {
+        method: "POST", headers: { "Idempotency-Key": key }, body: input,
+      }).then(validateWebsiteSnapshot);
     },
     async retirePage(pageID: string, ifMatch: string, idempotencyKey: string): Promise<WebsitePageRetirement> {
       return request<WebsitePageRetirement>(`${ADMIN_ROOT}/pages/${encoded(pageID)}`, {
@@ -1206,37 +1153,6 @@ export const api = {
     },
     async pageRetirement(pageID: string, jobID: string, signal?: AbortSignal): Promise<WebsitePageRetirement> {
       return request<WebsitePageRetirement>(`${ADMIN_ROOT}/pages/${encoded(pageID)}/retirement/${encoded(jobID)}`, { signal });
-    },
-    async pageTemplates(cursor?: string, limit?: number, signal?: AbortSignal): Promise<WebsitePageTemplatePage> {
-      const page = await requestList<WebsitePageTemplate>(`${ADMIN_ROOT}/templates`, { signal, query: { cursor, limit } });
-      return { ...page, items: page.items.map((item) => parseWebsitePageTemplate(item)) };
-    },
-    async pageTemplate(templateID: string): Promise<WebsitePageTemplate> {
-      return parseWebsitePageTemplate(await request<unknown>(`${ADMIN_ROOT}/templates/${encoded(templateID)}`));
-    },
-    async createPageTemplate(input: { name: string; description: string; configuration: WebsitePageTemplateConfiguration }, idempotencyKey: string): Promise<WebsitePageTemplate> {
-      return parseWebsitePageTemplate(await request<unknown>(`${ADMIN_ROOT}/templates`, {
-        method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: input,
-      }));
-    },
-    async updatePageTemplate(templateID: string, revision: number, input: { name: string; description: string; configuration: WebsitePageTemplateConfiguration }): Promise<WebsitePageTemplate> {
-      return parseWebsitePageTemplate(await request<unknown>(`${ADMIN_ROOT}/templates/${encoded(templateID)}`, {
-        method: "PUT", headers: { "If-Match": `"${revision}"` }, body: input,
-      }));
-    },
-    deletePageTemplate(templateID: string, revision: number): Promise<void> {
-      return request<void>(`${ADMIN_ROOT}/templates/${encoded(templateID)}`, {
-        method: "DELETE", headers: { "If-Match": `"${revision}"` },
-      });
-    },
-    applyPageTemplate(pageID: string, input: { template_id: string; template_revision: number; expected_snapshot_id: string; expected_snapshot_revision: number; confirmed: true }, idempotencyKey: string): Promise<WebsiteSnapshot> {
-      return request<unknown>(`${ADMIN_ROOT}/pages/${encoded(pageID)}/template-applications`, {
-        method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: input,
-      }).then((value) => {
-        const snapshot = validateWebsiteSnapshot(value);
-        if (snapshot.page_id !== pageID) throw new ApiError(502, "invalid_response", "Сервер вернул снапшот другой страницы");
-        return snapshot;
-      });
     },
     snapshots(pageID?: string, cursor?: string, limit?: number, signal?: AbortSignal): Promise<WebsiteSnapshotPage> {
       return requestList<WebsiteSnapshot>(`${ADMIN_ROOT}/snapshots`, { signal, query: { page_id: pageID, cursor, limit } });

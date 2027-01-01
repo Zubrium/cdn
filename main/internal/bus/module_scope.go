@@ -6,6 +6,7 @@ import (
 	"regexp"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
+	"github.com/Zubrium/cdn/pkg/contracts/shop"
 )
 
 var (
@@ -144,6 +145,15 @@ func allowedKeysForModule(moduleID string) []contracts.Key {
 	}
 
 	switch moduleID {
+	case "engine.shop":
+		return join(core, access, workflow)
+	case "worker.github":
+		return join(core, files)
+	case "admin.shop":
+		return join(access, shop.AdminKeys())
+	case "composition.shop":
+		return shop.WorkflowKeys()
+
 	case "engine.website":
 		return join(core, access, files, records, workflow, websiteBuildRoute,
 			[]contracts.Key{contracts.AdminNotificationPublishOperation().Key})

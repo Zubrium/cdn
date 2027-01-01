@@ -18,6 +18,7 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 var snapshotIdempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{16,128}$`)
@@ -26,11 +27,13 @@ const maxSnapshotConfigBytes = 8 << 20
 const maxSnapshotMetadataBytes = 1 << 20
 
 type snapshotCreateFingerprintInput struct {
-	PageID           string                     `json:"page_id"`
-	ParentID         string                     `json:"parent_id,omitempty"`
-	Name             string                     `json:"name"`
-	ExpectedRevision int64                      `json:"expected_revision"`
-	Payload          websiteapi.SnapshotPayload `json:"payload"`
+	PageID             string                     `json:"page_id"`
+	ParentID           string                     `json:"parent_id,omitempty"`
+	Name               string                     `json:"name"`
+	ExpectedRevision   int64                      `json:"expected_revision"`
+	DetachFromTemplate bool                       `json:"detach_from_template,omitempty"`
+	TemplateEnabled    *bool                      `json:"template_enabled,omitempty"`
+	Payload            websiteapi.SnapshotPayload `json:"payload"`
 }
 
 type snapshotCreateReceipt struct {
@@ -43,6 +46,10 @@ type snapshotInitiatorRecord struct {
 }
 
 func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateSnapshotRequest) (websiteapi.Snapshot, error) {
+	return s.createSnapshot(ctx, request, false)
+}
+
+func (s *Service) createSnapshot(ctx context.Context, request websiteapi.CreateSnapshotRequest, explicitUpgrade bool) (websiteapi.Snapshot, error) {
 	if err := s.requireLevel(ctx, platform.AccessLevelWrite); err != nil {
 		return websiteapi.Snapshot{}, err
 	}
@@ -65,8 +72,16 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 		return websiteapi.Snapshot{}, websiteapi.ErrInvalid
 	}
 	request.ParentID = strings.ToLower(request.ParentID)
-	featurePins, err := featurePinsFromConfig(request.Payload.Config)
-	if err != nil {
+	if config, ok, err := decodeFeaturePage(request.Payload.Config); ok {
+		if err != nil || config.Page.ID != request.PageID {
+			return websiteapi.Snapshot{}, websiteapi.ErrInvalid
+		}
+		if err := s.validateFeaturePage(ctx, config); err != nil {
+			return websiteapi.Snapshot{}, err
+		}
+	} else if err != nil {
+		return websiteapi.Snapshot{}, err
+	} else {
 		return websiteapi.Snapshot{}, websiteapi.ErrInvalid
 	}
 	page, err := snapshotPageFromConfig(request.Payload.Config)
@@ -85,6 +100,9 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 	}
 	if s.store.MaxBatchSize() < 5 {
 		return websiteapi.Snapshot{}, websiteapi.ErrTooLarge
+	}
+	if pageRecordValue.LifecycleState != "active" {
+		return websiteapi.Snapshot{}, websiteapi.ErrConflict
 	}
 	if pageRecord.Revision == math.MaxInt64 {
 		return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
@@ -113,17 +131,59 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 		if pageRecordValue.LatestSnapshotID != request.ParentID {
 			return websiteapi.Snapshot{}, websiteapi.ErrConflict
 		}
+		if err := validateFeaturePageTransition(value, request); err != nil {
+			return websiteapi.Snapshot{}, err
+		}
 		parent = &value
 	}
-	previousDependencyLock := []recorddata.AdminWebsiteFeatureDependencyLockEntry(nil)
-	if parent != nil {
-		previousDependencyLock = parent.DependencyLock
-	}
-	dependencyLock, err := s.resolveSnapshotDependencyLock(ctx, featurePins, previousDependencyLock)
-	if err != nil {
+	var savedTree *wire.PageConfig
+	if config, tree, err := decodeFeaturePage(request.Payload.Config); err != nil {
 		return websiteapi.Snapshot{}, err
+	} else if tree {
+		var previous *wire.PageConfig
+		if parent != nil && parent.Payload != nil {
+			old, ok, decodeErr := decodeFeaturePage(parent.Payload.Config)
+			if decodeErr != nil || !ok {
+				return websiteapi.Snapshot{}, websiteapi.ErrConflict
+			}
+			previous = &old
+		}
+		if err := allocatePlacementIDs(&config, previous); err != nil {
+			return websiteapi.Snapshot{}, err
+		}
+		if explicitUpgrade {
+			if err := validatePinnedFeatureLibraries(ctx, s.store, config); err != nil {
+				return websiteapi.Snapshot{}, err
+			}
+		} else if err := s.lockFeaturePage(ctx, &config, previous); err != nil {
+			return websiteapi.Snapshot{}, err
+		}
+		request.Payload.Config, err = json.Marshal(config)
+		if err != nil {
+			return websiteapi.Snapshot{}, websiteapi.ErrUnavailable
+		}
+		savedTree = &config
 	}
-	request.Payload.DesignSystem, err = s.prepareSnapshotDesign(ctx, request.Payload.DesignSystem, parent, featurePins, dependencyLock)
+	if request.TemplateEnabled != nil {
+		if savedTree == nil {
+			return websiteapi.Snapshot{}, websiteapi.ErrInvalid
+		}
+		if pageRecordValue.TemplateEnabled && !*request.TemplateEnabled {
+			referenced, err := s.hasTemplateChildren(ctx, request.PageID)
+			if err != nil {
+				return websiteapi.Snapshot{}, err
+			}
+			if referenced {
+				return websiteapi.Snapshot{}, websiteapi.ErrConflict
+			}
+		}
+		pageRecordValue.TemplateEnabled = *request.TemplateEnabled
+	}
+	featurePins, err := featurePinsFromConfig(request.Payload.Config)
+	if err != nil {
+		return websiteapi.Snapshot{}, websiteapi.ErrInvalid
+	}
+	request.Payload.DesignSystem, err = s.prepareSnapshotDesign(ctx, request.Payload.DesignSystem, parent, featurePins)
 	if err != nil {
 		return websiteapi.Snapshot{}, err
 	}
@@ -141,7 +201,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 	}
 	snapshot := websiteapi.Snapshot{
 		ID: snapshotID, PageID: request.PageID, ParentID: request.ParentID, Name: request.Name,
-		Sequence: registryState.LastSequence + 1, Revision: 1, FeaturePins: featurePins, DependencyLock: dependencyLock, State: state, CreatedAt: now,
+		Sequence: registryState.LastSequence + 1, Revision: 1, FeaturePins: featurePins, State: state, CreatedAt: now,
 		Payload: cloneSnapshotPayload(request.Payload),
 	}
 	if parent != nil {
@@ -206,6 +266,18 @@ func (s *Service) CreateSnapshot(ctx context.Context, request websiteapi.CreateS
 		{Key: receiptKey, ExpectedRevision: 0, Value: &recorddata.RecordValue{Payload: receiptPayload, PayloadVersion: 1, IndexData: receiptIndex}},
 		registryMutation,
 		{Key: websiterepo.PageKey(request.PageID), ExpectedRevision: pageRecord.Revision, Value: pageValue},
+	}
+	if savedTree != nil {
+		fence, err := s.templateParentFence(ctx, *savedTree)
+		if err != nil {
+			return websiteapi.Snapshot{}, err
+		}
+		if fence != nil {
+			mutations = append(mutations, *fence)
+		}
+	}
+	if len(mutations) > s.store.MaxBatchSize() {
+		return websiteapi.Snapshot{}, websiteapi.ErrTooLarge
 	}
 	if err := s.store.Batch(ctx, mutations); err != nil {
 		mapped := mapCoreError(err)
@@ -343,7 +415,8 @@ func snapshotCreateFingerprint(request websiteapi.CreateSnapshotRequest) (string
 	}
 	data, err := json.Marshal(snapshotCreateFingerprintInput{
 		PageID: request.PageID, ParentID: request.ParentID, Name: request.Name,
-		ExpectedRevision: request.ExpectedRevision, Payload: canonicalPayload,
+		ExpectedRevision: request.ExpectedRevision, DetachFromTemplate: request.DetachFromTemplate,
+		TemplateEnabled: request.TemplateEnabled, Payload: canonicalPayload,
 	})
 	if err != nil {
 		return "", err
@@ -366,13 +439,6 @@ func canonicalJSONObject(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func snapshotContentDigest(snapshot websiteapi.Snapshot) (string, error) {
-	if snapshot.DependencyLock == nil {
-		snapshot.DependencyLock = []recorddata.AdminWebsiteFeatureDependencyLockEntry{}
-	}
-	return snapshotContentDigestVersion(snapshot)
-}
-
-func snapshotContentDigestVersion(snapshot websiteapi.Snapshot) (string, error) {
 	if snapshot.Payload == nil {
 		return "", websiteapi.ErrInvalid
 	}
@@ -384,7 +450,7 @@ func snapshotContentDigestVersion(snapshot websiteapi.Snapshot) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	base := struct {
+	encoded, err := json.Marshal(struct {
 		ID             string            `json:"id"`
 		PageID         string            `json:"page_id"`
 		ParentID       string            `json:"parent_id,omitempty"`
@@ -407,36 +473,7 @@ func snapshotContentDigestVersion(snapshot websiteapi.Snapshot) (string, error) 
 			Metadata     json.RawMessage     `json:"metadata"`
 			DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
 		}{Config: config, Metadata: metadata, DesignSystem: snapshot.Payload.DesignSystem},
-	}
-	var encoded []byte
-	{
-		value := struct {
-			ID             string                                              `json:"id"`
-			PageID         string                                              `json:"page_id"`
-			ParentID       string                                              `json:"parent_id,omitempty"`
-			ParentName     string                                              `json:"parent_name,omitempty"`
-			ParentSequence int64                                               `json:"parent_sequence,omitempty"`
-			Name           string                                              `json:"name"`
-			Sequence       int64                                               `json:"sequence"`
-			FeaturePins    map[string]string                                   `json:"feature_pins"`
-			DependencyLock []recorddata.AdminWebsiteFeatureDependencyLockEntry `json:"dependency_lock"`
-			Payload        struct {
-				Config       json.RawMessage     `json:"config"`
-				Metadata     json.RawMessage     `json:"metadata"`
-				DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
-			} `json:"payload"`
-		}{
-			ID: base.ID, PageID: base.PageID, ParentID: base.ParentID, ParentName: base.ParentName,
-			ParentSequence: base.ParentSequence, Name: base.Name, Sequence: base.Sequence,
-			FeaturePins: base.FeaturePins, DependencyLock: snapshot.DependencyLock,
-			Payload: struct {
-				Config       json.RawMessage     `json:"config"`
-				Metadata     json.RawMessage     `json:"metadata"`
-				DesignSystem *designtokens.Theme `json:"designSystem,omitempty"`
-			}{Config: config, Metadata: metadata, DesignSystem: snapshot.Payload.DesignSystem},
-		}
-		encoded, err = json.Marshal(value)
-	}
+	})
 	if err != nil {
 		return "", err
 	}

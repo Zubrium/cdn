@@ -156,7 +156,7 @@ func TestWebsitePublicationFanoutAcceptance(t *testing.T) {
 
 		featureManifest := web020JSON(map[string]any{
 			"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": "web021page", "name": "WEB-021 Page",
-			"version": "1.0.0", "engineApi": "website-runtime-api/v1", "slots": []string{"main"},
+			"version": "1.0.0", "engineApi": "website-runtime-api/v2", "slots": []string{"main"},
 			"arguments": map[string]any{}, "dataInputs": []any{},
 			"runtime": map[string]any{"abi": featureruntime.ABI, "entry": "assets/app.js", "styles": []string{}},
 		})

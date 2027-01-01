@@ -1,3 +1,8 @@
+## Current feature-tree acceptance
+
+- [ ] Verify hosted disposable feature-tree sandbox and browser results for the consolidated checkout.
+- [ ] Complete integration-only Website ledger scenarios. See [local evidence](../tests/qa/evidence/feature-tree-consolidation.md).
+
 # Active release blockers
 
 ## Core v2 release

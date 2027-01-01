@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
@@ -222,7 +221,7 @@ func manifestZIPFixture(t *testing.T, manifest string) []byte {
 }
 
 func TestHandlerValidatesThenStoresAndReconcilesIdempotently(t *testing.T) {
-	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[]}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	archiveBytes := manifestZIPFixture(t, manifest)
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, archiveBytes)
@@ -250,38 +249,8 @@ func TestHandlerValidatesThenStoresAndReconcilesIdempotently(t *testing.T) {
 	}
 }
 
-func TestHandlerImportsFormatV3ProviderAndPlacementPackages(t *testing.T) {
-	cases := []struct {
-		name     string
-		manifest string
-	}{
-		{
-			name:     "provider",
-			manifest: `{"formatVersion":1,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`,
-		},
-		{
-			name:     "placement with provider dependency",
-			manifest: `{"formatVersion":1,"kind":"placement","key":"qa-primary-button","name":"QA Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v1","dependencies":[{"featureKey":"qa-ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton","hydrateButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			files := &fakeCoreFiles{}
-			result, err := testHandler(t, files, manifestZIPFixture(t, tc.manifest)).Import(context.Background(), Request{
-				TaskID: "task-v3-" + tc.name, SourceFileID: "source-v3",
-			})
-			if err != nil {
-				t.Fatalf("valid format-v3 %s package failed archive import: %v", tc.name, err)
-			}
-			if !result.Ready || len(result.FileIDs) != 2 || files.creates != 2 {
-				t.Fatalf("format-v3 %s package was not fully imported: result=%+v created=%d", tc.name, result, files.creates)
-			}
-		})
-	}
-}
-
 func TestHandlerResumesSourceCleanupWithoutRereadingArchive(t *testing.T) {
-	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[]}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	files := &fakeCoreFiles{deleteFailures: 1}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
 	request := Request{TaskID: "task-cleanup", SourceFileID: "source-cleanup"}
@@ -323,10 +292,10 @@ func TestHandlerResumesSourceCleanupWithoutRereadingArchive(t *testing.T) {
 }
 
 func TestWorkerHandlerDispatchesOnlyRegisteredArchiveOperation(t *testing.T) {
-	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[]}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
-	task := contracts.OperationTask{TaskID: uuid.New().String(), Payload: json.RawMessage(`{"source_file_id":"source-1","correlation_id":"job-1"}`)}
+	task := contracts.OperationTask{TaskID: uuid.New().String(), Payload: json.RawMessage(`{"source_file_id":"source-1"}`)}
 	outcome, err := handler.WorkerHandler(context.Background(), task)
 	if err != nil {
 		t.Fatal(err)
@@ -342,15 +311,15 @@ func TestWorkerHandlerDispatchesOnlyRegisteredArchiveOperation(t *testing.T) {
 	}
 }
 
-func TestWorkerHandlerAcceptsOpaqueCorrelationID(t *testing.T) {
-	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"origins":[]}}`
+func TestWorkerHandlerV2AcceptsOpaqueCorrelationID(t *testing.T) {
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`
 	files := &fakeCoreFiles{}
 	handler := testHandler(t, files, manifestZIPFixture(t, manifest))
 	task := contracts.OperationTask{
 		TaskID:  uuid.New().String(),
 		Payload: json.RawMessage(`{"source_file_id":"source-v2","correlation_id":"opaque-website-job"}`),
 	}
-	outcome, err := handler.WorkerHandler(context.Background(), task)
+	outcome, err := handler.WorkerHandlerV2(context.Background(), task)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +331,7 @@ func TestWorkerHandlerAcceptsOpaqueCorrelationID(t *testing.T) {
 		t.Fatalf("archive source = %q, want source-v2", files.sourceID)
 	}
 	invalid := contracts.OperationTask{TaskID: uuid.New().String(), Payload: json.RawMessage(`{"source_file_id":"source-v2"}`)}
-	if _, err := handler.WorkerHandler(context.Background(), invalid); err == nil {
+	if _, err := handler.WorkerHandlerV2(context.Background(), invalid); err == nil {
 		t.Fatal("accepted v2 archive request without an explicit correlation ID")
 	}
 }
@@ -379,7 +348,7 @@ func TestHandlerRejectsInvalidArchiveBeforeAnyWrite(t *testing.T) {
 }
 
 func TestHandlerRejectsUnsupportedManifestBeforeAnyWrite(t *testing.T) {
-	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-module-v1","entry":"assets/app.js"}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-module-v1","entry":"assets/app.js"}}`
 	files := &fakeCoreFiles{}
 	_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-1", SourceFileID: "source-1"})
 	if err == nil {
@@ -391,7 +360,7 @@ func TestHandlerRejectsUnsupportedManifestBeforeAnyWrite(t *testing.T) {
 }
 
 func TestHandlerRejectsRetiredVersionedABIBeforeAnyWrite(t *testing.T) {
-	manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle-v2","entry":"assets/app.js"}}`
+	manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle-v2","entry":"assets/app.js"}}`
 	files := &fakeCoreFiles{}
 	_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-retired-abi", SourceFileID: "source-1"})
 	if err == nil || files.creates != 0 {
@@ -401,13 +370,9 @@ func TestHandlerRejectsRetiredVersionedABIBeforeAnyWrite(t *testing.T) {
 
 func TestHandlerRejectsUnknownManifestFieldsBeforeAnyWrite(t *testing.T) {
 	cases := []string{
-		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":null,"origins":[]}}`,
-		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","sharedStyles":null,"origins":[]}}`,
-		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","sdk":null,"origins":[]}}`,
-		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]},"unexpected":true}`,
-		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[{"key":"x","kind":"record","unknown":true}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]}}`,
-		`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"form":{"submissionSchema":{"type":"object"},"unknown":true},"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]}}`,
-		`{"formatVersion":1,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton"],"unexpected":true,"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]}}`,
+		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"unexpected":true}`,
+		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[{"key":"x","kind":"record","unknown":true}],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
+		`{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"form":{"submissionSchema":{"type":"object"},"unknown":true},"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"}}`,
 	}
 	for _, manifest := range cases {
 		files := &fakeCoreFiles{}
@@ -415,33 +380,6 @@ func TestHandlerRejectsUnknownManifestFieldsBeforeAnyWrite(t *testing.T) {
 		if err == nil || files.creates != 0 {
 			t.Fatalf("manifest accepted or wrote outputs: err=%v creates=%d", err, files.creates)
 		}
-	}
-}
-
-func TestHandlerRejectsMalformedFormatV3PackageContractsBeforeAnyWrite(t *testing.T) {
-	validProvider := `{"formatVersion":1,"kind":"provider","key":"qa-ui-kit","name":"QA UI Kit","version":"1.0.0","engineApi":"website-runtime-api/v1","apiVersion":"1.0.0","exports":["mountButton"],"dependencies":[],"slots":[],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
-	validPlacement := `{"formatVersion":1,"kind":"placement","key":"qa-primary-button","name":"QA Primary Button","version":"1.0.0","engineApi":"website-runtime-api/v1","dependencies":[{"featureKey":"qa-ui-kit","range":"^1.0.0","apiVersion":"1.0.0","exports":["mountButton"]}],"slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`
-	cases := []struct {
-		name     string
-		manifest string
-	}{
-		{"missing dependencies", strings.Replace(validProvider, `,"dependencies":[]`, "", 1)},
-		{"provider declares placement slot", strings.Replace(validProvider, `"slots":[]`, `"slots":["main"]`, 1)},
-		{"missing runtime origins array", strings.Replace(validProvider, `,"origins":[]`, "", 1)},
-		{"placement declares provider exports", strings.Replace(validPlacement, `,"dependencies":[`, `,"exports":["mountButton"],"dependencies":[`, 1)},
-		{"invalid dependency range", strings.Replace(validPlacement, `"range":"^1.0.0"`, `"range":"latest"`, 1)},
-		{"dependency has no exports", strings.Replace(validPlacement, `"exports":["mountButton"]`, `"exports":[]`, 1)},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			files := &fakeCoreFiles{}
-			_, err := testHandler(t, files, manifestZIPFixture(t, tc.manifest)).Import(context.Background(), Request{
-				TaskID: "task-invalid-v3-" + strings.ReplaceAll(tc.name, " ", "-"), SourceFileID: "source-invalid-v3",
-			})
-			if err == nil || files.creates != 0 {
-				t.Fatalf("invalid format-v3 manifest was accepted or wrote outputs: err=%v creates=%d", err, files.creates)
-			}
-		})
 	}
 }
 
@@ -487,7 +425,7 @@ func TestHandlerValidatesDesignTokensBeforeWritingArchive(t *testing.T) {
 		{"invalid CSS", `{"number":2,"unit":"url(example)"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			manifest := `{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","origins":[]},"designTokens":[{"key":"gap","label":"Gap","group":"Layout","kind":"length","default":` + tc.value + `}]}`
+			manifest := `{"formatVersion":3,"key":"hero","name":"Hero","version":"1.2.3","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js"},"designTokens":[{"key":"gap","label":"Gap","group":"Layout","kind":"length","default":` + tc.value + `}]}`
 			files := &fakeCoreFiles{}
 			_, err := testHandler(t, files, manifestZIPFixture(t, manifest)).Import(context.Background(), Request{TaskID: "task-design-tokens", SourceFileID: "source-1"})
 			if (err == nil) != tc.ok || (files.creates > 0) != tc.ok {

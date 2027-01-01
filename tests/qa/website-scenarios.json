@@ -130,10 +130,10 @@
       "preconditions": [
         "System-scoped template exists with a known revision, digest and valid feature lock."
       ],
-      "input": "Create/update/delete template with current and stale expected revision; create page from exact template revision; use an unknown or foreign-namespace template ID.",
+      "input": "Enabled template page with exact ready parent snapshot; stale parent revision.",
       "action": "Perform template-library operations and page materialization.",
-      "expected_result": "Template is system-scoped CAS state; create pins and materializes the exact revision; stale, unknown or foreign-namespace template is refused with a machine-readable error.",
-      "expected_state": "Template edits/deletion do not mutate already materialized pages or their snapshots; rejected calls create no page/snapshot.",
+      "expected_result": "Child pins the exact parent page and snapshot; stale revision is rejected.",
+      "expected_state": "Parent remains unchanged and child has its own identity.",
       "test_file": "tests/go/engines/website/application/acceptance_rules_test.go",
       "test_symbol": "TestWebsiteScenarioTemplateMaterialization/WEB-008",
       "coverage_status": "covered",
@@ -147,10 +147,10 @@
       "preconditions": [
         "Existing page has a ready snapshot, Router binding and Content values; a newer valid template revision exists."
       ],
-      "input": "Apply template with/without confirmation, correct/stale page and template revision, and a concurrent incompatible change.",
+      "input": "Save a new snapshot on a template page with an existing child.",
       "action": "Run explicit structural replacement.",
-      "expected_result": "Confirmed operation creates a child in the same page tree and replaces only declared structure; unconfirmed/stale/invalid operation conflicts without partial state.",
-      "expected_state": "Parent, page ID, other trees, Router binding, system model and Content values remain unchanged; selections stay attached to stable page/placement/input IDs and removed placements become orphaned.",
+      "expected_result": "The child retains its original exact parent pin.",
+      "expected_state": "No automatic descendant update or publication occurs.",
       "test_file": "tests/go/engines/website/application/website_acceptance_coverage_test.go",
       "test_symbol": "TestWebsiteScenarioTemplateApplicationCoverage/WEB-009",
       "coverage_status": "covered",
@@ -206,8 +206,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_feature_import_acceptance_test.go",
       "test_symbol": "TestWebsiteFeatureImportAcceptance/WEB-012",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-013",
@@ -257,8 +257,8 @@
       "test_file": "tests/go/pkg/render/render_acceptance_test.go",
       "test_symbol": "TestWebsiteScenarioRenderAndSEO/WEB-015",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-016",
@@ -309,8 +309,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_integration_persistence_boundary_test.go",
       "test_symbol": "TestWebsiteIntegrationPersistenceBoundary/WEB-018",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-019",
@@ -326,8 +326,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_media_derivative_acceptance_test.go",
       "test_symbol": "TestWebsiteMediaDerivativeAcceptance/WEB-019",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-020",
@@ -343,8 +343,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_prerender_acceptance_test.go",
       "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-030",
@@ -360,8 +360,8 @@
       "test_file": "tests/e2e/e2e_shim_test.go",
       "test_symbol": "TestPlacementHydration/WEB-030",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-031",
@@ -377,8 +377,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_prerender_acceptance_test.go",
       "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020/WEB-031",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-032",
@@ -394,8 +394,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_prerender_acceptance_test.go",
       "test_symbol": "TestWebsitePrerenderAcceptance/WEB-020/WEB-032",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-033",
@@ -411,8 +411,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_publication_fanout_acceptance_test.go",
       "test_symbol": "TestWebsitePublicationFanoutAcceptance/WEB-021/WEB-033",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-034",
@@ -496,8 +496,8 @@
       "test_file": "tests/qa/run-website-build-recovery-e2e.sh",
       "test_symbol": "Script/WEB-038",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-039",
@@ -530,25 +530,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_publication_fanout_acceptance_test.go",
       "test_symbol": "TestWebsitePublicationFanoutAcceptance/WEB-021",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
-    },
-    {
-      "id": "SITE-SHELL-STALE-001",
-      "source": "openspec/specs/site-document-shell/spec.md §Revision and publication behavior; tests/ACCEPTANCE-MATRIX.md §Global document shell publication",
-      "level": "integration",
-      "preconditions": [
-        "A run-scoped disposable PostgreSQL/S3 stack has one configured route target with a previously active artifact and a published document shell revision."
-      ],
-      "input": "Start a route build pinned to shell revision N; after its test-controlled build workflow has written the N artifact but before production activation, publish shell revision N+1.",
-      "action": "Run the disposable PostgreSQL/S3 Coordinator build/activation path and inspect the route slot after the older activation reaches terminal state.",
-      "expected_result": "The old activation reports stale_build_input after re-reading the current published shell pointer; Router CAS does not replace the active artifact or increment its locale slot revision.",
-      "expected_state": "Only resources created for this run ID are used and cleaned; the newer shell pointer remains published.",
-      "test_file": "tests/go/main/cmd/zubrium/website_publication_fanout_acceptance_test.go",
-      "test_symbol": "TestWebsitePublicationFanoutAcceptance/WEB-021/SITE-SHELL-STALE-001",
-      "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-022",
@@ -564,8 +547,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_page_retirement_acceptance_test.go",
       "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-040",
@@ -581,8 +564,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_page_retirement_acceptance_test.go",
       "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022/WEB-040",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-041",
@@ -598,8 +581,8 @@
       "test_file": "tests/go/main/cmd/zubrium/website_page_retirement_acceptance_test.go",
       "test_symbol": "TestWebsitePageRetirementAcceptance/WEB-022/WEB-041",
       "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "execution_status": "blocked",
+      "blocker": "Exact test not observed passing in the tagged Website run."
     },
     {
       "id": "WEB-023",
@@ -761,67 +744,100 @@
       "preconditions": [
         "A template with all supported typed custom-field definitions and values has a known public revision."
       ],
-      "input": "Create a page from the exact template revision, then independently mutate the template custom-field value after page materialization.",
+      "input": "Create a template page with boolean false and numeric zero custom fields, then inherit its ready snapshot.",
       "action": "Run Website page-template materialization through the application service and inspect the created snapshot metadata.",
-      "expected_result": "The new page receives schema and typed values under its own page ID; false and zero remain intact.",
-      "expected_state": "Page metadata is an independent copy and does not change when the source template changes.",
-      "test_file": "tests/go/engines/website/application/service_test.go",
-      "test_symbol": "TestPageTemplatesCRUDAndApplyMaterializesExactRevision/WEB-044",
+      "expected_result": "The child retains the typed custom-field schema and values with a separate page identity and local SEO.",
+      "expected_state": "The child pins the parent snapshot.",
+      "test_file": "tests/go/engines/website/application/acceptance_rules_test.go",
+      "test_symbol": "TestFeaturePageCopiesIndependentCustomFields/WEB-044",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null
     },
     {
-      "id": "TEMPLATE-SHELL-001",
-      "source": "openspec/specs/website-engine/spec.md §Библиотека шаблонов страниц; openspec/specs/site-document-shell/spec.md §Templates",
+      "id": "TREE-001",
+      "source": "openspec/specs/page-feature-trees/spec.md",
       "level": "unit",
       "preconditions": [
-        "A current template configuration uses schema version 1 and contains an independently editable shell snapshot."
+        "An isolated Website application store and valid feature manifests."
       ],
-      "input": "Validate a complete shell-bearing template and compare template digests where only one head entry differs.",
-      "action": "Validate the current configuration and compute both template digests.",
-      "expected_result": "The complete shell is retained and a shell-only edit changes the public template digest.",
-      "expected_state": "The template records its own shell snapshot; no global shell state is involved in template validation or digest calculation.",
-      "test_file": "tests/go/engines/website/application/page_template_shell_contract_test.go",
-      "test_symbol": "TestPageTemplateShellSnapshot/TEMPLATE-SHELL-001",
+      "input": "Create a page from an enabled template with an exact parent revision.",
+      "action": "Execute the corresponding Website application operation.",
+      "expected_result": "The child pins its parent and retains independent local metadata.",
+      "expected_state": "Only the explicitly requested snapshot is changed.",
+      "test_file": "tests/go/engines/website/application/tree_scenarios_test.go",
+      "test_symbol": "TestTreeScenarios/TREE-001",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null
     },
     {
-      "id": "TEMPLATE-SHELL-004",
-      "source": "openspec/specs/website-engine/spec.md §Template application is page-scoped; openspec/specs/site-document-shell/spec.md §Global publication",
+      "id": "TREE-002",
+      "source": "openspec/specs/page-feature-trees/spec.md",
       "level": "unit",
       "preconditions": [
-        "The global shell and a template shell contain different values; the template is current and has a valid page configuration."
+        "An isolated Website application store and valid feature manifests."
       ],
-      "input": "Create a page from the template and then apply that template as a child snapshot.",
-      "action": "Complete page materialization and structural application, then reread the global shell.",
-      "expected_result": "The page/snapshot is created from the template page structure while the configured global shell revision and digest remain unchanged.",
-      "expected_state": "Template-shell promotion to the global draft remains a separate explicit workflow.",
-      "test_file": "tests/go/engines/website/application/service_test.go",
-      "test_symbol": "TestPageTemplatesCRUDAndApplyMaterializesExactRevision/TEMPLATE-SHELL-004",
+      "input": "Create a three-level inheritance chain, then attempt a cycle or missing parent.",
+      "action": "Execute the corresponding Website application operation.",
+      "expected_result": "Valid inheritance succeeds and invalid parent links are rejected.",
+      "expected_state": "Only the explicitly requested snapshot is changed.",
+      "test_file": "tests/go/engines/website/application/tree_scenarios_test.go",
+      "test_symbol": "TestTreeScenarios/TREE-002",
       "coverage_status": "covered",
       "execution_status": "pass",
       "blocker": null
     },
     {
-      "id": "E2E-FEATURE-PROVIDER-001",
-      "source": "openspec/specs/feature-runtime/spec.md §Provider dependencies, snapshot locks and runtime lifecycle",
+      "id": "TREE-003",
+      "source": "openspec/specs/page-feature-trees/spec.md",
+      "level": "unit",
+      "preconditions": [
+        "An isolated Website application store and valid feature manifests."
+      ],
+      "input": "Save a page using a declared library dependency.",
+      "action": "Execute the corresponding Website application operation.",
+      "expected_result": "The snapshot pins the exact library version and digest.",
+      "expected_state": "Only the explicitly requested snapshot is changed.",
+      "test_file": "tests/go/engines/website/application/tree_scenarios_test.go",
+      "test_symbol": "TestTreeScenarios/TREE-003",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "TREE-004",
+      "source": "openspec/specs/page-feature-trees/spec.md",
+      "level": "unit",
+      "preconditions": [
+        "An isolated Website application store and valid feature manifests."
+      ],
+      "input": "Preview and apply a Shop feature upgrade twice.",
+      "action": "Execute the corresponding Website application operation.",
+      "expected_result": "The confirmed child snapshot is created once and replay returns the same result.",
+      "expected_state": "Only the explicitly requested snapshot is changed.",
+      "test_file": "tests/go/engines/website/application/tree_scenarios_test.go",
+      "test_symbol": "TestTreeScenarios/TREE-004",
+      "coverage_status": "covered",
+      "execution_status": "pass",
+      "blocker": null
+    },
+    {
+      "id": "TREE-E2E-001",
+      "source": "openspec/specs/page-feature-trees/spec.md",
       "level": "e2e",
       "preconditions": [
-        "A fresh full-profile disposable Compose system has PostgreSQL/S3, the mTLS Prerender executor and the run-scoped feature-import staging directory.",
-        "The fixture ZIPs contain one provider package and two placement packages that both declare the provider API dependency."
+        "A disposable full-profile Compose environment and isolated browser are available."
       ],
-      "input": "Import the shared UI-kit provider plus primary/secondary button consumers; create two pages with both placements; publish each page at its path through a prefix route and locale target.",
-      "action": "Verify snapshot provider locks, production prerender and Router activation; inspect server-rendered and hydrated markup in Chromium, click both buttons, and run Lighthouse on both published routes.",
-      "expected_result": "Each snapshot pins exactly qa-ui-kit@1.0.0 outside page placements; each artifact renders two consumers through one provider instance; both hydrate with zero JavaScript pageerror events and activate their own placement; both routes meet Lighthouse thresholds (performance >=0.80, accessibility 1.00, best practices >=0.90, SEO >=0.90). Lighthouse audit findings are recorded separately.",
-      "expected_state": "Both prefix Router targets point to immutable artifacts built from the current checkout; each route serves its document and only its scoped assets; cleanup removes only the unique Compose project, context, images, volumes, staging tree, credentials and run directory.",
-      "test_file": "tests/qa/run-feature-provider-e2e.sh",
-      "test_symbol": "Script/E2E-FEATURE-PROVIDER-001",
-      "coverage_status": "covered",
-      "execution_status": "pass",
-      "blocker": null
+      "input": "Build and publish two pages using document, layout, button and library features.",
+      "action": "Run feature-tree sandbox and browser acceptance.",
+      "expected_result": "Both immutable route artifacts render and hydrate with pinned libraries.",
+      "expected_state": "Only run-owned resources are created and cleaned.",
+      "test_file": "",
+      "test_symbol": "",
+      "coverage_status": "blocked",
+      "execution_status": "blocked",
+      "blocker": "Full disposable Compose/browser acceptance has not yet been run on this checkout."
     }
   ]
 }

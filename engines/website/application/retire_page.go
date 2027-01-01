@@ -50,6 +50,15 @@ func (s *Service) RetirePage(ctx context.Context, request websiteapi.RetirePageR
 		if page.LifecycleState != "active" {
 			return websiteapi.Page{}, websiteapi.ErrConflict
 		}
+		if page.TemplateEnabled {
+			referenced, err := s.hasTemplateChildren(ctx, page.ID)
+			if err != nil {
+				return websiteapi.Page{}, err
+			}
+			if referenced {
+				return websiteapi.Page{}, websiteapi.ErrConflict
+			}
+		}
 	case "retired":
 		if page.LifecycleState != "retiring" {
 			return websiteapi.Page{}, websiteapi.ErrConflict

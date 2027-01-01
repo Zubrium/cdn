@@ -205,6 +205,37 @@ Compose/mTLS + Router/browser E2E прошёл **1/1 независимый сц
   снижает best-practices до 0.96, но не связан с provider lifecycle. Прогон
   подтверждает feature-provider сценарий, не полную готовность системы.
 
+## Shop Engine — 17 December 2026
+
+**10/10 Shop scenarios passed** for the acceptance ledger. The live run used
+PostgreSQL, filesystem storage, Coordinator, Website and Chromium with real
+GitHub releases. GitHub App installation/token exchange was simulated.
+The disposable Admin remains available at the user's request. See the
+[acceptance matrix](../tests/ACCEPTANCE-MATRIX.md#shop-engine) and
+[verification evidence](../tests/qa/evidence/20261217-shop-engine.md).
+Production GitHub App authentication and run cleanup remain unverified.
+
+## Page feature trees — 16 December 2026
+
+**12/12 TREE scenarios passed** for the page feature tree scope. Real disposable
+Compose acceptance imported seven ZIPs, built two inherited pages, verified
+shared button library pins, rejected an incompatible API, and preserved the
+active route after a failed render. Live Admin checked preview, updates,
+conflict and unsaved changes. Durable publication produced one successful
+and one preserved failed route. Cleanup passed.
+
+Lighthouse on both delivered pages scored performance 1.00, accessibility
+1.00, best practices 0.93 and SEO 0.90. Admin passed 326/326 tests, typecheck,
+build and ESLint. Focused Go checks passed 15/15 plus full-profile main
+test/vet/build. The [Core run](https://github.com/Zubrium/cdn/actions/runs/49892183097)
+and [sandbox run](https://github.com/Zubrium/cdn/actions/runs/49892182928)
+passed at `bb8d4f7`; the [focused verification](https://github.com/Zubrium/cdn/actions/runs/49888548870)
+passed at `961d4fa`. See [commands and limitations](../tests/qa/evidence/20261216-feature-trees.md).
+Two historical tagged placeholder subtests were skipped. This result applies
+to the TREE scope and does not establish whole-system release readiness.
+
+## Historical results
+
 ## Website global document shell — current checkout, 7 December 2026
 
 Shell implementation and the first static/browser checks were run from dirty
@@ -508,3 +539,7 @@ evidence. Failed r253/r254/r258 evidence остаётся диагностико
 исторический r259 результат.
 
 Секреты и QA credentials не сохраняются в репозитории; raw logs лежат в ignored `output/`. Пользовательские `.claude/` и `.idea/LanguageServersSettings.xml` оставлены без изменений.
+
+## Feature trees and Shop consolidation
+
+Local checks and limitations are recorded in [consolidation evidence](../tests/qa/evidence/feature-tree-consolidation.md). The tagged Website ledger has 34/49 passing scenarios. Integration and hosted browser acceptance require separate evidence.

@@ -196,13 +196,15 @@ func (a *Website) CreatePageTemplate(ctx context.Context, _ website.CreatePageTe
 func (a *Website) UpdatePageTemplate(ctx context.Context, _ website.UpdatePageTemplateRequest) (website.PageTemplate, error) {
 	return website.PageTemplate{}, a.writeUnavailable(ctx)
 }
+func (a *Website) MigratePageTemplateShell(ctx context.Context, _ website.MigratePageTemplateShellRequest) (website.PageTemplate, error) {
+	return website.PageTemplate{}, a.writeUnavailable(ctx)
+}
 func (a *Website) DeletePageTemplate(ctx context.Context, _ website.DeletePageTemplateRequest) error {
 	return a.writeUnavailable(ctx)
 }
 func (a *Website) ApplyPageTemplate(ctx context.Context, _ website.ApplyPageTemplateRequest) (website.Snapshot, error) {
 	return website.Snapshot{}, a.writeUnavailable(ctx)
 }
-
 func (a *Website) GetDocumentShell(ctx context.Context) (website.DocumentShell, error) {
 	if err := a.require(ctx, core.AccessLevelRead); err != nil {
 		return website.DocumentShell{}, err

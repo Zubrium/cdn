@@ -132,7 +132,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		}
 		var serviceHandle atomic.Pointer[websiteapp.Service]
 		archiveHandler := func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
-			request, err := contracts.DecodePayload[archive.ImportRequest](task.Payload)
+			request, err := contracts.DecodePayload[archive.RequestV2](task.Payload)
 			if err != nil {
 				return contracts.OperationOutcome{}, err
 			}
@@ -140,7 +140,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			if err != nil {
 				return contracts.OperationOutcome{}, err
 			}
-			outcome, err := handler.WorkerHandler(ctx, task)
+			outcome, err := handler.WorkerHandlerV2(ctx, task)
 			if err != nil {
 				return contracts.OperationOutcome{}, err
 			}
@@ -175,7 +175,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 			}
 			return contracts.OperationOutcome{Result: result}, nil
 		}
-		operationKey := contracts.Key{ID: archive.OperationID, Version: archive.FeatureImportContractVersion}
+		operationKey := contracts.Key{ID: archive.OperationID, Version: archive.FeatureImportContractVersionV2}
 		finalizeKey := contracts.Key{ID: websiteworkflow.FeatureImportFinalizeOperationID, Version: websiteworkflow.FeatureImportFinalizeVersion}
 		bindings := map[contracts.Key]composition.TaskOperationBinding{
 			operationKey: {TaskClass: archive.DataModuleID, Handler: archiveHandler},
@@ -215,7 +215,7 @@ func TestWebsiteFeatureImportAcceptance(t *testing.T) {
 		service, err := websiteapp.NewService(websiteapp.Config{
 			AccessGroup: "features", CoordinatorAccessGroup: "features",
 			Files: ports.Files, Workflow: workflow, Sessions: ports.Sessions,
-			FeatureImportOperationID: archive.OperationID, FeatureImportContractVersion: archive.FeatureImportContractVersion,
+			FeatureImportOperationID: archive.OperationID, FeatureImportContractVersion: archive.FeatureImportContractVersionV2,
 			FeatureImportFileSetID: fileSet.ID,
 		}, websiteData, ports.Authority, ports.Sessions)
 		if err != nil {
@@ -814,7 +814,7 @@ func (f *web012CoreFiles) DeleteFile(ctx context.Context, id string, expected in
 
 func web012CreateSource(t *testing.T, ctx context.Context, files core.FilesCapability, session core.Session, name string, payload []byte) string {
 	t.Helper()
-	id, err := files.CreateFile(ctx, session, uuid.NewString(), []string{"features"},
+	id, err := files.CreateFile(ctx, core.FileCritical, session, uuid.NewString(), []string{"features"},
 		map[string]string{"web012_source": name}, "application/zip", int64(len(payload)), bytes.NewReader(payload))
 	if err != nil {
 		t.Fatalf("create run-owned source file %s: %v", name, err)
@@ -832,7 +832,7 @@ func web012CreateSource(t *testing.T, ctx context.Context, files core.FilesCapab
 
 func web012FeatureZIP(t *testing.T, featureID, version string) []byte {
 	t.Helper()
-	manifest := fmt.Sprintf(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":%q,"name":"WEB-012 Feature","version":%q,"engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`, featureID, version)
+	manifest := fmt.Sprintf(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":%q,"name":"WEB-012 Feature","version":%q,"engineApi":"website-runtime-api/v2","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"assets/app.js","styles":[]}}`, featureID, version)
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
 	writeEntry := func(name, body string) {

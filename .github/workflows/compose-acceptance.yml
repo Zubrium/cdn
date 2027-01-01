@@ -3,8 +3,7 @@ name: Compose acceptance
 on:
   push:
     branches:
-      - readiness-*
-      - dev_v2
+      - dev
   workflow_dispatch:
 
 permissions:

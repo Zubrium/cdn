@@ -65,7 +65,7 @@ func TestRouterLegacyDispositionAcceptance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fileID, err := runtime.Files().CreateFile(ctx, session, uuid.NewString(), []string{"router_routes"},
+		fileID, err := runtime.Files().CreateFile(ctx, core.FileCritical, session, uuid.NewString(), []string{"router_routes"},
 			nil, "image/png", 7, strings.NewReader("fixture"))
 		if err != nil {
 			t.Fatal(err)

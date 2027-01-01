@@ -120,12 +120,13 @@ func TestResolveDocumentShellBuildPinUsesPublishedPointerOrExactRevision(t *test
 }
 
 func validBuildPlanForTest(input prerender.TrustedInput) prerender.Plan {
-	manifest := json.RawMessage(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":true,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	fileID := "33333333-3333-4333-8333-333333333333"
 	inputDigest, _ := prerender.InputDigest(input)
 	return prerender.Plan{Version: prerender.PlanVersion, InputDigest: inputDigest, Input: input,
-		Page: prerender.PagePlan{Title: "Catalog", DocumentShell: documentshell.Standard(), Placements: []prerender.PlacementPlan{{ID: "placement-1", Slot: "main", Region: "main",
+		Page: prerender.PagePlan{Title: "Catalog", TreeVersion: 1, Placements: []prerender.PlacementPlan{{ID: "placement-1", Mode: "prerender", Region: "main",
 			FeatureKey: "catalog-card", Version: "1.0.0", Context: prerender.FeatureContextPlan{
+				Document:  &prerender.DocumentContext{Title: "Catalog"},
 				Arguments: map[string]any{}, Content: map[string]any{}, Route: prerender.RouteContext{Path: input.RoutePath, Params: map[string]string{}},
 				SDK: []string{}, Locale: input.Locale,
 			}}}},
@@ -142,9 +143,8 @@ func buildPlanFeatureDigests(manifest json.RawMessage, fileID string) (string, s
 		FeatureID string            `json:"feature_id"`
 		Version   string            `json:"version"`
 		Digest    string            `json:"digest"`
-		Kind      string            `json:"kind"`
 		Files     map[string]string `json:"files"`
-	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Kind: "placement", Files: files})
+	}{FeatureID: "catalog-card", Version: "1.0.0", Digest: strings.Repeat("a", 64), Files: files})
 	packages, _ := prerender.MergeInputDigests(map[string]string{"catalog-card": packageHash})
 	locks, _ := prerender.MergeInputDigests(map[string]string{"catalog-card": prerender.HexDigest(lockPayload)})
 	return packages, locks
@@ -153,20 +153,6 @@ func buildPlanFeatureDigests(manifest json.RawMessage, fileID string) (string, s
 func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *testing.T) {
 	ctx := context.WithValue(context.Background(), actorContextKey{}, actor{session: platform.Session{Credential: "build-plan-test"}})
 	store := &globalRevisionBuildStore{records: map[recorddata.RecordKey]recorddata.Record{}}
-	shellCSSID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
-	shellConfiguration := documentshell.Standard()
-	shellConfiguration.Head = []documentshell.HeadNode{{Kind: documentshell.HeadStylesheet, FileID: shellCSSID}, {Kind: documentshell.HeadSEO}}
-	shellDigest, err := documentshell.Digest(shellConfiguration)
-	if err != nil {
-		t.Fatal(err)
-	}
-	shellRevision := documentShellRevision{RecordType: "document_shell_revision", Revision: 1, Digest: shellDigest,
-		Configuration: shellConfiguration, CreatedAt: time.Unix(1, 0).UTC()}
-	shellValue, err := documentShellRevisionValue(shellRevision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.records[websiterepo.DocumentShellRevisionKey(1)] = recorddata.Record{Payload: shellValue.Payload, PayloadVersion: 1, IndexData: shellValue.IndexData, Revision: 7}
 	dataModel, _ := canonicalJSONObject(json.RawMessage(`{"formatVersion":1,"entities":[{"id":"88888888-8888-4888-8888-888888888888","key":"products","name":"Products","cardinality":"many","fields":[{"id":"99999999-9999-4999-8999-999999999999","key":"title","name":"Title","type":"text"},{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","key":"image","name":"Image","type":"media"}]}]}`))
 	model := websiteapi.ContentModel{Version: websiteapi.ContentProjectionVersion, ModelRevision: 1, DataModel: dataModel}
 	model.Digest, _ = contentModelDigest(model)
@@ -182,7 +168,7 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 		{Name: "detail", Width: 1600, Height: 1200, Fit: "contain"},
 	}}
 	profileRaw, _ := json.Marshal(mediaProfile)
-	manifest := json.RawMessage(`{"formatVersion":1, "kind":"placement", "dependencies":[],"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v1","slots":["main"],"arguments":{"type":"object","properties":{"hero":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":` + string(profileRaw) + `}}}}},"dataInputs":[{"key":"items","kind":"collection","fields":[{"path":"/title","type":"text"},{"path":"/image","type":"media","profile":{"x-media":` + string(profileRaw) + `}}]}],"designTokens":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	manifest := json.RawMessage(`{"formatVersion":3,"key":"catalog-card","name":"Catalog card","version":"1.0.0","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":true,"modes":["prerender","client"],"slots":[],"exports":[]},"arguments":{"type":"object","properties":{"hero":{"type":"object","properties":{"image":{"type":"string","format":"media","x-media":` + string(profileRaw) + `}}}}},"dataInputs":[{"key":"items","kind":"collection","fields":[{"path":"/title","type":"text"},{"path":"/image","type":"media","profile":{"x-media":` + string(profileRaw) + `}}]}],"designTokens":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
 	feature := featureVersionRecord{RecordType: "feature_version", FeatureID: featureID, Version: featureVersion,
 		Manifest: manifest, FileSetID: "44444444-4444-4444-8444-444444444444", Files: map[string]string{"entry.mjs": fileID},
 		Digest: strings.Repeat("a", 64), ArtifactSize: 128, State: importStateReady, CreatedAt: time.Unix(1, 0).UTC()}
@@ -225,13 +211,13 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 	content := buildPlanTestContent{projection: ContentBuildProjection{PublicationRevision: 4, SelectionDigest: selectionDigest,
 		ContentDigest: contentDigest, Records: contentRecords, Selections: contentSelections}}
 	inputResolver := &ModuleBuildInputResolver{store: store}
-	packageDigest, lockDigest, err := inputResolver.resolveFeaturePins(ctx, map[string]string{featureID: featureVersion}, []recorddata.AdminWebsiteFeatureDependencyLockEntry{})
+	packageDigest, lockDigest, err := inputResolver.resolveFeaturePins(ctx, map[string]string{featureID: featureVersion})
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := prerender.TrustedInput{Version: prerender.TrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
+	input := prerender.TrustedInput{Version: prerender.TreeTrustedInputVersion, SnapshotID: "22222222-2222-4222-8222-222222222222",
 		SnapshotRevision: 3, SnapshotDigest: strings.Repeat("b", 64), SystemModelRevision: 1, SystemModelDigest: model.Digest,
-		Locale: "en-US", LocaleCatalogRevision: 2, ContentPublicationRevision: 4, DocumentShellRevision: 1, DocumentShellDigest: shellDigest, LocaleSelectionDigest: selectionDigest,
+		Locale: "en-US", LocaleCatalogRevision: 2, ContentPublicationRevision: 4, DocumentShellRevision: 0, DocumentShellDigest: "", LocaleSelectionDigest: selectionDigest,
 		ContentDataDigest: contentDigest, FeaturePackageDigest: packageDigest, DependencyLockDigest: lockDigest,
 		RuntimeABI: prerender.RuntimeABI, RuntimeAPIVersion: prerender.RuntimeAPIVersion,
 		RouteID: "11111111-1111-4111-8111-111111111111", RoutePath: "/catalog", RouteRevision: 5}
@@ -245,10 +231,24 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 	if _, err := design.CSS(theme, nil); err != nil {
 		t.Fatalf("compile valid v2 theme fixture: %v", err)
 	}
+	configJSON, err := json.Marshal(map[string]any{
+		"format_version": 4, "dependency_lock": []any{}, "page": map[string]any{"id": "77777777-7777-4777-8777-777777777777", "name": "Catalog"},
+		"tree": map[string]any{"placements": []any{map[string]any{
+			"id": "placement-1", "parent_id": "", "slot": "", "mode": "prerender",
+			"feature":   map[string]any{"key": featureID, "version": featureVersion, "digest": strings.Repeat("a", 64)},
+			"arguments": map[string]any{"hero": map[string]any{"image": sourceID}},
+			"bindings": map[string]any{"items": map[string]any{"inputKey": "items", "entityId": "88888888-8888-4888-8888-888888888888",
+				"fields": []any{map[string]any{"inputPath": "/title", "fieldId": "99999999-9999-4999-8999-999999999999"},
+					map[string]any{"inputPath": "/image", "fieldId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}}},
+			"policy": map[string]any{"insert_slots": []string{}, "argument_paths": []string{}, "binding_paths": []string{}},
+		}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot := websiteapi.Snapshot{ID: input.SnapshotID, PageID: "77777777-7777-4777-8777-777777777777", Revision: input.SnapshotRevision,
-		Digest: input.SnapshotDigest, State: "ready", FeaturePins: map[string]string{featureID: featureVersion}, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{},
+		Digest: input.SnapshotDigest, State: "ready", FeaturePins: map[string]string{featureID: featureVersion},
 		Payload: &websiteapi.SnapshotPayload{
-			Config:   json.RawMessage(`{"format_version":1,"pages":[{"id":"77777777-7777-4777-8777-777777777777","name":"Catalog","placements":[{"id":"placement-1","slot":"main","build":{"featureKey":"catalog-card","version":"1.0.0"},"arguments":{"hero":{"image":"` + sourceID + `"}},"dataBindings":[{"inputKey":"items","entityId":"88888888-8888-4888-8888-888888888888","fields":[{"inputPath":"/title","fieldId":"99999999-9999-4999-8999-999999999999"},{"inputPath":"/image","fieldId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}]}]}]}]}`),
+			Config:   configJSON,
 			Metadata: json.RawMessage(`{"formatVersion":1,"siteName":"Catalog"}`), DesignSystem: &theme,
 		}}
 	fileStat := buildPlanTestFiles{files: map[string]platform.File{
@@ -258,7 +258,6 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 		largeOutputID: {ID: largeOutputID, ContentType: "image/webp", SHA256: strings.Repeat("3", 64), Size: 64},
 		logoID:        {ID: logoID, ContentType: "image/png", SHA256: strings.Repeat("4", 64), Size: 48},
 		fontID:        {ID: fontID, ContentType: "font/woff2", SHA256: strings.Repeat("5", 64), Size: 64},
-		shellCSSID:    {ID: shellCSSID, ContentType: "text/css", SHA256: strings.Repeat("6", 64), Size: 48},
 	}}
 	resolver, err := NewModuleBuildPlanResolver(store, content, fileStat, "processor-v1")
 	if err != nil {
@@ -267,7 +266,7 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 	if _, err := resolver.resolveContentProjection(ctx, snapshot.ID, input.Locale, input); err != nil {
 		t.Fatalf("content fixture: %v", err)
 	}
-	if _, _, _, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, snapshot.DependencyLock, input.FeaturePackageDigest, input.DependencyLockDigest); err != nil {
+	if _, _, _, err := resolver.resolveFeaturePackages(ctx, snapshot.FeaturePins, input.FeaturePackageDigest, input.DependencyLockDigest); err != nil {
 		t.Fatalf("feature fixture: %v", err)
 	}
 	loadedModel, err := decodeContentModelRecord(store.records[contentModelKey()])
@@ -281,18 +280,8 @@ func TestModuleBuildPlanResolverIncludesPinnedFeatureContentAndDesignTokens(t *t
 	if err := prerender.ValidatePlan(plan); err != nil {
 		t.Fatalf("resolved plan is invalid: %v", err)
 	}
-	if plan.Input.DocumentShellRevision != 1 || plan.Input.DocumentShellDigest != shellDigest ||
-		plan.Page.DocumentShell.Head[0].FileID != shellCSSID {
-		t.Fatalf("plan did not preserve the pinned shell revision and tree: input=%+v shell=%+v", plan.Input, plan.Page.DocumentShell)
-	}
-	foundShellAsset := false
-	for _, asset := range plan.Assets {
-		if asset.FileID == shellCSSID {
-			foundShellAsset = asset.Path == "assets/document-shell/"+strings.Repeat("6", 64)+".css" && asset.ContentType == "text/css"
-		}
-	}
-	if !foundShellAsset {
-		t.Fatal("custom shell CSS was not copied into the route artifact plan")
+	if plan.Page.TreeVersion != 1 || plan.Input.DocumentShellDigest != "" || plan.Page.DocumentShell.FormatVersion != 0 {
+		t.Fatal("document must be supplied by the pinned feature")
 	}
 	if len(plan.Features) != 1 || plan.Features[0].Files[0].FileID != fileID || plan.Content.Revision != 4 || plan.Content.Digest != contentDigest {
 		t.Fatalf("resolved feature or Content pins are incomplete: %+v", plan)

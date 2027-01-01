@@ -80,6 +80,12 @@ func TestFixtureReadsRequireCurrentDirectGroupAccess(t *testing.T) {
 	if err != nil || !model.VerifyDigest() {
 		t.Fatalf("read fixture content model: model=%+v err=%v", model, err)
 	}
+	shell, err := fixtures.Website.GetDocumentShell(ctx)
+	wantShellDigest, digestErr := documentshell.Digest(documentshell.Standard())
+	if err != nil || digestErr != nil || shell.DraftRevision != 0 || shell.PublishedRevision != 0 ||
+		shell.DraftDigest != wantShellDigest || shell.PublishedDigest != wantShellDigest {
+		t.Fatalf("read standard document shell fixture: shell=%+v digest_error=%v err=%v", shell, digestErr, err)
+	}
 	pageProjection, err := fixtures.Website.GetPagePlacementProjection(ctx, syntheticPageID, syntheticSnapshotID)
 	if err != nil || pageProjection.PageID != syntheticPageID || !pageProjection.VerifyDigest() {
 		t.Fatalf("read fixture page placement projection: projection=%+v err=%v", pageProjection, err)
@@ -105,6 +111,13 @@ func TestFixtureReadsRequireCurrentDirectGroupAccess(t *testing.T) {
 	deniedCtx, err := denied.Forms.Authenticate(context.Background(), "valid")
 	if err != nil {
 		t.Fatal(err)
+	}
+	deniedWebsiteCtx, err := denied.Website.Authenticate(context.Background(), "valid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := denied.Website.GetDocumentShell(deniedWebsiteCtx); !errors.Is(err, website.ErrForbidden) {
+		t.Fatalf("document shell fixture bypassed Website read access: %v", err)
 	}
 	if _, err := denied.Forms.ListSchemas(deniedCtx, "", 20); !errors.Is(err, forms.ErrForbidden) {
 		t.Fatalf("missing group access was not denied: %v", err)

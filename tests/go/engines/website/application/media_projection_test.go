@@ -263,8 +263,8 @@ func testGetMediaJobUsesRootTaskResultBeforeWorkflowFinalizerCompletes(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	workerResult, err := json.Marshal(mediaprofile.WorkResult{
-		Version: mediaprofile.WorkContractVersion, Ready: true, OutputName: "card", FileID: outputID,
+	workerResult, err := json.Marshal(mediaWorkerResult{
+		Version: mediaWorkerResultVer, Ready: true, OutputName: "card", FileID: outputID,
 		Checksum: strings.Repeat("d", 64), ContentType: "image/webp", Size: 64,
 		ProfileDigest: job.ProfileDigest, ProcessorVersion: job.ProcessorVersion, Fingerprint: job.Fingerprint,
 	})

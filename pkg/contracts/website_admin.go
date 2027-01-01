@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	"strings"
 	"time"
 
@@ -60,30 +61,20 @@ type AdminWebsiteFeatureVersionPage struct {
 }
 
 type AdminWebsiteSnapshot struct {
-	ID              string                                   `json:"id"`
-	PageID          string                                   `json:"page_id"`
-	ParentID        string                                   `json:"parent_id,omitempty"`
-	ParentName      string                                   `json:"parent_name,omitempty"`
-	ParentSequence  int64                                    `json:"parent_sequence,omitempty"`
-	Name            string                                   `json:"name"`
-	Sequence        int64                                    `json:"sequence"`
-	Revision        int64                                    `json:"revision"`
-	ContentRevision int64                                    `json:"content_revision,omitempty"`
-	Digest          string                                   `json:"digest,omitempty"`
-	CreatedAt       time.Time                                `json:"created_at,omitempty"`
-	FeaturePins     map[string]string                        `json:"feature_pins"`
-	DependencyLock  []AdminWebsiteFeatureDependencyLockEntry `json:"dependency_lock"`
-	State           string                                   `json:"state"`
-	Payload         *AdminWebsiteSnapshotPayload             `json:"payload,omitempty"`
-}
-
-// AdminWebsiteFeatureDependencyLockEntry fixes one transitive feature provider
-// package and its public runtime API for a ready page snapshot.
-type AdminWebsiteFeatureDependencyLockEntry struct {
-	FeatureID  string `json:"feature_id"`
-	Version    string `json:"version"`
-	Digest     string `json:"digest"`
-	APIVersion string `json:"api_version"`
+	ID              string                       `json:"id"`
+	PageID          string                       `json:"page_id"`
+	ParentID        string                       `json:"parent_id,omitempty"`
+	ParentName      string                       `json:"parent_name,omitempty"`
+	ParentSequence  int64                        `json:"parent_sequence,omitempty"`
+	Name            string                       `json:"name"`
+	Sequence        int64                        `json:"sequence"`
+	Revision        int64                        `json:"revision"`
+	ContentRevision int64                        `json:"content_revision,omitempty"`
+	Digest          string                       `json:"digest,omitempty"`
+	CreatedAt       time.Time                    `json:"created_at,omitempty"`
+	FeaturePins     map[string]string            `json:"feature_pins"`
+	State           string                       `json:"state"`
+	Payload         *AdminWebsiteSnapshotPayload `json:"payload,omitempty"`
 }
 
 type AdminWebsiteSnapshotPayload struct {
@@ -222,6 +213,7 @@ type AdminWebsiteSnapshotPage struct {
 type AdminWebsitePage struct {
 	ID                  string    `json:"id"`
 	Name                string    `json:"name"`
+	TemplateEnabled     bool      `json:"template_enabled"`
 	Revision            int64     `json:"revision"`
 	LifecycleState      string    `json:"lifecycle_state"`
 	RetirementJobID     string    `json:"retirement_job_id,omitempty"`
@@ -236,10 +228,12 @@ type AdminWebsitePagePage struct {
 }
 
 type AdminWebsiteCreatePageRequest struct {
-	Name             string `json:"name"`
-	TemplateID       string `json:"template_id,omitempty"`
-	TemplateRevision int64  `json:"template_revision,omitempty"`
-	IdempotencyKey   string `json:"-"`
+	Name             string                  `json:"name"`
+	TemplateEnabled  bool                    `json:"template_enabled"`
+	FeatureConfig    *featuretree.PageConfig `json:"feature_config,omitempty"`
+	TemplateID       string                  `json:"-"`
+	TemplateRevision int64                   `json:"-"`
+	IdempotencyKey   string                  `json:"-"`
 }
 
 type AdminWebsitePageTemplateConfiguration struct {
@@ -304,6 +298,13 @@ type AdminWebsiteUpdatePageTemplateRequest struct {
 	Configuration    AdminWebsitePageTemplateConfiguration `json:"configuration"`
 }
 
+type AdminWebsiteMigratePageTemplateShellRequest struct {
+	TemplateID                 string `json:"-"`
+	ExpectedRevision           int64  `json:"-"`
+	ExpectedShellDraftRevision int64  `json:"expected_shell_draft_revision"`
+	ExpectedShellDraftDigest   string `json:"expected_shell_draft_digest"`
+}
+
 type AdminWebsiteDeletePageTemplateRequest struct {
 	TemplateID       string `json:"-"`
 	ExpectedRevision int64  `json:"-"`
@@ -320,12 +321,14 @@ type AdminWebsiteApplyPageTemplateRequest struct {
 }
 
 type AdminWebsiteCreateSnapshotRequest struct {
-	PageID           string                      `json:"page_id"`
-	ParentID         string                      `json:"parent_id,omitempty"`
-	Name             string                      `json:"name"`
-	ExpectedRevision int64                       `json:"expected_revision"`
-	IdempotencyKey   string                      `json:"-"`
-	Payload          AdminWebsiteSnapshotPayload `json:"payload"`
+	PageID             string                      `json:"page_id"`
+	ParentID           string                      `json:"parent_id,omitempty"`
+	Name               string                      `json:"name"`
+	ExpectedRevision   int64                       `json:"expected_revision"`
+	DetachFromTemplate bool                        `json:"detach_from_template,omitempty"`
+	TemplateEnabled    *bool                       `json:"template_enabled,omitempty"`
+	IdempotencyKey     string                      `json:"-"`
+	Payload            AdminWebsiteSnapshotPayload `json:"payload"`
 }
 
 type AdminWebsiteSnapshotForkWorkflowPayload struct {
@@ -350,7 +353,6 @@ type AdminWebsiteBuildSnapshotRequest struct {
 	// publication builds. HTTP callers cannot set it.
 	ExpectedContentRevision int64 `json:"-"`
 
-	// ExpectedDocumentShellRevision is a composition-only exact pin for a
 	// durable shell publication. A pointer distinguishes explicit revision 0.
 	ExpectedDocumentShellRevision *int64 `json:"-"`
 }
@@ -404,16 +406,6 @@ type AdminWebsiteAPI interface {
 	ListPages(context.Context, string, int) (AdminWebsitePagePage, error)
 	GetPage(context.Context, string) (AdminWebsitePage, error)
 	CreatePage(context.Context, AdminWebsiteCreatePageRequest) (AdminWebsitePage, error)
-	GetDocumentShell(context.Context) (AdminWebsiteDocumentShell, error)
-	SaveDocumentShell(context.Context, AdminWebsiteSaveDocumentShellRequest) (AdminWebsiteDocumentShell, error)
-	PublishDocumentShell(context.Context, AdminWebsitePublishDocumentShellRequest) (AdminWebsiteDocumentShell, error)
-	AuthorizeDocumentShellRetry(context.Context, int64, int64) (AdminWebsiteDocumentShell, error)
-	ListPageTemplates(context.Context, string, int) (AdminWebsitePageTemplatePage, error)
-	GetPageTemplate(context.Context, string) (AdminWebsitePageTemplate, error)
-	CreatePageTemplate(context.Context, AdminWebsiteCreatePageTemplateRequest) (AdminWebsitePageTemplate, error)
-	UpdatePageTemplate(context.Context, AdminWebsiteUpdatePageTemplateRequest) (AdminWebsitePageTemplate, error)
-	DeletePageTemplate(context.Context, AdminWebsiteDeletePageTemplateRequest) error
-	ApplyPageTemplate(context.Context, AdminWebsiteApplyPageTemplateRequest) (AdminWebsiteSnapshot, error)
 	GetContentModel(context.Context) (AdminWebsiteContentModel, error)
 	SaveContentModel(context.Context, AdminWebsiteSaveContentModelRequest) (AdminWebsiteContentModel, error)
 	GetPagePlacementProjection(context.Context, string, string) (AdminWebsitePagePlacementProjection, error)
@@ -662,6 +654,10 @@ func AdminWebsiteUpdatePageTemplateOperation() Operation[AdminWebsiteMessageRequ
 	return adminOperation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse]("admin.website.template.update", validAdminWebsiteMessage)
 }
 
+func AdminWebsiteMigratePageTemplateShellOperation() Operation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse] {
+	return adminOperation[AdminWebsiteMessageRequest, AdminWebsiteTemplateResponse]("admin.website.template.shell.migrate", validAdminWebsiteMessage)
+}
+
 func AdminWebsiteDeletePageTemplateOperation() Operation[AdminWebsiteMessageRequest, AdminEmptyResponse] {
 	return adminOperation[AdminWebsiteMessageRequest, AdminEmptyResponse]("admin.website.template.delete", validAdminWebsiteMessage)
 }
@@ -752,16 +748,6 @@ func AdminWebsiteOperationKeys() []Key {
 		AdminWebsiteListPagesOperation().Key,
 		AdminWebsiteGetPageOperation().Key,
 		AdminWebsiteCreatePageOperation().Key,
-		AdminWebsiteGetDocumentShellOperation().Key,
-		AdminWebsiteSaveDocumentShellOperation().Key,
-		AdminWebsitePublishDocumentShellOperation().Key,
-		AdminWebsiteAuthorizeDocumentShellRetryOperation().Key,
-		AdminWebsiteListPageTemplatesOperation().Key,
-		AdminWebsiteGetPageTemplateOperation().Key,
-		AdminWebsiteCreatePageTemplateOperation().Key,
-		AdminWebsiteUpdatePageTemplateOperation().Key,
-		AdminWebsiteDeletePageTemplateOperation().Key,
-		AdminWebsiteApplyPageTemplateOperation().Key,
 		AdminWebsiteGetContentModelOperation().Key,
 		AdminWebsiteSaveContentModelOperation().Key,
 		AdminWebsiteGetPagePlacementProjectionOperation().Key,

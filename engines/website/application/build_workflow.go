@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	buildPayloadVersion        = 1
+	buildPayloadVersion        = 2
 	buildReceiptPayloadVersion = 1
 	workflowPayloadVersion     = prerendercontract.BuildPayloadVersion
 	buildStateQueued           = "queued"
@@ -29,7 +29,7 @@ const (
 	buildStateVerifying        = "verifying"
 	buildStateReady            = "ready"
 	buildStateFailed           = "failed"
-	buildRootFormat            = "website.build-root/v1"
+	buildRootFormat            = "website.build-root/v3"
 	buildManifestType          = prerendercontract.ArtifactMediaType
 	buildPrerenderWorker       = "worker.prerender"
 	buildPrerenderOp           = prerendercontract.WorkerOperationID
@@ -159,8 +159,7 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		if current.record.SnapshotID != snapshot.ID || current.record.Locale != request.Locale ||
 			current.record.TrustedInput.RouteID != request.RouteID ||
 			current.record.TrustedInput.SnapshotRevision != request.ExpectedSnapshotRevision ||
-			current.record.ExpectedContentRevision != request.ExpectedContentRevision ||
-			request.ExpectedDocumentShellRevision != nil && current.record.TrustedInput.DocumentShellRevision != *request.ExpectedDocumentShellRevision {
+			current.record.ExpectedContentRevision != request.ExpectedContentRevision {
 			return websiteapi.BuildJob{}, websiteapi.ErrConflict
 		}
 		if current.record.State == buildStateQueued && current.record.WorkflowID == "" {
@@ -174,14 +173,7 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 	}
 	var trustedInput prerendercontract.TrustedInput
-	if request.ExpectedDocumentShellRevision != nil {
-		pinned, ok := s.config.BuildInputResolver.(DocumentShellPinnedBuildInputResolver)
-		if !ok {
-			return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
-		}
-		trustedInput, err = pinned.ResolveBuildInputPinnedWithDocumentShell(ctx, snapshot, request.RouteID, request.Locale,
-			catalogRevision, request.ExpectedContentRevision, request.ExpectedDocumentShellRevision)
-	} else if request.ExpectedContentRevision > 0 {
+	if request.ExpectedContentRevision > 0 {
 		pinned, ok := s.config.BuildInputResolver.(PinnedBuildInputResolver)
 		if !ok {
 			return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
@@ -616,7 +608,7 @@ func (s *Service) loadBuildState(ctx context.Context, buildID string) (buildStat
 		}
 		return buildState{}, mapCoreError(err)
 	}
-	if record.PayloadVersion != buildPayloadVersion || record.Revision < 1 {
+	if (record.PayloadVersion != buildPayloadVersion && record.PayloadVersion != 1) || record.Revision < 1 {
 		return buildState{}, websiteapi.ErrUnavailable
 	}
 	var stored buildRecord
@@ -638,6 +630,8 @@ func (s *Service) loadBuildState(ctx context.Context, buildID string) (buildStat
 			return buildState{}, websiteapi.ErrUnavailable
 		}
 	} else if stored.State == buildStateQueued {
+		// A legacy queued build cannot be replayed safely: its complete plan was
+		// not persisted, and current mutable projections cannot reconstruct it.
 		return buildState{}, websiteapi.ErrUnavailable
 	}
 	return buildState{record: stored, key: key, revision: record.Revision}, nil

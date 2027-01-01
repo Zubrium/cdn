@@ -40,7 +40,7 @@ coverage:
 	@test -n "$$TEST_COORDINATOR_DATABASE_URL" -a -n "$$TEST_COORDINATOR_WORKFLOW_DATABASE_URL" -a -n "$$TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL" -a -n "$$TEST_COORDINATOR_CHILDREN_DATABASE_URL" -a -n "$$TEST_COORDINATOR_CANCEL_DATABASE_URL" -a -n "$$TEST_COORDINATOR_STALE_CAPABILITY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RETRY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_JOIN_DATABASE_URL" -a -n "$$TEST_COORDINATOR_LIFECYCLE_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DELAYED_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RESTART_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL" -a -n "$$TEST_COORDINATOR_TAKEOVER_DATABASE_URL" -a -n "$$TEST_COORDINATOR_RETENTION_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DEPENDENCY_DATABASE_URL" -a -n "$$TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL" -a -n "$$TEST_COORDINATOR_EXHAUSTED_DATABASE_URL" || (echo "Configure every fresh disposable Coordinator database before measuring coverage"; exit 1)
 	@set -eu; cd "$(ROOT)"; tmp=$$(mktemp -d); trap 'rm -r "$$tmp"' EXIT; \
 	python3 tests/go-overlay.py > "$$tmp/overlay.json"; \
-	cover_packages=$$(go list -overlay="$$tmp/overlay.json" -f '{{.ImportPath}}' $(PACKAGES) | grep -v '/testsupport/'); \
+	cover_packages=$$(go list -overlay="$$tmp/overlay.json" -f '{{.ImportPath}}' $(PACKAGES) github.com/Zubrium/core/... | grep -v '/testsupport/'); \
 	cover_packages=$$(printf '%s\n' "$$cover_packages" | paste -sd, -); \
 	test -n "$$cover_packages"; \
 	go test -overlay="$$tmp/overlay.json" -tags=full -count=1 -covermode=atomic -coverpkg="$$cover_packages" -coverprofile="$$tmp/all.out" $(PACKAGES); \

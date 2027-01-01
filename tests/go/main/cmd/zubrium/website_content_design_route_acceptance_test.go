@@ -172,7 +172,7 @@ func web031Run(t *testing.T, ctx context.Context, runtime *core.Runtime, credent
 	}
 	featureManifest := web020JSON(map[string]any{
 		"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": web031FeatureKey, "name": "WEB-031 Catalog card", "version": web031FeatureVer,
-		"engineApi": "website-runtime-api/v1", "slots": []string{"main"},
+		"engineApi": "website-runtime-api/v2", "slots": []string{"main"},
 		"arguments": map[string]any{"type": "object", "properties": map[string]any{
 			"hero": map[string]any{"type": "object", "properties": map[string]any{
 				"image": map[string]any{"type": "string", "format": "media", "x-media": json.RawMessage(profileRaw)},
@@ -747,7 +747,7 @@ func web031DeleteOwnedWebsiteKey(t *testing.T, store contracts.RecordDataStore, 
 
 func web031CreateFile(t *testing.T, ctx context.Context, files core.FilesCapability, session core.Session, contentType string, body []byte, note string) string {
 	t.Helper()
-	id, err := files.CreateFileVerified(ctx, session, uuid.NewString(), []string{"features"}, map[string]string{"scenario": note},
+	id, err := files.CreateFileVerified(ctx, core.FileCritical, session, uuid.NewString(), []string{"features"}, map[string]string{"scenario": note},
 		contentType, int64(len(body)), prerendercontract.HexDigest(body), bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("create %s: %v", note, err)

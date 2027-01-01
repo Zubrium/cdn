@@ -62,9 +62,9 @@ func Reconcile(parent token.Theme, previous, next []token.FeatureToken) token.Th
 // CSS emits deterministic declarations. Font URLs address verified sibling
 // artifact assets at design/<canonical Core file UUID>.woff2.
 func CSS(theme token.Theme, pinned []token.FeatureToken) (string, error) {
-	if theme.FormatVersion != 1 || theme.Groups == nil || theme.BaseTokens == nil ||
+	if theme.FormatVersion != 2 || theme.Groups == nil || theme.BaseTokens == nil ||
 		theme.FeatureValues == nil || theme.Breakpoints == nil || theme.Fonts == nil {
-		return "", fmt.Errorf("incomplete design system v1")
+		return "", fmt.Errorf("incomplete design system v2")
 	}
 	if theme.BrandLogoMediaID != "" && !canonicalID(theme.BrandLogoMediaID) {
 		return "", fmt.Errorf("invalid brand logo file ID")

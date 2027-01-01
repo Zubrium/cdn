@@ -16,11 +16,11 @@ const (
 	PublicationActivateOperationID = "publication.publish.activate"
 	PublicationFinalizeOperationID = "publication.publish.finalize"
 
-	PublicationStartContractVersion = 1
-	PublicationChildContractVersion = 1
+	PublicationStartContractVersion = 3
+	PublicationChildContractVersion = 3
 
-	PublicationWorkflowFormat       = "publication.publish/v1"
-	PublicationBuildResultFormat    = "publication.publish.build/v1"
+	PublicationWorkflowFormat       = "publication.publish/v2"
+	PublicationBuildResultFormat    = "publication.publish.build/v2"
 	PublicationActivateResultFormat = "publication.publish.activate/v1"
 	PublicationFinalizeResultFormat = "publication.publish.finalize/v1"
 )
@@ -138,7 +138,7 @@ type PublicationStartResult struct {
 
 func ValidatePublicationWorkflowPayload(payload PublicationWorkflowPayload) error {
 	if !workflowUUIDPattern.MatchString(payload.RunID) || ValidateWorkflowLocale(payload.Locale) != nil || payload.ContentPublicationRevision < 0 ||
-		payload.SystemModelRevision < 0 || payload.DocumentShellRevision < 0 || !workflowDigestPattern.MatchString(payload.DocumentShellDigest) ||
+		payload.SystemModelRevision < 0 || payload.DocumentShellRevision != 0 || payload.DocumentShellDigest != "" ||
 		!workflowKeyPattern.MatchString(payload.IdempotencyKey) ||
 		len(payload.Targets) == 0 || len(payload.Targets) > 256 {
 		return ErrInvalidPublicationWorkflow
@@ -162,8 +162,8 @@ func ValidatePublicationWorkflowPayload(payload PublicationWorkflowPayload) erro
 func ValidatePublicationBuildPayload(payload PublicationBuildPayload) error {
 	if !workflowUUIDPattern.MatchString(payload.RunID) || !workflowUUIDPattern.MatchString(payload.RouteID) ||
 		!workflowUUIDPattern.MatchString(payload.PageSnapshotID) || ValidateWorkflowLocale(payload.Locale) != nil ||
-		payload.ContentPublicationRevision < 0 || payload.SystemModelRevision < 0 || payload.DocumentShellRevision < 0 ||
-		!workflowDigestPattern.MatchString(payload.DocumentShellDigest) ||
+		payload.ContentPublicationRevision < 0 || payload.SystemModelRevision < 0 || payload.DocumentShellRevision != 0 ||
+		payload.DocumentShellDigest != "" ||
 		!workflowKeyPattern.MatchString(payload.IdempotencyKey) {
 		return ErrInvalidPublicationWorkflow
 	}

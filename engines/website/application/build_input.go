@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
+	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"sort"
@@ -64,12 +65,6 @@ type PinnedBuildInputResolver interface {
 	ResolveBuildInputPinned(context.Context, websiteapi.Snapshot, string, string, int64, int64) (prerendercontract.TrustedInput, error)
 }
 
-// DocumentShellPinnedBuildInputResolver can pin one immutable shell revision,
-// including revision zero. A nil revision means the current published shell.
-type DocumentShellPinnedBuildInputResolver interface {
-	ResolveBuildInputPinnedWithDocumentShell(context.Context, websiteapi.Snapshot, string, string, int64, int64, *int64) (prerendercontract.TrustedInput, error)
-}
-
 // ModuleBuildInputResolver resolves build inputs exclusively from registered
 // Core module-data records and the trusted Content projection capability.
 type ModuleBuildInputResolver struct {
@@ -100,21 +95,14 @@ func NewModuleBuildInputResolver(store RecordStore, content ContentBuildProjecti
 }
 
 func (r *ModuleBuildInputResolver) ResolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision int64) (prerendercontract.TrustedInput, error) {
-	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, 0, nil)
+	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, 0)
 }
 
 func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64) (prerendercontract.TrustedInput, error) {
-	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, expectedContentRevision, nil)
+	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, expectedContentRevision)
 }
 
-func (r *ModuleBuildInputResolver) ResolveBuildInputPinnedWithDocumentShell(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64, expectedShellRevision *int64) (prerendercontract.TrustedInput, error) {
-	if expectedShellRevision != nil && *expectedShellRevision < 0 {
-		return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
-	}
-	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, expectedContentRevision, expectedShellRevision)
-}
-
-func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64, expectedShellRevision *int64) (prerendercontract.TrustedInput, error) {
+func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64) (prerendercontract.TrustedInput, error) {
 	if r == nil || !validInterface(r.store) || !validInterface(r.content) || !validInterface(r.routes) || ctx == nil || snapshot.Payload == nil ||
 		len(snapshot.Payload.Config) == 0 || !validBuildLocale(locale) || catalogRevision < 1 || expectedContentRevision < 0 {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrUnavailable
@@ -159,16 +147,23 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 	if expectedContentRevision > 0 && projection.PublicationRevision != expectedContentRevision {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
 	}
-	shellRevision, shellDigest, _, err := resolveDocumentShellBuildPin(ctx, r.store, expectedShellRevision)
-	if err != nil {
+	config, tree, treeErr := decodeFeaturePage(snapshot.Payload.Config)
+	if treeErr != nil {
+		return prerendercontract.TrustedInput{}, treeErr
+	}
+	if !tree {
+		return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
+	}
+	if err := validatePinnedFeatureLibraries(ctx, r.store, config); err != nil {
 		return prerendercontract.TrustedInput{}, err
 	}
-	featureDigest, lockDigest, err := r.resolveFeaturePins(ctx, snapshot.FeaturePins, snapshot.DependencyLock)
+	inputVersion := prerendercontract.TreeTrustedInputVersion
+	featureDigest, lockDigest, err := r.resolveFeaturePins(ctx, snapshot.FeaturePins)
 	if err != nil {
 		return prerendercontract.TrustedInput{}, err
 	}
 	input := prerendercontract.TrustedInput{
-		Version:                    prerendercontract.TrustedInputVersion,
+		Version:                    inputVersion,
 		SnapshotID:                 snapshot.ID,
 		SnapshotRevision:           snapshot.Revision,
 		SnapshotDigest:             snapshot.Digest,
@@ -177,8 +172,8 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 		Locale:                     locale,
 		LocaleCatalogRevision:      catalogRevision,
 		ContentPublicationRevision: projection.PublicationRevision,
-		DocumentShellRevision:      shellRevision,
-		DocumentShellDigest:        shellDigest,
+		DocumentShellRevision:      0,
+		DocumentShellDigest:        "",
 		LocaleSelectionDigest:      projection.SelectionDigest,
 		ContentDataDigest:          projection.ContentDigest,
 		FeaturePackageDigest:       featureDigest,
@@ -195,12 +190,58 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 	return input, nil
 }
 
-func (r *ModuleBuildInputResolver) resolveFeaturePins(ctx context.Context, pins map[string]string, dependencyLock []recorddata.AdminWebsiteFeatureDependencyLockEntry) (string, string, error) {
-	packages, err := loadSnapshotFeaturePackages(ctx, r.store, pins, dependencyLock)
-	if err != nil {
-		return "", "", err
+func (r *ModuleBuildInputResolver) resolveFeaturePins(ctx context.Context, pins map[string]string) (string, string, error) {
+	if len(pins) == 0 {
+		return "", "", websiteapi.ErrUnavailable
 	}
-	packageDigest, lockDigest, err := pinnedFeatureDigests(packages)
+	packageDigests := make(map[string]string, len(pins))
+	lockDigests := make(map[string]string, len(pins))
+	names := make([]string, 0, len(pins))
+	for name := range pins {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !identifierPattern.MatchString(name) || !featureVersionPattern.MatchString(pins[name]) {
+			return "", "", websiteapi.ErrUnavailable
+		}
+		record, err := r.store.Get(ctx, websiterepo.FeatureVersionKey(name, pins[name]))
+		if err != nil {
+			return "", "", mapCoreError(err)
+		}
+		var stored struct {
+			RecordType string            `json:"record_type"`
+			Manifest   []byte            `json:"manifest"`
+			Files      map[string]string `json:"files"`
+			Digest     string            `json:"digest"`
+			State      string            `json:"state"`
+		}
+		if record.PayloadVersion != 1 || json.Unmarshal(record.Payload, &stored) != nil || stored.RecordType != "feature_version" ||
+			stored.State != "ready" || !sha256HexPattern.MatchString(stored.Digest) || len(stored.Manifest) == 0 ||
+			len(stored.Files) == 0 {
+			return "", "", websiteapi.ErrUnavailable
+		}
+		packageDigest, err := prerendercontract.FeatureManifestDigest(stored.Manifest, sortedValues(stored.Files))
+		if err != nil {
+			return "", "", websiteapi.ErrUnavailable
+		}
+		packageDigests[name] = packageDigest
+		lockBytes, err := json.Marshal(struct {
+			FeatureID string            `json:"feature_id"`
+			Version   string            `json:"version"`
+			Digest    string            `json:"digest"`
+			Files     map[string]string `json:"files"`
+		}{name, pins[name], stored.Digest, stored.Files})
+		if err != nil {
+			return "", "", websiteapi.ErrUnavailable
+		}
+		lockDigests[name] = prerendercontract.HexDigest(lockBytes)
+	}
+	packageDigest, err := prerendercontract.MergeInputDigests(packageDigests)
+	if err != nil {
+		return "", "", websiteapi.ErrUnavailable
+	}
+	lockDigest, err := prerendercontract.MergeInputDigests(lockDigests)
 	if err != nil {
 		return "", "", websiteapi.ErrUnavailable
 	}
@@ -234,8 +275,15 @@ func RenderPagePlan(input prerendercontract.TrustedInput, config json.RawMessage
 		title = input.Locale
 	}
 	result := prerendercontract.PagePlan{Title: title, Placements: make([]prerendercontract.PlacementPlan, 0, len(page.Placements))}
+	_, tree, treeErr := decodeFeaturePage(config)
+	if treeErr != nil || tree != (input.Version == prerendercontract.TreeTrustedInputVersion) {
+		return prerendercontract.PagePlan{}, websiteapi.ErrUnavailable
+	}
+	if tree {
+		result.TreeVersion = 1
+	}
 	for _, placement := range page.Placements {
-		if placement.Build == nil || placement.ID == "" || placement.Slot == "" {
+		if placement.Build == nil || placement.ID == "" || (!tree && placement.Slot == "") {
 			return prerendercontract.PagePlan{}, websiteapi.ErrUnavailable
 		}
 		arguments := map[string]any{}
@@ -244,6 +292,7 @@ func RenderPagePlan(input prerendercontract.TrustedInput, config json.RawMessage
 		}
 		result.Placements = append(result.Placements, prerendercontract.PlacementPlan{
 			ID: placement.ID, Slot: placement.Slot, Region: "main",
+			ParentID: placement.ParentID, Mode: placement.Mode,
 			FeatureKey: placement.Build.FeatureKey, Version: placement.Build.Version,
 			Context: prerendercontract.FeatureContextPlan{
 				Arguments: arguments, Content: map[string]any{},

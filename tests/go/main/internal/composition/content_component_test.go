@@ -135,12 +135,11 @@ func contentTestFixture() *fakeContentProjectionWebsite {
 
 func contentTestManifest() []byte {
 	return []byte(`{
-		"formatVersion": 1, "kind":"placement", "dependencies":[],
+		"formatVersion": 3,
 		"key": "hero",
 		"name": "Hero",
 		"version": "1.2.3",
-		"engineApi": "website-runtime-api/v1",
-		"slots": ["main"],
+		"engineApi": "website-runtime-api/v2", "composition": {"ui":true,"document":false,"modes":["prerender","client"],"slots":[],"exports":[]},
 		"arguments": {},
 		"dataInputs": [
 			{"key": "title", "kind": "scalar", "type": "text"},

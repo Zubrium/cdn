@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, getSyntheticDataMode, subscribeSyntheticDataMode } from "../../../../frontend/admin/src/api";
-import type { FormFieldDefinition, SiteConfig, SiteDocumentShell } from "../../../../frontend/admin/src/types";
+import type { FormFieldDefinition, SiteConfig } from "../../../../frontend/admin/src/types";
 
 function stubAdminBrowser(fetchMock: ReturnType<typeof vi.fn>) {
   vi.stubGlobal("window", {
@@ -18,11 +18,11 @@ describe("Website pagination API", () => {
   it("loads every snapshot page without repeating or guessing cursors", async () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(async () => new Response(JSON.stringify({
-        items: [{ id: "snapshot-1", page_id: "home", name: "One", sequence: 1, revision: 1, feature_pins: {}, dependency_lock: [], state: "ready" }],
+        items: [{ id: "snapshot-1", page_id: "home", name: "One", sequence: 1, revision: 1, feature_pins: {}, state: "ready" }],
         next_cursor: "cursor-2",
       }), { status: 200, headers: { "Content-Type": "application/json" } }))
       .mockImplementationOnce(async () => new Response(JSON.stringify({
-        items: [{ id: "snapshot-2", page_id: "home", name: "Two", sequence: 2, revision: 1, feature_pins: {}, dependency_lock: [], state: "ready" }],
+        items: [{ id: "snapshot-2", page_id: "home", name: "Two", sequence: 2, revision: 1, feature_pins: {}, state: "ready" }],
         next_cursor: null,
       }), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("window", {
@@ -53,185 +53,6 @@ describe("Website pagination API", () => {
     expect(new Headers(init.headers).get("Idempotency-Key")).toBe("media-request-1234");
   });
 
-  it("accepts current page template configuration with typed custom fields", async () => {
-    const template = {
-      id: "55555555-5555-4555-8555-555555555555",
-      name: "Landing",
-      description: "",
-      revision: 1,
-      digest: "a".repeat(64),
-      updated_at: "2026-12-07T10:00:00Z",
-      configuration: {
-        schema_version: 1,
-        payload: {
-          config: { format_version: 1, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
-          metadata: { formatVersion: 1, siteName: "Landing", pages: {} },
-        },
-        feature_pins: {},
-        placement_slots: [],
-        document_shell: { format_version: 1, head: [{ kind: "seo" }], body: [
-          { kind: "element", tag: "main", children: [{ kind: "main_placements" }] }, { kind: "outside_placements" },
-        ] },
-        custom_fields: {
-          schema: [
-            { key: "eyebrow", label: "Надзаголовок", type: "text" },
-            { key: "show_cta", label: "Показывать кнопку", type: "boolean", required: true },
-            { key: "target", label: "Ссылка", type: "url" },
-          ],
-          values: { eyebrow: "Лето", show_cta: false, target: "https://example.test/offer" },
-        },
-      },
-    };
-    stubAdminBrowser(vi.fn(async () => new Response(JSON.stringify(template), {
-      status: 200, headers: { "Content-Type": "application/json" },
-    })));
-
-    await expect(api.website.pageTemplate(template.id)).resolves.toMatchObject({
-      configuration: { schema_version: 1, custom_fields: template.configuration.custom_fields },
-    });
-  });
-
-  it("requires a valid complete shell in template responses", async () => {
-    const base = {
-      id: "55555555-5555-4555-8555-555555555555",
-      name: "Landing",
-      description: "",
-      revision: 1,
-      digest: "a".repeat(64),
-      updated_at: "2026-12-07T10:00:00Z",
-      configuration: {
-        schema_version: 1,
-        payload: {
-          config: { format_version: 1, pages: [{ id: "template-page", name: "Landing", placements: [] }] },
-          metadata: { formatVersion: 1, siteName: "Landing", pages: {} },
-        },
-        feature_pins: {},
-        placement_slots: [],
-        custom_fields: { schema: [], values: {} },
-      },
-    };
-    const shell: SiteDocumentShell = {
-      format_version: 1,
-      head: [{ kind: "seo" }],
-      body: [
-        { kind: "element", tag: "main", children: [{ kind: "main_placements" }] },
-        { kind: "outside_placements" },
-      ],
-    };
-    stubAdminBrowser(vi.fn(async () => new Response(JSON.stringify({
-      ...base, configuration: { ...base.configuration, document_shell: shell },
-    }), { status: 200, headers: { "Content-Type": "application/json" } })));
-    await expect(api.website.pageTemplate(base.id)).resolves.toMatchObject({
-      configuration: { schema_version: 1, document_shell: shell },
-    });
-
-    stubAdminBrowser(vi.fn(async () => new Response(JSON.stringify(base), {
-      status: 200, headers: { "Content-Type": "application/json" },
-    })));
-    await expect(api.website.pageTemplate(base.id)).rejects.toMatchObject({ status: 502, code: "invalid_response" });
-  });
-
-
-});
-
-describe("Website document shell API", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  const shell: SiteDocumentShell = {
-    format_version: 1,
-    head: [{ kind: "seo" }],
-    body: [
-      { kind: "element", tag: "main", children: [{ kind: "main_placements" }] },
-      { kind: "outside_placements" },
-    ],
-  };
-
-  it("loads system-scoped shell state without snapshot or page parameters", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      draft_revision: 0,
-      draft_digest: "a".repeat(64),
-      published_revision: 0,
-      published_digest: "a".repeat(64),
-      configuration: shell,
-      updated_at: "0001-01-01T00:00:00Z",
-    }), { status: 200, headers: { "Content-Type": "application/json" } }));
-    stubAdminBrowser(fetchMock);
-
-    await api.website.documentShell();
-
-    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/api/admin/site/document-shell");
-    expect(url).not.toContain("snapshot");
-  });
-
-  it("saves the visual tree with both optimistic revision and idempotency headers", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      draft_revision: 1,
-      draft_digest: "b".repeat(64),
-      published_revision: 0,
-      published_digest: "a".repeat(64),
-      configuration: shell,
-      updated_at: "2026-12-07T10:00:00Z",
-    }), { status: 200, headers: { "Content-Type": "application/json" } }));
-    stubAdminBrowser(fetchMock);
-
-    await api.website.saveDocumentShell(0, shell, "document-shell-save:1234567890");
-
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/api/admin/site/document-shell");
-    expect(init.method).toBe("PUT");
-    expect(new Headers(init.headers).get("If-Match")).toBe('"0"');
-    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("document-shell-save:1234567890");
-    expect(JSON.parse(String(init.body))).toEqual({ configuration: shell });
-  });
-
-  it("publishes an exact shell revision with publication CAS and reads durable target outcomes", async () => {
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const url = String(input);
-      if (url.endsWith("/publications")) return new Response(JSON.stringify({
-        shell: { draft_revision: 1, draft_digest: "b".repeat(64), published_revision: 1, published_digest: "b".repeat(64), configuration: shell, updated_at: "2026-12-07T10:00:00Z" },
-        publication: { revision: 1, digest: "b".repeat(64), runs: [{
-          revision: 1, digest: "b".repeat(64), locale: "en-US", run_id: "11111111-1111-4111-8111-111111111111",
-          workflow_started: true, state: "running", targets: [{ route_id: "22222222-2222-4222-8222-222222222222", locale: "en-US", state: "pending" }],
-        }] },
-      }), { status: 202, headers: { "Content-Type": "application/json" } });
-      return new Response(JSON.stringify({ revision: 1, digest: "b".repeat(64), runs: [] }), {
-        status: 200, headers: { "Content-Type": "application/json" },
-      });
-    });
-    stubAdminBrowser(fetchMock);
-
-    const accepted = await api.website.publishDocumentShell(1, 0, "document-shell-publish:1234567890");
-    const status = await api.website.documentShellPublication(1);
-
-    expect(accepted.publication.runs[0]?.run_id).toBe("11111111-1111-4111-8111-111111111111");
-    expect(status).toEqual({ revision: 1, digest: "b".repeat(64), runs: [] });
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/api/admin/site/document-shell/publications");
-    expect(init.method).toBe("POST");
-    expect(new Headers(init.headers).get("If-Match")).toBe('"1"');
-    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("document-shell-publish:1234567890");
-    expect(JSON.parse(String(init.body))).toEqual({ expected_published_revision: 0 });
-    expect(String((fetchMock.mock.calls[1] as unknown as [string])[0])).toBe("/api/admin/site/document-shell/publications/1");
-  });
-
-  it("retries a durable locale run with exact shell and draft revisions", async () => {
-    const run = {
-      revision: 1, digest: "b".repeat(64), locale: "en-US", run_id: "11111111-1111-4111-8111-111111111111",
-      workflow_started: true, state: "running",
-      targets: [{ route_id: "22222222-2222-4222-8222-222222222222", locale: "en-US", state: "running" }],
-    };
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify(run), { status: 200, headers: { "Content-Type": "application/json" } }));
-    stubAdminBrowser(fetchMock);
-
-    await expect(api.website.retryDocumentShellPublication(1, 2, run.run_id, "document-shell-retry:1234567890")).resolves.toMatchObject({ state: "running" });
-
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`/api/admin/site/document-shell/publications/1/runs/${run.run_id}/retry`);
-    expect(init.method).toBe("POST");
-    expect(new Headers(init.headers).get("If-Match")).toBe('"2"');
-    expect(new Headers(init.headers).get("Idempotency-Key")).toBe("document-shell-retry:1234567890");
-  });
 });
 
 describe("Forms schema API contract", () => {
@@ -520,22 +341,16 @@ describe("Website feature catalog API", () => {
 
   function encodedManifest(key: string, name: string, version: string) {
     const manifest = JSON.stringify({
-      formatVersion: 1, kind: "placement", dependencies: [],
+      formatVersion: 3,
       key,
       name,
       version,
-      engineApi: "website-runtime-api/v1",
-      runtime: { abi: "static-lifecycle", entry: "src/index.mjs", styles: [], sharedStyles: [], origins: [], sdk: [] },
-      slots: ["main"],
+      engineApi: "2",
+      composition: { ui: true, document: false, modes: ["prerender", "client"], slots: [], exports: [] },
       arguments: { type: "object", properties: {} },
       dataInputs: [],
     });
     return btoa(Array.from(new TextEncoder().encode(manifest), (byte) => String.fromCharCode(byte)).join(""));
-  }
-
-  function encodedManifestJSON(manifest: Record<string, unknown>) {
-    const text = JSON.stringify(manifest);
-    return btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""));
   }
 
   it("loads every catalog page and decodes immutable manifest metadata", async () => {
@@ -586,49 +401,6 @@ describe("Website feature catalog API", () => {
     expect(new Headers(firstInit.headers).get("Authorization")).toBeNull();
     expect(firstInit.credentials).toBe("same-origin");
     expect(new Headers(secondInit.headers).get("Authorization")).toBeNull();
-  });
-
-  it("decodes current placement dependencies and provider packages while rejecting invalid runtime metadata", async () => {
-    const runtime = { abi: "static-lifecycle", entry: "src/index.mjs", styles: [], sharedStyles: [], origins: [], sdk: [] };
-    const provider = {
-      formatVersion: 1, kind: "provider", key: "ui-kit", name: "UI Kit", version: "1.2.0",
-      engineApi: "website-runtime-api/v1", apiVersion: "1.0.0", exports: ["mountButton"], dependencies: [],
-      slots: [], arguments: {}, dataInputs: [], runtime,
-    };
-    const consumer = {
-      formatVersion: 1, kind: "placement", key: "catalog", name: "Catalog", version: "1.0.0",
-      engineApi: "website-runtime-api/v1", dependencies: [{
-        featureKey: "ui-kit", range: "^1.0.0", apiVersion: "1.0.0", exports: ["mountButton"],
-      }], slots: ["main"], arguments: {}, dataInputs: [], runtime,
-    };
-    const fetchCatalog = (manifest: Record<string, unknown>) => {
-      const fetchMock = vi.fn(async () => new Response(JSON.stringify({ items: [{
-        feature_id: manifest.key, version: manifest.version, manifest: encodedManifestJSON(manifest),
-        file_set_id: "set-1", files: { "src/index.mjs": "file-1" }, digest: "a".repeat(64),
-        artifact_size: 12, created_at: "2026-12-07T10:00:00Z", state: "ready",
-      }], next_cursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
-      stubBrowser(fetchMock);
-      return api.website.featureBuilds();
-    };
-
-    const minimal = { abi: "static-lifecycle", entry: "src/index.mjs", origins: [] };
-    await expect(fetchCatalog({ ...consumer, runtime: { ...minimal, styles: ["assets/feature.css"] } }))
-      .resolves.toMatchObject({ items: [{ manifest: { kind: "placement" } }] });
-    await expect(fetchCatalog({ ...consumer, runtime: minimal })).resolves.toMatchObject({ items: [{ key: "catalog" }] });
-    for (const invalid of [{ origins: undefined }, { origins: null }, { sdk: [42] }, { sharedStyles: "bad" }, { styles: null }]) {
-      await expect(fetchCatalog({ ...consumer, runtime: { ...runtime, ...invalid } }))
-        .rejects.toMatchObject({ code: "invalid_response" });
-    }
-    await expect(fetchCatalog(provider)).resolves.toMatchObject({ items: [{ manifest: { kind: "provider", apiVersion: "1.0.0", exports: ["mountButton"] } }] });
-    await expect(fetchCatalog(consumer)).resolves.toMatchObject({ items: [{ manifest: { kind: "placement", dependencies: [{ featureKey: "ui-kit" }] } }] });
-    await expect(fetchCatalog({ ...provider, runtime: { ...runtime, origins: ["https://*"] } }))
-      .rejects.toMatchObject({ code: "invalid_response" });
-    await expect(fetchCatalog({ ...provider, runtime: { ...runtime, origins: ["https://api.example.test:443"] } }))
-      .rejects.toMatchObject({ code: "invalid_response" });
-    await expect(fetchCatalog({ ...provider, slots: ["main"] }))
-      .rejects.toMatchObject({ code: "invalid_response" });
-    await expect(fetchCatalog({ ...consumer, dependencies: [{ ...consumer.dependencies[0], exports: ["bad-name"] }] }))
-      .rejects.toMatchObject({ code: "invalid_response" });
   });
 
   it("begins an import from a Core file ID with cookie CSRF and idempotency", async () => {
@@ -744,7 +516,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("lists Website snapshots through the typed, paginated API contract", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      items: [{ id: "22222222-2222-4222-8222-222222222222", page_id: "home", name: "Homepage", sequence: 1, revision: 3, feature_pins: {}, dependency_lock: [], state: "ready" }],
+      items: [{ id: "22222222-2222-4222-8222-222222222222", page_id: "home", name: "Homepage", sequence: 1, revision: 3, feature_pins: {}, state: "ready" }],
       next_cursor: "next-page",
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
     stubApi(fetchMock);
@@ -763,7 +535,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("preserves lifecycle state in the site editor snapshot choices", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      items: [{ id: "22222222-2222-4222-8222-222222222222", page_id: "home", name: "Child", sequence: 2, revision: 1, feature_pins: {}, dependency_lock: [], state: "provisioning" }],
+      items: [{ id: "22222222-2222-4222-8222-222222222222", page_id: "home", name: "Child", sequence: 2, revision: 1, feature_pins: {}, state: "provisioning" }],
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
     stubApi(fetchMock);
 
@@ -779,7 +551,6 @@ describe("modular Website, Content, Forms and Router clients", () => {
       sequence: 1,
       revision: 1,
       feature_pins: {},
-      dependency_lock: [],
       state: "draft",
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
     stubApi(fetchMock);
@@ -793,7 +564,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(async () => new Response(JSON.stringify({
       id: snapshotID, page_id: "homepage", parent_id: "11111111-1111-4111-8111-111111111111",
-        name: "Child", sequence: 2, revision: 1, feature_pins: {}, dependency_lock: [], state: "provisioning",
+        name: "Child", sequence: 2, revision: 1, feature_pins: {}, state: "provisioning",
       }), { status: 202, headers: { "Content-Type": "application/json" } }))
       .mockImplementationOnce(async () => new Response(null, { status: 204 }));
     stubApi(fetchMock);
@@ -806,7 +577,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
       expected_content_revision: 8,
       payload: {
         config: {
-          formatVersion: 1,
+          formatVersion: 3,
           pages: [{ id: "homepage", name: "Homepage", kind: "page", placements: [] }],
           routeTree: { id: "root", type: "site", children: [] },
           dataModel: { formatVersion: 1, entities: [] },
@@ -824,7 +595,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
       page_id: "homepage",
       expected_revision: 4,
       expected_content_revision: 8,
-      payload: { config: { format_version: 1, pages: [{ id: "homepage" }] } },
+      payload: { config: { format_version: 3, pages: [{ id: "homepage" }] } },
     });
     expect(createBody.payload.config).not.toHaveProperty("routeTree");
     expect(createBody.payload.config).not.toHaveProperty("dataModel");
@@ -1152,7 +923,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("accepts global form bindings and rejects snapshot-scoped route configs", async () => {
     const target = { kind: "registered-operation" as const, operation_id: "public.form-session", operation_config: {
-      enabled: true, form_id: "44444444-4444-4444-8444-444444444444", schema_version: 1,
+      enabled: true, form_id: "44444444-4444-4444-8444-444444444444", schema_version: 3,
     } };
     const route = {
       id: "01938f7a-68af-7c10-a51d-78b6ca125301", path: "/forms/contact",
@@ -1174,9 +945,9 @@ describe("modular Website, Content, Forms and Router clients", () => {
 
   it("resolves route arguments before creating a Website snapshot", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      id: "snapshot-1", page_id: "home", name: "Home", sequence: 1, revision: 1, feature_pins: {}, dependency_lock: [], state: "ready",
+      id: "snapshot-1", page_id: "home", name: "Home", sequence: 1, revision: 1, feature_pins: {}, state: "ready",
       payload: { config: {
-        format_version: 1,
+        format_version: 3,
         pages: [{ id: "home", name: "Home", kind: "page", placements: [{
           id: "placement-1", build: { featureKey: "form", version: "1.0.0" }, slot: "main",
           arguments: { formUrl: { source: "literal", value: "https://forms.example.test/forms/contact" } },
@@ -1189,7 +960,7 @@ describe("modular Website, Content, Forms and Router clients", () => {
       name: "Home",
       pageID: "home",
       config: {
-        formatVersion: 1,
+        formatVersion: 3,
         pages: [{ id: "home", name: "Home", kind: "page", placements: [{
           id: "placement-1", build: { featureKey: "form", version: "1.0.0" }, slot: "main",
           arguments: { formUrl: { source: "route", route: { mode: "path", path: "/forms/contact", formId: "form-1", schemaVersion: 1 } } },

@@ -12,32 +12,30 @@ import (
 	"fmt"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	strictjson "github.com/Zubrium/cdn/pkg/json"
 	"io"
 	"mime"
-	"net"
-	"net/url"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
 const (
-	BuildContractVersion  = 1
-	BuildPayloadVersion   = 1
-	WorkerContractVersion = 1
+	BuildContractVersion  = 3
+	BuildPayloadVersion   = 4
+	WorkerContractVersion = 4
 	WorkerOperationID     = "render-page"
 
-	// TrustedInputVersion pins the semantic meaning of every digest input.
-	TrustedInputVersion = "trusted-build-input/v1"
+	// TreeTrustedInputVersion pins the semantic meaning of every digest input.
+	TreeTrustedInputVersion = "trusted-build-input/v4"
 	// PlanVersion is the exact render-plan wire format accepted by this build.
-	PlanVersion = "render-plan/v1"
+	PlanVersion = "render-plan/v6"
 	// ResultFormat and ArtifactFormat pin the packaging contract.
 	ResultFormat      = "prerender-result/v1"
 	ArtifactFormat    = "prerender-artifact/v1"
-	BuildResultFormat = "website.build-result/v1"
+	BuildResultFormat = "website.build-result/v4"
 	// ArtifactMediaType is the only manifest media type accepted by Core.
 	ArtifactMediaType = "application/vnd.zubrium.website.prerender+json"
 	// HTMLMediaType is the rendered document media type.
@@ -45,7 +43,7 @@ const (
 	// RuntimeABI is the only feature runtime ABI that may enter a render plan.
 	RuntimeABI = "static-lifecycle"
 	// RuntimeAPIVersion pins the browser-side runtime API surface.
-	RuntimeAPIVersion = "website-runtime-api/v1"
+	RuntimeAPIVersion = "website-runtime-api/v2"
 	MaxManifestFiles  = 4097
 )
 
@@ -90,6 +88,7 @@ type PagePlan struct {
 	OGMetadata    map[string]string           `json:"og_metadata,omitempty"`
 	DesignCSS     string                      `json:"design_css,omitempty"`
 	DocumentShell documentshell.DocumentShell `json:"document_shell"`
+	TreeVersion   int                         `json:"tree_version,omitempty"`
 	Placements    []PlacementPlan             `json:"placements"`
 }
 
@@ -97,12 +96,15 @@ type PagePlan struct {
 // contains only public values pinned to this route, snapshot, locale, and
 // Content publication.
 type PlacementPlan struct {
-	ID         string             `json:"id"`
-	Slot       string             `json:"slot"`
-	Region     string             `json:"region"`
-	FeatureKey string             `json:"feature_key"`
-	Version    string             `json:"version"`
-	Context    FeatureContextPlan `json:"context"`
+	ID         string                 `json:"id"`
+	Slot       string                 `json:"slot"`
+	Region     string                 `json:"region"`
+	FeatureKey string                 `json:"feature_key"`
+	Version    string                 `json:"version"`
+	ParentID   string                 `json:"parent_id,omitempty"`
+	Mode       featuretree.RenderMode `json:"mode,omitempty"`
+	Slots      []string               `json:"slots,omitempty"`
+	Context    FeatureContextPlan     `json:"context"`
 }
 
 type FeatureContextPlan struct {
@@ -115,6 +117,14 @@ type FeatureContextPlan struct {
 	SDK                []string                     `json:"sdk"`
 	Media              map[string]map[string]string `json:"media,omitempty"`
 	Locale             string                       `json:"locale"`
+	Document           *DocumentContext             `json:"document,omitempty"`
+}
+
+type DocumentContext struct {
+	Title       string            `json:"title"`
+	Description string            `json:"description,omitempty"`
+	Robots      string            `json:"robots,omitempty"`
+	OGMetadata  map[string]string `json:"og_metadata,omitempty"`
 }
 
 type RouteContext struct {
@@ -304,10 +314,11 @@ func FeatureManifestDigest(manifest json.RawMessage, fileIDs []string) (string, 
 // ValidateTrustedInput fails closed for missing, malformed, or unversioned
 // inputs. Every component of the digest must be immutable and bounded.
 func ValidateTrustedInput(input TrustedInput) error {
-	if input.Version != TrustedInputVersion || input.SnapshotID == "" || input.SnapshotRevision < 1 ||
+	validDocument := input.Version == TreeTrustedInputVersion && input.DocumentShellRevision == 0 && input.DocumentShellDigest == ""
+	if !validDocument || input.SnapshotID == "" || input.SnapshotRevision < 1 ||
 		!isDigest(input.SnapshotDigest) || input.SystemModelRevision < 1 || !isDigest(input.SystemModelDigest) ||
 		input.Locale == "" || strings.ContainsAny(input.Locale, "\x00\r\n") || input.LocaleCatalogRevision < 1 ||
-		input.ContentPublicationRevision < 0 || input.DocumentShellRevision < 0 || !isDigest(input.DocumentShellDigest) ||
+		input.ContentPublicationRevision < 0 ||
 		!isDigest(input.LocaleSelectionDigest) || !isDigest(input.ContentDataDigest) ||
 		!isDigest(input.FeaturePackageDigest) || !isDigest(input.DependencyLockDigest) ||
 		input.RuntimeABI != RuntimeABI || input.RuntimeAPIVersion != RuntimeAPIVersion ||
@@ -360,6 +371,7 @@ func InputDigest(input TrustedInput) (string, error) {
 
 func ValidatePlan(plan Plan) error {
 	if plan.Version != PlanVersion || !isDigest(plan.InputDigest) ||
+		plan.Page.TreeVersion != 1 ||
 		ValidateTrustedInput(plan.Input) != nil || strings.TrimSpace(plan.Page.Title) == "" ||
 		len(plan.Page.Title) > 1024 || len(plan.Page.Description) > 4096 || len(plan.Page.Robots) > 256 || len(plan.Page.DesignCSS) > 1<<20 ||
 		len(plan.Page.Placements) == 0 || len(plan.Features) == 0 || plan.Content.Revision != plan.Input.ContentPublicationRevision ||
@@ -374,7 +386,6 @@ func ValidatePlan(plan Plan) error {
 	featureDigests := make(map[string]string, len(plan.Features))
 	lockDigests := make(map[string]string, len(plan.Features))
 	featureByKey := make(map[string]FeaturePackage, len(plan.Features))
-	manifestByKey := make(map[string]featureManifestProjection, len(plan.Features))
 	fileIDs := make(map[string]struct{})
 	for index, feature := range plan.Features {
 		if !validIdentifier(feature.Key) || !validSemver(feature.Version) || !isDigest(feature.Digest) || len(feature.Manifest) == 0 ||
@@ -389,7 +400,6 @@ func ValidatePlan(plan Plan) error {
 		if err != nil {
 			return ErrInvalidPlan
 		}
-		manifestByKey[feature.Key] = manifest
 		filesByPath := make(map[string]FeatureFile, len(feature.Files))
 		fileMap := make(map[string]string, len(feature.Files))
 		fileValues := make([]string, 0, len(feature.Files))
@@ -419,14 +429,11 @@ func ValidatePlan(plan Plan) error {
 		}
 		featureDigests[feature.Key] = packageDigest
 		lockPayload, err := json.Marshal(struct {
-			FeatureID  string            `json:"feature_id"`
-			Version    string            `json:"version"`
-			Digest     string            `json:"digest"`
-			Kind       string            `json:"kind"`
-			APIVersion string            `json:"api_version,omitempty"`
-			Files      map[string]string `json:"files"`
-		}{FeatureID: feature.Key, Version: feature.Version, Digest: feature.Digest, Kind: manifest.Kind,
-			APIVersion: manifest.APIVersion, Files: fileMap})
+			FeatureID string            `json:"feature_id"`
+			Version   string            `json:"version"`
+			Digest    string            `json:"digest"`
+			Files     map[string]string `json:"files"`
+		}{feature.Key, feature.Version, feature.Digest, fileMap})
 		if err != nil {
 			return ErrInvalidPlan
 		}
@@ -441,12 +448,9 @@ func ValidatePlan(plan Plan) error {
 		return ErrInvalidPlan
 	}
 	placementIDs := make(map[string]struct{}, len(plan.Page.Placements))
-	placementPackageKeys := make(map[string]struct{}, len(plan.Page.Placements))
 	for _, placement := range plan.Page.Placements {
 		feature, ok := featureByKey[placement.FeatureKey]
-		manifest := manifestByKey[placement.FeatureKey]
-		if !ok || placement.Version != feature.Version || !validIdentifier(placement.ID) || !validIdentifier(placement.Slot) ||
-			manifest.Kind != "placement" ||
+		if !ok || placement.Version != feature.Version || !validIdentifier(placement.ID) ||
 			(placement.Region != "" && placement.Region != "main" && placement.Region != "outside") ||
 			placement.Context.Arguments == nil || placement.Context.Content == nil ||
 			!validPublicMap(placement.Context.Arguments) || !validPublicMap(placement.Context.Content) ||
@@ -460,12 +464,8 @@ func ValidatePlan(plan Plan) error {
 			return ErrInvalidPlan
 		}
 		placementIDs[placement.ID] = struct{}{}
-		placementPackageKeys[placement.FeatureKey] = struct{}{}
-		if !featureDeclaresSlot(feature.Manifest, placement.Slot) {
-			return ErrInvalidPlan
-		}
 	}
-	if !validateProviderClosure(manifestByKey, placementPackageKeys) {
+	if !validPlacementTree(plan.Page, featureByKey) || !validLibraryGraph(plan.Page, featureByKey) {
 		return ErrInvalidPlan
 	}
 	if len(plan.Content.Records) > 100000 || len(plan.Content.Selections) > 100000 || plan.Content.Digest != plan.Input.ContentDataDigest {
@@ -488,15 +488,9 @@ func ValidatePlan(plan Plan) error {
 	if len(plan.Assets) > 10000 {
 		return ErrInvalidPlan
 	}
-	shellDigest, shellErr := documentshell.Digest(plan.Page.DocumentShell)
-	if shellErr != nil || shellDigest != plan.Input.DocumentShellDigest {
+	if plan.Page.DocumentShell.FormatVersion != 0 || len(plan.Page.DocumentShell.Head) != 0 || len(plan.Page.DocumentShell.Body) != 0 {
 		return ErrInvalidPlan
 	}
-	shellRequirements, shellErr := documentshell.AssetUsages(plan.Page.DocumentShell)
-	if shellErr != nil {
-		return ErrInvalidPlan
-	}
-	shellAssets := make(map[string]InputAsset, len(shellRequirements))
 	for index, asset := range plan.Assets {
 		if !validRelativePath(asset.Path) || !isCanonicalUUID(asset.FileID) || !validInputMediaType(asset.MediaType) || !validInputMediaType(asset.ContentType) ||
 			!isDigest(asset.SHA256) || asset.Size <= 0 || asset.Size > 1<<30 || (index > 0 && plan.Assets[index-1].Path >= asset.Path) {
@@ -506,18 +500,6 @@ func ValidatePlan(plan Plan) error {
 			return ErrInvalidPlan
 		}
 		fileIDs[asset.FileID] = struct{}{}
-		if _, required := shellRequirements[asset.FileID]; required {
-			shellAssets[asset.FileID] = asset
-		}
-	}
-	if len(shellAssets) != len(shellRequirements) {
-		return ErrInvalidPlan
-	}
-	for fileID, requirements := range shellRequirements {
-		asset, exists := shellAssets[fileID]
-		if !exists || !validDocumentShellAssetType(asset.ContentType, requirements) {
-			return ErrInvalidPlan
-		}
 	}
 	assetPaths := make(map[string]struct{}, len(plan.Assets))
 	for _, asset := range plan.Assets {
@@ -532,336 +514,40 @@ func ValidatePlan(plan Plan) error {
 	return nil
 }
 
-func validDocumentShellAssetType(value string, requirements documentshell.AssetUsage) bool {
-	mediaType, _, err := mime.ParseMediaType(value)
-	if err != nil {
-		return false
-	}
-	if requirements.Stylesheet && mediaType != "text/css" {
-		return false
-	}
-	if requirements.Script && mediaType != "text/javascript" && mediaType != "application/javascript" {
-		return false
-	}
-	if requirements.Image {
-		switch mediaType {
-		case "image/jpeg", "image/png", "image/webp", "image/avif", "image/gif":
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 type featureManifestProjection struct {
-	FormatVersion int                           `json:"formatVersion"`
-	Key           string                        `json:"key"`
-	Version       string                        `json:"version"`
-	EngineAPI     string                        `json:"engineApi"`
-	Kind          string                        `json:"kind"`
-	APIVersion    string                        `json:"apiVersion"`
-	Exports       []string                      `json:"exports"`
-	Dependencies  []featureDependencyProjection `json:"dependencies"`
+	FormatVersion int    `json:"formatVersion"`
+	EngineAPI     string `json:"engineApi"`
+	Key           string `json:"key"`
+	Version       string `json:"version"`
 	Runtime       struct {
 		ABI          string   `json:"abi"`
 		Entry        string   `json:"entry"`
 		Styles       []string `json:"styles"`
 		SharedStyles []string `json:"sharedStyles"`
-		Origins      []string `json:"origins"`
 	} `json:"runtime"`
-	Slots []string `json:"slots"`
-}
-
-type featureDependencyProjection struct {
-	FeatureID  string   `json:"featureKey"`
-	Range      string   `json:"range"`
-	APIVersion string   `json:"apiVersion"`
-	Exports    []string `json:"exports"`
+	Composition *featuretree.Capabilities `json:"composition"`
 }
 
 func validateFeatureManifest(feature FeaturePackage) (featureManifestProjection, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(feature.Manifest, &fields) != nil || fields == nil {
+		return featureManifestProjection{}, ErrInvalidPlan
+	}
+	if _, legacy := fields["slots"]; legacy {
+		return featureManifestProjection{}, ErrInvalidPlan
+	}
 	var manifest featureManifestProjection
 	decoder := json.NewDecoder(bytes.NewReader(feature.Manifest))
-	if decoder.Decode(&manifest) != nil || manifest.FormatVersion != 1 || manifest.Key != feature.Key || manifest.Version != feature.Version ||
-		manifest.Runtime.ABI != RuntimeABI || !validRelativePath(manifest.Runtime.Entry) {
+	if decoder.Decode(&manifest) != nil || manifest.FormatVersion != 3 || manifest.Key != feature.Key || manifest.Version != feature.Version ||
+		manifest.EngineAPI != RuntimeAPIVersion || manifest.Runtime.ABI != RuntimeABI || !validRelativePath(manifest.Runtime.Entry) ||
+		featuretree.ValidateCapabilities(manifest.Composition) != nil {
 		return featureManifestProjection{}, ErrInvalidPlan
-	}
-	if manifest.EngineAPI != RuntimeAPIVersion || manifest.Dependencies == nil {
-		return featureManifestProjection{}, ErrInvalidPlan
-	}
-	if manifest.Kind == "placement" {
-		if len(manifest.Slots) == 0 || manifest.APIVersion != "" || manifest.Exports != nil ||
-			len(manifest.Runtime.Origins) != 0 {
-			return featureManifestProjection{}, ErrInvalidPlan
-		}
-	} else if manifest.Kind == "provider" {
-		if len(manifest.Slots) != 0 || !validSemver(manifest.APIVersion) || !validProviderExports(manifest.Exports) || len(manifest.Runtime.Origins) > 32 {
-			return featureManifestProjection{}, ErrInvalidPlan
-		}
-		seenOrigins := make(map[string]struct{}, len(manifest.Runtime.Origins))
-		for _, origin := range manifest.Runtime.Origins {
-			if !validProviderOrigin(origin) {
-				return featureManifestProjection{}, ErrInvalidPlan
-			}
-			if _, duplicate := seenOrigins[origin]; duplicate {
-				return featureManifestProjection{}, ErrInvalidPlan
-			}
-			seenOrigins[origin] = struct{}{}
-		}
-	} else {
-		return featureManifestProjection{}, ErrInvalidPlan
-	}
-	if len(manifest.Dependencies) > 128 {
-		return featureManifestProjection{}, ErrInvalidPlan
-	}
-	seenDependencies := make(map[string]struct{}, len(manifest.Dependencies))
-	for _, dependency := range manifest.Dependencies {
-		if !validProviderKey(dependency.FeatureID) || dependency.FeatureID == manifest.Key || !validProviderRange(dependency.Range) ||
-			!validSemver(dependency.APIVersion) || !validProviderExports(dependency.Exports) {
-			return featureManifestProjection{}, ErrInvalidPlan
-		}
-		if _, duplicate := seenDependencies[dependency.FeatureID]; duplicate {
-			return featureManifestProjection{}, ErrInvalidPlan
-		}
-		seenDependencies[dependency.FeatureID] = struct{}{}
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return featureManifestProjection{}, ErrInvalidPlan
 	}
 	return manifest, nil
-}
-
-func validProviderKey(value string) bool {
-	if len(value) == 0 || len(value) > 128 || value[0] < 'a' || value[0] > 'z' {
-		return false
-	}
-	for _, char := range value[1:] {
-		if !(char >= 'a' && char <= 'z') && !(char >= '0' && char <= '9') && char != '.' && char != '_' && char != '-' {
-			return false
-		}
-	}
-	return true
-}
-
-func validProviderOrigin(value string) bool {
-	if !strings.HasPrefix(value, "https://") {
-		return false
-	}
-	authority := strings.TrimPrefix(value, "https://")
-	if strings.ContainsAny(authority, "/?#@\\* \t\r\n") {
-		return false
-	}
-	host := authority
-	if colon := strings.LastIndexByte(authority, ':'); colon >= 0 {
-		if strings.Contains(authority[:colon], ":") || colon == len(authority)-1 {
-			return false
-		}
-		port := authority[colon+1:]
-		parsed, err := strconv.Atoi(port)
-		if err != nil || parsed < 1 || parsed > 65535 || strconv.Itoa(parsed) != port || parsed == 443 {
-			return false
-		}
-		host = authority[:colon]
-	}
-	if host == "" || host != strings.ToLower(host) || strings.EqualFold(host, "localhost") || net.ParseIP(host) != nil {
-		return false
-	}
-	for _, char := range host {
-		if !(char >= 'a' && char <= 'z') && !(char >= 'A' && char <= 'Z') &&
-			!(char >= '0' && char <= '9') && char != '.' && char != '-' {
-			return false
-		}
-	}
-	parsed, err := url.Parse(value)
-	return err == nil && parsed.Scheme == "https" && parsed.Host == authority && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.User == nil
-}
-
-func validProviderExports(values []string) bool {
-	if len(values) == 0 {
-		return false
-	}
-	seen := make(map[string]struct{}, len(values))
-	for _, value := range values {
-		if len(value) == 0 || !isJSIdentifier(value) {
-			return false
-		}
-		if _, duplicate := seen[value]; duplicate {
-			return false
-		}
-		seen[value] = struct{}{}
-	}
-	return true
-}
-
-func stableVersionParts(value string) ([3]int, bool) {
-	if strings.TrimSpace(value) != value || value == "" {
-		return [3]int{}, false
-	}
-	parts := strings.Split(value, ".")
-	if len(parts) != 3 {
-		return [3]int{}, false
-	}
-	var result [3]int
-	for index, part := range parts {
-		parsed, err := strconv.Atoi(part)
-		if err != nil || parsed < 0 || strconv.Itoa(parsed) != part {
-			return [3]int{}, false
-		}
-		result[index] = parsed
-	}
-	return result, true
-}
-
-func validProviderRange(expression string) bool {
-	if strings.TrimSpace(expression) != expression || expression == "" {
-		return false
-	}
-	bound := expression
-	for _, operator := range []string{"^", "~", ">=", "<"} {
-		if strings.HasPrefix(expression, operator) {
-			bound = strings.TrimPrefix(expression, operator)
-			break
-		}
-	}
-	_, ok := stableVersionParts(bound)
-	return ok
-}
-
-func isJSIdentifier(value string) bool {
-	for index, char := range value {
-		if index == 0 {
-			if !(char == '_' || char == '$' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z') {
-				return false
-			}
-		} else if !(char == '_' || char == '$' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
-			return false
-		}
-	}
-	return true
-}
-
-func validateProviderClosure(manifests map[string]featureManifestProjection, placements map[string]struct{}) bool {
-	expectedProviders := make(map[string]struct{})
-	state := make(map[string]uint8, len(manifests))
-	var visit func(string) bool
-	visit = func(key string) bool {
-		if state[key] == 1 {
-			return false
-		}
-		if state[key] == 2 {
-			return true
-		}
-		manifest, exists := manifests[key]
-		if !exists {
-			return false
-		}
-		state[key] = 1
-		for _, dependency := range manifest.Dependencies {
-			provider, exists := manifests[dependency.FeatureID]
-			if !exists || provider.Kind != "provider" || provider.APIVersion != dependency.APIVersion ||
-				!versionSatisfiesProviderRange(provider.Version, dependency.Range) || !exportsContain(provider.Exports, dependency.Exports) {
-				return false
-			}
-			expectedProviders[dependency.FeatureID] = struct{}{}
-			if !visit(dependency.FeatureID) {
-				return false
-			}
-		}
-		state[key] = 2
-		return true
-	}
-
-	placementKeys := make([]string, 0, len(placements))
-	for key := range placements {
-		placementKeys = append(placementKeys, key)
-	}
-	sort.Strings(placementKeys)
-	for _, key := range placementKeys {
-		if !visit(key) {
-			return false
-		}
-	}
-	for key, manifest := range manifests {
-		if manifest.Kind == "placement" {
-			if _, placed := placements[key]; !placed {
-				return false
-			}
-		} else if _, expected := expectedProviders[key]; !expected {
-			return false
-		}
-	}
-	return len(expectedProviders) <= 128
-}
-
-func exportsContain(available, required []string) bool {
-	set := make(map[string]struct{}, len(available))
-	for _, value := range available {
-		set[value] = struct{}{}
-	}
-	for _, value := range required {
-		if _, exists := set[value]; !exists {
-			return false
-		}
-	}
-	return true
-}
-
-func versionSatisfiesProviderRange(version, expression string) bool {
-	if !validSemver(version) || strings.Contains(strings.SplitN(version, "+", 2)[0], "-") || !validProviderRange(expression) {
-		return false
-	}
-	actual, ok := stableVersionParts(strings.SplitN(version, "+", 2)[0])
-	if !ok {
-		return false
-	}
-	compare := func(left, right [3]int) int {
-		for index := range left {
-			if left[index] < right[index] {
-				return -1
-			}
-			if left[index] > right[index] {
-				return 1
-			}
-		}
-		return 0
-	}
-	compareBound := func(left, right [3]int) int { return compare(left, right) }
-	op := "="
-	boundText := expression
-	for _, candidate := range []string{"^", "~", ">=", "<"} {
-		if strings.HasPrefix(expression, candidate) {
-			op, boundText = candidate, strings.TrimPrefix(expression, candidate)
-			break
-		}
-	}
-	bound, ok := stableVersionParts(boundText)
-	if !ok {
-		return false
-	}
-	switch op {
-	case "=":
-		return compareBound(actual, bound) == 0
-	case ">=":
-		return compareBound(actual, bound) >= 0
-	case "<":
-		return compareBound(actual, bound) < 0
-	case "~":
-		return compareBound(actual, bound) >= 0 && actual[0] == bound[0] && actual[1] == bound[1]
-	case "^":
-		if compareBound(actual, bound) < 0 {
-			return false
-		}
-		if bound[0] > 0 {
-			return actual[0] == bound[0]
-		}
-		if bound[1] > 0 {
-			return actual[0] == 0 && actual[1] == bound[1]
-		}
-		return actual[0] == 0 && actual[1] == 0 && actual[2] == bound[2]
-	default:
-		return false
-	}
 }
 
 func (manifest featureManifestProjection) declaredFilesPresent(files map[string]FeatureFile) bool {
@@ -876,19 +562,6 @@ func (manifest featureManifestProjection) declaredFilesPresent(files map[string]
 		}
 	}
 	return true
-}
-
-func featureDeclaresSlot(raw json.RawMessage, slot string) bool {
-	var manifest featureManifestProjection
-	if json.Unmarshal(raw, &manifest) != nil {
-		return false
-	}
-	for _, declared := range manifest.Slots {
-		if declared == slot {
-			return true
-		}
-	}
-	return false
 }
 
 func validRelativePath(value string) bool {

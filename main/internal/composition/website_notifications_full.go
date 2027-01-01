@@ -17,7 +17,7 @@ import (
 
 func withFeatureImportFinalize(handler bus.TaskOperationHandler, maxAttempts int) bus.TaskOperationHandler {
 	return func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
-		request, err := contracts.DecodePayload[archive.ImportRequest](task.Payload)
+		request, err := contracts.DecodePayload[archive.RequestV2](task.Payload)
 		if err != nil {
 			return contracts.OperationOutcome{}, err
 		}

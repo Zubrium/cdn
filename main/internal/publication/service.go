@@ -731,7 +731,18 @@ func deterministicRunID(trigger Trigger, locale string) (string, error) {
 	return uuid.NewSHA1(uuid.NameSpaceURL, encoded).String(), nil
 }
 
+// StageFailure records a bounded operation boundary without persisting raw
+// dependency errors, which can contain credentials or storage paths.
+type StageFailure struct {
+	Stage string
+	Err   error
+}
+
+func (failure *StageFailure) Error() string { return failure.Stage + ": " + failure.Err.Error() }
+func (failure *StageFailure) Unwrap() error { return failure.Err }
+
 func errorCode(err error) string {
+	var failure *StageFailure
 	switch {
 	case err == nil:
 		return ""
@@ -741,6 +752,13 @@ func errorCode(err error) string {
 		return "router_cas_conflict"
 	case errors.Is(err, ErrInvalid):
 		return "invalid_target"
+	case errors.As(err, &failure):
+		switch failure.Stage {
+		case "build_input", "build_start", "build_wait", "build_result", "artifact_package", "activate":
+			return failure.Stage + "_failed"
+		default:
+			return "publication_failed"
+		}
 	default:
 		return "publication_failed"
 	}

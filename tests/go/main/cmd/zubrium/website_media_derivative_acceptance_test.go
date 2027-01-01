@@ -1719,7 +1719,7 @@ func web019Manifest(t *testing.T) ([]byte, mediaprofile.Profile, []byte) {
 	}
 	manifest := web019JSON(map[string]any{
 		"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": web019FeatureID, "name": "WEB-019 Hero",
-		"version": web019FeatureVersion, "engineApi": "website-runtime-api/v1", "slots": []string{"main"},
+		"version": web019FeatureVersion, "engineApi": "website-runtime-api/v2", "slots": []string{"main"},
 		"arguments": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -1748,7 +1748,7 @@ func web019Manifest(t *testing.T) ([]byte, mediaprofile.Profile, []byte) {
 
 func web019CreateFile(t *testing.T, ctx context.Context, files core.FilesCapability, session core.Session, name string, body []byte, contentType string) string {
 	t.Helper()
-	id, err := files.CreateFile(ctx, session, uuid.NewString(), []string{"features"},
+	id, err := files.CreateFile(ctx, core.FileCritical, session, uuid.NewString(), []string{"features"},
 		map[string]string{"web019_file": name}, contentType, int64(len(body)), bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("create run-owned source file %s: %v", name, err)

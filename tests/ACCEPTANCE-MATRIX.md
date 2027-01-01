@@ -603,3 +603,10 @@ storage, not the deployed Uspilight HTTP service.
 
 All six integration rows passed. The separate [Core storage diagnostics](../docs/QA_REPORT.md#core-v201-integration) cover 6/6 smoke configurations and 3/4 passing instrumented peaks. A native matrix pass does not
 replace the full browser run. See [QA report](../docs/QA_REPORT.md).
+
+## Feature tree consolidation
+
+| Scope | Result | Evidence |
+| --- | --- | --- |
+| Website ledger | 34/49 observed pass, 15 blocked locally | [Local verification](qa/evidence/feature-tree-consolidation.md) |
+| Hosted feature-tree sandbox | Pending | GitHub Actions Feature tree sandbox acceptance |

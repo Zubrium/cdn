@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -16,50 +16,12 @@ export default function SnapshotsPage() {
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const pageID = params.get("page_id") ?? "";
-  const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
-  const createAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const snapshots = useQuery({
     queryKey: ["site", "snapshot-choices", pageID],
     queryFn: ({ signal }) => api.siteBuilder.contentSnapshots(signal, pageID || undefined),
   });
-
-  const create = async (parentSnapshotId: string) => {
-    const trimmedName = name.trim();
-    if (!trimmedName || busy) return;
-    setBusy(true);
-    try {
-      const parent = await api.siteBuilder.snapshot(parentSnapshotId);
-      if (parent.snapshot.state !== "ready" || parent.snapshot.revision === undefined) {
-        throw new Error("Не удалось проверить ревизии родительского снапшота. Обновите страницу и повторите действие.");
-      }
-      const input = {
-        pageID: parent.snapshot.pageId,
-        name: trimmedName,
-        parentSnapshotId,
-        expectedParentRevision: parent.snapshot.revision,
-      };
-      const fingerprint = JSON.stringify(input);
-      if (!createAttempt.current || createAttempt.current.fingerprint !== fingerprint) {
-        createAttempt.current = { fingerprint, key: `snapshot-${crypto.randomUUID()}` };
-      }
-      const created = await api.siteBuilder.createSnapshotFrom({ ...input, idempotencyKey: createAttempt.current.key });
-      createAttempt.current = null;
-      setName("");
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["site", "snapshot-choices"] }),
-        queryClient.invalidateQueries({ queryKey: ["website", "snapshots"] }),
-      ]);
-      toast.success(created.state === "ready"
-        ? `Создан снапшот #${created.sequence}`
-        : `Снапшот #${created.sequence} создан и готовится.`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Не удалось создать снапшот");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const remove = async (id: string) => {
     if (!(await confirm({ title: "Удалить снапшот?", description: "Дочерние снапшоты сохранят содержимое и будут перепривязаны к родителю. Действие необратимо.", confirmLabel: "Удалить", destructive: true }))) return;
@@ -92,13 +54,6 @@ export default function SnapshotsPage() {
       <PageHeader title="Дерево снапшотов" description="Снапшоты изолированы по странице. Назначения веток здесь не управляются." />
       <div className="flex justify-end"><Button type="button" variant="outline" onClick={() => void snapshots.refetch()} loading={snapshots.isFetching}>Обновить состояние</Button></div>
       {pageID && <p className="text-sm text-muted-foreground">Фильтр page_id: <code>{pageID}</code></p>}
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-0 flex-1 space-y-1 sm:max-w-sm">
-          <span className="text-xs font-medium text-muted-foreground">Название дочернего снапшота</span>
-          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Например, Изменение главной" aria-label="Название дочернего снапшота" maxLength={120} />
-        </label>
-      </div>
-      <p className="text-sm text-muted-foreground">Корневые снапшоты создаются вместе со страницами. Здесь можно добавить дочерний снапшот к выбранному.</p>
       <label className="relative block max-w-xl">
         <span className="sr-only">Поиск снапшотов</span>
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -109,9 +64,7 @@ export default function SnapshotsPage() {
           <SnapshotTreeItem
             key={snapshot.id}
             snapshot={snapshot}
-            canCreate={Boolean(name.trim())}
             busy={busy}
-            onCreateChild={(snapshotId) => void create(snapshotId)}
             onDelete={(snapshotId) => void remove(snapshotId)}
           />
         ))}

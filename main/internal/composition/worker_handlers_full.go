@@ -26,7 +26,7 @@ import (
 // dedicated workflow dispatcher. HTTP ingress keys stay on the component bus.
 func isWorkflowOnlyOperation(id string) bool {
 	switch id {
-	case contracts.PublicationStartOperationID, contracts.PublicationBuildOperationID,
+	case shopWorkflowID, contracts.PublicationStartOperationID, contracts.PublicationBuildOperationID,
 		contracts.PublicationActivateOperationID, contracts.PublicationFinalizeOperationID,
 		contracts.RetirementStartOperationID, contracts.RetirementRouteRemoveOperationID,
 		contracts.RetirementPageFinalizeOperationID,
@@ -75,7 +75,7 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 
 	if _, compiled := selected[archive.DataModuleID]; compiled {
 		_, websiteCompiled := selected[websiteworkflow.ComponentID]
-		if err := register(archive.DataModuleID, archive.OperationID, archive.FeatureImportContractVersion,
+		if err := register(archive.DataModuleID, archive.OperationID, archive.FeatureImportContractVersionV2,
 			config.Scales.WorkerPools.Archive.Enabled && config.FeatureImport.Enabled && websiteCompiled, func(ctx context.Context, task contracts.OperationTask) (contracts.OperationOutcome, error) {
 				if !config.FeatureImport.Enabled {
 					return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
@@ -84,7 +84,7 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 				if configured == nil {
 					return contracts.OperationOutcome{}, errors.New("archive worker is not configured")
 				}
-				outcome, err := withFeatureImportFinalize(configured.WorkerHandler, config.Coordinator.MaxAttempts)(ctx, task)
+				outcome, err := withFeatureImportFinalize(configured.WorkerHandlerV2, config.Coordinator.MaxAttempts)(ctx, task)
 				if err != nil {
 					stage, reason := archive.FailureDetails(err)
 					slog.Warn("archive import failed", "stage", stage, "reason", reason)
@@ -151,6 +151,12 @@ func registerWorkerHandlers(selected map[string]struct{}, config appconfig.Resol
 			}
 		}
 	}
+	if _, compiled := selected["engine.shop"]; compiled {
+		handler := shopTaskHandler{core: component}
+		if err := register(shopWorkflowClass, shopWorkflowID, 1, config.Scales.WorkerPools.Publication.Enabled, handler.Execute); err != nil {
+			return nil, err
+		}
+	}
 	if err := registerContentBridgeWorkerHandlers(register, selected, config, component); err != nil {
 		return nil, err
 	}
@@ -206,7 +212,7 @@ func compiledWorkerClasses(selected map[string]struct{}) []string {
 	classes := make([]string, 0, 8)
 	for _, id := range []string{
 		archive.DataModuleID, media.DataModuleID, prerender.DataModuleID, websiteworkflow.ComponentID,
-		"engine.content", "engine.publication", "engine.router", "composition.retirement",
+		"engine.content", "engine.publication", "engine.router", "composition.retirement", "engine.shop",
 	} {
 		if _, compiled := selected[id]; compiled {
 			classes = append(classes, id)
@@ -248,6 +254,12 @@ func workerTaskPools(config appconfig.Resolved, dispatcher *bus.Dispatcher, oper
 	add("engine.publication", config.Scales.WorkerPools.Publication)
 	add("engine.router", config.Scales.WorkerPools.Publication)
 	add("composition.retirement", config.Scales.WorkerPools.Publication)
+	for _, binding := range operations {
+		if binding.TaskClass == shopWorkflowClass {
+			add(shopWorkflowClass, config.Scales.WorkerPools.Publication)
+			break
+		}
+	}
 	return NewDataBusTaskPools(dispatcher, operations, specs)
 }
 

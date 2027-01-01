@@ -22,58 +22,59 @@ async function proof(browser) {
   };
 }
 
-async function render(browser, input) {
+async function renderTree(browser, input) {
   const assets = new Map(input.files.map(file => [origin + file.url, file]));
-  if (!Array.isArray(input.placements) || input.placements.length === 0) throw new Error('placements_required');
-  const documentURL = origin + input.placements[0].context.route.path;
-  const policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'";
-  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false, locale: input.placements[0].context.locale });
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false,
+    locale: input.placements[0].context.locale });
   try {
+    const documentURL = origin + input.placements[0].context.route.path;
     await context.route('**/*', async route => {
       const request = route.request();
-      const url = request.url();
       if (request.method() !== 'GET') return route.abort();
-      if (url === documentURL && request.isNavigationRequest()) {
-        return route.fulfill({ contentType: 'text/html', headers: { 'Content-Security-Policy': policy },
-          body: '<!doctype html><meta charset="utf-8"><main id="root"></main>' });
+      if (request.url() === documentURL && request.isNavigationRequest()) {
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head></head><body></body></html>' });
       }
-      const file = assets.get(url);
-      if (!file) return route.abort();
-      return route.fulfill({ path: '/input/' + file.name, contentType: file.media_type });
+      const file = assets.get(request.url());
+      return file ? route.fulfill({ path: '/input/' + file.name, contentType: file.media_type }) : route.abort();
     });
     const page = await context.newPage();
     await page.goto(documentURL);
-    const fragments = await page.evaluate(async ({ host, placements, timeout, styles, packages }) => {
-      await Promise.all(styles.map(href => new Promise((resolve, reject) => {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = href;
-        link.onload = resolve;
-        link.onerror = () => reject(new Error('style_unavailable'));
-        document.head.append(link);
-      })));
-      const { createFeatureHost } = await import(host);
-      const renderer = createFeatureHost(entry => import(entry), { timeout, packages });
-      const documentRoot = document.getElementById('root');
-      const result = [];
-      for (let index = 0; index < placements.length; index += 1) {
-        const placement = placements[index];
-        const root = document.createElement('div');
-        root.id = 'placement-root-' + index;
-        documentRoot.append(root);
-        const id = placement.context.placementId;
-        const rendered = await renderer.render(id, placement.feature_key, root, placement.context);
-        if (!rendered.ok || !root.isConnected) throw new Error('render_failed');
-        result.push(root.innerHTML);
+    const document = await page.evaluate(async input => {
+      const { createFeatureHost, composeFeatureTree } = await import(input.host);
+      const host = createFeatureHost(entry => import(entry), { timeout: input.timeout_ms });
+      await composeFeatureTree(window.document, host, input.placements, 'prerender');
+      const html = window.document.documentElement;
+      if (html.children.length !== 2 || html.children[0].tagName !== 'HEAD' || html.children[1].tagName !== 'BODY' ||
+          html.querySelector('script, iframe, object, embed, base, meta[http-equiv]')) throw new Error('invalid_document');
+      for (const element of [html, ...html.querySelectorAll('*')]) {
+        for (const attr of element.attributes) {
+          if (/^on/i.test(attr.name) || /^(?:javascript|vbscript):/i.test(attr.value.trim())) throw new Error('unsafe_document');
+        }
       }
-      return result;
-    }, { host: input.host, placements: input.placements, timeout: input.timeout_ms, styles: input.styles ?? [], packages: input.packages });
-    let size = 0;
-    for (const fragment of fragments) {
-      size += Buffer.byteLength(fragment);
-      if (size > input.max_html_bytes) throw new Error('document_limit');
-    }
-    return fragments;
+      // Build system-owned nodes in a detached clone so bootstrap never runs in the sandbox.
+      const output = html.cloneNode(true);
+      const head = output.querySelector('head');
+      const body = output.querySelector('body');
+      const policy = window.document.createElement('meta');
+      policy.httpEquiv = 'Content-Security-Policy';
+      policy.content = input.content_policy;
+      head.prepend(policy);
+      for (const href of input.styles) {
+        const link = window.document.createElement('link');
+        link.rel = 'stylesheet'; link.href = href; link.integrity = input.style_integrity[href];
+        head.append(link);
+      }
+      const bootstrap = window.document.createElement('script');
+      bootstrap.type = 'application/json'; bootstrap.id = 'website-bootstrap';
+      bootstrap.textContent = JSON.stringify(input.bootstrap).replace(/</g, '\\u003c');
+      body.append(bootstrap);
+      const script = window.document.createElement('script');
+      script.type = 'module'; script.src = input.bootstrap_script; script.integrity = input.bootstrap_integrity;
+      body.append(script);
+      return '<!doctype html>\n' + output.outerHTML;
+    }, input);
+    if (Buffer.byteLength(document) > input.max_html_bytes) throw new Error('document_limit');
+    return document;
   } finally {
     await context.close();
   }
@@ -82,10 +83,11 @@ async function render(browser, input) {
 const browser = await chromium.launch({ chromiumSandbox: true, headless: true });
 try {
   const state = await proof(browser);
-  const fragments = process.argv[2] === 'probe'
-    ? []
-    : await render(browser, JSON.parse(await read('/input/render.json')));
-  process.stdout.write(JSON.stringify({ state, fragments }));
+  const input = process.argv[2] === 'probe' ? null : JSON.parse(await read('/input/render.json'));
+  if (input && input.tree_version !== 1) throw new Error('unsupported_tree_version');
+  const document = input ? await renderTree(browser, input) : '';
+  const fragments = [];
+  process.stdout.write(JSON.stringify({ state, fragments, document }));
 } finally {
   await browser.close();
 }

@@ -155,7 +155,7 @@ func TestWebsitePrerenderAcceptance(t *testing.T) {
 
 		featureManifest := web020JSON(map[string]any{
 			"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": web020FeatureID, "name": "WEB-020 Page",
-			"version": web020FeatureVersion, "engineApi": "website-runtime-api/v1", "slots": []string{"main"},
+			"version": web020FeatureVersion, "engineApi": "website-runtime-api/v2", "slots": []string{"main"},
 			"arguments": map[string]any{}, "dataInputs": []any{},
 			"runtime": map[string]any{"abi": featureruntime.ABI, "entry": "assets/app.js", "styles": []string{}},
 		})
@@ -169,7 +169,7 @@ export function hydrate(root) { root.dataset.hydrated = 'true'; }
 export function update() {}
 export function dispose() {}
 `)
-		entryID, err := files.CreateFileVerified(ctx, serviceSession, uuid.NewString(),
+		entryID, err := files.CreateFileVerified(ctx, core.FileCritical, serviceSession, uuid.NewString(),
 			[]string{"features"}, map[string]string{}, "text/javascript", int64(len(featureEntry)),
 			prerendercontract.HexDigest(featureEntry), bytes.NewReader(featureEntry))
 		if err != nil {
@@ -750,7 +750,7 @@ export function dispose() {}
 					// its private staging directory are removed.
 					slowEntry := []byte("export function render() { return new Promise(() => {}); }\n" +
 						"export function hydrate() {}\nexport function update() {}\nexport function dispose() {}\n")
-					slowEntryID, err := files.CreateFileVerified(ctx, serviceSession, uuid.NewString(), []string{"features"},
+					slowEntryID, err := files.CreateFileVerified(ctx, core.FileCritical, serviceSession, uuid.NewString(), []string{"features"},
 						map[string]string{"scenario": "WEB-032 slow input"}, "text/javascript", int64(len(slowEntry)),
 						prerendercontract.HexDigest(slowEntry), bytes.NewReader(slowEntry))
 					if err != nil {
@@ -1018,7 +1018,7 @@ func (w web020CoreArtifactWriter) ReadFile(ctx context.Context, id string) (io.R
 
 func (w web020CoreArtifactWriter) WriteArtifact(ctx context.Context, requestKey, path, contentType string, size int64, checksum string, body io.Reader) (string, error) {
 	key := uuid.NewSHA1(uuid.NameSpaceURL, []byte("web020/"+requestKey)).String()
-	return w.files.CreateFileVerified(ctx, w.session, key, []string{"features"},
+	return w.files.CreateFileVerified(ctx, core.FileCritical, w.session, key, []string{"features"},
 		map[string]string{"artifact_path": path, "scenario": "WEB-020"}, contentType, size, checksum, body)
 }
 
@@ -1322,7 +1322,7 @@ func web032StaticManifest(t *testing.T, ctx context.Context, files core.FilesCap
 	key, document string) string {
 	t.Helper()
 	body := []byte(document)
-	documentID, err := files.CreateFileVerified(ctx, session, uuid.NewSHA1(uuid.NameSpaceURL, []byte(key+"/document")).String(),
+	documentID, err := files.CreateFileVerified(ctx, core.FileCritical, session, uuid.NewSHA1(uuid.NameSpaceURL, []byte(key+"/document")).String(),
 		[]string{"features"}, map[string]string{"artifact_path": "index.html"}, "text/html; charset=utf-8",
 		int64(len(body)), prerendercontract.HexDigest(body), bytes.NewReader(body))
 	if err != nil {
@@ -1344,7 +1344,7 @@ func web032StaticManifest(t *testing.T, ctx context.Context, files core.FilesCap
 	if err != nil {
 		t.Fatalf("encode %s artifact manifest: %v", key, err)
 	}
-	manifestID, err := files.CreateFileVerified(ctx, session, uuid.NewSHA1(uuid.NameSpaceURL, []byte(key+"/manifest")).String(),
+	manifestID, err := files.CreateFileVerified(ctx, core.FileCritical, session, uuid.NewSHA1(uuid.NameSpaceURL, []byte(key+"/manifest")).String(),
 		[]string{"features"}, map[string]string{"artifact_path": "manifest.json"}, "application/json",
 		int64(len(encoded)), prerendercontract.HexDigest(encoded), bytes.NewReader(encoded))
 	if err != nil {
@@ -1390,7 +1390,7 @@ func web032PrerenderManifest(t *testing.T, ctx context.Context, files core.Files
 	if err != nil {
 		t.Fatalf("encode Router candidate manifest: %v", err)
 	}
-	manifestID, err := files.CreateFileVerified(ctx, session, uuid.NewSHA1(uuid.NameSpaceURL,
+	manifestID, err := files.CreateFileVerified(ctx, core.FileCritical, session, uuid.NewSHA1(uuid.NameSpaceURL,
 		[]byte(result.InputDigest+"/WEB-032-router-manifest")).String(), []string{"features"},
 		map[string]string{"artifact_path": "manifest.json", "scenario": "WEB-032"}, "application/json",
 		int64(len(encoded)), prerendercontract.HexDigest(encoded), bytes.NewReader(encoded))

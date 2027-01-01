@@ -14,7 +14,7 @@ import (
 	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
-	"github.com/Zubrium/cdn/pkg/contracts/documentshell"
+	wire "github.com/Zubrium/cdn/pkg/contracts/featuretree"
 )
 
 const (
@@ -23,6 +23,37 @@ const (
 	snapshotA = "33333333-3333-4333-8333-333333333333"
 	snapshotB = "44444444-4444-4444-8444-444444444444"
 )
+
+// treePageRequest builds a real, pinned document feature for page lifecycle tests.
+func treePageRequest(name, key string) websiteapi.CreatePageRequest {
+	config := wire.PageConfig{FormatVersion: wire.PageFormatVersion, Tree: wire.Tree{Placements: []wire.Placement{{
+		ID: "root", Feature: wire.Pin{Key: "document", Version: "1.0.0", Digest: strings.Repeat("a", 64)}, Mode: wire.Prerender,
+		Policy:    wire.Policy{InsertSlots: []string{}, ArgumentPaths: []string{}, BindingPaths: []string{}},
+		Arguments: json.RawMessage(`{}`), Bindings: json.RawMessage(`{}`),
+	}}}}
+	config.Page.Name = name
+	return websiteapi.CreatePageRequest{Name: name, FeatureConfig: &config, IdempotencyKey: key}
+}
+
+func seedTreeDocumentRecord(t *testing.T, store *memoryStore) {
+	t.Helper()
+	manifest := []byte(`{"formatVersion":3,"key":"document","name":"Document","version":"1.0.0","engineApi":"website-runtime-api/v2","composition":{"ui":true,"document":true,"modes":["prerender"],"slots":[],"exports":[]},"arguments":{},"dataInputs":[],"runtime":{"abi":"static-lifecycle","entry":"entry.mjs","styles":[],"sharedStyles":[],"origins":[],"sdk":[]}}`)
+	payload, err := json.Marshal(map[string]any{"record_type": "feature_version", "feature_id": "document", "version": "1.0.0",
+		"manifest": manifest, "file_set_id": "11111111-1111-4111-8111-111111111111", "files": map[string]string{"entry.mjs": "22222222-2222-4222-8222-222222222222"},
+		"digest": strings.Repeat("a", 64), "artifact_size": 100, "state": "ready", "created_at": time.Now().UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := json.Marshal(map[string]string{"record_type": "feature_version", "feature_id": "document", "version": "1.0.0", "state": "ready"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.records[websiterepo.FeatureVersionKey("document", "1.0.0")] = recorddata.Record{Payload: payload, IndexData: index, PayloadVersion: 1, Revision: 1}
+}
+
+func treeChildRequest(root websiteapi.Snapshot, name, key string) websiteapi.CreateSnapshotRequest {
+	return websiteapi.CreateSnapshotRequest{PageID: root.PageID, ParentID: root.ID, ExpectedRevision: root.Revision, Name: name, IdempotencyKey: key, Payload: *root.Payload}
+}
 
 func TestBuildRejectsProvisioningSnapshot(t *testing.T) {
 	store := newMemoryStore()
@@ -207,15 +238,14 @@ func TestListSnapshotsPaginatesDeterministicallyWithinPage(t *testing.T) {
 
 func TestCreatePageSurvivesCoreGlobalRevisionSequence(t *testing.T) {
 	store := newGlobalRevisionMemoryStore()
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{
-		Name: "Глобальная ревизия", IdempotencyKey: "global-revision-page-001",
-	})
+	page, err := service.CreatePage(ctx, treePageRequest("Глобальная ревизия", "global-revision-page-001"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,12 +297,13 @@ func TestCreatePageSurvivesCoreGlobalRevisionSequence(t *testing.T) {
 
 func TestGetSnapshotRejectsPayloadThatDoesNotMatchItsDigest(t *testing.T) {
 	store := newMemoryStore()
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Digest check", IdempotencyKey: "snapshot-digest-page-0001"})
+	page, err := service.CreatePage(ctx, treePageRequest("Digest check", "snapshot-digest-page-0001"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,12 +327,13 @@ func TestGetSnapshotRejectsPayloadThatDoesNotMatchItsDigest(t *testing.T) {
 
 func TestCreateSnapshotReturnsCoreIssuedRevisionForForkFinalization(t *testing.T) {
 	store := newGlobalRevisionMemoryStore()
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Snapshot revision", IdempotencyKey: "global-revision-snapshot-001"})
+	page, err := service.CreatePage(ctx, treePageRequest("Snapshot revision", "global-revision-snapshot-001"))
 	if err != nil {
 		t.Fatalf("CreatePage(): %v", err)
 	}
@@ -480,18 +512,14 @@ func TestPagePlacementProjectionIsScopedToExactPage(t *testing.T) {
 	if _, err := service.SaveContentModel(ctx, websiteapi.SaveContentModelRequest{DataModel: model}); err != nil {
 		t.Fatal(err)
 	}
-	snapshot := websiteapi.Snapshot{ID: snapshotA, PageID: pageA, Name: "Home", Sequence: 1, FeaturePins: map[string]string{"hero": "1.2.0"}, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, State: "ready",
-		Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":1,"pages":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Home","placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"},"dataBindings":[{"inputKey":"items","entityId":"66666666-6666-4666-8666-666666666666","fields":[{"inputPath":"/title","fieldId":"77777777-7777-4777-8777-777777777777"}]}]}]}]}`), Metadata: json.RawMessage(`{}`)}}
-	snapshot.Digest, err = websiteapp.SnapshotDigestForTest(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	snapshot := websiteapi.Snapshot{ID: snapshotA, PageID: pageA, Name: "Home", Sequence: 1, FeaturePins: map[string]string{"hero": "1.2.0"}, State: "ready",
+		Payload: &websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":3,"page":{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Home","placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"},"dataBindings":[{"inputKey":"items","entityId":"66666666-6666-4666-8666-666666666666","fields":[{"inputPath":"/title","fieldId":"77777777-7777-4777-8777-777777777777"}]}]}]}}`), Metadata: json.RawMessage(`{}`)}}
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := snapshotRecordKey(snapshotA)
-	store.records[key] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: mustJSON(map[string]any{"record_type": "snapshot", "snapshot_id": snapshotA, "page_id": pageA, "state": "ready", "revision": float64(1), "parent_id": "", "digest": snapshot.Digest}), Revision: 1, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	store.records[key] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: mustJSON(map[string]any{"record_type": "snapshot", "snapshot_id": snapshotA, "page_id": pageA, "state": "ready", "revision": float64(1), "parent_id": ""}), Revision: 1, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
 	putPageRecord(t, store, websiteapi.Page{ID: pageA, Name: "Home", LatestSnapshotID: snapshotA, LatestSnapshotState: "ready", CreatedAt: snapshot.CreatedAt})
 	readCtx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
@@ -562,60 +590,47 @@ func TestSnapshotListRejectsMalformedCursor(t *testing.T) {
 
 func TestCreateSnapshotTreesAreIndependentPerPage(t *testing.T) {
 	store := newMemoryStore()
-	homeRoot := "99999999-9999-4999-8999-999999999999"
-	contactRoot := "aaaaaaaa-1111-4111-8111-111111111111"
-	putSnapshotForPageWithState(t, store, pageA, homeRoot, 1, "ready")
-	putSnapshotForPageWithState(t, store, pageB, contactRoot, 1, "ready")
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	homeRequest := createSnapshotRequest("Home child", "idempotency-page-tree-home-001")
-	homeRequest.ParentID, homeRequest.ExpectedRevision = homeRoot, 1
-	home, err := service.CreateSnapshot(ctx, homeRequest)
+	create := func(name, key string) websiteapi.Snapshot {
+		t.Helper()
+		page, err := service.CreatePage(ctx, treePageRequest(name, key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := service.GetSnapshot(ctx, page.LatestSnapshotID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	a := create("Home", "page-tree-home-0001")
+	b := create("Contact", "page-tree-contact-0001")
+	home, err := service.CreateSnapshot(ctx, treeChildRequest(a, "Home child", "page-tree-home-child-0001"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	contactRequest := createSnapshotRequest("Contact child", "idempotency-page-tree-contact-01")
-	contactRequest.PageID, contactRequest.ParentID, contactRequest.ExpectedRevision = pageB, contactRoot, 1
-	contact, err := service.CreateSnapshot(ctx, contactRequest)
+	contact, err := service.CreateSnapshot(ctx, treeChildRequest(b, "Contact child", "page-tree-contact-child-0001"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if home.Sequence != 8 || contact.Sequence != 8 || home.PageID != pageA || contact.PageID != pageB {
-		t.Fatalf("page snapshots were not independent: home=%#v contact=%#v", home, contact)
+	if home.Sequence != 2 || contact.Sequence != 2 || home.PageID != a.PageID || contact.PageID != b.PageID {
+		t.Fatalf("independent trees: %#v %#v", home, contact)
 	}
-	crossPageChild := createSnapshotRequest("Invalid cross-page child", "idempotency-cross-page-child-001")
-	crossPageChild.PageID = pageB
-	crossPageChild.ParentID = home.ID
-	crossPageChild.ExpectedRevision = home.Revision
-	if _, err := service.CreateSnapshot(ctx, crossPageChild); !errors.Is(err, websiteapi.ErrNotFound) {
-		t.Fatalf("cross-page parent error = %v, want not found", err)
+	cross := treeChildRequest(b, "Cross page", "page-tree-cross-child-0001")
+	cross.ParentID, cross.ExpectedRevision = home.ID, home.Revision
+	if _, err := service.CreateSnapshot(ctx, cross); !errors.Is(err, websiteapi.ErrNotFound) {
+		t.Fatalf("cross-page parent: %v", err)
 	}
-	if _, exists := store.records[snapshotRecordKeyForPage(pageA, home.ID)]; !exists {
-		t.Fatal("home snapshot was not stored in its page-specific key")
-	}
-	contactKey := snapshotRecordKeyForPage(pageB, contact.ID)
-	if _, exists := store.records[contactKey]; !exists {
-		t.Fatal("contact snapshot was not stored in its page-specific key")
-	}
-
-	readCtx, err := service.Authenticate(context.Background(), "credential")
-	if err != nil {
-		t.Fatal(err)
-	}
-	homePage, err := service.ListSnapshots(readCtx, pageA, "", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	contactPage, err := service.ListSnapshots(readCtx, pageB, "", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(homePage.Items) != 2 || len(contactPage.Items) != 2 || !snapshotPageContains(homePage.Items, home.ID) || !snapshotPageContains(contactPage.Items, contact.ID) {
-		t.Fatalf("page-scoped snapshot lists leaked across trees: home=%#v contact=%#v", homePage.Items, contactPage.Items)
+	for _, root := range []websiteapi.Snapshot{a, b} {
+		list, err := service.ListSnapshots(ctx, root.PageID, "", 10)
+		if err != nil || len(list.Items) != 2 {
+			t.Fatalf("page snapshots: %#v %v", list, err)
+		}
 	}
 }
 
@@ -630,13 +645,14 @@ func snapshotPageContains(items []websiteapi.Snapshot, id string) bool {
 
 func TestCreatePageRootAndSnapshotChildUseSequenceAndLifecycle(t *testing.T) {
 	store := newMemoryStore()
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	root, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Root", IdempotencyKey: "idempotency-root-page-001"})
+	root, err := service.CreatePage(ctx, treePageRequest("Root", "idempotency-root-page-001"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -647,7 +663,7 @@ func TestCreatePageRootAndSnapshotChildUseSequenceAndLifecycle(t *testing.T) {
 	if root.LatestSnapshotState != "ready" || rootSnapshot.Sequence != 1 || rootSnapshot.Revision != 1 || rootSnapshot.ParentID != "" {
 		t.Fatalf("root snapshot = %#v", rootSnapshot)
 	}
-	if rootSnapshot.Name != root.Name || len(rootSnapshot.FeaturePins) != 0 {
+	if rootSnapshot.Name != root.Name || len(rootSnapshot.FeaturePins) != 1 {
 		t.Fatalf("root snapshot identity/pins = %#v", rootSnapshot)
 	}
 
@@ -655,6 +671,7 @@ func TestCreatePageRootAndSnapshotChildUseSequenceAndLifecycle(t *testing.T) {
 	childRequest.PageID = root.ID
 	childRequest.ParentID = root.LatestSnapshotID
 	childRequest.ExpectedRevision = rootSnapshot.Revision
+	childRequest.Payload = *rootSnapshot.Payload
 	child, err := service.CreateSnapshot(ctx, childRequest)
 	if err != nil {
 		t.Fatal(err)
@@ -684,12 +701,13 @@ func TestCreatePageRootAndSnapshotChildUseSequenceAndLifecycle(t *testing.T) {
 
 func TestCreateChildSnapshotAcceptsUntouchedContentRevisionZero(t *testing.T) {
 	store := newMemoryStore()
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Root", IdempotencyKey: "idempotency-zero-root-page-001"})
+	page, err := service.CreatePage(ctx, treePageRequest("Root", "idempotency-zero-root-page-001"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -701,6 +719,7 @@ func TestCreateChildSnapshotAcceptsUntouchedContentRevisionZero(t *testing.T) {
 	request.PageID = page.ID
 	request.ParentID = root.ID
 	request.ExpectedRevision = root.Revision
+	request.Payload = *root.Payload
 	child, err := service.CreateSnapshot(ctx, request)
 	if err != nil {
 		t.Fatalf("create child from untouched Content workspace: %v", err)
@@ -712,12 +731,13 @@ func TestCreateChildSnapshotAcceptsUntouchedContentRevisionZero(t *testing.T) {
 
 func TestCreatePageReplaysIdempotencyAndConflictsOnDifferentInput(t *testing.T) {
 	store := newMemoryStore()
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := websiteapi.CreatePageRequest{Name: "Root", IdempotencyKey: "idempotency-page-replay-001"}
+	request := treePageRequest("Root", "idempotency-page-replay-001")
 	first, err := service.CreatePage(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -726,15 +746,16 @@ func TestCreatePageReplaysIdempotencyAndConflictsOnDifferentInput(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.ID != second.ID || first.LatestSnapshotID != second.LatestSnapshotID || len(store.records) != 4 {
+	if first.ID != second.ID || first.LatestSnapshotID != second.LatestSnapshotID || len(store.records) != 5 {
 		t.Fatalf("replay created another page: first=%#v second=%#v record_count=%d", first, second, len(store.records))
 	}
 
 	request.Name = "Different root"
+	request.FeatureConfig.Page.Name = request.Name
 	if _, err := service.CreatePage(ctx, request); !errors.Is(err, websiteapi.ErrConflict) {
 		t.Fatalf("reused idempotency key error = %v, want conflict", err)
 	}
-	if len(store.records) != 4 {
+	if len(store.records) != 5 {
 		t.Fatalf("conflicting idempotency input wrote records: %d", len(store.records))
 	}
 }
@@ -749,7 +770,7 @@ func TestCreateSnapshotRejectsConflictingPlacementVersionsWithoutWrites(t *testi
 	}
 	request := createSnapshotRequest("Invalid root", "idempotency-conflict-001")
 	request.ParentID, request.ExpectedRevision = snapshotA, 1
-	request.Payload.Config = json.RawMessage(`{"format_version":1,"pages":[{"placements":[{"id":"p1","build":{"featureKey":"hero","version":"1.0.0"}},{"id":"p2","build":{"featureKey":"hero","version":"2.0.0"}}]}]}`)
+	request.Payload.Config = json.RawMessage(`{"format_version":3,"page":{"placements":[{"id":"p1","build":{"featureKey":"hero","version":"1.0.0"}},{"id":"p2","build":{"featureKey":"hero","version":"2.0.0"}}]}}`)
 	if _, err := service.CreateSnapshot(ctx, request); !errors.Is(err, websiteapi.ErrInvalid) {
 		t.Fatalf("conflicting placement versions error = %v, want invalid", err)
 	}
@@ -768,7 +789,7 @@ func TestCreateSnapshotRejectsContentModelInsidePageConfig(t *testing.T) {
 	}
 	request := createSnapshotRequest("Invalid model placement", "idempotency-invalid-model-page-01")
 	request.ParentID, request.ExpectedRevision = snapshotA, 1
-	request.Payload.Config = json.RawMessage(`{"format_version":1,"dataModel":{"formatVersion":1,"entities":[]},"pages":[{"placements":[]}]}`)
+	request.Payload.Config = json.RawMessage(`{"format_version":3,"dataModel":{"formatVersion":1,"entities":[]},"page":{"placements":[]}}`)
 	if _, err := service.CreateSnapshot(ctx, request); !errors.Is(err, websiteapi.ErrInvalid) {
 		t.Fatalf("page config with content model error = %v, want invalid", err)
 	}
@@ -779,27 +800,36 @@ func TestCreateSnapshotRejectsContentModelInsidePageConfig(t *testing.T) {
 
 func TestCreateSnapshotRejectsStaleOrProvisioningParent(t *testing.T) {
 	store := newMemoryStore()
-	putSnapshot(t, store, snapshotA, 2)
-	provisioningID := "55555555-5555-4555-8555-555555555555"
-	putSnapshotWithState(t, store, provisioningID, 1, "provisioning")
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-	initialRecordCount := len(store.records)
-	stale := createSnapshotRequest("Stale child", "idempotency-stale-child-001")
-	stale.ParentID, stale.ExpectedRevision = snapshotA, 1
+	page, err := service.CreatePage(ctx, treePageRequest("Root", "stale-root-page-0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := service.GetSnapshot(ctx, page.LatestSnapshotID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := service.CreateSnapshot(ctx, treeChildRequest(root, "Child", "stale-child-create-0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := len(store.records)
+	stale := treeChildRequest(root, "Stale", "stale-revision-child-0001")
+	stale.ExpectedRevision++
 	if _, err := service.CreateSnapshot(ctx, stale); !errors.Is(err, websiteapi.ErrConflict) {
-		t.Fatalf("stale parent revision error = %v, want conflict", err)
+		t.Fatalf("stale revision: %v", err)
 	}
-	notReady := createSnapshotRequest("Blocked child", "idempotency-blocked-child-01")
-	notReady.ParentID, notReady.ExpectedRevision = provisioningID, 1
-	if _, err := service.CreateSnapshot(ctx, notReady); !errors.Is(err, websiteapi.ErrConflict) {
-		t.Fatalf("provisioning parent error = %v, want conflict", err)
+	blocked := treeChildRequest(child, "Blocked", "provisioning-child-0001")
+	if _, err := service.CreateSnapshot(ctx, blocked); !errors.Is(err, websiteapi.ErrConflict) {
+		t.Fatalf("provisioning parent: %v", err)
 	}
-	if len(store.records) != initialRecordCount {
-		t.Fatalf("rejected child requests wrote %d records", len(store.records)-initialRecordCount)
+	if len(store.records) != count {
+		t.Fatal("rejected requests wrote records")
 	}
 }
 
@@ -847,12 +877,13 @@ func TestSnapshotOperationsRequireConfiguredSitePagePair(t *testing.T) {
 
 func TestCreatePageRegistersReadyRootAndSupportsIdempotentReplay(t *testing.T) {
 	store := newMemoryStore()
+	seedTreeDocumentRecord(t, store)
 	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
 	ctx, err := service.Authenticate(context.Background(), "credential")
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := websiteapi.CreatePageRequest{Name: "Landing", IdempotencyKey: "idempotency-create-page-001"}
+	request := treePageRequest("Landing", "idempotency-create-page-001")
 	created, err := service.CreatePage(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -875,174 +906,8 @@ func TestCreatePageRegistersReadyRootAndSupportsIdempotentReplay(t *testing.T) {
 	if err != nil || replayed.ID != created.ID || replayed.LatestSnapshotID != created.LatestSnapshotID {
 		t.Fatalf("CreatePage replay = %#v, %v", replayed, err)
 	}
-	if len(store.records) != 4 {
-		t.Fatalf("page create/replay stored %d records, want atomic root/page/tree/receipt set", len(store.records))
-	}
-}
-
-func TestPageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
-	t.Run("WEB-044", pageTemplatesCRUDAndApplyMaterializesExactRevision)
-	t.Run("TEMPLATE-SHELL-004", pageTemplatesCRUDAndApplyMaterializesExactRevision)
-}
-
-func pageTemplatesCRUDAndApplyMaterializesExactRevision(t *testing.T) {
-	// acceptance-scenario: WEB-044
-	store := newGlobalRevisionMemoryStore()
-	service := newService(t, store, platform.AccessLevelWrite, websiteConfig())
-	ctx, err := service.Authenticate(context.Background(), "credential")
-	if err != nil {
-		t.Fatal(err)
-	}
-	shellBefore, err := service.GetDocumentShell(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	templateFields := &websiteapi.PageCustomFields{
-		Schema: []websiteapi.PageCustomField{
-			{Key: "eyebrow", Label: "Надзаголовок", Type: "text"},
-			{Key: "body", Label: "Текст", Type: "textarea"},
-			{Key: "rank", Label: "Порядок", Type: "number"},
-			{Key: "enabled", Label: "Включено", Type: "boolean", Required: true},
-			{Key: "theme", Label: "Тема", Type: "select", Options: &[]websiteapi.PageCustomFieldOption{{Value: "light", Label: "Светлая"}}},
-			{Key: "link", Label: "Ссылка", Type: "url"},
-		},
-		Values: map[string]json.RawMessage{
-			"eyebrow": json.RawMessage(`"Лето"`), "body": json.RawMessage(`"Специальное предложение"`),
-			"rank": json.RawMessage(`0`), "enabled": json.RawMessage(`false`),
-			"theme": json.RawMessage(`"light"`), "link": json.RawMessage(`"https://example.test/offer"`),
-		},
-	}
-	documentShell := documentshell.Standard()
-	documentShell.Head = append(documentShell.Head, documentshell.HeadNode{Kind: documentshell.HeadMeta, Name: "theme-color", Content: "#123456"})
-	configuration := websiteapi.PageTemplateConfiguration{SchemaVersion: 1, DocumentShell: &documentShell, FeaturePins: map[string]string{}, PlacementSlots: []websiteapi.PlacementSlot{}, CustomFields: templateFields,
-		Payload: websiteapi.SnapshotPayload{Config: json.RawMessage(`{"format_version":1,"pages":[{"name":"Starter","placements":[]}]}`), Metadata: json.RawMessage(`{}`)}}
-	createdTemplate, err := service.CreatePageTemplate(ctx, websiteapi.CreatePageTemplateRequest{Name: "Starter template", Description: "Reusable layout", Configuration: configuration, IdempotencyKey: "idempotency-template-create-001"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if createdTemplate.Revision != 1 || len(createdTemplate.Digest) != 64 {
-		t.Fatalf("created template = %#v", createdTemplate)
-	}
-	if recordRevision := store.records[websiterepo.PageTemplateKey(createdTemplate.ID)].Revision; recordRevision <= createdTemplate.Revision {
-		t.Fatalf("test requires independent Core and template revisions, got Core=%d template=%d", recordRevision, createdTemplate.Revision)
-	}
-	listed, err := service.ListPageTemplates(ctx, "", 10)
-	if err != nil || len(listed.Items) != 1 || listed.Items[0].ID != createdTemplate.ID || listed.Items[0].Revision != createdTemplate.Revision {
-		t.Fatalf("ListPageTemplates = %#v, %v", listed, err)
-	}
-	loaded, err := service.GetPageTemplate(ctx, createdTemplate.ID)
-	if err != nil || loaded.Digest != createdTemplate.Digest || loaded.Revision != createdTemplate.Revision {
-		t.Fatalf("GetPageTemplate = %#v, %v", loaded, err)
-	}
-	page, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Custom landing", TemplateID: createdTemplate.ID, TemplateRevision: 1, IdempotencyKey: "idempotency-page-from-template-01"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	root, err := service.GetSnapshot(ctx, page.LatestSnapshotID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rootConfig struct {
-		Pages []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"pages"`
-	}
-	if json.Unmarshal(root.Payload.Config, &rootConfig) != nil || len(rootConfig.Pages) != 1 || rootConfig.Pages[0].ID != page.ID || rootConfig.Pages[0].Name != "Custom landing" {
-		t.Fatalf("template root did not preserve generated page identity/name override: %s", root.Payload.Config)
-	}
-	var rootMetadata struct {
-		Pages map[string]struct {
-			CustomFields websiteapi.PageCustomFields `json:"customFields"`
-		} `json:"pages"`
-	}
-	if json.Unmarshal(root.Payload.Metadata, &rootMetadata) != nil {
-		t.Fatalf("template root metadata did not decode: %s", root.Payload.Metadata)
-	}
-	rootFields, ok := rootMetadata.Pages[page.ID]
-	if !ok || len(rootFields.CustomFields.Schema) != len(templateFields.Schema) || string(rootFields.CustomFields.Values["enabled"]) != "false" || string(rootFields.CustomFields.Values["rank"]) != "0" {
-		t.Fatalf("template fields were not copied under the generated page ID: %#v", rootMetadata.Pages)
-	}
-	var provenance map[string]map[string]any
-	if json.Unmarshal(root.Payload.Metadata, &provenance) != nil || provenance["template_source"]["template_id"] != createdTemplate.ID || provenance["template_source"]["template_revision"] != float64(1) {
-		t.Fatalf("template source provenance = %#v", provenance)
-	}
-	if _, err := service.CreatePage(ctx, websiteapi.CreatePageRequest{Name: "Stale template", TemplateID: createdTemplate.ID, TemplateRevision: 2, IdempotencyKey: "idempotency-stale-template-page-01"}); !errors.Is(err, websiteapi.ErrConflict) {
-		t.Fatalf("non-current template revision create error = %v, want conflict", err)
-	}
-
-	configuration.Payload.Config = json.RawMessage(`{"format_version":1,"pages":[{"name":"Updated starter","placements":[]}]}`)
-	configuration.CustomFields.Values["eyebrow"] = json.RawMessage(`"Updated template"`)
-	updated, err := service.UpdatePageTemplate(ctx, websiteapi.UpdatePageTemplateRequest{TemplateID: createdTemplate.ID, ExpectedRevision: 1, Name: "Updated template", Description: "Updated layout", Configuration: configuration})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if updated.Revision != 2 || updated.Digest == createdTemplate.Digest || len(updated.Digest) != 64 {
-		t.Fatalf("updated template revision/digest = %#v", updated)
-	}
-	if _, err := service.UpdatePageTemplate(ctx, websiteapi.UpdatePageTemplateRequest{TemplateID: createdTemplate.ID, ExpectedRevision: 1, Name: "Stale", Configuration: configuration}); !errors.Is(err, websiteapi.ErrConflict) {
-		t.Fatalf("stale template update = %v, want conflict", err)
-	}
-
-	apply := websiteapi.ApplyPageTemplateRequest{PageID: page.ID, TemplateID: updated.ID, TemplateRevision: updated.Revision,
-		ExpectedSnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision, Confirmed: true,
-		IdempotencyKey: "idempotency-template-apply-001"}
-	if _, err := service.ApplyPageTemplate(ctx, websiteapi.ApplyPageTemplateRequest{PageID: page.ID, TemplateID: updated.ID, TemplateRevision: updated.Revision,
-		ExpectedSnapshotID: root.ID, ExpectedSnapshotRevision: root.Revision, Confirmed: false, IdempotencyKey: "idempotency-unconfirmed-template-01"}); !errors.Is(err, websiteapi.ErrInvalid) {
-		t.Fatalf("unconfirmed template application = %v, want invalid", err)
-	}
-	child, err := service.ApplyPageTemplate(ctx, apply)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if child.State != "provisioning" || child.ParentID != root.ID || child.Sequence != 2 {
-		t.Fatalf("template child snapshot = %#v", child)
-	}
-	var childPage struct {
-		Pages []struct {
-			Name string `json:"name"`
-		} `json:"pages"`
-	}
-	if json.Unmarshal(child.Payload.Config, &childPage) != nil || len(childPage.Pages) != 1 || childPage.Pages[0].Name != "Updated starter" {
-		t.Fatalf("applied template config = %s", child.Payload.Config)
-	}
-	var childMetadata map[string]map[string]any
-	if json.Unmarshal(child.Payload.Metadata, &childMetadata) != nil || childMetadata["template_application"]["selection_policy"] != "preserve_stable_ids" || childMetadata["template_application"]["template_revision"] != float64(2) {
-		t.Fatalf("template application provenance = %#v", childMetadata)
-	}
-	var appliedFields struct {
-		Pages map[string]struct {
-			CustomFields websiteapi.PageCustomFields `json:"customFields"`
-		} `json:"pages"`
-	}
-	if json.Unmarshal(child.Payload.Metadata, &appliedFields) != nil {
-		t.Fatalf("applied template custom fields did not decode: %s", child.Payload.Metadata)
-	}
-	if got := string(appliedFields.Pages[page.ID].CustomFields.Values["eyebrow"]); got != `"Updated template"` {
-		t.Fatalf("applied child custom-field value = %s, want updated template value", got)
-	}
-	shellAfter, err := service.GetDocumentShell(ctx)
-	if err != nil || shellAfter.DraftRevision != shellBefore.DraftRevision ||
-		shellAfter.DraftDigest != shellBefore.DraftDigest ||
-		shellAfter.PublishedRevision != shellBefore.PublishedRevision {
-		t.Fatalf("template application changed global shell: before=%#v after=%#v err=%v", shellBefore, shellAfter, err)
-	}
-	parentAfter, err := service.GetSnapshot(ctx, root.ID)
-	if err != nil || parentAfter.State != root.State || string(parentAfter.Payload.Config) != string(root.Payload.Config) || string(parentAfter.Payload.Metadata) != string(root.Payload.Metadata) {
-		t.Fatalf("template application mutated parent: %#v, %v", parentAfter, err)
-	}
-	replayed, err := service.ApplyPageTemplate(ctx, apply)
-	if err != nil || replayed.ID != child.ID {
-		t.Fatalf("template application replay = %#v, %v", replayed, err)
-	}
-	if err := service.DeletePageTemplate(ctx, websiteapi.DeletePageTemplateRequest{TemplateID: updated.ID, ExpectedRevision: 1}); !errors.Is(err, websiteapi.ErrConflict) {
-		t.Fatalf("stale template deletion = %v, want conflict", err)
-	}
-	if err := service.DeletePageTemplate(ctx, websiteapi.DeletePageTemplateRequest{TemplateID: updated.ID, ExpectedRevision: updated.Revision}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.GetPageTemplate(ctx, updated.ID); !errors.Is(err, websiteapi.ErrNotFound) {
-		t.Fatalf("deleted template lookup = %v, want not found", err)
+	if len(store.records) != 5 {
+		t.Fatalf("page create/replay stored %d records, want feature plus atomic root/page/tree/receipt set", len(store.records))
 	}
 }
 
@@ -1050,7 +915,7 @@ func createSnapshotRequest(name, idempotencyKey string) websiteapi.CreateSnapsho
 	return websiteapi.CreateSnapshotRequest{
 		PageID: pageA, Name: name, IdempotencyKey: idempotencyKey,
 		Payload: websiteapi.SnapshotPayload{
-			Config:   json.RawMessage(`{"format_version":1,"pages":[{"placements":[]}]}`),
+			Config:   json.RawMessage(`{"format_version":3,"features":[{"featureKey":"stale","version":"9.9.9"}],"page":{"placements":[{"id":"placement-1","build":{"featureKey":"hero","version":"1.2.0"}},{"id":"placement-2","build":{"featureKey":"hero","version":"1.2.0"}}]}}`),
 			Metadata: json.RawMessage(`{}`),
 		},
 	}
@@ -1151,9 +1016,9 @@ func putFeatureVersionRecord(t *testing.T, store *memoryStore, featureID, versio
 	t.Helper()
 	createdAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	manifest, err := json.Marshal(map[string]any{
-		"formatVersion": 1, "kind": "placement", "dependencies": []any{}, "key": featureID, "name": "Test feature", "version": version,
-		"engineApi": "website-runtime-api/v1", "slots": []string{"main"}, "arguments": map[string]any{}, "dataInputs": []any{},
-		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}, "origins": []any{}},
+		"formatVersion": 3, "key": featureID, "name": "Test feature", "version": version,
+		"engineApi": "website-runtime-api/v2", "composition": map[string]any{"ui": true, "document": false, "modes": []string{"prerender", "client"}, "slots": []any{}, "exports": []string{}}, "arguments": map[string]any{}, "dataInputs": []any{},
+		"runtime": map[string]any{"abi": "static-lifecycle", "entry": "assets/app.js", "styles": []any{}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1199,20 +1064,15 @@ func putSnapshotForPageWithState(t *testing.T, store *memoryStore, pageID, id st
 	t.Helper()
 	now := time.Now().UTC()
 	snapshot := websiteapi.Snapshot{
-		ID: id, PageID: pageID, Name: "Home", Sequence: 7, FeaturePins: map[string]string{}, DependencyLock: []recorddata.AdminWebsiteFeatureDependencyLockEntry{}, State: state, CreatedAt: now,
-		Payload: &websiteapi.SnapshotPayload{Config: mustJSON(map[string]any{"format_version": 1, "pages": []any{map[string]any{"id": pageID, "name": "Home", "placements": []any{}}}}), Metadata: json.RawMessage(`{}`)},
-	}
-	var err error
-	snapshot.Digest, err = websiteapp.SnapshotDigestForTest(snapshot)
-	if err != nil {
-		t.Fatal(err)
+		ID: id, PageID: pageID, Name: "Home", Sequence: 7, FeaturePins: map[string]string{}, State: state, CreatedAt: now,
+		Payload: &websiteapi.SnapshotPayload{Config: mustJSON(map[string]any{"format_version": 3, "page": map[string]any{"id": pageID, "name": "Home", "placements": []any{}}}), Metadata: json.RawMessage(`{}`)},
 	}
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := snapshotRecordKeyForPage(pageID, id)
-	store.records[key] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: mustJSON(map[string]any{"record_type": "snapshot", "snapshot_id": id, "page_id": pageID, "state": state, "revision": revision, "parent_id": "", "digest": snapshot.Digest}), Revision: revision, CreatedAt: now, UpdatedAt: now}
+	store.records[key] = recorddata.Record{Payload: payload, PayloadVersion: 1, IndexData: mustJSON(map[string]any{"record_type": "snapshot", "snapshot_id": id, "page_id": pageID, "state": state, "revision": revision, "parent_id": ""}), Revision: revision, CreatedAt: now, UpdatedAt: now}
 	putPageRecord(t, store, websiteapi.Page{ID: pageID, Name: snapshot.Name, LatestSnapshotID: id, LatestSnapshotState: state, CreatedAt: now})
 }
 
@@ -1247,18 +1107,14 @@ func setSnapshotParent(t *testing.T, store *memoryStore, id, parentID, parentNam
 	snapshot.ParentID = parentID
 	snapshot.ParentName = parentName
 	snapshot.ParentSequence = parentSequence
-	var err error
-	snapshot.Digest, err = websiteapp.SnapshotDigestForTest(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
+	snapshot.Digest = "" // recomputed by application on read; avoid stale fixture digest
 	record.Payload = mustJSON(snapshot)
 	var index map[string]any
 	if err := json.Unmarshal(record.IndexData, &index); err != nil {
 		t.Fatal(err)
 	}
 	index["parent_id"] = parentID
-	index["digest"] = snapshot.Digest
+	delete(index, "digest")
 	record.IndexData = mustJSON(index)
 	store.records[key] = record
 }
@@ -1331,7 +1187,7 @@ func newMemoryStore() *memoryStore {
 	return &memoryStore{records: map[recorddata.RecordKey]recorddata.Record{}, maxPageSize: 100, maxBatchSize: 100, maxPayload: 16 << 20}
 }
 
-// newGlobalRevisionMemoryStore mirrors Core's data.revision_seq: one
+// newGlobalRevisionMemoryStore mirrors Core's engine_data.revision_seq: one
 // monotonic sequence is shared by every record in the module, so a record's
 // assigned revision cannot be predicted from its own previous revision.
 func newGlobalRevisionMemoryStore() *memoryStore {

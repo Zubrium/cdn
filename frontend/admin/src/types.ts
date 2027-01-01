@@ -95,16 +95,8 @@ export interface WebsiteSnapshot {
   creation_summary?: SnapshotCreationSummary;
   revision: number;
   feature_pins: Record<string, string>;
-  dependency_lock: FeatureDependencyLockEntry[];
   state: WebsiteSnapshotState;
   payload?: WebsiteSnapshotPayload;
-}
-
-export interface FeatureDependencyLockEntry {
-  feature_id: string;
-  version: string;
-  digest: string;
-  api_version: string;
 }
 
 export interface WebsiteSnapshotPayload {
@@ -125,12 +117,38 @@ export type WebsitePageRetirementRouteState = "pending" | "removed" | "retryable
 export interface WebsitePage {
   id: string;
   name: string;
+  template_enabled: boolean;
   revision: number;
   lifecycle_state: WebsitePageLifecycleState;
   retirement_job_id?: string;
   latest_snapshot_id: string;
   latest_snapshot_state: WebsiteSnapshotState;
   created_at: string;
+}
+
+export interface FeatureTreePlacement {
+  id: string;
+  parent_id: string;
+  slot: string;
+  feature: { key: string; version: string; digest: string };
+  mode: FeatureRenderMode;
+  arguments: JsonObject;
+  bindings: JsonObject;
+  policy: { insert_slots: string[]; argument_paths: string[]; binding_paths: string[] };
+}
+
+export interface FeaturePageConfig {
+  format_version: 4;
+  page: { id: string; name: string };
+  tree: { placements: FeatureTreePlacement[] };
+  dependency_lock?: Array<{ key: string; version: string; digest: string; api_version: string }>;
+  inheritance?: {
+    parent: { page_id: string; snapshot_id: string; revision: number };
+    edits: {
+      inserts: Array<{ placement: FeatureTreePlacement; before_id?: string }>;
+      overrides: Array<{ placement_id: string; area: "arguments" | "bindings"; path: string; value: JsonValue }>;
+    };
+  };
 }
 
 export interface WebsitePageRetirementRoute {
@@ -150,23 +168,6 @@ export interface WebsitePagePage {
   items: WebsitePage[];
   next_cursor?: string | null;
 }
-
-interface WebsitePageTemplateConfigurationFields {
-  payload: {
-    config: Omit<SiteConfig, "pages"> & { pages: [Omit<SitePage, "kind">] };
-    metadata: SiteMetadata;
-  };
-  feature_pins: Record<string, string>;
-  placement_slots?: Array<{ id: string; label: string }>;
-  custom_fields: PageCustomFields;
-}
-
-export interface WebsitePageTemplateConfiguration extends WebsitePageTemplateConfigurationFields {
-  schema_version: 1;
-  document_shell: SiteDocumentShell;
-}
-
-export type WebsitePageTemplateStoredConfiguration = WebsitePageTemplateConfiguration;
 
 export type PageCustomFieldKind = "text" | "textarea" | "number" | "boolean" | "select" | "url";
 
@@ -188,21 +189,6 @@ export interface PageCustomFields {
   values: Record<string, string | number | boolean>;
 }
 
-export interface WebsitePageTemplate {
-  id: string;
-  name: string;
-  description: string;
-  revision: number;
-  digest: string;
-  configuration: WebsitePageTemplateStoredConfiguration;
-  updated_at: string;
-}
-
-export interface WebsitePageTemplatePage {
-  items: WebsitePageTemplate[];
-  next_cursor?: string | null;
-}
-
 export interface WebsiteBuild {
   id: string;
   snapshot_id: string;
@@ -216,65 +202,6 @@ export interface WebsiteBuild {
   error_code?: string;
   created_at: string;
   updated_at: string;
-}
-
-export type SiteDocumentShellHeadNode =
-  | { kind: "seo" }
-  | { kind: "meta"; name?: string; property?: string; content: string }
-  | { kind: "stylesheet" | "script"; file_id: string }
-  | { kind: "icon"; file_id: string; alt: string };
-
-export type SiteDocumentShellBodyNode =
-  | { kind: "element"; tag: string; attributes?: Record<string, string>; children?: SiteDocumentShellBodyNode[] }
-  | { kind: "text"; text: string }
-  | { kind: "image"; file_id: string; alt: string; width?: number; height?: number }
-  | { kind: "main_placements" }
-  | { kind: "outside_placements" };
-
-export interface SiteDocumentShell {
-  format_version: 1;
-  head: SiteDocumentShellHeadNode[];
-  body: SiteDocumentShellBodyNode[];
-}
-
-export interface WebsiteDocumentShell {
-  draft_revision: number;
-  draft_digest: string;
-  published_revision: number;
-  published_digest: string;
-  configuration: SiteDocumentShell;
-  updated_at?: string;
-}
-
-export interface WebsiteDocumentShellPublicationTarget {
-  route_id: string;
-  locale: string;
-  state: "pending" | "running" | "built" | "success" | "failed";
-  build_id?: string;
-  artifact_manifest_file_id?: string;
-  error_code?: string;
-}
-
-export interface WebsiteDocumentShellPublicationRun {
-  run_id: string;
-  revision: number;
-  digest: string;
-  locale: string;
-  workflow_started: boolean;
-  state: "starting" | "pending" | "running" | "built" | "success" | "failed";
-  error_code?: string;
-  targets: WebsiteDocumentShellPublicationTarget[];
-}
-
-export interface WebsiteDocumentShellPublication {
-  revision: number;
-  digest: string;
-  runs: WebsiteDocumentShellPublicationRun[];
-}
-
-export interface WebsiteDocumentShellPublicationAccepted {
-  shell: WebsiteDocumentShell;
-  publication: WebsiteDocumentShellPublication;
 }
 
 export interface WebsiteMediaJob {
@@ -444,6 +371,7 @@ export interface CoordinatorWorkflowDetail {
 
 export interface CoordinatorWorkflowPermissions {
   can_retry_tasks: boolean;
+  can_view_sharding: boolean;
 }
 
 export interface Principal {
@@ -545,28 +473,29 @@ export interface MediaListParams {
 
 export type MediaSort = "new" | "old" | "name" | "size_desc" | "size_asc";
 
+export type FeatureRenderMode = "prerender" | "client";
+
+export interface FeatureComposition {
+  ui: boolean;
+  document: boolean;
+  modes: FeatureRenderMode[];
+  slots: Array<{ id: string; accepts: string[]; min: number; max: number }>;
+  library_api?: string;
+  exports: string[];
+  dependencies?: Array<{ key: string; range: string; api_version: string }>;
+}
+
 export interface FeatureManifest {
   designTokens?: FeatureTokenDefinition[];
-  formatVersion: 1;
-  kind: "placement" | "provider";
-  apiVersion?: string;
-  exports?: string[];
-  dependencies: FeatureProviderDependency[];
+  formatVersion: 3;
   key: string;
   name: string;
   version: string;
   engineApi: string;
   runtime?: JsonObject;
-  slots: string[];
+  composition: FeatureComposition;
   arguments: JsonObject;
   dataInputs: DataInputPort[];
-}
-
-export interface FeatureProviderDependency {
-  featureKey: string;
-  range: string;
-  apiVersion: string;
-  exports: string[];
 }
 
 export type DataModelFieldType = "text" | "longText" | "integer" | "number" | "boolean" | "date" | "dateTime" | "url" | "email" | "enum" | "media";
@@ -703,7 +632,7 @@ export interface RouteTreeNode {
 
 /** Wire contract for one immutable Website page snapshot. */
 export interface SiteConfig {
-  format_version: 1;
+  format_version: 2 | 3;
   pages: [SitePage];
 }
 
@@ -711,7 +640,7 @@ export interface SiteConfig {
 export interface SiteEditorDraft {
   features?: { featureKey: string; version: string }[];
   systemPages?: Record<string, string>;
-  formatVersion: 1;
+  formatVersion: 2 | 3;
   pages: SitePage[];
   routeTree: RouteTreeNode;
 }

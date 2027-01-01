@@ -128,3 +128,9 @@ replace (
 	github.com/Zubrium/cdn/workers/media v0.0.0 => ../workers/media
 	github.com/Zubrium/cdn/workers/prerender v0.0.0 => ../workers/prerender
 )
+
+replace github.com/Zubrium/cdn/engines/shop v0.0.0 => ../engines/shop
+
+replace github.com/Zubrium/cdn/workers/github v0.0.0 => ../workers/github
+
+replace github.com/Zubrium/cdn/presentation/admin/shop v0.0.0 => ../presentation/admin/shop

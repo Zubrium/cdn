@@ -65,8 +65,8 @@ func TestSnapshotDesignHTTPContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const body = `{"name":"Child","designSystem":{"formatVersion":1,"groups":[],"baseTokens":[],"featureValues":{},"breakpoints":[],"fonts":[]}}`
-	const legacy = `{"name":"Child","designSystem":{"formatVersion":1,"groups":[],"baseTokens":[],"featureValues":{},"breakpoints":[],"fonts":[],"legacyFeatureValues":[]}}`
+	const body = `{"name":"Child","designSystem":{"formatVersion":2,"groups":[],"baseTokens":[],"featureValues":{},"breakpoints":[],"fonts":[]}}`
+	const legacy = `{"name":"Child","designSystem":{"formatVersion":2,"groups":[],"baseTokens":[],"featureValues":{},"breakpoints":[],"fonts":[],"legacyFeatureValues":[]}}`
 	for _, tc := range []struct {
 		name, method, body, revision string
 		readOnly                     bool
