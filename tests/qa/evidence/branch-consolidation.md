@@ -16,3 +16,20 @@ Lighthouse on both production artifacts scored performance 1.00, accessibility
 1.00, best practices 0.93 and SEO 0.90. The Compose run checked a durable
 publication with successful and failed route targets and removed its scoped
 containers, network, images, staging and Docker context.
+
+## Final Core pin
+
+Code commit `f4bd09d75c101b0bc22274fc37bf01075ac583ff` pins Core
+`3c0865235e89`. The CDN explicitly configures and validates pinned SQL
+connections, and maps the pinned resource telemetry lanes.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Workspace, full profile, coverage, image | PASS | [Build](https://github.com/Zubrium/cdn/actions/runs/53175098899) |
+| OpenSpec strict | PASS 30/30 | [OpenSpec](https://github.com/Zubrium/cdn/actions/runs/53175098978) |
+| Native persistence and pinned Core race suite | PASS 6/6, cleanup PASS | [Native matrix](https://github.com/Zubrium/cdn/actions/runs/53175102562) |
+| Compose deployment, Router, product browser and Lighthouse | PASS 1/1, 1/1, 2/2, 2/2, cleanup PASS | [Compose](https://github.com/Zubrium/cdn/actions/runs/53175098845) |
+| Full browser and WEB-038 | Not rerun after final pin; previous run failed during obsolete v1 fixture import | [Browser rerun](https://github.com/Zubrium/cdn/actions/runs/53172587427) |
+
+After archiving the completed budget change, local OpenSpec strict validation
+passed 29/29. The archive and report updates do not change runtime code.

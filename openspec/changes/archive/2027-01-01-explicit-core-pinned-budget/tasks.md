@@ -5,4 +5,4 @@
 
 ## Verification
 
-- [ ] Verify full profile and disposable CI against the pinned Core.
+- [x] Verify full profile and disposable CI against the pinned Core.

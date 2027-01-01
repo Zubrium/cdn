@@ -621,3 +621,10 @@ replace the full browser run. See [QA report](../docs/QA_REPORT.md).
 | PostgreSQL, SQLite, MariaDB × FS/MinIO | Native product and pinned Core persistence checks succeed | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/53171576178) |
 | Go workspace and full profile | Tests, vet and builds succeed | PASS [build](https://github.com/Zubrium/cdn/actions/runs/53171558955) |
 | Full browser ledger, including WEB-038 | Current feature fixtures import and all scenarios run | BLOCKED at setup: obsolete v1 `e2e-page` import; ledger and WEB-038 not reached, cleanup PASS [rerun](https://github.com/Zubrium/cdn/actions/runs/53172587427) |
+
+At final code commit `f4bd09d`, with Core `3c0865235e89`, the
+[build](https://github.com/Zubrium/cdn/actions/runs/53175098899),
+[native matrix 6/6](https://github.com/Zubrium/cdn/actions/runs/53175102562),
+[Compose 1/1 and product browser 2/2](https://github.com/Zubrium/cdn/actions/runs/53175098845)
+and [OpenSpec 30/30](https://github.com/Zubrium/cdn/actions/runs/53175098978)
+passed. The full browser ledger remains unverified for this pin.

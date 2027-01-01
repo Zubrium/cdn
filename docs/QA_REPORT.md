@@ -563,3 +563,12 @@ The separate [full browser rerun](https://github.com/Zubrium/cdn/actions/runs/53
 failed before the ledger and WEB-038. Its setup still imports the obsolete v1
 `e2e-page` package, which the current feature importer rejects. Cleanup passed.
 The two-route feature-tree browser result does not establish full browser acceptance.
+
+After advancing Core to `3c0865235e89`, CDN now passes and validates the
+explicit pinned SQL budget and maps the new telemetry lanes. The final code
+at `f4bd09d` passed [workspace/full build](https://github.com/Zubrium/cdn/actions/runs/53175098899),
+[OpenSpec](https://github.com/Zubrium/cdn/actions/runs/53175098978),
+[native 6/6](https://github.com/Zubrium/cdn/actions/runs/53175102562) and
+[Compose](https://github.com/Zubrium/cdn/actions/runs/53175098845), including
+cleanup. The full browser gate remains blocked by the obsolete fixture described
+above and was not rerun with the final pin.
