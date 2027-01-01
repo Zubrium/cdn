@@ -1,17 +1,9 @@
 {
-  "formatVersion": 1,
-  "kind": "provider",
+  "formatVersion": 3,
   "key": "qa-ui-kit",
   "name": "QA UI Kit",
   "version": "1.0.0",
-  "engineApi": "website-runtime-api/v1",
-  "apiVersion": "1.0.0",
-  "exports": [
-    "mountButton",
-    "hydrateButton"
-  ],
-  "dependencies": [],
-  "slots": [],
+  "engineApi": "website-runtime-api/v2",
   "arguments": {},
   "dataInputs": [],
   "runtime": {
@@ -23,5 +15,16 @@
     ],
     "origins": [],
     "sdk": []
+  },
+  "composition": {
+    "ui": false,
+    "document": false,
+    "modes": [],
+    "slots": [],
+    "exports": [
+      "mountButton",
+      "hydrateButton"
+    ],
+    "library_api": "v1"
   }
 }

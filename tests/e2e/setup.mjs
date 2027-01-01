@@ -613,11 +613,11 @@ export function dispose() {}
   }
 
   const feature = await client.json("GET", `/api/admin/features/${featureKey}/versions/${featureVersion}`);
-  const documentManifest = JSON.parse(await readFile(new URL("../fixtures/feature-trees/document/manifest.json", import.meta.url), "utf8"));
+  const documentManifest = JSON.parse(await readFile(join(required("E2E_FEATURE_TREE_FIXTURE_ROOT"), "document", "manifest.json"), "utf8"));
   documentManifest.key = "e2e-document";
   documentManifest.composition.slots[0].accepts = [featureKey];
-  const documentEntry = await readFile(new URL("../fixtures/feature-trees/document/entry.mjs", import.meta.url));
-  const documentStyle = await readFile(new URL("../fixtures/feature-trees/document/style.css", import.meta.url));
+  const documentEntry = await readFile(join(required("E2E_FEATURE_TREE_FIXTURE_ROOT"), "document", "entry.mjs"));
+  const documentStyle = await readFile(join(required("E2E_FEATURE_TREE_FIXTURE_ROOT"), "document", "style.css"));
   const documentArchive = makeZip([
     ["manifest.json", JSON.stringify(documentManifest)], ["entry.mjs", documentEntry], ["style.css", documentStyle],
   ]);
@@ -1236,60 +1236,47 @@ if (mode === "provider-fixtures") {
     featureImports.push({ featureKey, sourceFileID: uploaded.id, importJobID: job.id, state: imported.state });
   }
 
+  const documentManifest = JSON.parse(await readFile(join(required("E2E_FEATURE_TREE_FIXTURE_ROOT"), "document", "manifest.json"), "utf8"));
+  documentManifest.key = "qa-provider-document";
+  documentManifest.composition.slots[0].accepts = ["qa-primary-button", "qa-secondary-button"];
+  const documentZip = makeZip([
+    ["manifest.json", JSON.stringify(documentManifest)],
+    ["entry.mjs", await readFile(join(required("E2E_FEATURE_TREE_FIXTURE_ROOT"), "document", "entry.mjs"))],
+    ["style.css", await readFile(join(required("E2E_FEATURE_TREE_FIXTURE_ROOT"), "document", "style.css"))],
+  ]);
+  const documentFile = await uploadFile(client, documentZip, { name: "qa-provider-document.zip" });
+  const documentJob = await client.json("POST", "/api/admin/feature-imports",
+    { source_file_id: documentFile.id, expected_sha256: documentFile.digest },
+    { "Idempotency-Key": key("provider-document-import") });
+  const documentImport = await client.poll(`/api/admin/feature-imports/${documentJob.id}`,
+    (value) => ["ready", "succeeded", "failed", "cancelled"].includes(value.state), "provider document import");
+  if (!["ready", "succeeded"].includes(documentImport.state)) throw new Error("provider document import failed");
+  const pins = {};
+  for (const featureKey of ["qa-provider-document", "qa-primary-button", "qa-secondary-button"]) {
+    const feature = await client.json("GET", `/api/admin/features/${featureKey}/versions/1.0.0`);
+    pins[featureKey] = { key: feature.feature_id, version: feature.version, digest: feature.digest };
+  }
   const providerPages = [];
   for (const suffix of ["a", "b"]) {
     const pageName = `Provider QA ${runId} ${suffix.toUpperCase()}`;
-    const page = await client.json("POST", "/api/admin/pages", { name: pageName }, {
-      "Idempotency-Key": key(`provider-page-${suffix}`),
+    const place = (id, featureKey, parent_id, slot, args) => ({
+      id, parent_id, slot, feature: pins[featureKey], mode: "prerender", arguments: args, bindings: {},
+      policy: { insert_slots: [], argument_paths: [], binding_paths: [] },
     });
-    const parent = await client.json("GET", `/api/admin/snapshots/${encodeURIComponent(page.latest_snapshot_id)}`);
-    const metadata = structuredClone(parent.payload.metadata);
-    metadata.siteName = pageName;
-    metadata.description = `Disposable Website Engine feature-provider acceptance page ${suffix.toUpperCase()}.`;
     const placements = [
-      { key: "qa-primary-button", label: `Primary ${suffix.toUpperCase()} ${runId}` },
-      { key: "qa-secondary-button", label: `Secondary ${suffix.toUpperCase()} ${runId}` },
-    ].map(({ key: featureKey, label }) => ({
-      id: randomUUID(),
-      slot: "main",
-      build: { featureKey, version: "1.0.0" },
-      arguments: { label },
-      dataBindings: [],
-    }));
-    const child = await client.json("POST", "/api/admin/snapshots", {
-      page_id: page.id,
-      parent_id: parent.id,
-      name: `${pageName} configured`,
-      expected_revision: parent.revision,
-      payload: {
-        config: {
-          format_version: 1,
-          pages: [{ id: page.id, name: pageName, placements }],
-        },
-        metadata,
-        ...(parent.payload.designSystem ? { designSystem: parent.payload.designSystem } : {}),
-      },
-    }, { "Idempotency-Key": key(`provider-snapshot-${suffix}`) });
-    const snapshot = await client.poll(
-      `/api/admin/snapshots/${encodeURIComponent(child.id)}`,
-      (value) => value.state === "ready" || value.state === "failed",
-      `provider snapshot ${suffix}`,
-      240_000,
-    );
-    if (snapshot.state !== "ready") {
-      throw new Error(`provider snapshot ${suffix} failed: ${JSON.stringify(snapshot).slice(0, 700)}`);
-    }
-    const placementKeys = placements.map((placement) => placement.build.featureKey).sort();
-    if (JSON.stringify(Object.keys(snapshot.feature_pins ?? {}).sort()) !== JSON.stringify(placementKeys) ||
-        placementKeys.includes("qa-ui-kit") || snapshot.dependency_lock?.length !== 1 ||
-        snapshot.dependency_lock[0]?.feature_id !== "qa-ui-kit" ||
-        snapshot.dependency_lock[0]?.version !== "1.0.0" ||
-        snapshot.dependency_lock[0]?.api_version !== "1.0.0") {
-      throw new Error(`provider snapshot ${suffix} did not pin exactly one shared provider outside the placement set: ${JSON.stringify({
-        feature_pins: snapshot.feature_pins,
-        dependency_lock: snapshot.dependency_lock,
-        placementKeys,
-      })}`);
+      place("document", "qa-provider-document", "", "", {}),
+      place("primary", "qa-primary-button", "document", "content", { label: `Primary ${suffix.toUpperCase()} ${runId}` }),
+      place("secondary", "qa-secondary-button", "document", "content", { label: `Secondary ${suffix.toUpperCase()} ${runId}` }),
+    ];
+    const page = await client.json("POST", "/api/admin/pages", {
+      name: pageName, feature_config: { format_version: 4, page: { id: "", name: pageName }, tree: { placements } },
+    }, { "Idempotency-Key": key(`provider-page-${suffix}`) });
+    const snapshot = await client.json("GET", `/api/admin/snapshots/${page.latest_snapshot_id}`);
+    const config = snapshot.payload.config;
+    const lock = config.dependency_lock;
+    if (snapshot.state !== "ready" || lock?.length !== 1 || lock[0].key !== "qa-ui-kit" ||
+        lock[0].version !== "1.0.0" || lock[0].api_version !== "v1") {
+      throw new Error(`provider snapshot did not pin the shared library: ${JSON.stringify(lock)}`);
     }
 
     const placeholderManifestID = await uploadBootstrapArtifact(client, "en-US");
@@ -1312,10 +1299,8 @@ if (mode === "provider-fixtures") {
       routeID: route.id,
       path,
       placeholderManifestID,
-      placements: placements.map((placement) => ({
-        id: placement.id,
-        featureKey: placement.build.featureKey,
-        label: placement.arguments.label,
+      placements: config.tree.placements.slice(1).map((placement) => ({
+        id: placement.id, featureKey: placement.feature.key, label: placement.arguments.label,
       })),
     });
   }

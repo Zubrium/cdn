@@ -1527,6 +1527,7 @@ volumes:
         provider_state_file = self.run_root / "feature-provider-state.json"
         self.env["E2E_STATE_FILE"] = str(provider_state_file)
         self.env["E2E_FEATURE_FIXTURE_ROOT"] = str(self.workspace / "tests" / "fixtures" / "feature-providers")
+        self.env["E2E_FEATURE_TREE_FIXTURE_ROOT"] = str(self.workspace / "tests" / "fixtures" / "feature-trees")
         self.env["E2E_FEATURE_PROVIDER_LIGHTHOUSE_OUTPUT_FILE"] = str(self.evidence / "feature-provider-lighthouse.json")
         if self.full_browser:
             self.run_full_browser()

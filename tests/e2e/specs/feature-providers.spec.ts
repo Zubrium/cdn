@@ -6,16 +6,14 @@ import lighthouse from "lighthouse";
 import { adminURL, loadProviderRunState, loginAdmin, publicURL, runId } from "../helpers/target";
 
 interface SnapshotView {
-  feature_pins: Record<string, string>;
-  dependency_lock: Array<{ feature_id: string; version: string; digest: string; api_version: string }>;
+  payload: { config: {
+    tree: { placements: Array<{ feature: { key: string; version: string; digest: string } }> };
+    dependency_lock: Array<{ key: string; version: string; digest: string; api_version: string }>;
+  } };
 }
 
 interface BootstrapView {
-  placements: Array<{ feature_key: string }>;
-  packages: Record<string, {
-    kind: string;
-    dependencies: Array<{ featureKey: string; range: string; apiVersion: string; exports: string[] }>;
-  }>;
+  placements: Array<{ context: { featureKey: string; libraryModules?: Record<string, { exports: string[] }> } }>;
 }
 
 test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shared UI-kit", async ({ browser }) => {
@@ -39,17 +37,13 @@ test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shar
       );
       expect(snapshotResponse.status(), `snapshot API status for ${pageState.path}`).toBe(200);
       const snapshot = await snapshotResponse.json() as SnapshotView;
-      expect(snapshot.feature_pins, `page placement pins for ${pageState.path}`).toEqual({
-        "qa-primary-button": "1.0.0",
-        "qa-secondary-button": "1.0.0",
-      });
-      expect(snapshot.dependency_lock, `transitive provider lock for ${pageState.path}`).toHaveLength(1);
-      expect(snapshot.dependency_lock[0]).toMatchObject({
-        feature_id: "qa-ui-kit",
-        version: "1.0.0",
-        api_version: "1.0.0",
-      });
-      const providerDigest = snapshot.dependency_lock[0]?.digest;
+      const config = snapshot.payload.config;
+      expect(config.tree.placements.map((p) => p.feature.key)).toEqual([
+        "qa-provider-document", "qa-primary-button", "qa-secondary-button",
+      ]);
+      expect(config.dependency_lock).toHaveLength(1);
+      expect(config.dependency_lock[0]).toMatchObject({ key: "qa-ui-kit", version: "1.0.0", api_version: "v1" });
+      const providerDigest = config.dependency_lock[0]?.digest;
       expect(providerDigest).toMatch(/^[a-f0-9]{64}$/);
       if (sharedProviderDigest === undefined) sharedProviderDigest = providerDigest;
       else expect(providerDigest, "both snapshots pin the same immutable provider package").toBe(sharedProviderDigest);
@@ -57,7 +51,7 @@ test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shar
       const noJavaScript = await serverContext.newPage();
       const response = await noJavaScript.goto(publicURL + pageState.path);
       expect(response?.status(), `server-rendered route ${pageState.path}`).toBe(200);
-      const roots = noJavaScript.locator("main > [data-placement-id]");
+      const roots = noJavaScript.locator("main [data-feature-placement]");
       await expect(roots).toHaveCount(2);
       await expect(roots.locator("button")).toHaveCount(2);
       await expect(roots.nth(0).getByRole("button")).toHaveText(pageState.placements[0]!.label);
@@ -71,23 +65,11 @@ test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shar
       const bootstrap = JSON.parse(
         (await noJavaScript.locator("#website-bootstrap").textContent())!,
       ) as BootstrapView;
-      expect(bootstrap.placements.map((placement) => placement.feature_key)).toEqual(
-        pageState.placements.map((placement) => placement.featureKey),
-      );
-      expect(Object.keys(bootstrap.packages).sort()).toEqual([
-        "qa-primary-button",
-        "qa-secondary-button",
-        "qa-ui-kit",
+      expect(bootstrap.placements.map((p) => p.context.featureKey)).toEqual([
+        "qa-provider-document", ...pageState.placements.map((p) => p.featureKey),
       ]);
-      expect(bootstrap.packages["qa-ui-kit"]?.kind).toBe("provider");
-      for (const consumer of ["qa-primary-button", "qa-secondary-button"]) {
-        expect(bootstrap.packages[consumer]?.kind).toBe("placement");
-        expect(bootstrap.packages[consumer]?.dependencies).toEqual([{
-          featureKey: "qa-ui-kit",
-          range: "^1.0.0",
-          apiVersion: "1.0.0",
-          exports: ["mountButton", "hydrateButton"],
-        }]);
+      for (const placement of bootstrap.placements.slice(1)) {
+        expect(placement.context.libraryModules?.["qa-ui-kit"]?.exports).toEqual(["mountButton", "hydrateButton"]);
       }
       await noJavaScript.close();
 
@@ -97,9 +79,9 @@ test("E2E-FEATURE-PROVIDER-001 publishes and hydrates two pages through one shar
       const hydratedResponse = await hydrated.goto(publicURL + pageState.path);
       expect(hydratedResponse?.status(), `hydrated route ${pageState.path}`).toBe(200);
       for (const placement of pageState.placements) {
-        const root = hydrated.locator(`[data-placement-id="${placement.id}"]`);
+        const root = hydrated.locator(`[data-feature-placement="${placement.id}"]`);
         const button = root.getByRole("button", { name: placement.label, exact: true });
-        await expect(button).toHaveAttribute("data-shared-ui-kit-hydrated", "qa-ui-kit-1");
+        await expect(button).toHaveAttribute("data-shared-ui-kit-hydrated", /^qa-ui-kit-\d+$/);
         await button.click();
         await expect(root).toHaveAttribute("data-activated-by", placement.id);
       }

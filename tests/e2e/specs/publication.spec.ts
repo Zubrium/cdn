@@ -40,14 +40,14 @@ test("WEB-030 hydrates two prerendered placements on their original roots", asyn
     expect(response?.status()).toBe(200);
     const html = await response!.text();
     expect(html).toContain("\\u003c/script\\u003e");
-    const roots = initial.locator("main > [data-placement-id]");
+    const roots = initial.locator("main [data-feature-placement]");
     await expect(initial.locator("main")).toHaveCount(1);
     await expect(roots).toHaveCount(2);
-    await expect(initial.locator("[data-placement-id] [data-placement-id]")).toHaveCount(0);
+    await expect(initial.locator("[data-feature-placement] [data-feature-placement]")).toHaveCount(0);
     await expect(roots.nth(0).getByRole("heading", { level: 1 })).toHaveText(`published-${state.runId}`);
     await expect(roots.nth(1).getByRole("heading", { level: 2 })).toHaveText("Sibling </script> marker");
     await expect(roots.nth(1).locator("h2")).toHaveCSS("text-decoration-line", "underline");
-    const ids = await roots.evaluateAll((elements) => elements.map((element) => element.id));
+    const ids = await roots.evaluateAll((elements) => elements.map((element) => element.getAttribute("data-feature-placement")!));
     const initialMarkup = await roots.evaluateAll((elements) => elements.map((element) => element.innerHTML));
 
     const page = await hydratedContext.newPage();
@@ -55,10 +55,10 @@ test("WEB-030 hydrates two prerendered placements on their original roots", asyn
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.goto(publicURL + path);
     const [mainID, siblingID] = ids;
-    await expect(page.locator(`#${mainID} h1`)).toHaveAttribute("data-hydrated", "true");
-    await expect(page.locator(`#${siblingID}`)).toHaveAttribute("data-hydrate-attempted", "true");
-    const finalRoots = page.locator("main > [data-placement-id]");
-    expect(await finalRoots.evaluateAll((elements) => elements.map((element) => element.id))).toEqual(ids);
+    await expect(page.locator(`[data-feature-placement="${mainID}"] h1`)).toHaveAttribute("data-hydrated", "true");
+    await expect(page.locator(`[data-feature-placement="${siblingID}"]`)).toHaveAttribute("data-hydrate-attempted", "true");
+    const finalRoots = page.locator("main [data-feature-placement]");
+    expect(await finalRoots.evaluateAll((elements) => elements.map((element) => element.getAttribute("data-feature-placement")!))).toEqual(ids);
     expect(await finalRoots.evaluateAll((elements) => elements.map((element) => {
       const copy = element.cloneNode(true) as Element;
       copy.querySelector("[data-hydrated]")?.removeAttribute("data-hydrated");

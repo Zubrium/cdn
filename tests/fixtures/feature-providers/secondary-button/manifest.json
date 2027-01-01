@@ -1,28 +1,16 @@
 {
-  "formatVersion": 1,
-  "kind": "placement",
+  "formatVersion": 3,
   "key": "qa-secondary-button",
   "name": "QA Secondary Button",
   "version": "1.0.0",
-  "engineApi": "website-runtime-api/v1",
-  "dependencies": [
-    {
-      "featureKey": "qa-ui-kit",
-      "range": "^1.0.0",
-      "apiVersion": "1.0.0",
-      "exports": [
-        "mountButton",
-        "hydrateButton"
-      ]
-    }
-  ],
-  "slots": [
-    "main"
-  ],
+  "engineApi": "website-runtime-api/v2",
   "arguments": {
-    "label": {
-      "type": "string",
-      "default": "Secondary"
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string"
+      }
     }
   },
   "dataInputs": [],
@@ -33,5 +21,21 @@
     "sharedStyles": [],
     "origins": [],
     "sdk": []
+  },
+  "composition": {
+    "ui": true,
+    "document": false,
+    "modes": [
+      "prerender"
+    ],
+    "slots": [],
+    "exports": [],
+    "dependencies": [
+      {
+        "key": "qa-ui-kit",
+        "range": "^1.0.0",
+        "api_version": "v1"
+      }
+    ]
   }
 }

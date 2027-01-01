@@ -1,15 +1,13 @@
-export function render(root, context, providers) {
-  providers['qa-ui-kit'].mountButton(root, { label: context.arguments.label });
+export async function render(root, context) {
+  const library = await context.libraries.load('qa-ui-kit');
+  library.mountButton(context, root, { label: context.arguments.label });
 }
-
-export function hydrate(root, context, providers) {
-  providers['qa-ui-kit'].hydrateButton(root, () => {
-    root.dataset.activatedBy = context.placementId;
-  });
+export async function hydrate(root, context) {
+  const library = await context.libraries.load('qa-ui-kit');
+  library.hydrateButton(context, root, () => { root.dataset.activatedBy = context.placementId; });
 }
-
-export function update(root, context, providers) {
-  providers['qa-ui-kit'].mountButton(root, { label: context.arguments.label });
+export async function update(root, context) {
+  root.replaceChildren();
+  await render(root, context);
 }
-
 export function dispose() {}
