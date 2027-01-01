@@ -125,20 +125,16 @@ run pnpm --dir frontend build
 section 'ledgers and runner infrastructure'
 run env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/qa/test_run_test_suite.py tests/qa/test_scenario_ledger.py
 run python3 tests/qa/scenario-ledger.py tests/qa/website-scenarios.json
-run python3 tests/qa/scenario-ledger.py tests/qa/core-scenarios.json
 run tests/qa/run-website-red.sh contract
 
 section 'unified QA gates'
 run python3 tests/qa/run-test-suite.py ci --with-build --report "${REPORT_PREFIX}.json"
 if [ -n "$INTEGRATION_ENV" ]; then
-	printf '\n==> python3 tests/qa/run-test-suite.py ci --integration --only website-integration --only core-integration --only core-cache-integration --only coordinator-lifecycle-integration --only router-cas-integration --only obs-integration --report %s\n' "${REPORT_PREFIX}-integration.json"
+	printf '\n==> python3 tests/qa/run-test-suite.py ci --integration --only website-integration --only router-cas-integration --only obs-integration --report %s\n' "${REPORT_PREFIX}-integration.json"
 	# Keep private disposable credentials out of the generic Go checks. Only the
 	# explicit disposable integration gates receive this environment.
 	run_with_integration_env python3 tests/qa/run-test-suite.py ci --integration \
 		--only website-integration \
-		--only core-integration \
-		--only core-cache-integration \
-		--only coordinator-lifecycle-integration \
 		--only router-cas-integration \
 		--only obs-integration \
 		--report "${REPORT_PREFIX}-integration.json"

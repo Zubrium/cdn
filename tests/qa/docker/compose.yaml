@@ -10,14 +10,12 @@ services:
       CORE_QA_RUNTIME_PASSWORD: ${CORE_QA_RUNTIME_PASSWORD:?set CORE_QA_RUNTIME_PASSWORD}
       CORE_QA_MIGRATION_PASSWORD: ${CORE_QA_MIGRATION_PASSWORD:?set CORE_QA_MIGRATION_PASSWORD}
       CORE_QA_ELEVATED_PASSWORD: ${CORE_QA_ELEVATED_PASSWORD:?set CORE_QA_ELEVATED_PASSWORD}
-      CORE_QA_OWNER_RESULT_DATABASE: ${CORE_QA_OWNER_RESULT_DATABASE:-zubrium_core_qa_owner_result_${WEBSITE_TEST_RUN_ID:-local}}
     ports:
       - "127.0.0.1:${QA_PG_PORT:-55433}:5432"
     tmpfs:
       - /var/lib/postgresql/data
     volumes:
       - ../postgres-init.sh:/docker-entrypoint-initdb.d/10-core-qa.sh:ro
-      - ./owner-result-init.sh:/docker-entrypoint-initdb.d/20-owner-result.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U core_qa_admin -d postgres"]
       interval: 2s

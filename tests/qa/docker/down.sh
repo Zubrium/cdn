@@ -90,7 +90,6 @@ CORE_QA_POSTGRES_PASSWORD=teardown-placeholder
 CORE_QA_RUNTIME_PASSWORD=teardown-placeholder
 CORE_QA_MIGRATION_PASSWORD=teardown-placeholder
 CORE_QA_ELEVATED_PASSWORD=teardown-placeholder
-CORE_QA_OWNER_RESULT_DATABASE=zubrium_core_qa_owner_result_$run_id
 QA_S3_ACCESS_KEY=TEARDOWNPLACEHOLDER
 QA_S3_SECRET_KEY=teardown-placeholder
 EOF

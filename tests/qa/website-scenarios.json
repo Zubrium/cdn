@@ -833,8 +833,8 @@
       "action": "Run feature-tree sandbox and browser acceptance.",
       "expected_result": "Both immutable route artifacts render and hydrate with pinned libraries.",
       "expected_state": "Only run-owned resources are created and cleaned.",
-      "test_file": "",
-      "test_symbol": "",
+      "test_file": null,
+      "test_symbol": null,
       "coverage_status": "blocked",
       "execution_status": "blocked",
       "blocker": "Full disposable Compose/browser acceptance has not yet been run on this checkout."

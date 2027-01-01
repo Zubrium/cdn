@@ -4,9 +4,6 @@
 from __future__ import annotations
 
 import argparse
-from functools import lru_cache
-import os
-import subprocess
 import json
 import re
 import sys
@@ -41,22 +38,7 @@ SYMBOL_PATTERN = re.compile(
 SCRIPT_SYMBOL_PATTERN = re.compile(r"^Script/([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[0-9]{3})$")
 
 
-@lru_cache(maxsize=1)
-def core_module_directory(root: Path) -> Path:
-    env = {**os.environ, "GOWORK": "off", "GO111MODULE": "on"}
-    try:
-        result = subprocess.run(
-            ["go", "mod", "download", "-json", "github.com/Zubrium/core/v3"],
-            cwd=root / "main", env=env, check=True, capture_output=True, text=True,
-        )
-        return Path(json.loads(result.stdout)["Dir"])
-    except (OSError, subprocess.CalledProcessError, KeyError, ValueError) as error:
-        raise LedgerError("cannot resolve the pinned Core module") from error
-
-
 def resolve_test_file(root: Path, relative: Path) -> Path:
-    if relative.parts and relative.parts[0] == "core-module":
-        return core_module_directory(root).joinpath(*relative.parts[1:])
     return root / relative
 
 

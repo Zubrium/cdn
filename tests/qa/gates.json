@@ -11,11 +11,16 @@
       "cwd": "."
     },
     {
-      "id": "core-ledger",
-      "label": "Core scenario ledger validation",
-      "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/core-scenarios.json"],
-      "cwd": "."
-    },
+    "id": "core-ownership-boundary",
+    "label": "CDN/Core test ownership boundary",
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "tests/qa/test_core_ownership.py"
+    ],
+    "cwd": "."
+  },
     {
       "id": "e2e-ledger",
       "label": "Website/Router E2E scenario ledger validation",
@@ -77,23 +82,18 @@
       "cwd": "."
     },
     {
-      "id": "core-cache-ledger",
-      "label": "Core cache and cache/concurrency scenario ledger validation",
-      "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/core-cache-scenarios.json"],
-      "cwd": "."
-    },
-    {
-      "id": "core-coordinator-ledger",
-      "label": "Coordinator input/result scenario ledger validation",
-      "command": ["python3", "tests/qa/scenario-ledger.py", "tests/qa/core-coordinator-scenarios.json"],
-      "cwd": "."
-    },
-    {
-      "id": "coordinator-unit",
-      "label": "Coordinator and static allowlist unit scenarios",
-      "command": ["tests/qa/run-coordinator-red.sh", "unit"],
-      "cwd": "."
-    },
+    "id": "coordinator-adapter-unit",
+    "label": "CDN Coordinator bus allowlist adapter",
+    "command": [
+      "go",
+      "test",
+      "-count=1",
+      "-run",
+      "^TestTaskOperationsDispatchThroughAllowlistedBus$",
+      "./internal/bus"
+    ],
+    "cwd": "main"
+  },
     {
       "id": "content-ledger",
       "label": "Content scenario ledger validation",
@@ -155,11 +155,13 @@
       "cwd": "."
     },
     {
-      "id": "core-cache-scenarios",
-      "label": "Core cache and cache/concurrency executable scenarios (unit and race)",
-      "command": ["tests/qa/run-core-cache-red.sh", "all"],
-      "cwd": "."
-    },
+    "id": "cache-policy-scenarios",
+    "label": "CDN cache warmup policy scenario",
+    "command": [
+      "tests/qa/run-cache-policy-scenarios.sh"
+    ],
+    "cwd": "."
+  },
     {
       "id": "content-scenarios",
       "label": "Content executable scenarios",
@@ -210,44 +212,6 @@
         "WEBSITE_TEST_SANDBOX_DOCKER_CA_FILE",
         "WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_CERT_FILE",
         "WEBSITE_TEST_SANDBOX_DOCKER_CLIENT_KEY_FILE"
-      ]
-    },
-    {
-      "id": "core-integration",
-      "label": "Core acceptance integration scenarios (disposable PostgreSQL)",
-      "command": ["tests/qa/run-core-red.sh", "integration"],
-      "cwd": ".",
-      "requires_env": [
-        "TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL"
-      ]
-    },
-    {
-      "id": "core-cache-integration",
-      "label": "Core cache LISTEN/pg_notify reconnect integration (disposable PostgreSQL)",
-      "command": ["tests/qa/run-core-cache-integration.sh"],
-      "cwd": ".",
-      "requires_env": ["TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL"]
-    },
-    {
-      "id": "coordinator-lifecycle-integration",
-      "label": "All Coordinator PostgreSQL acceptance scenarios with per-scenario fresh databases",
-      "command": ["tests/qa/run-coordinator-red.sh", "lifecycle"],
-      "cwd": ".",
-      "requires_env": [
-        "TEST_COORDINATOR_WORKFLOW_DATABASE_URL",
-        "TEST_COORDINATOR_EXHAUSTED_DATABASE_URL",
-        "TEST_COORDINATOR_RESTART_DATABASE_URL",
-        "TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL",
-        "TEST_COORDINATOR_DELAYED_DATABASE_URL",
-        "TEST_COORDINATOR_RETENTION_DATABASE_URL",
-        "TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL",
-        "TEST_COORDINATOR_DEPENDENCY_DATABASE_URL",
-        "TEST_COORDINATOR_DATABASE_URL",
-        "TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL",
-        "TEST_COORDINATOR_CANCEL_DATABASE_URL",
-        "TEST_COORDINATOR_JOIN_DATABASE_URL",
-        "TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL",
-        "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL"
       ]
     },
     {

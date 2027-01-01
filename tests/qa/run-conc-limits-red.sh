@@ -3,7 +3,7 @@
 set -u
 
 usage() {
-	printf '%s\n' "usage: $0 {unit|contract|e2e|all}" >&2
+	printf '%s\n' "usage: $0 {unit|contract|all}" >&2
 }
 
 if [ "$#" -ne 1 ]; then
@@ -13,7 +13,7 @@ fi
 
 selector=$1
 case "$selector" in
-	unit|contract|e2e|all) ;;
+	unit|contract|all) ;;
 	*)
 		usage
 		exit 64
@@ -46,9 +46,6 @@ module_and_package() {
 			;;
 		tests/go/presentation/admin/base/transport/*)
 			printf '%s\n' "presentation/admin/base|./transport"
-			;;
-		core-module/tests/*/infrastructure/postgres/*)
-			printf '%s\n' "core|github.com/Zubrium/core/infrastructure/postgres"
 			;;
 		*)
 			printf '%s\n' "unsupported concurrency test file: $1" >&2
@@ -100,12 +97,8 @@ run_target() {
 	printf '%s\n' "==> running $test_symbol in $module $package"
 	log="$work_dir/$(printf '%s' "$test_symbol" | tr '/|' '__').log"
 	if ! (
-		if [ "$module" = core ]; then
-			GOTMPDIR="$gotmp" "$script_dir/run-core-module-test.sh" test -count=1 -v -run "^${top_level}\$/^${subtest}\$" "$package"
-		else
-			cd "$root/$module"
-			GOTMPDIR="$gotmp" go test $tag_args -count=1 -v -overlay="$overlay" -run "^${top_level}\$/^${subtest}\$" "$package"
-		fi
+		cd "$root/$module"
+		GOTMPDIR="$gotmp" go test $tag_args -count=1 -v -overlay="$overlay" -run "^${top_level}\$/^${subtest}\$" "$package"
 	) > "$log" 2>&1; then
 		cat "$log" >&2
 		return 1
@@ -117,28 +110,8 @@ run_target() {
 	fi
 }
 
-run_e2e() {
-	if [ -z "${TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL:-}" ]; then
-		printf '%s\n' "CONC-008 not run: set TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL to a fresh disposable database"
-		[ "$selector" = all ]
-		return $?
-	fi
-	targets="$work_dir/e2e-targets"
-	python3 "$checker" --test-targets e2e "$ledger" >"$targets" || return $?
-	if [ ! -s "$targets" ]; then
-		printf '%s\n' "no class-pool e2e target was registered" >&2
-		return 1
-	fi
-	while IFS='|' read -r test_file test_symbol; do
-		run_target "$test_file" "$test_symbol" e2e || return $?
-	done <"$targets"
-}
-
 status=0
 case "$selector" in
-	e2e)
-		run_e2e || status=1
-		;;
 	unit|contract)
 		python3 "$checker" --test-targets "$selector" "$ledger" > "$work_dir/$selector-targets" || exit $?
 		while IFS='|' read -r test_file test_symbol; do
@@ -157,7 +130,6 @@ case "$selector" in
 			[ -n "$test_file" ] && [ -n "$test_symbol" ] || continue
 			run_target "$test_file" "$test_symbol" contract || status=1
 		done < "$work_dir/contract-targets"
-		run_e2e || status=1
 		;;
 esac
 

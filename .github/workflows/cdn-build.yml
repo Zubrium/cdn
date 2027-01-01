@@ -1,0 +1,46 @@
+name: CDN build and tests
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: main/go.mod
+          cache-dependency-path: |
+            go.work.sum
+            **/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.23.4
+      - name: Install pinned pnpm
+        run: npm install --global pnpm@10.34.9
+      - name: Build embedded Admin assets
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @website-engine/admin typecheck
+          pnpm --filter @website-engine/admin test
+          pnpm lint
+          pnpm --filter @website-engine/admin build
+      - name: Check CDN modules and profiles
+        run: |
+          python3 -m unittest tests/qa/test_core_ownership.py
+          make vet
+          make test
+          make test-full
+          make build
+          make build-full
+          make build-dev-fixtures
+          make test-dev-fixtures
+      - name: Build production full-profile image
+        run: docker build --tag "website-engine-full:${GITHUB_SHA}" --build-arg BUILD_TAGS=full --file main/Dockerfile .

@@ -1,7 +1,7 @@
 # Website Engine test runner
 
 `run-test-suite.py` — единая точка запуска проверок с машинно-читаемым отчётом,
-статусами всех module ledgers (включая `WEB-001..WEB-039`, `CORE-001` и
+статусами продуктовых ledgers (включая `WEB-001..WEB-039` и
 `ROUTER-PATH-001..002`), диагностикой падений и CI-гейтами. Runner не имеет
 fallback на живой API, PostgreSQL или S3: интеграционные проверки включаются
 только явным `--integration` и только с подтверждёнными disposable-переменными.
@@ -23,7 +23,7 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
   `go build` для каждого модуля `go.work`. `--with-build` включает Admin build,
   который перезаписывает `pkg/static/dist`.
 - `--integration` включает disposable-проверки `website-integration` и
-  `core-integration`; каждый гейт требует свои переменные из `requires_env`.
+  `router-cas-integration` и `obs-integration`; каждый гейт требует свои переменные из `requires_env`.
   `website-integration` принимает `WEBSITE_TEST_S3_MOCK=1` вместо endpoint/keys,
   но по-прежнему требует run-specific PostgreSQL DSN, bucket и
   `WEBSITE_TEST_DISPOSABLE=1`. Он также требует run-scoped Docker wrapper
@@ -100,8 +100,7 @@ Runner комбинирует три источника:
 
 1. `tests/qa/*-scenarios.json` — объявленное покрытие и статусы module ledgers,
    включая `router-path-scenarios.json`.
-2. Логи гейтов `website-*` и `core-*`: `--- PASS/FAIL/SKIP: TestX/WEB-NNN` (или
-   `CORE-NNN`) из `go test -v` переопределяют ledger-статус, поэтому отчёт отражает
+2. Логи продуктовых гейтов: `--- PASS/FAIL/SKIP: TestX/WEB-NNN` из `go test -v` переопределяют ledger-статус, поэтому отчёт отражает
    реальный прогон.
 3. Если для сценария нет свежей строки `PASS/FAIL/SKIP`, runner не принимает
    сохранённый из прошлого прогона `pass`: сценарий получает `not_run`. Явный
@@ -121,8 +120,7 @@ shell/browser runner, допустим `Script/<SCENARIO-ID>`. Валидато�
 том Go-модуле, где лежит centralized test file, и требует реальную строку
 `--- PASS: TestX/WEB-NNN`. Сценарии публикации и retirement подключают
 дополнительный тег `website_orchestration_acceptance`. После сбоя runner
-продолжает проверять остальные сценарии и возвращает ненулевой exit code. `tests/qa/run-core-red.sh`
-делает то же для `CORE-NNN`.
+продолжает проверять остальные сценарии и возвращает ненулевой exit code.
 
 Сценарий со статусом `blocked` исключается из знаменателя coverage-gate, но
 остаётся видимым в отчёте и `diagnose`. Сценарий с `coverage_status: gap` никогда
@@ -133,3 +131,5 @@ shell/browser runner, допустим `Script/<SCENARIO-ID>`. Валидато�
 ```sh
 python3 -m unittest tests/qa/test_run_test_suite.py tests/qa/test_scenario_ledger.py
 ```
+
+Проверки реализации Core, включая Coordinator, storage и нагрузочные тесты, выполняются в репозитории Core. CDN проверяет свои адаптеры и продуктовые сценарии с закреплённой версией Core.

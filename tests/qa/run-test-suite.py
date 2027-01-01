@@ -22,7 +22,6 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "tests/qa/gates.json"
 LEDGER_PATHS = (
     ROOT / "tests/qa/website-scenarios.json",
-    ROOT / "tests/qa/core-scenarios.json",
     ROOT / "tests/qa/e2e-scenarios.json",
     ROOT / "tests/qa/obs-scenarios.json",
     ROOT / "tests/qa/cache-router-scenarios.json",
@@ -30,11 +29,10 @@ LEDGER_PATHS = (
     ROOT / "tests/qa/router-cas-scenarios.json",
     ROOT / "tests/qa/concurrency-admission-scenarios.json",
     ROOT / "tests/qa/conc-limits-scenarios.json",
-    ROOT / "tests/qa/core-cache-scenarios.json",
+    ROOT / "tests/qa/cache-policy-scenarios.json",
     ROOT / "tests/qa/content-scenarios.json",
     ROOT / "tests/qa/forms-scenarios.json",
     ROOT / "tests/qa/loader-scenarios.json",
-    ROOT / "tests/qa/core-coordinator-scenarios.json",
 )
 DEFAULT_REPORT = ROOT / "output/test-report.json"
 LOG_DIR = ROOT / "output/test-logs"

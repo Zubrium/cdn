@@ -10,3 +10,5 @@ plain `go test ./...` does not include the centralized tests.
 discovers these files; run them with `pnpm test` from `frontend/`.
 
 Integration tests require their explicitly configured disposable services.
+
+Standalone-тесты Core выполняются в репозитории Core. В CDN остаются проверки продуктовой интеграции и собственных адаптеров.

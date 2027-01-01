@@ -47,63 +47,13 @@ class GateSelectionTests(unittest.TestCase):
             gates = RUNNER.build_gate_list(config, args)
         self.assertEqual([gate["id"] for gate in gates], ["ledger"])
 
-    def test_core_integration_gate_is_also_opt_in(self) -> None:
-        config = {
-            "gates": [
-                {"id": "ledger", "command": ["true"]},
-                {"id": "core-integration", "command": ["tests/qa/run-core-red.sh", "integration"]},
-            ],
-            "go_checks": [],
-        }
-        args = argparse.Namespace(with_build=False, integration=False, only=[], skip=[])
-        with patch.object(RUNNER, "workspace_modules", return_value=[]):
-            self.assertEqual([gate["id"] for gate in RUNNER.build_gate_list(config, args)], ["ledger"])
-        args.integration = True
-        with patch.object(RUNNER, "workspace_modules", return_value=[]):
-            self.assertEqual(
-                [gate["id"] for gate in RUNNER.build_gate_list(config, args)],
-                ["ledger", "core-integration"],
-            )
-
-    def test_core_cache_integration_gate_is_opt_in_and_requires_disposable_database(self) -> None:
+    def test_core_suites_are_owned_by_core_repository(self) -> None:
         config = json.loads(Path(__file__).with_name("gates.json").read_text(encoding="utf-8"))
-        args = argparse.Namespace(
-            with_build=False, integration=True, only=["core-cache-integration"], skip=[]
-        )
-        with patch.object(RUNNER, "workspace_modules", return_value=[]):
-            gates = RUNNER.build_gate_list(config, args)
-        self.assertEqual([gate["id"] for gate in gates], ["core-cache-integration"])
-        self.assertEqual(
-            gates[0]["requires_env"], ["TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL"]
-        )
-
-    def test_coordinator_lifecycle_gate_requires_each_fresh_scenario_database(self) -> None:
-        config = json.loads(Path(__file__).with_name("gates.json").read_text(encoding="utf-8"))
-        args = argparse.Namespace(
-            with_build=False, integration=True, only=["coordinator-lifecycle-integration"], skip=[]
-        )
-        with patch.object(RUNNER, "workspace_modules", return_value=[]):
-            gates = RUNNER.build_gate_list(config, args)
-        self.assertEqual([gate["id"] for gate in gates], ["coordinator-lifecycle-integration"])
-        self.assertEqual(
-            gates[0]["requires_env"],
-            [
-                "TEST_COORDINATOR_WORKFLOW_DATABASE_URL",
-                "TEST_COORDINATOR_EXHAUSTED_DATABASE_URL",
-                "TEST_COORDINATOR_RESTART_DATABASE_URL",
-                "TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL",
-                "TEST_COORDINATOR_DELAYED_DATABASE_URL",
-                "TEST_COORDINATOR_RETENTION_DATABASE_URL",
-                "TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL",
-                "TEST_COORDINATOR_DEPENDENCY_DATABASE_URL",
-                "TEST_COORDINATOR_DATABASE_URL",
-                "TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL",
-                "TEST_COORDINATOR_CANCEL_DATABASE_URL",
-                "TEST_COORDINATOR_JOIN_DATABASE_URL",
-                "TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL",
-                "TEST_COORDINATOR_LIFECYCLE_DATABASE_URL",
-            ],
-        )
+        ids = {gate["id"] for gate in config["gates"]}
+        self.assertTrue(ids.isdisjoint({"core-ledger", "core-integration", "core-cache-integration",
+                                        "coordinator-lifecycle-integration", "core-coordinator-ledger"}))
+        self.assertIn("coordinator-adapter-unit", ids)
+        self.assertIn("cache-policy-scenarios", ids)
 
     def test_router_cas_integration_gate_is_opt_in_and_requires_disposable_resources(self) -> None:
         config = json.loads(Path(__file__).with_name("gates.json").read_text(encoding="utf-8"))

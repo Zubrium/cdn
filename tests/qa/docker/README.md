@@ -9,7 +9,6 @@
 - `down.sh` — удаляет только проект `website-qa-<run_id>`, его приватный env-файл,
   run-scoped Docker config и Atlas wrapper.
 - `ensure-bucket.py` — host-side helper на стандартной библиотеке Python: подписывает S3-запрос AWS SigV4 и создаёт bucket без дополнительных Docker-образов.
-- `owner-result-init.sh` — второй init-скрипт PostgreSQL: создаёт отдельную свежую БД `zubrium_core_qa_owner_result_<run_id>` и выдаёт `core_qa_migrator` те же привилегии, что и `postgres-init.sh`.
 - `config.example.env` — только безвредные заглушки для `docker compose config`; **не использовать для запуска**.
 
 ## Быстрый запуск
@@ -30,23 +29,12 @@ set -a
 . "<path printed by up.sh>"
 set +a
 python3 tests/qa/run-test-suite.py ci --integration
-tests/qa/run-core-red.sh integration
 ```
 
-`tests/qa/run-core-red.sh` потребляет `TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL` из этого env-файла; для него создаётся отдельная пустая БД, недоступная другим прогонам.
-
-Для Core acceptance тот же файл можно передать как `QA_ENV_FILE`:
-
-```sh
-QA_ENV_FILE="<path printed by up.sh>" tests/qa/run-core-acceptance.sh run
-```
-
-Файл включает отдельные свежие БД для каждого Core/Coordinator persistence
-сценария. `run-core-acceptance.sh` экспортирует значения private env в Go
-процессы и при `CORE_QA_S3_MOCK=1` использует изолированный S3 protocol mock:
-MinIO не реализует `GetPublicAccessBlock`. Проверки реального MinIO data plane
-выполняются Website/Router E2E через `s3-boundary-proxy.py`, который подменяет
-только этот privacy check и пересылает остальные подписанные запросы в MinIO.
+Core проверяется в собственном репозитории. CDN использует этот стек для
+проверки продуктовых сценариев. MinIO не реализует `GetPublicAccessBlock`;
+Website/Router E2E используют `s3-boundary-proxy.py` для этой проверки и
+передают остальные подписанные запросы в MinIO.
 
 Для acceptance-тестов Content publication используйте отдельный свежий
 запуск стека для каждого теста. Оба теста создают global workspace
@@ -89,7 +77,6 @@ DOCKER_CONTEXT=colima-website-qa-disposable tests/qa/docker/down.sh <run_id>  # 
 | `WEBSITE_QA_BUCKET_TIMEOUT` | секунд ожидания создания bucket | `60` |
 | `TMPDIR` | каталог для приватного env-файла | `/tmp` |
 
-Имя `zubrium_core_qa_owner_result_<run_id>` ограничено 63 байтами PostgreSQL, поэтому слишком длинный `WEBSITE_TEST_RUN_ID` отклоняется.
 
 `up.sh` генерирует и записывает в env-файл:
 
@@ -102,12 +89,10 @@ DOCKER_CONTEXT=colima-website-qa-disposable tests/qa/docker/down.sh <run_id>  # 
 - `TEST_ATLAS_BINARY` (run-safe wrapper, который запускает закреплённый `arigaio/atlas:1.3.0` image);
 - `WEBSITE_TEST_DOCKER_BINARY` (исполняемый wrapper внутри run-scoped `DOCKER_CONFIG`, закрепляющий disposable Docker context и sanitized config для media/prerender acceptance subprocesses);
 - `WEBSITE_TEST_MEDIA_IMAGE` (вход `up.sh`, обязательный digest-pinned media image для integration acceptance; записывается в приватный env-файл прогона);
-- `CORE_QA_OWNER_RESULT_DATABASE` (`zubrium_core_qa_owner_result_<run_id>`) и `TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL` с тем же пользователем `core_qa_migrator`;
-- отдельные `TEST_CORE_*_DATABASE_URL` и `TEST_COORDINATOR_*_DATABASE_URL` для независимых свежих PostgreSQL acceptance scenarios;
 - `WEBSITE_TEST_S3_ENDPOINT`, `WEBSITE_TEST_S3_BUCKET` (`zubrium-core-qa-<run_id>`), `WEBSITE_TEST_S3_ACCESS_KEY`, `WEBSITE_TEST_S3_SECRET_KEY`;
-- псевдонимы `TEST_CORE_PLATFORM_*`, `TEST_CORE_S3_*` и `CORE_QA_*_DATABASE_URL` для повторного использования стека Core QA.
 
-Базы, роли и гранты создаются существующим `tests/qa/postgres-init.sh` (монтируется как `10-core-qa.sh`) и дополняются `owner-result-init.sh` (монтируется как `20-owner-result.sh`). Повторный `up.sh` с тем же run ID переиспользует существующий env-файл, чтобы не менять учётные данные у уже запущенных контейнеров.
+
+Базы, роли и гранты для продукта создаёт `tests/qa/postgres-init.sh`. Повторный запуск с тем же run ID использует существующий приватный env-файл.
 
 ## Изоляция
 

@@ -1,5 +1,7 @@
 # Acceptance matrix
 
+Проверки реализации Core и его нагрузочные сценарии выполняются в репозитории Core. CDN проверяет собственные адаптеры и продуктовую интеграцию.
+
 ## Core v3 adoption
 
 [V3-CDN-01 through V3-CDN-24](../openspec/specs/core-v3-adoption/spec.md#приёмка)
