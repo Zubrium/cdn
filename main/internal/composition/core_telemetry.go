@@ -22,6 +22,12 @@ func coreOperationName(op platform.TelemetryOperation) string {
 		return "resource_interactive"
 	case platform.TelemetryResourceBackground:
 		return "resource_background"
+	case platform.TelemetryResourcePinnedCritical:
+		return "resource_pinned_critical"
+	case platform.TelemetryResourcePinnedInteractive:
+		return "resource_pinned_interactive"
+	case platform.TelemetryResourcePinnedBackground:
+		return "resource_pinned_background"
 	case platform.TelemetryCoordinatorStart:
 		return "coordinator_start"
 	default:
