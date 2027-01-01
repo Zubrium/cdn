@@ -177,10 +177,11 @@ type CoreConcurrency struct {
 }
 
 type ResourceLimits struct {
-	Total       int          `yaml:"total"`
-	Critical    ResourceLane `yaml:"critical"`
-	Interactive ResourceLane `yaml:"interactive"`
-	Background  ResourceLane `yaml:"background"`
+	Total             int          `yaml:"total"`
+	PinnedConnections int          `yaml:"pinned_connections"`
+	Critical          ResourceLane `yaml:"critical"`
+	Interactive       ResourceLane `yaml:"interactive"`
+	Background        ResourceLane `yaml:"background"`
 }
 type ResourceLane struct {
 	MaxConcurrent int    `yaml:"max_concurrent"`
@@ -450,7 +451,7 @@ func validateScales(c Config) (ResolvedScales, error) {
 		return ResolvedScales{}, err
 	}
 	cc := c.Core.Concurrency
-	if cc.Resources.Total <= 0 || cc.Cache.Shards <= 0 || cc.Cache.LRUPromotionInterval <= 0 ||
+	if cc.Resources.Total <= 0 || cc.Resources.PinnedConnections < 1 || cc.Resources.PinnedConnections > cc.Resources.Total || cc.Cache.Shards <= 0 || cc.Cache.LRUPromotionInterval <= 0 ||
 		cc.Cache.Coalesce.MaxWaiters <= 0 || cc.Invalidation.BatchSize <= 0 {
 		return ResolvedScales{}, errors.New("invalid core concurrency limits")
 	}
@@ -518,6 +519,10 @@ func validateScales(c Config) (ResolvedScales, error) {
 	if c.Core.DatabaseType == "postgres" {
 		available--
 	} // dedicated LISTEN connection
+	if cc.Resources.PinnedConnections < 1 || cc.Resources.PinnedConnections > available {
+		return ResolvedScales{}, errors.New("invalid core pinned connection budget")
+	}
+	available -= cc.Resources.PinnedConnections
 	if cc.Resources.Total > available {
 		return ResolvedScales{}, fmt.Errorf("core resource total %d exceeds available SQL connections %d", cc.Resources.Total, available)
 	}

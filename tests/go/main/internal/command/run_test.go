@@ -105,6 +105,7 @@ func TestCheckConfig(t *testing.T) {
   concurrency:
     resources:
       total: 8
+      pinned_connections: 2
       critical: {max_concurrent: 3, reserved: 1, queue: 16, wait: 1s}
       interactive: {max_concurrent: 6, reserved: 1, queue: 32, wait: 2s}
       background: {max_concurrent: 3, reserved: 1, queue: 16, wait: 3s}

@@ -332,7 +332,7 @@ func TestResolveRequiresPoolCapacityForCoordinatorWorkersAndLoaderCommits(t *tes
 	if resolve() == nil {
 		t.Fatal("pool below the explicit resource budget was accepted")
 	}
-	cfg.Core.MaxConnections = 9
+	cfg.Core.MaxConnections = 11
 	if err := resolve(); err != nil {
 		t.Fatalf("pool at the explicit resource budget was rejected: %v", err)
 	}
@@ -458,7 +458,7 @@ func validRuntimeConfig() Config {
 					Sources: WarmupSourcesTarget{PublishedArtifacts: true}, Targets: WarmupTargetsTarget{Metadata: true, Bytes: true},
 					PublishedArtifacts: []PublishedArtifactTarget{}}},
 			Concurrency: CoreConcurrency{
-				Resources:    ResourceLimits{Total: 8, Critical: ResourceLane{3, 1, 16, "1s"}, Interactive: ResourceLane{6, 1, 32, "2s"}, Background: ResourceLane{3, 1, 16, "3s"}},
+				Resources:    ResourceLimits{Total: 8, PinnedConnections: 2, Critical: ResourceLane{3, 1, 16, "1s"}, Interactive: ResourceLane{6, 1, 32, "2s"}, Background: ResourceLane{3, 1, 16, "3s"}},
 				Cache:        CacheConcurrency{Shards: 2, LRUPromotionInterval: 1, Coalesce: CacheCoalesce{Enabled: true, MaxWaiters: 4, Timeout: "1s"}},
 				Invalidation: InvalidationConcurrency{BatchSize: 16, BatchWindow: "1ms"}},
 			MaintenanceInterval: "1m", MaintenanceTimeout: "30s", PendingTTL: "1h", MaintenanceBatchSize: 100,

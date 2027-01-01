@@ -83,6 +83,7 @@ core:
   concurrency:
     resources:
       total: 24
+      pinned_connections: 8
       critical: {max_concurrent: 4, reserved: 2, queue: 64, wait: 1s}
       interactive: {max_concurrent: 20, reserved: 4, queue: 128, wait: 2s}
       background: {max_concurrent: 8, reserved: 1, queue: 64, wait: 5s}

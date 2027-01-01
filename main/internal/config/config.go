@@ -26,7 +26,7 @@ import (
 	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/Zubrium/cdn/presentation/fileapi"
 	"github.com/Zubrium/cdn/workers/archive"
- githubworker "github.com/Zubrium/cdn/workers/github"
+	githubworker "github.com/Zubrium/cdn/workers/github"
 	platform "github.com/Zubrium/core/v3/presentation"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -1244,10 +1244,11 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		CacheStore:              coreCacheStore,
 		Warmup:                  coreWarmup,
 		Resources: platform.ResourceConfig{
-			Total:       scales.CoreConcurrency.Resources.Total,
-			Critical:    resolveResourceLane(scales.CoreConcurrency.Resources.Critical),
-			Interactive: resolveResourceLane(scales.CoreConcurrency.Resources.Interactive),
-			Background:  resolveResourceLane(scales.CoreConcurrency.Resources.Background),
+			Total:             scales.CoreConcurrency.Resources.Total,
+			PinnedConnections: scales.CoreConcurrency.Resources.PinnedConnections,
+			Critical:          resolveResourceLane(scales.CoreConcurrency.Resources.Critical),
+			Interactive:       resolveResourceLane(scales.CoreConcurrency.Resources.Interactive),
+			Background:        resolveResourceLane(scales.CoreConcurrency.Resources.Background),
 		},
 		ModuleData:          moduleDataLimits,
 		MaintenanceInterval: parsed[6], MaintenanceTimeout: parsed[7], PendingTTL: parsed[8], MaintenanceBatchSize: c.Core.MaintenanceBatchSize,

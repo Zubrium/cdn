@@ -103,7 +103,10 @@ Core возвращает закрываемый reader закреплённог
 Interactive и Background. Конфигурация и границы описаны в
 [SPEC-core-v2-adoption.md](../core-v2-adoption/spec.md). У каждого класса
 ограничены параллелизм, очередь и время ожидания. PostgreSQL LISTEN требует
-отдельного соединения. Переполнение отображается в HTTP 503. Авторитетная
+отдельного соединения. `core.concurrency.resources.pinned_connections` задаёт
+отдельный ограниченный бюджет закреплённых соединений. Сумма `total`,
+`pinned_connections` и PostgreSQL LISTEN должна помещаться в `max_connections`.
+Переполнение отображается в HTTP 503. Авторитетная
 проверка прав выполняется до выдачи файловых байтов.
 
 #### 8. Loader
@@ -171,11 +174,12 @@ bus:
       overrides: []          # только operation ID из статического allowlist
 
 core:
-  # Бюджет по §7: 1 + 2*4 (loader) + 2*(2+2+1+2) (worker) + 4 (read_reserve) = 27; 32 оставляет запас.
-  max_connections: 32
+  # SQL admission 24 + pinned 8 + PostgreSQL LISTEN 1 помещаются в пул.
+  max_connections: 40
   concurrency:
     resources:
       total: 24
+      pinned_connections: 8
       critical: {max_concurrent: 4, reserved: 2, queue: 64, wait: 1s}
       interactive: {max_concurrent: 20, reserved: 4, queue: 128, wait: 2s}
       background: {max_concurrent: 8, reserved: 1, queue: 64, wait: 5s}

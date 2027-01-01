@@ -26,10 +26,25 @@ func TestConcurrencyBudgetScenario(t *testing.T) {
 		if err == nil {
 			t.Fatal("connection pool below the configured concurrency budget was accepted")
 		}
-		if !strings.Contains(err.Error(), "core resource total 8 exceeds available SQL connections 7") {
+		if !strings.Contains(err.Error(), "core resource total 8 exceeds available SQL connections 5") {
 			t.Fatalf("unexpected budget error: %v", err)
 		}
 	})
+}
+
+func TestPinnedConnectionsRequireExplicitBudget(t *testing.T) {
+	values := map[string]string{
+		"DB":           "postgres://runtime:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
+		"MIGRATION_DB": "postgres://migrator:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
+		"ACCESS":       "access", "SECRET": "secret",
+	}
+	for _, budget := range []int{-1, 0, 9} {
+		cfg := validRuntimeConfig()
+		cfg.Core.Concurrency.Resources.PinnedConnections = budget
+		if _, err := cfg.Resolve(func(key string) string { return values[key] }); err == nil {
+			t.Errorf("invalid pinned connection budget %d was accepted", budget)
+		}
+	}
 }
 
 // TestConcurrencyClassPoolScenario owns the CONC-008 configuration contract.
