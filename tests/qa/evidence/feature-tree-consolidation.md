@@ -44,3 +44,14 @@ passed. [Core and modular build](https://github.com/Zubrium/cdn/actions/runs/531
 passed, including `make vet`, `make test`, `make test-full`, coverage,
 builds and dev-fixtures tests. The full browser ledger and WEB-038 were not run by this
 sandbox. The 34/49 tagged Website result above is a separate local scope.
+
+## Forms cleanup test stability
+
+The final coverage run on `a3928b3` exposed a race in the test's observation of
+the buffered cleanup error. The test now waits for both the reported error and
+the completed cleanup. The implementation is unchanged.
+
+| Check | Result |
+| --- | --- |
+| Forms cleanup test, `-count=100 -cover` | 100/100 passed |
+| Forms cleanup test, `-race -count=30` | 30/30 passed |

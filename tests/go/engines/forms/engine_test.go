@@ -465,7 +465,7 @@ func TestCleanupRetriesExpiredSubmittedSessionAndPreservesUsedAttachment(t *test
 		}
 	}()
 
-	deadline := time.NewTimer(time.Second)
+	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
@@ -478,7 +478,7 @@ func TestCleanupRetriesExpiredSubmittedSessionAndPreservesUsedAttachment(t *test
 		data.mu.Lock()
 		_, sessionRemains := data.records[sessionKey]
 		data.mu.Unlock()
-		if usedRemains && !unusedRemains && !sessionRemains {
+		if usedRemains && !unusedRemains && !sessionRemains && sawRetryableError {
 			break
 		}
 		select {
@@ -494,11 +494,8 @@ func TestCleanupRetriesExpiredSubmittedSessionAndPreservesUsedAttachment(t *test
 			}
 		case <-ticker.C:
 		case <-deadline.C:
-			t.Fatalf("cleanup did not resume; used=%t unused=%t session=%t", usedRemains, unusedRemains, sessionRemains)
+			t.Fatalf("cleanup did not resume and report the retryable error; used=%t unused=%t session=%t error=%t", usedRemains, unusedRemains, sessionRemains, sawRetryableError)
 		}
-	}
-	if !sawRetryableError {
-		t.Fatal("cleanup did not expose and retry the injected Core deletion failure")
 	}
 	page, err := engine.ListSubmissions(admin, formapi.ListSubmissionsRequest{FormID: schema.ID, Limit: 10})
 	values, valuesOK := []any(nil), false
