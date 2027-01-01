@@ -16,6 +16,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 import yaml
 
@@ -192,13 +193,34 @@ class Matrix:
         cfg["http"]["listen_address"] = "127.0.0.1:18080"
         cfg["router_api"]["public_listen_address"] = "127.0.0.1:18081"
         cfg["admin_api"]["allowed_origins"] = ["http://127.0.0.1:18080"]
+        # The full product profile includes Shop and its archive worker. Keep
+        # even unused integration credentials and staging inside this run's
+        # private directory; no GitHub requests are made by this matrix.
+        staging = directory / "feature-import"
+        staging.mkdir(mode=0o700)
+        shop_key = directory / "qa-github-app.pem"
+        self.command(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(shop_key)])
+        shop_key.chmod(0o400)
+        cfg["feature_import"] = {
+            "target_file_set_id": str(uuid.uuid4()), "staging_directory": str(staging),
+            "service_credential_env": "ZUBRIUM_FEATURE_IMPORT_SERVICE_CREDENTIAL", "output_groups": ["features"],
+            "max_archive_bytes": 1048576, "max_entries": 16, "max_entry_bytes": 65536,
+            "max_expanded_bytes": 262144, "max_compression_ratio": 100,
+        }
+        cfg["shop"] = {
+            "app_id": 1, "private_key_file": str(shop_key),
+            "service_credential_env": "ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL", "output_groups": ["features"],
+            "timeout": "30s", "poll_tick": "30s", "max_preview_pages": 1000, "max_import_polls": 120,
+            "max_json_bytes": 1048576, "max_manifest_bytes": 1048576, "max_archive_bytes": 67108864,
+            "max_release_pages": 10, "max_asset_pages": 10, "max_redirects": 3,
+        }
         env = self.env.copy()
         if key == "sqlite-fs":
             cfg["router_api"]["upload_allowed_content_types"].append("video/mp4")
             env["GOMAXPROCS"] = "2"
         env["ZUBRIUM_BOOTSTRAP_SECRET"] = self.passwords["bootstrap"]
         env["ZUBRIUM_BUILD_IDENTITY"] = self.identity
-        for key_name in ("ZUBRIUM_ROUTER_SERVICE_CREDENTIAL", "ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL", "ZUBRIUM_CONTENT_SERVICE_CREDENTIAL", "ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL"):
+        for key_name in ("ZUBRIUM_ROUTER_SERVICE_CREDENTIAL", "ZUBRIUM_FORMS_FILE_SERVICE_CREDENTIAL", "ZUBRIUM_CONTENT_SERVICE_CREDENTIAL", "ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL", "ZUBRIUM_FEATURE_IMPORT_SERVICE_CREDENTIAL"):
             env[key_name] = self.passwords["bootstrap"]
         if database == "sqlite":
             for field in ("database_url_env", "migration_database_url_env", "atlas_binary", "migration_lock_timeout", "connect_timeout", "max_lifetime", "max_idle_time", "health_interval"):

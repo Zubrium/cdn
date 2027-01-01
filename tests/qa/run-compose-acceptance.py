@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import errno
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -1949,7 +1950,18 @@ volumes:
 
 def main() -> int:
     try:
-        runner = ComposeAcceptance()
+        if os.environ.get("WEBSITE_QA_FULL_BROWSER") == "1":
+            runner = ComposeAcceptance()
+        else:
+            # The supported product fixture is the feature tree. Keep the
+            # Compose entry point and the dedicated tree gate on the same
+            # implementation rather than importing obsolete v1 packages.
+            spec = importlib.util.spec_from_file_location("feature_tree_acceptance", ROOT / "tests/qa/run-feature-tree-sandbox.py")
+            if spec is None or spec.loader is None:
+                raise AcceptanceError("Cannot load the feature-tree Compose runner")
+            tree = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tree)
+            runner = tree.FeatureTreeAcceptance()
     except Exception as error:
         print(f"compose acceptance initialization failed: {error}", file=sys.stderr)
         return 1
