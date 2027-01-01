@@ -1,6 +1,6 @@
 ## Context
 
-The checked-in CDN candidate pins Core `3c0865235e89`. Prior Core and product evidence must be checked against exact revisions. Synthetic Core operations do not establish CDN product capacity.
+The checked-in development candidate pins Core `e8a09618b496`. The runtime is identical to `3c0865235e89`; subsequent Core changes cover measurement and evidence. This pseudo-version is not an accepted release candidate. Prior Core and product evidence must be checked against exact revisions. Synthetic Core operations do not establish CDN product capacity.
 
 ## Test environment
 

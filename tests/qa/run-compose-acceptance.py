@@ -880,7 +880,8 @@ volumes:
                 raise AcceptanceError(f"cannot set {label} in observability config example")
         if self.full_browser:
             for key, value in {
-                "visitor_session_ttl": "1m",
+                # Capacity prepares independent sessions before the measured interval.
+                "visitor_session_ttl": "30m" if self.env.get("WEBSITE_QA_CAPACITY_RPS") else "1m",
                 "visitor_session_cleanup_interval": "2s",
                 "export_max_concurrent": "1",
                 "export_max_rows": "30",
@@ -1529,7 +1530,8 @@ volumes:
         self.env["E2E_FEATURE_PROVIDER_LIGHTHOUSE_OUTPUT_FILE"] = str(self.evidence / "feature-provider-lighthouse.json")
         if self.full_browser:
             self.run_full_browser()
-            self.record_router_smoke()
+            if not self.env.get("WEBSITE_QA_CAPACITY_RPS"):
+                self.record_router_smoke()
             return
         self.command(
             [
@@ -1658,7 +1660,8 @@ volumes:
 
     def browser_status(self) -> str:
         return ("feature-provider-browser=" +
-                ("PASS (2/2 pages; 2/2 Lighthouse routes)" if self.provider_browser_passed else "NOT PASS"))
+                ("PASS (2/2 pages; 2/2 Lighthouse routes)" if self.provider_browser_passed else
+                 "NOT RUN" if self.env.get("WEBSITE_QA_CAPACITY_RPS") else "NOT PASS"))
 
     def record_router_smoke(self) -> None:
         # Both browser modes require the exact E2E-ROUTER-006 pass.
@@ -1704,6 +1707,16 @@ volumes:
         if "--- PASS: TestLoaderRestart/LOADER-005" not in loader.stdout:
             raise AcceptanceError("Loader restart did not report its exact PASS")
         setup("baseline")
+        if self.env.get("WEBSITE_QA_CAPACITY_RPS"):
+            self.append("preflight-manifest.txt",
+                        f"product_capacity_state={state_file} (private run-owned fixture)\n"
+                        f"product_capacity_output={self.evidence / 'product-capacity.json'}\n"
+                        "product_capacity_endpoints=127.0.0.1:18080,127.0.0.1:18081\n"
+                        "product_capacity_resources=run-owned form sessions, submit route and uploads\n")
+            capacity_env = {**self.env, "WEBSITE_QA_CAPACITY_OUTPUT": str(self.evidence / "product-capacity.json")}
+            self.command([sys.executable, str(ROOT / "tests/qa/product_capacity.py")],
+                         env=capacity_env, timeout=900, evidence_name="product-capacity-run.txt")
+            return  # Capacity runs have their own acceptance scope.
         run_web038(self, state, state_file)
         self.web038_passed = True
         expected = set("""E2E-PUB-001 WEB-030 CONTENT-005 CONTENT-006 E2E-MEDIA-001
@@ -1893,10 +1906,10 @@ volumes:
         gate_status = "PASS (1/1)" if gate_pass else "NOT PASS"
         status_text = (
             f"DEPLOY-COMPOSE-001={gate_status}\n"
-            f"path-only-router-smoke={'PASS (1/1)' if self.router_smoke_passed else 'NOT PASS'}\n"
+            f"path-only-router-smoke={'PASS (1/1)' if self.router_smoke_passed else 'NOT RUN' if self.env.get('WEBSITE_QA_CAPACITY_RPS') else 'NOT PASS'}\n"
             f"{self.browser_status()}\n"
-            f"full-browser-ledger={'PASS' if self.full_browser_passed else 'NOT PASS' if self.full_browser else 'NOT RUN'}\n"
-            f"WEB-038={'PASS (1/1)' if self.web038_passed else 'NOT PASS' if self.full_browser else 'NOT RUN'}\n"
+            f"full-browser-ledger={'PASS' if self.full_browser_passed else 'NOT PASS' if self.full_browser and not self.env.get('WEBSITE_QA_CAPACITY_RPS') else 'NOT RUN'}\n"
+            f"WEB-038={'PASS (1/1)' if self.web038_passed else 'NOT PASS' if self.full_browser and not self.env.get('WEBSITE_QA_CAPACITY_RPS') else 'NOT RUN'}\n"
             f"cleanup={status}\n"
         )
         if self.failure:

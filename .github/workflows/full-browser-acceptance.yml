@@ -4,6 +4,15 @@ on:
   push:
     branches: [dev]
   workflow_dispatch:
+    inputs:
+      capacity_rps:
+        description: Optional capacity-only run, 1–200 RPS
+        type: string
+        default: ''
+      capacity_seconds:
+        description: Product load duration in seconds, 10–120
+        type: string
+        default: '60'
 
 permissions:
   contents: read
@@ -15,6 +24,8 @@ jobs:
     timeout-minutes: 180
     env:
       WEBSITE_QA_FULL_BROWSER: "1"
+      WEBSITE_QA_CAPACITY_RPS: ${{ inputs.capacity_rps }}
+      WEBSITE_QA_CAPACITY_SECONDS: ${{ inputs.capacity_seconds || '60' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -26,7 +37,7 @@ jobs:
           node-version: 22.23.4
       - name: Run isolated full browser acceptance
         run: |
-          python3 -m unittest tests/qa/test_compose_acceptance_helpers.py tests/qa/test_web038_compose.py
+          python3 -m unittest tests/qa/test_compose_acceptance_helpers.py tests/qa/test_web038_compose.py tests/qa/test_product_capacity.py
           python3 tests/qa/run-compose-acceptance.py
       - name: Upload allowlisted evidence
         if: always()
@@ -36,6 +47,7 @@ jobs:
           path: |
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/preflight-manifest.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/status.txt
+            output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/product-capacity.json
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/archive-diagnostics.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/cleanup-verification.txt
             output/e2e/r255-compose-${{ github.run_id }}-${{ github.run_attempt }}/browser-scenario-results.txt
