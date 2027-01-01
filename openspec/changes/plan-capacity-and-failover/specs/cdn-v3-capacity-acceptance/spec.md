@@ -2,21 +2,15 @@
 
 ### Requirement: Product capacity is measured independently
 
-CDN SHALL run a versioned product workload against a disposable deployment on
-the verified Core topology. Reports SHALL identify exact CDN and Core revisions,
-resource budgets, workload mix, payload sizes, cache state and successful rates.
-Core-only synthetic results SHALL NOT satisfy product acceptance.
+CDN SHALL run a versioned product workload against a disposable deployment on verified Core topology. Reports SHALL identify exact CDN and Core revisions, resource budgets, workload mix, payload sizes, cache state and successful rates. Core-only synthetic results SHALL NOT satisfy product acceptance.
 
 #### Scenario: Only the Core workload has passed
 - **WHEN** the Core Balanced profile passes and the product workload has not run
 - **THEN** CDN capacity remains unverified
 
-### Requirement: Product sustained capacity
+### Requirement: Product workload and capacity
 
-The frozen product HTTP mix SHALL sustain 600 successful requests/s for 900 s
-and 480/s for 7200 s with p95 ≤ 100 ms, p99 ≤ 250 ms and unexpected errors
-≤ 0.1%. Reports SHALL show per-operation results, workflow completion and
-retries separately. Warmup and drain SHALL be excluded from measurement.
+The HTTP mix SHALL be 50% public reads, 20% Admin reads, 10% Content/Website, 10% Forms, 5% uploads and 5% other APIs. Background workflows SHALL be measured separately. CDN SHALL calibrate its own rates and report the sustainable envelope with p95 <= 100 ms, p99 <= 250 ms and unexpected errors <= 0.1% for normal HTTP. Reports SHALL show per-operation results, workflow completion and retries separately. Warmup and drain SHALL be excluded.
 
 #### Scenario: A product operation saturates
 - **WHEN** a mix meets aggregate throughput but an operation violates its declared SLO
@@ -24,10 +18,7 @@ retries separately. Warmup and drain SHALL be excluded from measurement.
 
 ### Requirement: Product recovery under load
 
-CDN SHALL test shard loss and fenced primary promotion separately with synthetic
-product data. It SHALL verify acknowledged publications, submissions and uploads,
-Router activation, independent access, authorization and idempotent replay.
-Recovery objectives SHALL be declared before the run and actual RTO/RPO recorded.
+CDN SHALL test shard loss and fenced primary promotion separately with synthetic product data. It SHALL verify acknowledged publications, submissions and uploads, Router activation, independent access, authorization and idempotent replay. Recovery objectives SHALL be declared before the run and actual RTO/RPO recorded.
 
 #### Scenario: An acknowledgement is lost during promotion
 - **WHEN** a durable product operation is retried after the primary changes
@@ -39,10 +30,7 @@ Recovery objectives SHALL be declared before the run and actual RTO/RPO recorded
 
 ### Requirement: Safe and reproducible product evidence
 
-CDN SHALL record exact run-owned resources and cleanup, correlate HTTP, bus,
-worker, Coordinator and Core timings without secrets, and preserve failed stages.
-Release acceptance SHALL require a verified immutable Core RC and browser checks
-against the exact CDN pin.
+CDN SHALL record exact run-owned resources and cleanup, correlate HTTP, bus, worker, Coordinator and Core timings without secrets, and preserve failed stages. Release acceptance SHALL require a verified immutable Core RC and browser checks against the exact CDN pin.
 
 #### Scenario: A test target cannot be proven disposable
 - **WHEN** the run cannot establish ownership of a database, bucket or endpoint
