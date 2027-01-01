@@ -24,6 +24,15 @@ spec.loader.exec_module(module)
 
 
 class FeatureTreeAcceptance(module.ComposeAcceptance):
+    def __init__(self) -> None:
+        super().__init__()
+        self.tree_product_passed = False
+
+    def browser_status(self) -> str:
+        return ("feature-tree-product-browser=" +
+                ("PASS (2/2 pages; 2/2 Lighthouse routes; Admin conflict and publication checked)"
+                 if self.tree_product_passed else "NOT PASS"))
+
     def ensure_port_free(self, port: int) -> None:
         # A recently stopped listener can leave TCP TIME_WAIT connections.
         # SO_REUSEADDR permits binding in that state while still rejecting an
@@ -115,6 +124,7 @@ class FeatureTreeAcceptance(module.ComposeAcceptance):
             time.sleep(12)
             raise
         self.enable_tree_publication(bindings_file, env)
+        self.tree_product_passed = True
 
     def enable_tree_publication(self, bindings_file: Path, env: dict) -> None:
         pages = json.loads(bindings_file.read_text(encoding="utf-8"))
@@ -157,18 +167,31 @@ publication:
         health, identity = self.wait_http("/healthz")
         ready, _ = self.wait_http("/readyz")
         module.validate_health_readiness(health, identity, ready, self.values["WEBSITE_QA_BUILD_IDENTITY"], "tree publication")
-        try:
-            self.command(["node", str(ROOT / "tests/qa/run-feature-tree-publication.mjs")], env=env,
-                         timeout=900, evidence_name="feature-tree-publication.txt")
-        finally:
-            # Read only bounded publication outcomes from this run's disposable database.
-            self.compose("exec", "-T", "obs-postgres", "psql", "-X", "-A", "-t",
-                         "-U", self.values["OBS_POSTGRES_USER"], "-d", self.values["OBS_POSTGRES_DB"],
-                         "-c", "SELECT jsonb_build_object('kind', payload->>'kind', 'run', payload->>'run_id', "
-                         "'route', payload->>'route_id', 'state', payload->>'state', 'error', payload->>'error_code') "
-                         "FROM engine_data.records WHERE namespace = 'main/publication' "
-                         "AND payload->>'kind' IN ('publication_run','publication_target') ORDER BY record_key",
-                         timeout=60, check=False, evidence_name="feature-tree-publication-outcomes.txt")
+        self.command(["node", str(ROOT / "tests/qa/run-feature-tree-publication.mjs")], env=env,
+                     timeout=900, evidence_name="feature-tree-publication.txt")
+        # Inspect the actual durable target outcomes in this run's disposable database.
+        query = ("SELECT jsonb_build_object('kind', payload->>'kind', 'run', payload->>'run_id', "
+                 "'route', payload->>'route_id', 'state', payload->>'state', 'error', payload->>'error_code') "
+                 "FROM data.records WHERE namespace = 'main/publication' "
+                 "AND payload->>'kind' IN ('publication_run','publication_target') ORDER BY record_key")
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            result = self.compose("exec", "-T", "obs-postgres", "psql", "-X", "-A", "-t",
+                                  "-U", self.values["OBS_POSTGRES_USER"], "-d", self.values["OBS_POSTGRES_DB"],
+                                  "-v", "ON_ERROR_STOP=1", "-c", query, timeout=60, check=True,
+                                  evidence_name="feature-tree-publication-outcomes.txt")
+            records = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+            targets = {}
+            for record in records:
+                if record.get("kind") == "publication_target":
+                    targets.setdefault(record["run"], {})[record["route"]] = record["state"]
+            if any(states.get(pages[0]["routeID"]) == "success" and
+                   states.get(pages[1]["routeID"]) == "failed" for states in targets.values()):
+                self.append("feature-tree-publication-outcomes.txt",
+                            "result=PASS denominator=1/1 durable run with successful and failed targets\n")
+                return
+            time.sleep(2)
+        raise module.AcceptanceError("No durable publication run recorded the expected per-route outcomes")
 
     def run_sandbox_probe(self, executor_id: str) -> None:
         super().run_sandbox_probe(executor_id)

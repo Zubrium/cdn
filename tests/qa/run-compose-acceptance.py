@@ -1655,6 +1655,10 @@ volumes:
             "result=PASS\ndenominator=2/2 published pages; Lighthouse=2/2 routes\n",
         )
 
+    def browser_status(self) -> str:
+        return ("feature-provider-browser=" +
+                ("PASS (2/2 pages; 2/2 Lighthouse routes)" if self.provider_browser_passed else "NOT PASS"))
+
     def record_router_smoke(self) -> None:
         # Both browser modes require the exact E2E-ROUTER-006 pass.
         self.router_smoke_passed = True
@@ -1889,7 +1893,7 @@ volumes:
         status_text = (
             f"DEPLOY-COMPOSE-001={gate_status}\n"
             f"path-only-router-smoke={'PASS (1/1)' if self.router_smoke_passed else 'NOT PASS'}\n"
-            f"feature-provider-browser={'PASS (2/2 pages; 2/2 Lighthouse routes)' if self.provider_browser_passed else 'NOT PASS'}\n"
+            f"{self.browser_status()}\n"
             f"full-browser-ledger={'PASS' if self.full_browser_passed else 'NOT PASS' if self.full_browser else 'NOT RUN'}\n"
             f"WEB-038={'PASS (1/1)' if self.web038_passed else 'NOT PASS' if self.full_browser else 'NOT RUN'}\n"
             f"cleanup={status}\n"
