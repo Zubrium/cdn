@@ -1,6 +1,6 @@
 ## Context
 
-The development candidate pins Core `e3da65f54114` by immutable Go pseudo-version. It includes SQL execution optimizations and workflow notification isolation. Core smoke, peak and endurance acceptance are tracked separately in the Core repository. This development pin does not close the RC or product release gates. Prior evidence applies only to its recorded revisions. Synthetic Core operations do not establish CDN product capacity.
+The development candidate pins Core `4027fdcda178` by immutable Go pseudo-version. It includes SQL execution optimizations and workflow notification isolation. Core smoke, peak and endurance acceptance are tracked separately in the Core repository. This development pin does not close the RC or product release gates. Prior evidence applies only to its recorded revisions. Synthetic Core operations do not establish CDN product capacity.
 
 ## Test environment
 

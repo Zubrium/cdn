@@ -21,7 +21,7 @@ require (
 	github.com/Zubrium/cdn/workers/archive v0.0.0
 	github.com/Zubrium/cdn/workers/media v0.0.0
 	github.com/Zubrium/cdn/workers/prerender v0.0.0
-	github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20270101205132-e3da65f54114
+	github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20270101212044-4027fdcda178
 	github.com/google/uuid v1.6.0
 	gopkg.in/yaml.v3 v3.0.1
 )
