@@ -1,0 +1,49 @@
+## ADDED Requirements
+
+### Requirement: Product capacity is measured independently
+
+CDN SHALL run a versioned product workload against a disposable deployment on
+the verified Core topology. Reports SHALL identify exact CDN and Core revisions,
+resource budgets, workload mix, payload sizes, cache state and successful rates.
+Core-only synthetic results SHALL NOT satisfy product acceptance.
+
+#### Scenario: Only the Core workload has passed
+- **WHEN** the Core Balanced profile passes and the product workload has not run
+- **THEN** CDN capacity remains unverified
+
+### Requirement: Product sustained capacity
+
+The frozen product HTTP mix SHALL sustain 600 successful requests/s for 900 s
+and 480/s for 7200 s with p95 ≤ 100 ms, p99 ≤ 250 ms and unexpected errors
+≤ 0.1%. Reports SHALL show per-operation results, workflow completion and
+retries separately. Warmup and drain SHALL be excluded from measurement.
+
+#### Scenario: A product operation saturates
+- **WHEN** a mix meets aggregate throughput but an operation violates its declared SLO
+- **THEN** the stage fails and the report identifies the measured boundary
+
+### Requirement: Product recovery under load
+
+CDN SHALL test shard loss and fenced primary promotion separately with synthetic
+product data. It SHALL verify acknowledged publications, submissions and uploads,
+Router activation, independent access, authorization and idempotent replay.
+Recovery objectives SHALL be declared before the run and actual RTO/RPO recorded.
+
+#### Scenario: An acknowledgement is lost during promotion
+- **WHEN** a durable product operation is retried after the primary changes
+- **THEN** the original result is recovered without a duplicate or stale activation
+
+#### Scenario: One shard is unavailable
+- **WHEN** a request targets independent data and a complete list needs the failed shard
+- **THEN** independent access continues and the complete list fails without a partial page
+
+### Requirement: Safe and reproducible product evidence
+
+CDN SHALL record exact run-owned resources and cleanup, correlate HTTP, bus,
+worker, Coordinator and Core timings without secrets, and preserve failed stages.
+Release acceptance SHALL require a verified immutable Core RC and browser checks
+against the exact CDN pin.
+
+#### Scenario: A test target cannot be proven disposable
+- **WHEN** the run cannot establish ownership of a database, bucket or endpoint
+- **THEN** destructive injection is refused and the scenario remains unverified
