@@ -64,10 +64,12 @@ class FeatureTreeAcceptance(module.ComposeAcceptance):
         self.env_file.chmod(0o600)
         staging = module.PROVIDER_FIXTURE_STAGING
         text = module.inject_provider_config(self.base_config_text, file_set["id"], str(staging))
-        old = "  service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL\n"
+        old = (f"  staging_directory: {staging}\n"
+               "  service_credential_env: ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL\n")
         if text.count(old) != 1:
             raise module.AcceptanceError("Unexpected feature-import credential configuration")
-        text = text.replace(old, "  service_credential_env: ZUBRIUM_FEATURE_IMPORT_SERVICE_CREDENTIAL\n", 1)
+        text = text.replace(old, old.replace("ZUBRIUM_WEBSITE_SERVICE_CREDENTIAL",
+                                             "ZUBRIUM_FEATURE_IMPORT_SERVICE_CREDENTIAL"), 1)
         temporary = self.run_root / "config.tree.yaml.tmp"
         with temporary.open("x", encoding="utf-8") as output:
             output.write(text)
