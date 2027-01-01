@@ -267,6 +267,12 @@ def run():
             committed += 1
         except (OSError, ValueError, RuntimeError):
             pass
+    shard_count = env.get("WEBSITE_QA_CAPACITY_SHARDS", "")
+    if shard_count and shard_count not in ("1", "2", "4", "8"):
+        raise ValueError("invalid shard layout")
+    result["shard_layout"] = int(shard_count) if shard_count else "single-unsharded"
+    result["checkout_sha"] = env.get("GITHUB_SHA", "unknown")
+    result["topology"] = "shared PostgreSQL host and CPU; namespace placement in product-shard-layout.json" if shard_count else "single database"
     result.update(run_id=run_id, rate=rate, seconds=seconds, mix=MIX, upload_commits=committed,
                   expected_upload_commits=counts["upload"], retries=0,
                   scope="steady HTTP requests; fixture preparation and upload commits excluded; shared hosted runner")

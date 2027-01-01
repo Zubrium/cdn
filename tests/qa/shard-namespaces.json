@@ -1,0 +1,78 @@
+[
+  {
+    "module": "content",
+    "namespace": "content/workspaces"
+  },
+  {
+    "module": "forms",
+    "namespace": "forms/schemas"
+  },
+  {
+    "module": "forms",
+    "namespace": "forms/sessions"
+  },
+  {
+    "module": "forms",
+    "namespace": "forms/submissions"
+  },
+  {
+    "module": "loader",
+    "namespace": "loader"
+  },
+  {
+    "module": "publication",
+    "namespace": "main/publication"
+  },
+  {
+    "module": "retirement",
+    "namespace": "main/retirement"
+  },
+  {
+    "module": "router",
+    "namespace": "router/routes"
+  },
+  {
+    "module": "shop",
+    "namespace": "shop/catalog"
+  },
+  {
+    "module": "website",
+    "namespace": "features/catalog"
+  },
+  {
+    "module": "website",
+    "namespace": "features/imports"
+  },
+  {
+    "module": "website",
+    "namespace": "website/builds"
+  },
+  {
+    "module": "website",
+    "namespace": "website/content-models"
+  },
+  {
+    "module": "website",
+    "namespace": "website/document-shells"
+  },
+  {
+    "module": "website",
+    "namespace": "website/media"
+  },
+  {
+    "module": "website",
+    "namespace": "website/page-templates"
+  },
+  {
+    "module": "website",
+    "namespace": "website/snapshots"
+  },
+  {
+    "module": "worker.archive",
+    "namespace": "imports"
+  },
+  {
+    "module": "worker.media",
+    "namespace": "media"
+  }
+]

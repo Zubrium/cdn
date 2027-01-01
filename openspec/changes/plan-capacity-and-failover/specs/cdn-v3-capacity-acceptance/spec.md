@@ -62,3 +62,19 @@ workspaces SHALL remain available after connectivity and runtime restart.
 #### Scenario: Connectivity and runtime are restored
 - **WHEN** the run-owned proxy resumes and Core restarts against the same disposable databases
 - **THEN** all acknowledged Content workspaces and the independent Website record remain readable
+
+### Requirement: Product namespace shard layouts
+CDN capacity acceptance SHALL compare the same product HTTP mix with 1, 2, 4
+and 8 PostgreSQL databases on one disposable host. Each namespace remains
+whole on one owner to preserve local atomic batches. System services remain
+on the system database. Reports SHALL label the shared host and CPU, record
+namespace placement, offered rates and cleanup. This does not establish
+independent physical scaling or cross-node availability.
+
+#### Scenario: A namespace is missing from the layout
+- **WHEN** the compiled product descriptor inventory differs from the QA inventory
+- **THEN** the layout check fails before provisioning resources
+
+#### Scenario: A shard layout is measured
+- **WHEN** the same product mix runs with a selected layout
+- **THEN** the report records the layout, per-operation results and run-owned database cleanup

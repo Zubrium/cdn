@@ -27,6 +27,7 @@ import uuid
 from typing import Any
 from http.client import HTTPConnection
 from web038_compose import run_web038
+import product_shard_layout as shard_layout
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -458,6 +459,10 @@ class ComposeAcceptance:
         self.full_browser_passed = False
         self.web038_passed = False
         self.full_browser = os.environ.get("WEBSITE_QA_FULL_BROWSER") == "1"
+        raw_shards = os.environ.get("WEBSITE_QA_CAPACITY_SHARDS", "")
+        if raw_shards and (raw_shards not in ("1", "2", "4", "8") or not self.full_browser or not os.environ.get("WEBSITE_QA_CAPACITY_RPS")):
+            raise AcceptanceError("shard layouts require an explicit product capacity run")
+        self.shard_count = int(raw_shards) if raw_shards else None
         self.cleanup_errors: list[str] = []
         self.env = os.environ.copy()
 
@@ -591,6 +596,9 @@ class ComposeAcceptance:
                 f"compose_network={self.project}_default",
                 f"compose_named_volumes={self.project}_openobserve-data,{self.project}_sandbox-executor-data",
                 "postgres_database=zubrium_obs (service tmpfs only)",
+                "product_shard_layout=" + (json.dumps(shard_layout.layout(self.shard_count), sort_keys=True) if self.shard_count else "single-unsharded"),
+                "additional_postgres_databases=" + (",".join(shard_layout.database_names(self.run_id, self.shard_count)) if self.shard_count else "none"),
+                f"shard_inventory_overlay={self.runner_temp / ('zubrium-shard-inventory-' + self.run_id + '.json') if self.shard_count else 'none'}",
                 "s3_bucket=zubrium-private (Moto in-memory only)",
                 f"host_staging={STAGING_ROOT} (must be absent before run)",
                 f"container_staging={STAGING_ROOT} (app and executor bind source are identical)",
@@ -643,6 +651,15 @@ class ComposeAcceptance:
         if expected_sha and self.checkout_sha != expected_sha:
             raise AcceptanceError(f"checkout SHA {self.checkout_sha} does not match workflow SHA {expected_sha}")
         self.record("preflight-manifest.txt", self.manifest())
+        if self.shard_count:
+            overlay = self.runner_temp / ("zubrium-shard-inventory-" + self.run_id + ".json")
+            with overlay.open("x", encoding="utf-8") as out:
+                out.write(self.command(["python3", "tests/go-overlay.py"]).stdout)
+            try:
+                self.command(["go", "test", "-count=1", "-overlay=" + str(overlay), "-tags=cdn_shard_layout_inventory", "-run", "^TestQAShardLayoutInventory$", "./cmd/zubrium"], cwd=self.workspace / "main", timeout=600, evidence_name="shard-inventory-check.txt")
+            finally:
+                overlay.unlink()
+            self.record("product-shard-layout.json", json.dumps(shard_layout.layout(self.shard_count), indent=2) + "\n")
 
         cgroup_type = self.command(["stat", "-fc", "%T", "/sys/fs/cgroup"], evidence_name="sandbox-host-capabilities.txt").stdout.strip()
         if cgroup_type != "cgroup2fs":
@@ -860,6 +877,13 @@ volumes:
 """,
             encoding="utf-8",
         )
+        if self.shard_count:
+            text = self.override_file.read_text(encoding="utf-8")
+            marker = "    environment:\n      ZUBRIUM_BUILD_IDENTITY:"
+            if text.count(marker) != 1:
+                raise AcceptanceError("cannot set QA shard environment")
+            text = text.replace(marker, "    environment:\n" + shard_layout.override_environment(self.run_id, self.shard_count) + "      ZUBRIUM_BUILD_IDENTITY:", 1)
+            self.override_file.write_text(text, encoding="utf-8")
         self.override_file.chmod(0o600)
 
     def write_config(self, image_id: str) -> None:
@@ -937,6 +961,8 @@ volumes:
         if text.count("\nhttp:\n") != 1:
             raise AcceptanceError("cannot insert Shop configuration")
         text = text.replace("\nhttp:\n", "\n" + shop + "http:\n", 1)
+        if self.shard_count:
+            text = shard_layout.inject(text, self.shard_count)
         self.base_config_text = text
         # The bootstrap FileSet is never used for imports. Replace it with the
         # run-created FileSet before starting any import workflow.
@@ -1218,6 +1244,19 @@ volumes:
         self.write_config(self.image_id)
         self.assert_disk(DISK_FLOOR_BYTES, "after sandbox image build")
         return executor_id
+
+    def provision_shard_databases(self) -> None:
+        if not self.shard_count:
+            return
+        names = shard_layout.database_names(self.run_id, self.shard_count)
+        for name in names:
+            if not re.fullmatch(r"[a-z0-9_]{1,63}", name):
+                raise AcceptanceError("invalid disposable database name")
+            exists = self.compose("exec", "-T", "obs-postgres", "psql", "-U", "obs_admin", "-d", "postgres", "-At", "-v", "ON_ERROR_STOP=1", "-c", f"SELECT count(*) FROM pg_database WHERE datname = '{name}'", timeout=60)
+            if exists.stdout.strip() != "0":
+                raise AcceptanceError("disposable shard database already exists")
+            self.compose("exec", "-T", "obs-postgres", "psql", "-U", "obs_admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", f'CREATE DATABASE "{name}" OWNER obs_migrator', timeout=60, evidence_name="shard-database-provision.txt")
+        self.append("shard-database-provision.txt", "cleanup=run-owned PostgreSQL container with tmpfs; no persistent database volume\n")
 
     def build_and_check_product(self) -> None:
         self.compose("config", "--quiet", timeout=60, evidence_name="compose-config-check.txt")
@@ -1946,6 +1985,7 @@ volumes:
             executor_id = self.start_dependencies()
             if executor_id:
                 self.append("compose-dependencies-start.txt", f"sandbox_executor_container_id={executor_id}\n")
+            self.provision_shard_databases()
             self.build_and_check_product()
             self.run_sandbox_probe(executor_id)
             self.run_prerender_worker_acceptance()
