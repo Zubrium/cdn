@@ -2,8 +2,6 @@ import { expect, test } from "@playwright/test";
 import { adminGet, adminWrite } from "../helpers/api";
 import { loadRunState, loginAdmin, publicURL } from "../helpers/target";
 
-const contentPlacementID = "c1ad2ed7-2543-41e8-8b3a-4a06fe4f2aaa";
-
 interface ContentRecord {
   id: string;
   entity_id: string;
@@ -61,10 +59,10 @@ test("CONTENT-005 publishes feature-backed records and keeps private media bytes
   }>(session.context.request, session.headers, pagePath);
   expect(selectionState.status, "page-ID selections status").toBe(200);
   const nextSelections = selectionState.body.selections.filter(
-    (item) => !(item.placement_id === contentPlacementID && item.input_key === "articles"),
+    (item) => !(item.placement_id === state.contentPlacementID && item.input_key === "articles"),
   );
   nextSelections.push({
-    placement_id: contentPlacementID,
+    placement_id: state.contentPlacementID,
     input_key: "articles",
     mode: "ids",
     record_ids: [publishedRecordID],
@@ -121,7 +119,7 @@ test("CONTENT-005 publishes feature-backed records and keeps private media bytes
   expect(publicRecord?.values.cover, "published media reference remains an ID").toBe(state.privateMediaID);
   expect(publicContent.selections).toContainEqual({
     page_id: state.pageID,
-    placement_id: contentPlacementID,
+    placement_id: state.contentPlacementID,
     input_key: "articles",
     mode: "ids",
     record_ids: [publishedRecordID],

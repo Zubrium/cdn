@@ -23,6 +23,7 @@ export interface RunState {
   featureKey: string;
   featureVersion: string;
   contentEntityID: string;
+  contentPlacementID: string;
   contentRuntimePath: string;
   privateMediaID: string;
   alternateMediaID: string;
@@ -79,7 +80,7 @@ export async function loadRunState(): Promise<RunState> {
   const path = requiredEnv("E2E_STATE_FILE");
   const file = await import("node:fs/promises").then((fs) => fs.readFile(path, "utf8"));
   const state = JSON.parse(file) as RunState;
-  if (!state.pageID || !state.snapshotID || !state.contentEntityID || !state.contentRuntimePath ||
+  if (!state.pageID || !state.snapshotID || !state.contentEntityID || !state.contentPlacementID || !state.contentRuntimePath ||
       !state.privateMediaID || !state.alternateMediaID || !state.publishedRecordID || state.routes.length === 0 || state.locales.length === 0) {
     throw new Error("E2E run state is incomplete");
   }

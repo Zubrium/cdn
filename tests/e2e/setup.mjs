@@ -869,6 +869,7 @@ export function dispose() {}
   await writeState({
     ...state,
     pageID: page.id,
+    contentPlacementID: placementID,
     snapshotID: themeSnapshot.id,
     themeParentSnapshotID: snapshot.id,
     themeSnapshotID: themeSnapshot.id,

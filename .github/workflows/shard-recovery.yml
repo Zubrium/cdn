@@ -1,6 +1,12 @@
 name: CDN shard recovery
 
 on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/shard-recovery.yml'
+      - 'tests/qa/run-shard-recovery.py'
+      - 'tests/go/main/cmd/zubrium/shard_recovery_acceptance_test.go'
   workflow_dispatch:
 
 permissions:

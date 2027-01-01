@@ -39,7 +39,8 @@ test("WEB-030 hydrates two prerendered placements on their original roots", asyn
     const response = await initial.goto(publicURL + path);
     expect(response?.status()).toBe(200);
     const html = await response!.text();
-    expect(html).toContain("\\u003c/script\\u003e");
+    expect(html).toContain("\\u003c/script> marker");
+    expect(html).not.toContain("Sibling </script> marker");
     const roots = initial.locator("main [data-feature-placement]");
     await expect(initial.locator("main")).toHaveCount(1);
     await expect(roots).toHaveCount(2);
