@@ -548,3 +548,18 @@ conflict handling, per-route durable publication outcomes and cleanup.
 Lighthouse scores for each route were performance 1.00, accessibility 1.00,
 best practices 0.93 and SEO 0.90. The full browser ledger and WEB-038 were not
 run by this gate. See the [scenario evidence](../tests/qa/evidence/feature-tree-consolidation.md).
+
+## Branch consolidation verification
+
+At `74878cf`, [Core and modular build](https://github.com/Zubrium/cdn/actions/runs/53171558955)
+passed the Go workspace checks, full profile, coverage, builds and image build.
+[Native persistence](https://github.com/Zubrium/cdn/actions/runs/53171576178)
+passed 6/6 PostgreSQL, SQLite and MariaDB × FS/MinIO combinations, including
+the pinned Core race matrix and cleanup. [Compose](https://github.com/Zubrium/cdn/actions/runs/53171572736)
+passed deployment and path-only smoke 1/1 each, product browser and Lighthouse
+2/2 each, durable per-route outcomes and cleanup. The browser ledger and WEB-038
+were not run by Compose. See [verification details](../tests/qa/evidence/branch-consolidation.md).
+The separate [full browser rerun](https://github.com/Zubrium/cdn/actions/runs/53172587427)
+failed before the ledger and WEB-038. Its setup still imports the obsolete v1
+`e2e-page` package, which the current feature importer rejects. Cleanup passed.
+The two-route feature-tree browser result does not establish full browser acceptance.

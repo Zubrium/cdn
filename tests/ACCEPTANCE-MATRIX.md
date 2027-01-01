@@ -612,3 +612,12 @@ replace the full browser run. See [QA report](../docs/QA_REPORT.md).
 | Hosted feature-tree product and browser | 2/2 pages, 2/2 Lighthouse routes, 1/1 Admin conflict | [Sandbox](https://github.com/Zubrium/cdn/actions/runs/53168189635) |
 | Durable per-route outcomes | 1/1 successful and failed target in the same run | [Scenario evidence](qa/evidence/feature-tree-consolidation.md) |
 | Full browser ledger and WEB-038 | Not run by this sandbox | [Sandbox](https://github.com/Zubrium/cdn/actions/runs/53168189635) |
+
+### Branch consolidation verification
+
+| Input | Expected result | Actual evidence |
+| --- | --- | --- |
+| Current full-profile Compose, feature tree and two routes | Deployment, Router, browser, Lighthouse and cleanup succeed | PASS deployment 1/1, Router 1/1, pages 2/2, Lighthouse 2/2, cleanup PASS [Compose](https://github.com/Zubrium/cdn/actions/runs/53171572736) |
+| PostgreSQL, SQLite, MariaDB × FS/MinIO | Native product and pinned Core persistence checks succeed | PASS 6/6 [native matrix](https://github.com/Zubrium/cdn/actions/runs/53171576178) |
+| Go workspace and full profile | Tests, vet and builds succeed | PASS [build](https://github.com/Zubrium/cdn/actions/runs/53171558955) |
+| Full browser ledger, including WEB-038 | Current feature fixtures import and all scenarios run | BLOCKED at setup: obsolete v1 `e2e-page` import; ledger and WEB-038 not reached, cleanup PASS [rerun](https://github.com/Zubrium/cdn/actions/runs/53172587427) |
