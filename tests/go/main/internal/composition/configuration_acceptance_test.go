@@ -742,6 +742,18 @@ resource "site_route" "home" {
 	if profile := os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE"); profile != "" {
 		runHeadlessProductLoad(t, ctx, base, profile, observer)
 	}
+	if sandbox {
+		buildID, resume := checkHeadlessBuildRecovery(t, ctx, components, resolved, token)
+		if buildID == "" {
+			t.Fatal("missing durable build identity")
+		}
+		if err := app.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		app = nil
+		app = start()
+		resume(components)
+	}
 	for _, path := range []string{"/admin/", "/api/admin/content/locales", "/rpc"} {
 		response, err := http.Get("http://" + resolved.RouterAPI.PublicListenAddress + path)
 		if err != nil {
