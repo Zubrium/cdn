@@ -1241,3 +1241,36 @@ func TestWebsiteBuildWorkflowFailsWhenPrerenderEmissionCannotBeResolved(t *testi
 		t.Fatalf("child result was read after failed resolution: %d", workflow.taskCalls)
 	}
 }
+
+func TestWebsiteBuildWaitsForRenderTask(t *testing.T) {
+	store := newMemoryStore()
+	buildReadySnapshot(t, store)
+	workflow := newBuildWorkflowFake()
+	service := newService(t, store, platform.AccessLevelWrite, buildTestConfig(workflow, &buildCatalogFake{revision: 7}))
+	ctx, err := service.Authenticate(context.Background(), "credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := service.BuildSnapshot(ctx, buildCreateRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow.workflow = platform.Workflow{State: "running", Result: buildRootEnvelope(job.ID, job.InputDigest)}
+	if _, err := service.GetBuild(ctx, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"queued", "running"} {
+		workflow.taskResult = buildValidTaskResult(job.InputDigest)
+		workflow.taskResult.State = state
+		workflow.taskResult.Result = nil
+		current, err := service.GetBuild(ctx, job.ID)
+		if err != nil || current.State != buildStatePrerender || current.ErrorCode != "" || current.ArtifactManifestFileID != "" {
+			t.Fatalf("%s task changed build: %#v %v", state, current, err)
+		}
+	}
+	workflow.taskResult = buildValidTaskResult(job.InputDigest)
+	ready, err := service.GetBuild(ctx, job.ID)
+	if err != nil || ready.State != buildStateReady {
+		t.Fatalf("completed task: %#v %v", ready, err)
+	}
+}

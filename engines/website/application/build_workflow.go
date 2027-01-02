@@ -503,9 +503,19 @@ func (s *Service) GetBuild(ctx context.Context, buildID string) (websiteapi.Buil
 	}
 	if taskResult.WorkflowID != uuid.Nil && taskResult.WorkflowID != workflowID ||
 		taskResult.TaskID != uuid.Nil && taskResult.TaskID != prerenderTaskID ||
-		taskResult.State != "" && taskResult.State != "succeeded" ||
 		taskResult.Operation != nil && (taskResult.Operation.ClassID != buildPrerenderWorker ||
 			taskResult.Operation.ID != buildPrerenderOp || taskResult.Operation.Version != prerendercontract.WorkerContractVersion) {
+		return s.failBuild(ctx, current, "invalid_task_result")
+	}
+	// The owner-scoped task read returns its state even before a result exists.
+	// Polling must not turn a queued or running child into a failed build.
+	switch taskResult.State {
+	case "queued", "running":
+		return buildJobFromRecord(current.record), nil
+	case "succeeded":
+	case "failed", "cancelled", "skipped":
+		return s.failBuild(ctx, current, "render_task_failed")
+	default:
 		return s.failBuild(ctx, current, "invalid_task_result")
 	}
 	manifestFileID, err := s.parseBuildTaskResult(ctx, taskResult.Result, current.record)

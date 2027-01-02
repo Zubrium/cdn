@@ -75,3 +75,7 @@ any Router target is created or changed.
 #### Scenario: A path build fails
 - **WHEN** the worker fails or returns an inconsistent manifest
 - **THEN** publication fails and no Router target is changed
+
+#### Scenario: A render task is still running
+- **WHEN** a build is polled while its validated render child is queued or running
+- **THEN** the build remains in progress and no artifact is activated
