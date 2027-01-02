@@ -79,3 +79,14 @@ any Router target is created or changed.
 #### Scenario: A render task is still running
 - **WHEN** a build is polled while its validated render child is queued or running
 - **THEN** the build remains in progress and no artifact is activated
+
+### Requirement: Forms publication and product load
+
+Form schemas SHALL expose their native version as a typed output so that
+public Router form operations can pin the correct version. Product load
+acceptance SHALL exercise the published page and real form session and
+submission operations on a run-owned instance.
+
+#### Scenario: A form is configured through HCL
+- **WHEN** a schema and its dependent public form routes are applied
+- **THEN** a visitor can create a session and submit against the pinned version

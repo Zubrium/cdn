@@ -59,7 +59,7 @@ func (f *Forms) Descriptor() (core.ConfigurationDescriptor, error) {
 	}, false)
 	entry := object(map[string]core.ConfigurationField{"name": scalar("string", true), "definition": definition}, false)
 	return descriptor("forms_schema", "forms_schemas", map[string]core.ConfigurationField{"fields": list(entry, false)},
-		map[string]core.ConfigurationField{"id": scalar("string", true), "revision": scalar("number", true)})
+		map[string]core.ConfigurationField{"id": scalar("string", true), "revision": scalar("number", true), "version": scalar("number", true)})
 }
 func fieldPtr(f core.ConfigurationField) *core.ConfigurationField { return &f }
 func (l *Locales) Descriptor() (core.ConfigurationDescriptor, error) {
@@ -147,7 +147,7 @@ func formActual(s contracts.AdminFormsSchema) core.ConfigurationActual {
 		entries = append(entries, map[string]any{"name": name, "definition": jsonValue(s.Fields[name])})
 	}
 	return core.ConfigurationActual{Exists: true, Value: map[string]any{"fields": entries},
-		Outputs: map[string]any{"id": s.ID, "revision": float64(s.Revision)}}
+		Outputs: map[string]any{"id": s.ID, "revision": float64(s.Revision), "version": float64(s.Version)}}
 }
 func (f *Forms) Read(ctx context.Context, _ string, address string) (core.ConfigurationActual, error) {
 	name, ok := addressName(address, "forms_schema")

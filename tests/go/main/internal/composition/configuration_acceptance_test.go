@@ -19,6 +19,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -192,7 +193,7 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 			t.Fatal(err)
 		}
 		resolved.Prerender = appconfig.PrerenderSettings{Enabled: true, SandboxImage: image, SandboxPlatform: "linux/" + runtime.GOARCH, StagingDirectory: staging, CPUs: "1", MemoryLimitBytes: 512 << 20, PIDsLimit: 128, MaxDocumentBytes: 1 << 20, MaxPlanBytes: 1 << 20, MaxArtifacts: 32, MaxArtifactBytes: 2 << 20, MaxTotalBytes: 8 << 20, Timeout: 90 * time.Second}
-		plan.Components = append(plan.Components, "worker.prerender")
+		plan.Components = append(plan.Components, "worker.prerender", "public.form-session", "public.form-submit")
 	}
 
 	observer, e := observability.New(resolved.Observability)
@@ -419,6 +420,18 @@ resource "site_route" "home" {
  default_locale = "en-US"
  artifacts = [{locale="en-US",file_id=resource.artifact_publish.home.file_id}]
 }
+resource "router_route" "form_session" {
+ intent = "manage"
+ path = "/forms/contact/session"
+ match = "exact"
+ target_json = jsonencode({kind="registered-operation", operation_id="public.form-session", operation_config={enabled=true,form_id=resource.forms_schema.contact.id,schema_version=resource.forms_schema.contact.version}})
+}
+resource "router_route" "form_submit" {
+ intent = "manage"
+ path = "/forms/contact/submit"
+ match = "exact"
+ target_json = jsonencode({kind="registered-operation", operation_id="public.form-submit", operation_config={enabled=true,form_id=resource.forms_schema.contact.id,schema_version=resource.forms_schema.contact.version}})
+}
 `
 		f, e := os.OpenFile(source, os.O_APPEND|os.O_WRONLY, 0600)
 		if e != nil {
@@ -610,7 +623,7 @@ resource "site_route" "home" {
 		}
 		expected := 13
 		if sandbox {
-			expected += 3
+			expected += 5
 		}
 		if len(p.Resources) != expected {
 			t.Fatalf("unexpected resource count %d", len(p.Resources))
@@ -644,6 +657,44 @@ resource "site_route" "home" {
 		resp.Body.Close()
 		if e != nil || resp.StatusCode != 200 || !strings.Contains(string(data), "Fixture") || !strings.Contains(string(data), "К списку") {
 			t.Fatalf("published page status=%d bytes=%d read=%v", resp.StatusCode, len(data), e)
+		}
+
+		jar, e := cookiejar.New(nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		client := &http.Client{Jar: jar, Timeout: 15 * time.Second}
+		base := "http://" + resolved.RouterAPI.PublicListenAddress
+		call := func(path, body, key string, expected int) []byte {
+			t.Helper()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Origin", "http://127.0.0.1:8080")
+			if body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			if key != "" {
+				req.Header.Set("Idempotency-Key", key)
+			}
+			response, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+			if err != nil || response.StatusCode != expected {
+				t.Fatalf("form %s status=%d expected=%d read=%v", path, response.StatusCode, expected, err)
+			}
+			return data
+		}
+		call("/forms/contact/session", "", "", http.StatusCreated)
+		key := uuid.NewString()
+		first := call("/forms/contact/submit", `{"values":{"message":"fixture"}}`, key, http.StatusCreated)
+		replay := call("/forms/contact/submit", `{"values":{"message":"fixture"}}`, key, http.StatusCreated)
+		if !bytes.Equal(first, replay) {
+			t.Fatal("form submission replay changed receipt")
 		}
 	}
 	for _, path := range []string{"/admin/", "/api/admin/content/locales", "/rpc"} {
