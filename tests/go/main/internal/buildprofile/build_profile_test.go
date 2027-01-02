@@ -81,7 +81,7 @@ func TestBuildProfileProducesDeterministicDependencyFirstPlan(t *testing.T) {
 	for i, id := range a.Components {
 		positions[id] = i
 	}
-	for _, edge := range [][2]string{{"core", "engine.loader"}, {"core", "composition.health"}, {"engine.router", "public.router"}} {
+	for _, edge := range [][2]string{{"core", "engine.loader"}, {"core", "composition.health"}, {"engine.loader", "engine.router"}, {"engine.router", "public.router"}} {
 		if _, ok := positions[edge[0]]; !ok {
 			t.Fatalf("missing %s", edge[0])
 		}

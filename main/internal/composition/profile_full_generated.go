@@ -36,13 +36,13 @@ func RegisterGeneratedEngines(registry *ProfileRegistry) error {
 	if err := registry.Register("forms", formsEngine.Descriptor{}); err != nil {
 		return err
 	}
+	if err := registry.Register("loader", loaderEngine.Descriptor{}); err != nil {
+		return err
+	}
 	if err := registry.Register("router", routerEngine.Descriptor{}); err != nil {
 		return err
 	}
 	if err := registry.Register("retirement", retirement.Module{}); err != nil {
-		return err
-	}
-	if err := registry.Register("loader", loaderEngine.Descriptor{}); err != nil {
 		return err
 	}
 	if err := registry.Register("publication", publication.Module{}); err != nil {
@@ -73,9 +73,9 @@ func GeneratedBuildPlan() platform.BuildPlan {
 		"engine.website",
 		"engine.content",
 		"engine.forms",
+		"engine.loader",
 		"engine.router",
 		"composition.retirement",
-		"engine.loader",
 		"engine.publication",
 		"worker.github",
 		"engine.shop",

@@ -29,7 +29,7 @@ func isolationProfileRegistry() profileRegistry {
 		"engine.shop":              {id: "engine.shop", requires: []string{"core", "engine.website", "worker.github"}},
 		"engine.content":           {id: "engine.content", requires: []string{"core", "engine.website"}},
 		"engine.forms":             {id: "engine.forms", requires: []string{"core"}},
-		"engine.router":            {id: "engine.router", requires: []string{"core"}},
+		"engine.router":            {id: "engine.router", requires: []string{"core", "engine.loader"}},
 		"engine.publication":       {id: "engine.publication", requires: []string{"core", "engine.website", "engine.content", "engine.router"}},
 		"composition.retirement":   {id: "composition.retirement", requires: []string{"core", "engine.website", "engine.router"}},
 		"development.fixtures":     {id: "development.fixtures", requires: []string{"core", "engine.website", "engine.content", "engine.forms"}},

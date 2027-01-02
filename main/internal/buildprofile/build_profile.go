@@ -42,7 +42,7 @@ func buildRegistry() Registry {
 		"engine.website":           {ID: "engine.website", Requires: []string{"core"}},
 		"engine.content":           {ID: "engine.content", Requires: []string{"core", "engine.website"}},
 		"engine.forms":             {ID: "engine.forms", Requires: []string{"core"}},
-		"engine.router":            {ID: "engine.router", Requires: []string{"core"}},
+		"engine.router":            {ID: "engine.router", Requires: []string{"core", "engine.loader"}},
 		"engine.publication":       {ID: "engine.publication", Requires: []string{"core", "engine.website", "engine.content", "engine.router"}},
 		"composition.retirement":   {ID: "composition.retirement", Requires: []string{"core", "engine.website", "engine.router"}},
 		"development.fixtures":     {ID: "development.fixtures", Requires: []string{"core", "engine.website", "engine.content", "engine.forms"}},
