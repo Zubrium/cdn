@@ -133,9 +133,16 @@ class HeadlessAcceptance(module.ComposeAcceptance):
                 ./internal/composition -run "$pattern"
         '''
         profile = os.environ.get("TEST_CONFIGURATION_LOAD_PROFILE", "")
-        if profile and profile not in ("smoke", "diagnostic", "peak", "endurance"):
+        if profile and profile not in ("smoke", "diagnostic", "calibration", "peak", "endurance"):
             raise module.AcceptanceError("Invalid headless product load profile")
         extra = ["-e", "TEST_CONFIGURATION_LOAD_PROFILE=" + profile] if profile else []
+        rate = os.environ.get("TEST_CONFIGURATION_LOAD_RATE", "")
+        if profile in ("calibration", "peak", "endurance"):
+            if not rate.isascii() or not rate.isdigit() or not 1 <= int(rate) <= 1200:
+                raise module.AcceptanceError("Product load requires an explicit rate between 1 and 1200")
+            extra += ["-e", "TEST_CONFIGURATION_LOAD_RATE=" + rate]
+        elif rate:
+            raise module.AcceptanceError("Rate is only valid for calibration, peak or endurance")
         shards = os.environ.get("TEST_CONFIGURATION_SHARDS", "")
         if shards:
             if not profile or shards not in ("1", "2", "4", "8"):
@@ -153,6 +160,8 @@ class HeadlessAcceptance(module.ComposeAcceptance):
             self.append("preflight-manifest.txt", f"headless_{'postgres' if self.pg_layout else 'sqlite'}_shards={shards} (one host)\n")
         if profile:
             self.append("preflight-manifest.txt", f"headless_product_load_profile={profile}\n")
+            if rate:
+                self.append("preflight-manifest.txt", f"headless_product_load_rate={rate}\n")
         command = command.replace("go test -p 2", "go test -timeout 175m -p 2")
         try:
             self.compose("run", "--rm", "--no-deps", "--name", name, *extra, "prerender-qa-runner",

@@ -43,10 +43,13 @@ func productLoadSettings(name string) (productLoadProfile, bool) {
 		return productLoadProfile{20, 5, false}, true
 	case "diagnostic":
 		return productLoadProfile{600, 30, true}, true
-	case "peak":
-		return productLoadProfile{600, 900, true}, true
-	case "endurance":
-		return productLoadProfile{480, 7200, true}, true
+	case "calibration", "peak", "endurance":
+		rate, err := strconv.Atoi(os.Getenv("TEST_CONFIGURATION_LOAD_RATE"))
+		if err != nil || rate < 1 || rate > 1200 {
+			return productLoadProfile{}, false
+		}
+		seconds := map[string]int{"calibration": 60, "peak": 900, "endurance": 7200}[name]
+		return productLoadProfile{rate, seconds, true}, true
 	default:
 		return productLoadProfile{}, false
 	}
@@ -368,7 +371,7 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, rpcURL, ca,
 	for name, s := range stats {
 		operations[name] = s.report()
 	}
-	report := map[string]any{"profile": profile, "offered": offered, "scheduled": scheduled, "elapsed_seconds": elapsed, "warmup_seconds": warmup, "drain_seconds": drain,
+	report := map[string]any{"profile": profile, "target_rps": settings.rate, "offered": offered, "scheduled": scheduled, "elapsed_seconds": elapsed, "warmup_seconds": warmup, "drain_seconds": drain,
 		"successful_rps": float64(total.count-total.errors) / elapsed, "total": total.report(), "operations": operations, "failure_reasons": failures, "resource_counter_deltas": rejections,
 		"process_cpu_seconds": cpu() - cpuStart, "heap_bytes": mem.HeapAlloc, "rss_bytes": rss, "scope": "50% public, 20% HCL configuration, 10% Content/Website, 10% Forms, 5% upload, 5% other HCL; PNG 68 bytes"}
 	if shards := os.Getenv("TEST_CONFIGURATION_SHARDS"); shards != "" {
@@ -394,5 +397,30 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, rpcURL, ca,
 		settings.gate && (float64(total.errors)/float64(total.count) > .001 || total.percentile(.95) > 100 || total.percentile(.99) > 250 ||
 			float64(total.count-total.errors)/elapsed < .95*float64(settings.rate)) {
 		t.Fatalf("product load did not meet its declared gate: %s", encoded)
+	}
+}
+
+func TestProductLoadSettings(t *testing.T) {
+	for _, tc := range []struct {
+		profile, rate     string
+		wantRate, seconds int
+		valid             bool
+	}{
+		{"smoke", "", 20, 5, true},
+		{"diagnostic", "", 600, 30, true},
+		{"calibration", "100", 100, 60, true},
+		{"peak", "200", 200, 900, true},
+		{"endurance", "160", 160, 7200, true},
+		{"peak", "", 0, 0, false},
+		{"calibration", "1201", 0, 0, false},
+		{"endurance", "-1", 0, 0, false},
+	} {
+		t.Run(tc.profile+"_"+tc.rate, func(t *testing.T) {
+			t.Setenv("TEST_CONFIGURATION_LOAD_RATE", tc.rate)
+			got, ok := productLoadSettings(tc.profile)
+			if ok != tc.valid || ok && (got.rate != tc.wantRate || got.seconds != tc.seconds) {
+				t.Fatalf("settings=%+v valid=%t", got, ok)
+			}
+		})
 	}
 }

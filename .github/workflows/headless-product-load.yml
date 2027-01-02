@@ -8,8 +8,13 @@ on:
       profile:
         description: Disposable product workload
         type: choice
-        options: [smoke, diagnostic, peak, endurance]
+        options: [smoke, diagnostic, calibration, peak, endurance]
         default: smoke
+      rate:
+        description: Explicit product RPS for calibration, peak or endurance
+        type: string
+        required: false
+        default: ''
       shards:
         description: Shards on one host
         type: choice
@@ -29,6 +34,7 @@ jobs:
     timeout-minutes: 195
     env:
       TEST_CONFIGURATION_LOAD_PROFILE: ${{ inputs.profile || 'smoke' }}
+      TEST_CONFIGURATION_LOAD_RATE: ${{ inputs.rate || '' }}
       TEST_CONFIGURATION_SHARDS: ${{ inputs.shards != 'single' && inputs.shards || '' }}
       TEST_CONFIGURATION_TOPOLOGY: ${{ inputs.topology || 'sqlite' }}
     steps:
