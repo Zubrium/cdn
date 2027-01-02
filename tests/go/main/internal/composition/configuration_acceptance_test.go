@@ -29,6 +29,7 @@ import (
 	"time"
 
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
+	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 	"github.com/Zubrium/cdn/pkg/observability"
@@ -430,6 +431,35 @@ resource "site_route" "home" {
 		argv := append(append([]string{command}, common...), args...)
 		out, e := exec.CommandContext(ctx, binary, argv...).CombinedOutput()
 		if e != nil {
+			if command == "apply" && sandbox {
+				store, storeErr := components.core.recordDataStore(ctx, "configuration")
+				sum := sha256.Sum256([]byte("build.home"))
+				if storeErr == nil {
+					rec, readErr := store.Get(ctx, contracts.RecordKey{Namespace: "configuration/bindings", ScopeType: "global", ScopeID: "global", RecordKey: hex.EncodeToString(sum[:])})
+					var pending struct {
+						Pending struct {
+							OperationID string
+							Desired     struct {
+								SnapshotID       string `json:"snapshot_id"`
+								SnapshotRevision int64  `json:"snapshot_revision"`
+								Path             string
+								Locale           string
+								ContentRevision  int64 `json:"content_revision"`
+							}
+						}
+					}
+					if readErr == nil && json.Unmarshal(rec.Payload, &pending) == nil {
+						authCtx, authErr := components.core.websiteHandle.Load().service.Authenticate(ctx, token)
+						if authErr == nil {
+							v := pending.Pending.Desired
+							_, buildErr := components.core.websiteHandle.Load().service.BuildSnapshotAtPath(authCtx, contracts.AdminWebsiteBuildPathRequest{SnapshotID: v.SnapshotID, ExpectedSnapshotRevision: v.SnapshotRevision, Path: v.Path, Locale: v.Locale, ContentRevision: v.ContentRevision, IdempotencyKey: pending.Pending.OperationID})
+							t.Logf("native build diagnostic: %v", buildErr)
+						}
+					} else {
+						t.Logf("build binding unavailable: %v", readErr)
+					}
+				}
+			}
 			t.Fatalf("Crico %s: %v: %s", command, e, out)
 		}
 		if strings.Contains(string(out), token) {

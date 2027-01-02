@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime"
 	"sort"
 	"strings"
@@ -255,7 +256,7 @@ func (resolver *ModuleBuildPlanResolver) ResolveBuildPlan(ctx context.Context, s
 		Features: features, Content: prerender.ContentProjection{Revision: content.PublicationRevision, Digest: content.ContentDigest,
 			Records: content.Records, Selections: content.Selections}, Assets: assets}
 	if err := prerender.ValidatePlan(plan); err != nil {
-		return prerender.Plan{}, websiteapi.ErrUnavailable
+		return prerender.Plan{}, fmt.Errorf("validate resolved prerender plan: %w", err)
 	}
 	return plan, nil
 }

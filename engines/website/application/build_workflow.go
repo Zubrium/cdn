@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	contracts "github.com/Zubrium/cdn/pkg/contracts"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	"io"
@@ -206,7 +207,7 @@ func (s *Service) buildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		trustedInput, err = s.config.BuildInputResolver.ResolveBuildInput(ctx, snapshot, request.RouteID, request.Locale, catalogRevision)
 	}
 	if err != nil {
-		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
+		return websiteapi.BuildJob{}, fmt.Errorf("resolve trusted build input: %w", err)
 	}
 	inputDigest, err := prerendercontract.InputDigest(trustedInput)
 	if err != nil {
@@ -244,7 +245,7 @@ func (s *Service) buildSnapshot(ctx context.Context, request websiteapi.BuildSna
 	}
 	plan, err := s.resolveBuildPlan(ctx, snapshot, trustedInput)
 	if err != nil {
-		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
+		return websiteapi.BuildJob{}, fmt.Errorf("resolve build plan: %w", err)
 	}
 	startPayload, err := json.Marshal(buildWorkflowPayloadFromPlan(buildID, plan))
 	if err != nil || len(startPayload) > s.store.MaxPayloadBytes() {
@@ -374,8 +375,14 @@ func (s *Service) resolveBuildPlan(ctx context.Context, snapshot websiteapi.Snap
 		return prerendercontract.Plan{}, websiteapi.ErrUnavailable
 	}
 	plan, err := s.config.BuildPlanResolver.ResolveBuildPlan(ctx, snapshot, input)
-	if err != nil || plan.Input != input || prerendercontract.ValidatePlan(plan) != nil {
-		return prerendercontract.Plan{}, websiteapi.ErrUnavailable
+	if err != nil {
+		return prerendercontract.Plan{}, fmt.Errorf("resolve plan: %w", err)
+	}
+	if plan.Input != input {
+		return prerendercontract.Plan{}, fmt.Errorf("plan input mismatch: %w", websiteapi.ErrUnavailable)
+	}
+	if err := prerendercontract.ValidatePlan(plan); err != nil {
+		return prerendercontract.Plan{}, fmt.Errorf("validate plan: %w", err)
 	}
 	digest, err := prerendercontract.InputDigest(input)
 	if err != nil || digest != plan.InputDigest {
