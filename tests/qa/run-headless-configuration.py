@@ -30,7 +30,7 @@ class HeadlessAcceptance(module.ComposeAcceptance):
             test -n "$WEBSITE_QA_PRERENDER_IMAGE"
             tools=$(mktemp -d /tmp/zubrium-config-qa-XXXXXX)
             trap 'rm -rf "$tools"' EXIT
-            GOBIN="$tools" GOWORK=off go install github.com/Zubrium/crico/cli/presentation/crico@v0.1.1
+            GOBIN="$tools" GOWORK=off go install github.com/Zubrium/crico/cli/presentation/crico@v0.1.2
             python3 /workspace/tests/go-overlay.py > "$tools/overlay.json"
             export TEST_CRICO_BINARY="$tools/crico" TEST_CONFIGURATION_SANDBOX=1
             cd /workspace/main
@@ -38,7 +38,7 @@ class HeadlessAcceptance(module.ComposeAcceptance):
                 ./internal/composition -run '^TestConfigurationCDNHeadless$'
         '''
         profile = os.environ.get("TEST_CONFIGURATION_LOAD_PROFILE", "")
-        if profile and profile not in ("smoke", "peak", "endurance"):
+        if profile and profile not in ("smoke", "diagnostic", "peak", "endurance"):
             raise module.AcceptanceError("Invalid headless product load profile")
         extra = ["-e", "TEST_CONFIGURATION_LOAD_PROFILE=" + profile] if profile else []
         if profile:

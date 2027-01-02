@@ -5,6 +5,7 @@ package composition
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net"
@@ -32,6 +33,8 @@ func productLoadSettings(name string) (productLoadProfile, bool) {
 	switch name {
 	case "smoke":
 		return productLoadProfile{20, 5, false}, true
+	case "diagnostic":
+		return productLoadProfile{600, 30, true}, true
 	case "peak":
 		return productLoadProfile{600, 900, true}, true
 	case "endurance":
@@ -95,17 +98,21 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 	var mu sync.Mutex
 	stats := map[string]*productLoadStats{"page": {}, "session": {}, "submit": {}}
 	var total productLoadStats
-	record := func(op string, elapsed time.Duration, success bool) {
+	failures := map[string]int64{}
+	record := func(op string, elapsed time.Duration, failure string) {
 		mu.Lock()
 		defer mu.Unlock()
-		stats[op].add(elapsed, success)
-		total.add(elapsed, success)
+		stats[op].add(elapsed, failure == "")
+		total.add(elapsed, failure == "")
+		if failure != "" {
+			failures[op+"/"+failure]++
+		}
 	}
 	call := func(op, method, path, body string, cookies []*http.Cookie, key string, expected int, content string) []*http.Cookie {
 		start := time.Now()
 		req, err := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(body))
 		if err != nil {
-			record(op, time.Since(start), false)
+			record(op, time.Since(start), "request_error")
 			return nil
 		}
 		if method == http.MethodPost {
@@ -122,14 +129,22 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			record(op, time.Since(start), false)
+			record(op, time.Since(start), "transport_error")
 			return nil
 		}
 		data, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 		resp.Body.Close()
-		success := readErr == nil && resp.StatusCode == expected && (content == "" || strings.Contains(string(data), content))
-		record(op, time.Since(start), success)
-		if !success {
+		failure := ""
+		switch {
+		case readErr != nil:
+			failure = "read_error"
+		case resp.StatusCode != expected:
+			failure = fmt.Sprintf("http_%d", resp.StatusCode)
+		case content != "" && !strings.Contains(string(data), content):
+			failure = "content_mismatch"
+		}
+		record(op, time.Since(start), failure)
+		if failure != "" {
 			return nil
 		}
 		return resp.Cookies()
@@ -156,7 +171,7 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 				}
 				cookies := call("session", http.MethodPost, "/forms/contact/session", "", nil, "", http.StatusCreated, "")
 				if len(cookies) == 0 {
-					record("submit", 0, false)
+					record("submit", 0, "session_failed")
 					continue
 				}
 				call("submit", http.MethodPost, "/forms/contact/submit", `{"values":{"message":"load"}}`, cookies, uuid.NewString(), http.StatusCreated, "")
@@ -182,18 +197,18 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 			op = "session"
 		}
 		if time.Since(due) > 100*time.Millisecond {
-			record(op, 0, false)
+			record(op, 0, "queue_deadline")
 			if form {
-				record("submit", 0, false)
+				record("submit", 0, "queue_deadline")
 			}
 		} else {
 			select {
 			case jobs <- form:
 				scheduled += size
 			default:
-				record(op, 0, false)
+				record(op, 0, "queue_full")
 				if form {
-					record("submit", 0, false)
+					record("submit", 0, "queue_full")
 				}
 			}
 		}
@@ -221,7 +236,7 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 		operations[name] = s.report()
 	}
 	report := map[string]any{"profile": profile, "offered": offered, "scheduled": scheduled, "elapsed_seconds": elapsed,
-		"successful_rps": float64(total.count-total.errors) / elapsed, "total": total.report(), "operations": operations,
+		"successful_rps": float64(total.count-total.errors) / elapsed, "total": total.report(), "operations": operations, "failure_reasons": failures,
 		"process_cpu_seconds": cpu() - cpuStart, "heap_bytes": mem.HeapAlloc, "rss_bytes": rss, "scope": "disposable Router, published page, Forms sessions and submissions"}
 	encoded, err := json.Marshal(report)
 	if err != nil {

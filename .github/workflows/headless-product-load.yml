@@ -7,7 +7,7 @@ on:
       profile:
         description: Disposable product workload
         type: choice
-        options: [smoke, peak, endurance]
+        options: [smoke, diagnostic, peak, endurance]
         default: smoke
 permissions:
   contents: read
