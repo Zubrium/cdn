@@ -23,3 +23,18 @@ objects.
 #### Scenario: Loader fails or a request is replayed
 - **WHEN** a part fails or the same idempotency key is retried
 - **THEN** normal Loader abort or idempotent replay semantics apply
+
+### Requirement: Resolve a single upload part by its exact key
+For a validated upload with exactly one expected part, Loader SHALL read the
+deterministic part key directly instead of scanning the global Loader namespace.
+Missing parts SHALL remain absent; invalid records and storage failures SHALL
+fail closed. Multipart uploads SHALL retain their complete ordered listing.
+
+#### Scenario: Single part is missing or present
+- **WHEN** a single-part upload is inspected or committed
+- **THEN** Loader reads the exact part key, returning no parts if absent and
+  validating the stored part before exposing it
+
+#### Scenario: Multipart upload
+- **WHEN** an upload expects multiple parts
+- **THEN** Loader lists and validates all parts in numerical order
