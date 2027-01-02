@@ -935,8 +935,8 @@ volumes:
                 "  timeout: 90s\n"
             )
             text = text.replace("\nhttp:\n", "\n" + media + "\nhttp:\n", 1)
-        if "- http://127.0.0.1:18080" not in text:
-            raise AcceptanceError("Admin Origin does not match the Compose loopback listener")
+        if "- http://127.0.0.1:8081" not in text:
+            raise AcceptanceError("Router form Origin does not match the Compose loopback listener")
         if "public_listen_address: 0.0.0.0:8081" not in text:
             raise AcceptanceError("Router config does not select the single Compose public listener")
 

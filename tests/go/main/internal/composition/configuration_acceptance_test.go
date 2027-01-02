@@ -162,7 +162,7 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 					port = "13306"
 				}
 				if err != nil || u.Hostname() != "127.0.0.1" || u.Port() != port ||
-					!strings.HasPrefix(u.Path, "/zubrium_qa_"+run+"_"+parts[0]+"_") {
+					u.Path != "/zubrium_qa_"+strings.Replace(run, "-", "_", 1)+"_"+parts[0]+"_"+parts[1] {
 					t.Fatal("database must be owned by this disposable run")
 				}
 			}
