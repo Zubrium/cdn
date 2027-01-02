@@ -1,0 +1,34 @@
+name: Headless CDN primary promotion
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  promotion:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[promotion-qa]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: main/go.mod
+          cache-dependency-path: main/go.sum
+      - name: Run disposable fenced primary promotion
+        run: |
+          set -eu
+          export TEST_ATLAS_BINARY="$RUNNER_TEMP/zubrium-promotion-atlas-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$TEST_ATLAS_BINARY"
+          trap 'rm -f "$TEST_ATLAS_BINARY"' EXIT
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$TEST_ATLAS_BINARY" --no-install
+          chmod 0755 "$TEST_ATLAS_BINARY"
+          python3 tests/qa/run-headless-primary-promotion.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: headless-primary-promotion-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/headless-promotion-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+          retention-days: 7

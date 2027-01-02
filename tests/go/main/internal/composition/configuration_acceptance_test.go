@@ -184,6 +184,18 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 		cfg.Core.MinConnections, cfg.Core.ConnectTimeout = 1, "5s"
 		cfg.Core.MaxLifetime, cfg.Core.MaxIdleTime, cfg.Core.HealthInterval = "1h", "1m", "1s"
 	}
+	if os.Getenv("TEST_CONFIGURATION_FAILOVER_RUN_ID") != "" {
+		cfg.Core.DatabaseType, cfg.Core.PrimaryMode = "postgres", core.StablePrimary
+		cfg.Core.DatabaseURLEnv, cfg.Core.MigrationDatabaseURLEnv = "QA_DB_URL", "QA_MIGRATION_URL"
+		cfg.Core.SQLitePath, cfg.Core.SQLiteBusyTimeout = "", ""
+		cfg.Core.AtlasBinary = os.Getenv("TEST_CONFIGURATION_ATLAS")
+		if !filepath.IsAbs(cfg.Core.AtlasBinary) {
+			t.Fatal("absolute Atlas path required")
+		}
+		cfg.Core.MigrationLockTimeout = "30s"
+		cfg.Core.MinConnections, cfg.Core.ConnectTimeout = 1, "5s"
+		cfg.Core.MaxLifetime, cfg.Core.MaxIdleTime, cfg.Core.HealthInterval = "1h", "1m", "1s"
+	}
 	// The optional matrix is provisioned exclusively by the disposable QA runner.
 	if storage := os.Getenv("TEST_CONFIGURATION_STORAGE"); storage != "" {
 		parts := strings.Split(storage, "-")
@@ -254,6 +266,7 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 		t.Fatalf("resolve disposable configuration: %v", e)
 	}
 	configureHeadlessShards(t, root, &resolved)
+	configureHeadlessPrimaryPromotion(t, &resolved)
 	reserve, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {
 		t.Fatal(e)
@@ -815,6 +828,9 @@ resource "site_route" "home" {
 	replay := call("/forms/contact/submit", `{"values":{"message":"fixture"}}`, key, http.StatusCreated)
 	if !bytes.Equal(first, replay) {
 		t.Fatal("form submission replay changed receipt")
+	}
+	if os.Getenv("TEST_CONFIGURATION_FAILOVER_RUN_ID") != "" {
+		checkHeadlessPrimaryPromotion(t, ctx, base, httpClient, key, first)
 	}
 	if profile := os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE"); profile != "" {
 		runHeadlessProductLoad(t, ctx, base, "https://"+address, ca, client, clientKey, token, profile, observer)
