@@ -11,7 +11,6 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/observability"
 	platform "github.com/Zubrium/core/v3/presentation/lib"
-	"github.com/google/uuid"
 )
 
 type testApplicationReadiness bool
@@ -67,7 +66,7 @@ func TestMergeProfileAccessGroupsRejectsInvalidEngineDeclaration(t *testing.T) {
 
 func TestWebsiteCanRequestOnlyFeatureAndConfiguredWorkflowGrants(t *testing.T) {
 	descriptors := []contracts.ComponentDescriptor{{ID: "engine.website", AccessGroups: []string{"features"}}}
-	selected := map[string]struct{}{"engine.website": {}, "admin.coordinator": {}}
+	selected := map[string]struct{}{"engine.website": {}, "engine.publication": {}}
 	configured := map[string]platform.AccessLevel{
 		"features": platform.AccessLevelWrite, "site_jobs": platform.AccessLevelRead, "unrelated": platform.AccessLevelWrite,
 	}
@@ -141,83 +140,26 @@ func TestComponentLifecycleAdaptersFailClosedBeforeInitialization(t *testing.T) 
 		t.Fatalf("stopping an uninitialized Loader failed: %v", err)
 	}
 
-	fileAPI := &fileAPIComponent{}
-	if err := fileAPI.Start(ctx); err == nil {
-		t.Fatal("File API started without the Loader service")
-	}
-	if err := fileAPI.Ready(ctx); err == nil || fileAPI.IsReady() {
-		t.Fatalf("uninitialized File API state: err=%v ready=%t", err, fileAPI.IsReady())
-	}
-	fileAPI.setApplicationReadiness(testApplicationReadiness(false))
-	if err := fileAPI.Stop(ctx); err != nil {
-		t.Fatalf("stopping an uninitialized File API failed: %v", err)
-	}
-	assertSilentFailureStream(t, fileAPI.Errors())
-	var nilFileAPI *fileAPIComponent
-	if nilFileAPI.IsReady() {
-		t.Fatal("nil File API reported ready")
+	var health *healthComponent
+	if health.IsReady() {
+		t.Fatal("nil health listener reported ready")
 	}
 }
 
-func TestWorkflowControlFailsClosedWithoutCoreRuntimeAndRegistrationStaysScoped(t *testing.T) {
-	ctx := context.Background()
-	workflowControl := adminWorkflowControl{}
-	if _, err := workflowControl.List(ctx, contracts.AdminWorkflowListFilter{Limit: 10}); !errors.Is(err, contracts.ErrWorkflowUnavailable) {
-		t.Fatalf("workflow listing without Core runtime did not fail closed: %v", err)
-	}
-	if _, err := workflowControl.Get(ctx, uuid.New(), contracts.AdminWorkflowDetailFilter{Limit: 10}); !errors.Is(err, contracts.ErrWorkflowUnavailable) {
-		t.Fatalf("workflow detail without Core runtime did not fail closed: %v", err)
-	}
-	if err := workflowControl.RetryTask(ctx, uuid.New(), uuid.New()); !errors.Is(err, contracts.ErrWorkflowUnavailable) {
-		t.Fatalf("task retry without Core runtime did not fail closed: %v", err)
-	}
-
-	plan := platform.BuildPlan{Components: []string{"core", "engine.loader", "admin.files", "admin.coordinator"}}
-	resolved := appconfig.Resolved{Coordinator: appconfig.CoordinatorSettings{
-		WorkflowAccessGroup: "coordinator_jobs", WorkflowsPageDefault: 20, WorkflowsPageMaximum: 100,
-	}}
-	resolved.AdminAPI.AllowedOrigins = []string{"http://127.0.0.1:8080"}
-	resolved.Scales.Bus.MaxInFlight = 8
-	resolved.Core.AccessGroups = map[string]platform.AccessLevel{"coordinator_jobs": platform.AccessLevelWrite}
-	if err := resolved.ValidateBuildPlan(plan); err != nil {
-		t.Fatalf("configured Coordinator profile is invalid: %v", err)
-	}
-	registry, core, loader, fileAPI, err := registerComponents(resolved, plan, nil)
-	if err != nil {
-		t.Fatalf("register compiled Coordinator composition: %v", err)
-	}
-	if registry == nil || core == nil || loader == nil || fileAPI == nil || fileAPI.workflowControl == nil {
-		t.Fatalf("registered composition omitted a selected component: registry=%t core=%t loader=%t fileAPI=%t workflowControl=%t",
-			registry != nil, core != nil, loader != nil, fileAPI != nil, fileAPI != nil && fileAPI.workflowControl != nil)
-	}
-	if _, _, _, _, err := registerComponents(resolved, platform.BuildPlan{}, nil); !errors.Is(err, platform.ErrCoordinatorInputInvalid) {
-		t.Fatalf("empty build plan was accepted by component registration: %v", err)
-	}
-	if err := (appconfig.Resolved{}).ValidateBuildPlan(plan); err == nil {
-		t.Fatal("Coordinator Admin profile accepted without an authorized group in startup config")
-	}
-}
-
-func TestIdentityAdminIsRegisteredOnlyWhenSelectedAndSharesTheAdminListener(t *testing.T) {
-	basePlan := platform.BuildPlan{Components: []string{"core", "engine.loader", "admin.files"}}
-	withIdentity := platform.BuildPlan{Components: []string{"core", "engine.loader", "admin.files", "admin.identity"}}
-
+func TestHeadlessCompositionRejectsRetiredAdminComponents(t *testing.T) {
 	resolved := appconfig.Resolved{}
 	resolved.Scales.Bus.MaxInFlight = 8
-	baseRegistry, _, _, baseAPI, err := registerComponents(resolved, basePlan, nil)
-	if err != nil {
-		t.Fatalf("register File API without identity API: %v", err)
+	plan := platform.BuildPlan{Components: []string{"core", "engine.loader", "composition.health"}}
+	registry, core, loader, health, err := registerComponents(resolved, plan, nil)
+	if err != nil || registry == nil || core == nil || loader == nil || health == nil {
+		t.Fatalf("headless registration: %v", err)
 	}
-	if baseRegistry == nil || baseAPI == nil || baseAPI.identityAdmin {
-		t.Fatal("unselected identity API was registered")
+	plan.Components = append(plan.Components, "admin.files")
+	if _, _, _, _, err := registerComponents(resolved, plan, nil); err == nil {
+		t.Fatal("retired Admin component accepted")
 	}
-
-	registry, _, _, api, err := registerComponents(resolved, withIdentity, nil)
-	if err != nil {
-		t.Fatalf("register identity API: %v", err)
-	}
-	if registry == nil || api == nil || !api.identityAdmin {
-		t.Fatal("selected identity API was not connected to the shared Admin listener")
+	if _, _, _, _, err := registerComponents(resolved, platform.BuildPlan{}, nil); !errors.Is(err, platform.ErrCoordinatorInputInvalid) {
+		t.Fatalf("empty plan: %v", err)
 	}
 }
 
@@ -230,7 +172,7 @@ func TestComponentRegistrationWiresObserversIntoCoreAndLoader(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = observer.Close(context.Background()) })
-	plan := platform.BuildPlan{Components: []string{"core", "engine.loader", "admin.files"}}
+	plan := platform.BuildPlan{Components: []string{"core", "engine.loader", "composition.health"}}
 	resolved := appconfig.Resolved{}
 	resolved.Scales.Bus.MaxInFlight = 8
 
@@ -252,7 +194,7 @@ func TestComponentRegistrationWiresObserversIntoCoreAndLoader(t *testing.T) {
 }
 
 func TestComponentRegistrationFailsClosedForUnimplementedSelectedAPIs(t *testing.T) {
-	plan := platform.BuildPlan{Components: []string{"core", "engine.loader", "admin.files", "engine.unknown"}}
+	plan := platform.BuildPlan{Components: []string{"core", "engine.loader", "composition.health", "engine.unknown"}}
 	resolved := appconfig.Resolved{}
 	resolved.Scales.Bus.MaxInFlight = 8
 	_, _, _, _, err := registerComponents(resolved, plan, nil)

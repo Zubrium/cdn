@@ -80,7 +80,7 @@ function serializableContext(context, importer) {
   return Object.freeze({ ...publicContext, media, libraries });
 }
 
-function timeoutPromise(promise, timeout, signal) {
+function timeoutPromise(promise, timeout) {
   if (!Number.isFinite(timeout) || timeout <= 0) {
     return promise;
   }
@@ -139,7 +139,7 @@ export function createFeatureHost(importer, options = {}) {
     try {
       const module = await load(placement);
       const call = module[operation](placement.root, prepared);
-      await timeoutPromise(Promise.resolve(call), timeout, controller.signal);
+      await timeoutPromise(Promise.resolve(call), timeout);
       return { ok: true };
     } catch (error) {
       return { ok: false, code: error && error.message ? 'lifecycle_failed' : 'unknown' };
@@ -167,7 +167,7 @@ export function createFeatureHost(importer, options = {}) {
       return invoke(placement, 'hydrate', context);
     },
     update: (placementId, entry, context) => invoke(placementFor(placementId, entry), 'update', context),
-    dispose: async (placementId, entry) => {
+    dispose: async (placementId) => {
       const placement = placements.get(placementId);
       if (!placement || placement.disposed) {
         return { ok: true };
@@ -183,7 +183,7 @@ export function createFeatureHost(importer, options = {}) {
         if (placement.module) {
           await timeoutPromise(Promise.resolve(placement.module.dispose(placement.root)), timeout);
         }
-      } catch (error) {
+      } catch {
         return { ok: false, code: 'dispose_failed' };
       } finally {
         placements.delete(placementId);

@@ -20,9 +20,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -141,9 +143,65 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 	cfg.Core.S3PrivacyPolicy = ""
 	cfg.Core.BootstrapSecretEnv = "QA_BOOTSTRAP"
 	const token = "test-only-bootstrap-credential-01234567890123456789"
+	// The optional matrix is provisioned exclusively by the disposable QA runner.
+	if storage := os.Getenv("TEST_CONFIGURATION_STORAGE"); storage != "" {
+		parts := strings.Split(storage, "-")
+		if len(parts) != 2 || (parts[0] != "sqlite" && parts[0] != "postgres" && parts[0] != "mariadb") ||
+			(parts[1] != "fs" && parts[1] != "s3") {
+			t.Fatal("invalid disposable storage matrix selection")
+		}
+		run := os.Getenv("TEST_CONFIGURATION_RUN_ID")
+		if run == "" || strings.Trim(run, "0123456789-") != "" {
+			t.Fatal("invalid disposable storage run ID")
+		}
+		if parts[0] != "sqlite" {
+			for _, name := range []string{"QA_DB_URL", "QA_MIGRATION_URL"} {
+				u, err := url.Parse(os.Getenv(name))
+				port := "15432"
+				if parts[0] == "mariadb" {
+					port = "13306"
+				}
+				if err != nil || u.Hostname() != "127.0.0.1" || u.Port() != port ||
+					!strings.HasPrefix(u.Path, "/zubrium_qa_"+run+"_"+parts[0]+"_") {
+					t.Fatal("database must be owned by this disposable run")
+				}
+			}
+			cfg.Core.DatabaseType = parts[0]
+			cfg.Core.PrimaryMode = core.StablePrimary
+			cfg.Core.DatabaseURLEnv = "QA_DB_URL"
+			cfg.Core.MigrationDatabaseURLEnv = "QA_MIGRATION_URL"
+			cfg.Core.SQLitePath, cfg.Core.SQLiteBusyTimeout = "", ""
+			cfg.Core.AtlasBinary = os.Getenv("TEST_CONFIGURATION_ATLAS")
+			if !filepath.IsAbs(cfg.Core.AtlasBinary) {
+				t.Fatal("absolute Atlas path required")
+			}
+			cfg.Core.MigrationLockTimeout = "30s"
+			cfg.Core.ConnectTimeout, cfg.Core.MaxLifetime, cfg.Core.MaxIdleTime = "5s", "1h", "1m"
+			if parts[0] == "postgres" {
+				cfg.Core.MinConnections, cfg.Core.HealthInterval = 1, "1s"
+			}
+		}
+		if parts[1] == "s3" {
+			bucket := "zubrium-core-qa-" + run
+			if os.Getenv("TEST_CONFIGURATION_BUCKET") != bucket {
+				t.Fatal("unexpected disposable bucket")
+			}
+			cfg.Core.ObjectStoreType, cfg.Core.FSDirectory = "s3", ""
+			cfg.Core.S3Endpoint, cfg.Core.S3Region, cfg.Core.S3Bucket = "http://127.0.0.1:19000", "us-east-1", bucket
+			cfg.Core.S3AccessKeyEnv, cfg.Core.S3SecretKeyEnv = "QA_S3_KEY", "QA_S3_SECRET"
+			cfg.Core.S3PathStyle, cfg.Core.S3AllowInsecureHTTP = true, true
+			cfg.Core.S3InsecureAllowedHosts = []string{"127.0.0.1"}
+			cfg.Core.S3MultipartPartBytes, cfg.Core.S3MultipartAbortTimeout = 8<<20, "15s"
+			cfg.Core.S3PrivacyPolicy = "policy-and-acl"
+		}
+	}
 	env := func(name string) string {
 		if name == "QA_BOOTSTRAP" || strings.HasSuffix(name, "_SERVICE_CREDENTIAL") {
 			return token
+		}
+		switch name {
+		case "QA_DB_URL", "QA_MIGRATION_URL", "QA_S3_KEY", "QA_S3_SECRET":
+			return os.Getenv(name)
 		}
 		return ""
 	}
@@ -178,7 +236,7 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 	}
 	resolved.RouterAPI.PublicListenAddress = publicReservation.Addr().String()
 	publicReservation.Close()
-	plan := core.BuildPlan{Components: []string{"core", "engine.loader", "engine.website", "engine.content", "engine.forms", "engine.router", "engine.publication", "composition.retirement", "worker.archive", "admin.files", "public.router", "public.form-session", "public.form-submit"}}
+	plan := core.BuildPlan{Components: []string{"core", "engine.loader", "engine.website", "engine.content", "engine.forms", "engine.router", "engine.publication", "composition.retirement", "worker.archive", "composition.health", "public.router", "public.form-session", "public.form-submit"}}
 
 	if sandbox {
 		image := os.Getenv("WEBSITE_QA_PRERENDER_IMAGE")
@@ -613,6 +671,34 @@ resource "site_route" "home" {
 		resp.Body.Close()
 		if e != nil || resp.StatusCode != 200 || !strings.Contains(string(data), "Fixture") || !strings.Contains(string(data), "К списку") {
 			t.Fatalf("published page status=%d bytes=%d read=%v", resp.StatusCode, len(data), e)
+		}
+		asset := regexp.MustCompile(`/page/home/assets/[^" ]+`).FindString(string(data))
+		if asset == "" {
+			t.Fatal("published page has no route-scoped runtime asset")
+		}
+		assetURL := "http://" + resolved.RouterAPI.PublicListenAddress + asset
+		assetResponse, e := http.Get(assetURL)
+		if e != nil {
+			t.Fatal(e)
+		}
+		etag := assetResponse.Header.Get("ETag")
+		assetBytes, readErr := io.ReadAll(io.LimitReader(assetResponse.Body, 2<<20))
+		assetResponse.Body.Close()
+		if readErr != nil || assetResponse.StatusCode != http.StatusOK || len(assetBytes) == 0 || etag == "" {
+			t.Fatalf("asset status=%d bytes=%d read=%v", assetResponse.StatusCode, len(assetBytes), readErr)
+		}
+		conditional, e := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		conditional.Header.Set("If-None-Match", etag)
+		cached, e := http.DefaultClient.Do(conditional)
+		if e != nil {
+			t.Fatal(e)
+		}
+		cached.Body.Close()
+		if cached.StatusCode != http.StatusNotModified {
+			t.Fatalf("conditional asset status=%d", cached.StatusCode)
 		}
 
 	}

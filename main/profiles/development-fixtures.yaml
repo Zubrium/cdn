@@ -6,12 +6,5 @@ engines:
   - loader
 workers: []
 apis:
-  admin:
-    - website
-    - content
-    - forms
-    - files
-    - coordinator
-    - identity
   public: []
 development_fixtures: true

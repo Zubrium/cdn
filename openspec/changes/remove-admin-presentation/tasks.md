@@ -1,13 +1,13 @@
 ## 1. Gate
-- [ ] Verify HCL publication and restart on a disposable stack.
+- [x] Verify HCL publication and restart on a disposable stack before removal ([53249283258](https://github.com/Zubrium/cdn/actions/runs/53249283258)).
 
 ## 2. Implementation
-- [ ] Remove Admin UI, HTTP presentation and unused dependencies.
-- [ ] Retain private health and isolated configuration RPC.
-- [ ] Move public transport and form security settings to Router.
-- [ ] Update profiles, Compose, CI and documentation.
+- [x] Remove Admin UI, HTTP presentation and unused dependencies.
+- [x] Retain private health and isolated configuration RPC.
+- [x] Move public transport and form security settings to Router.
+- [x] Update profiles, Compose, CI and documentation.
 
 ## 3. Acceptance
-- [ ] Run module checks and headless publication acceptance.
+- [ ] Run module checks and headless publication acceptance after removal.
 - [ ] Verify public route isolation, form security and restart.
 - [ ] Record separate product load results and cleanup evidence.

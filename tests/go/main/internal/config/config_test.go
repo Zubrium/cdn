@@ -139,8 +139,8 @@ func TestResolveUsesExplicitEnvironmentAndPoolSettings(t *testing.T) {
 	if err != nil || resolved.Core.Database.URL != values["DB"] || resolved.Core.ObjectStore.S3.SecretKey != values["SECRET"] {
 		t.Fatalf("resolve: %v", err)
 	}
-	if resolved.AdminAPI.DefaultPageSize != 50 || resolved.AdminAPI.MaxPageSize != 200 {
-		t.Fatalf("Admin API pagination settings = (%d, %d), want (50, 200)", resolved.AdminAPI.DefaultPageSize, resolved.AdminAPI.MaxPageSize)
+	if resolved.RouterAPI.DefaultPageSize != 25 || resolved.RouterAPI.MaxPageSize != 100 {
+		t.Fatalf("Router pagination: %+v", resolved.RouterAPI)
 	}
 	delete(values, "SECRET")
 	if _, err := config.Resolve(func(key string) string { return values[key] }); err == nil {
@@ -159,19 +159,10 @@ func TestResolveUsesExplicitEnvironmentAndPoolSettings(t *testing.T) {
 	}
 }
 
-func TestResolveRejectsInvalidAdminPageLimits(t *testing.T) {
-	getenv := func(key string) string {
-		return map[string]string{
-			"DB":           "postgres://runtime:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
-			"MIGRATION_DB": "postgres://migrator:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
-			"ACCESS":       "access", "SECRET": "secret",
-		}[key]
-	}
-	for _, limits := range [][2]int{{0, 200}, {50, 49}, {50, 501}, {501, 501}} {
-		config := validRuntimeConfig()
-		config.AdminAPI.DefaultPageSize, config.AdminAPI.MaxPageSize = limits[0], limits[1]
-		if _, err := config.Resolve(getenv); err == nil {
-			t.Fatalf("invalid Admin API page limits (%d, %d) were accepted", limits[0], limits[1])
+func TestLoadRejectsRetiredAdminConfiguration(t *testing.T) {
+	for _, key := range []string{"admin", "admin_api", "file_api"} {
+		if _, err := Load(strings.NewReader(validCoreYAML + key + ": {}\n")); err == nil {
+			t.Errorf("retired configuration %s accepted", key)
 		}
 	}
 }
@@ -243,7 +234,7 @@ func TestResolveRequiresExplicitEphemeralSessionCapacity(t *testing.T) {
 	}
 }
 
-func TestResolveRequiresExactUniqueAdminOrigins(t *testing.T) {
+func TestResolveRequiresExactUniqueRouterOrigins(t *testing.T) {
 	getenv := func(key string) string {
 		return map[string]string{
 			"DB":           "postgres://runtime:local-secret@127.0.0.1:5432/zubrium_core_qa_unit",
@@ -264,13 +255,13 @@ func TestResolveRequiresExactUniqueAdminOrigins(t *testing.T) {
 		{"https://admin.example.com", "https://admin.example.com"},
 	} {
 		config := validRuntimeConfig()
-		config.AdminAPI.AllowedOrigins = origins
+		config.RouterAPI.AllowedOrigins = origins
 		if _, err := config.Resolve(getenv); err == nil {
-			t.Fatalf("invalid Admin API origins were accepted: %#v", origins)
+			t.Fatalf("invalid Router origins were accepted: %#v", origins)
 		}
 	}
 	config := validRuntimeConfig()
-	config.AdminAPI.AllowedOrigins = []string{"https://admin.example.com", "http://127.0.0.1:8080"}
+	config.RouterAPI.AllowedOrigins = []string{"https://admin.example.com", "http://127.0.0.1:8080"}
 	if _, err := config.Resolve(getenv); err != nil {
 		t.Fatalf("valid exact origins were rejected: %v", err)
 	}
@@ -423,7 +414,7 @@ func TestWebsiteBuildRequiresServiceCredentialWithoutSiteConfiguration(t *testin
 }
 
 func TestFormsBuildRequiresExplicitCSVExportBounds(t *testing.T) {
-	plan := platform.BuildPlan{Components: []string{"engine.forms", "admin.forms", "development.fixtures"}}
+	plan := platform.BuildPlan{Components: []string{"engine.forms", "development.fixtures"}}
 	valid := Resolved{FormsAPI: FormsAPISettings{ExportMaxConcurrent: 2, ExportMaxRows: 100, ExportMaxBytes: 1 << 20}}
 	if err := valid.ValidateBuildPlan(plan); err != nil {
 		t.Fatalf("valid Forms export limits rejected: %v", err)
@@ -443,7 +434,6 @@ func TestFormsBuildRequiresExplicitCSVExportBounds(t *testing.T) {
 
 func validRuntimeConfig() Config {
 	groupWrite := platform.AccessLevelWrite
-	secureCookie := false
 	return Config{
 		Core: Core{ExecutionProfile: platform.Full, ResilienceProfile: platform.Standalone, NamespacePlacement: "single", PrimaryMode: platform.StablePrimary, FileRead: map[string]FileReadPolicy{"critical": {Mode: "drain", MaxLifetime: "1h"}, "rebuildable": {Mode: "drain", MaxLifetime: "1h"}, "ephemeral": {Mode: "drain", MaxLifetime: "1h"}}, DatabaseType: "postgres", ObjectStoreType: "s3", DatabaseURLEnv: "DB", MigrationDatabaseURLEnv: "MIGRATION_DB", S3AccessKeyEnv: "ACCESS", S3SecretKeyEnv: "SECRET",
 			S3MultipartPartBytes: 8 << 20, S3MultipartAbortTimeout: "15s", S3PrivacyPolicy: "policy-and-acl",
@@ -468,7 +458,6 @@ func validRuntimeConfig() Config {
 			Concurrency:     LoaderConcurrency{MaxConcurrentCommits: 1, MaxConcurrentSessionLookups: 2},
 			BufferThreshold: 64 << 10, MaxBufferedBytes: 128 << 10, SessionCacheEntries: 100, SessionCacheMaxBytes: 1 << 20,
 			SessionCacheTTL: "1m", CleanupInterval: "1m", CleanupBatchSize: 100},
-		Admin: AdminConfig{Concurrency: AdminConcurrency{HTTP: HTTPAdmission{MaxInFlight: 16, RequestTimeout: "30s"}}},
 		Router: RouterConfig{
 			Cache: RouterCacheTarget{
 				Manifests: BoundedCacheTarget{Enabled: true, MaxEntries: 16, MaxBytes: 1 << 16, TTL: "1m"},
@@ -484,9 +473,7 @@ func validRuntimeConfig() Config {
 			Prerender:   WorkerPoolConfig{Concurrency: WorkerPoolConcurrency{Enabled: true, Limit: 1, PollInterval: "1s", TaskTimeout: "1m", LeaseDuration: "10s"}},
 			Publication: WorkerPoolConfig{Concurrency: WorkerPoolConcurrency{Enabled: true, Limit: 1, PollInterval: "1s", TaskTimeout: "1m", LeaseDuration: "10s"}},
 		},
-		FileAPI:   FileAPI{MaxJSONBytes: 1 << 20, MaxAttributeBytes: 1 << 15, MaxGroupsPerFile: 8, DefaultPageSize: 25, MaxPageSize: 100},
-		AdminAPI:  AdminAPI{MaxJSONBytes: 1 << 20, DefaultPageSize: 50, MaxPageSize: 200, SessionCookieSecure: &secureCookie, AllowedOrigins: []string{"http://127.0.0.1:8080"}},
-		RouterAPI: RouterAPI{MaxJSONBytes: 1 << 20, DefaultPageSize: 25, MaxPageSize: 100},
+		RouterAPI: RouterAPI{AllowedOrigins: []string{"http://127.0.0.1:8080"}, MaxJSONBytes: 1 << 20, DefaultPageSize: 25, MaxPageSize: 100},
 		HTTP:      HTTP{ListenAddress: "127.0.0.1:8080", ReadHeaderTimeout: "5s", ReadTimeout: "5m", WriteTimeout: "0s", IdleTimeout: "1m", ShutdownTimeout: "30s", MaxHeaderBytes: 1 << 16},
 		Coordinator: CoordinatorConfig{Admission: AdmissionConfig{Mode: "allow_queued", Freshness: "keep_until_complete", MaxPending: 1000}, WorkflowAccessGroup: "coordinator_jobs", WorkflowsPageDefault: 25, WorkflowsPageMaximum: 100,
 			InstanceLease: "30s", HeartbeatInterval: "5s", RetryBase: "2s", RetryMaximum: "1m",

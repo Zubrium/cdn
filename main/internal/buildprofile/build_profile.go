@@ -25,7 +25,6 @@ type BuildProfile struct {
 	Composition         []string `yaml:"composition"`
 	DevelopmentFixtures bool     `yaml:"development_fixtures"`
 	APIs                struct {
-		Admin  []string `yaml:"admin"`
 		Public []string `yaml:"public"`
 	} `yaml:"apis"`
 }
@@ -36,9 +35,9 @@ func buildRegistry() Registry {
 	return Registry{
 		"engine.shop":   {ID: "engine.shop", Requires: []string{"core", "engine.website", "worker.github"}},
 		"worker.github": {ID: "worker.github", Requires: []string{"core"}},
-		"admin.shop":    {ID: "admin.shop", Requires: []string{"engine.shop", "admin.files"}},
 
 		"core":                     {ID: "core"},
+		"composition.health":       {ID: "composition.health", Requires: []string{"core"}},
 		"engine.loader":            {ID: "engine.loader", Requires: []string{"core"}},
 		"engine.website":           {ID: "engine.website", Requires: []string{"core"}},
 		"engine.content":           {ID: "engine.content", Requires: []string{"core", "engine.website"}},
@@ -46,19 +45,10 @@ func buildRegistry() Registry {
 		"engine.router":            {ID: "engine.router", Requires: []string{"core"}},
 		"engine.publication":       {ID: "engine.publication", Requires: []string{"core", "engine.website", "engine.content", "engine.router"}},
 		"composition.retirement":   {ID: "composition.retirement", Requires: []string{"core", "engine.website", "engine.router"}},
-		"development.fixtures":     {ID: "development.fixtures", Requires: []string{"core", "engine.website", "engine.content", "engine.forms", "admin.website", "admin.content", "admin.forms", "admin.identity"}},
+		"development.fixtures":     {ID: "development.fixtures", Requires: []string{"core", "engine.website", "engine.content", "engine.forms"}},
 		"worker.archive":           {ID: "worker.archive", Requires: []string{"core"}},
 		"worker.media":             {ID: "worker.media", Requires: []string{"core"}},
 		"worker.prerender":         {ID: "worker.prerender", Requires: []string{"core"}},
-		"admin.files":              {ID: "admin.files", Requires: []string{"engine.loader"}},
-		"admin.website":            {ID: "admin.website", Requires: []string{"engine.website", "admin.files"}},
-		"admin.content":            {ID: "admin.content", Requires: []string{"engine.content", "admin.files"}},
-		"admin.forms":              {ID: "admin.forms", Requires: []string{"engine.forms", "admin.files"}},
-		"admin.router":             {ID: "admin.router", Requires: []string{"engine.router"}},
-		"admin.coordinator":        {ID: "admin.coordinator", Requires: []string{"core", "admin.files"}},
-		"admin.identity":           {ID: "admin.identity", Requires: []string{"core", "admin.files"}},
-		"admin.notifications":      {ID: "admin.notifications", Requires: []string{"admin.identity", "admin.files"}},
-		"admin.ui":                 {ID: "admin.ui", Requires: []string{"core", "admin.files"}},
 		"public.router":            {ID: "public.router", Requires: []string{"engine.router"}},
 		"public.form-session":      {ID: "public.form-session", Requires: []string{"engine.forms", "public.router"}},
 		"public.form-submit":       {ID: "public.form-submit", Requires: []string{"engine.forms", "public.router"}},
@@ -97,13 +87,13 @@ func ParseBuildProfile(input io.Reader) (BuildPlan, error) {
 	if profile.Version != 1 {
 		return BuildPlan{}, errors.New("unsupported profile version")
 	}
-	selected := []string{"core"}
+	selected := []string{"core", "composition.health"}
 	for _, group := range []struct {
 		prefix string
 		values []string
 	}{
 		{"engine.", profile.Engines}, {"worker.", profile.Workers}, {"composition.", profile.Composition},
-		{"admin.", profile.APIs.Admin}, {"public.", profile.APIs.Public},
+		{"public.", profile.APIs.Public},
 	} {
 		for _, name := range group.values {
 			selected = append(selected, group.prefix+name)
@@ -138,16 +128,6 @@ func canonicalBuildPlan(selected []string) (BuildPlan, error) {
 		}
 		visited[id] = true
 		deps := append([]string(nil), registry[id].Requires...)
-		// The shared Admin listener wires live engine services into its routes
-		// during Start. Their factories must run before admin.files, but
-		// profiles without those Admin APIs must not declare the dependencies.
-		if id == "admin.files" {
-			for _, engine := range []string{"engine.forms", "engine.website", "engine.router"} {
-				if active[engine] {
-					deps = append(deps, engine)
-				}
-			}
-		}
 		if id == "engine.router" {
 			for _, engine := range []string{"engine.forms", "engine.content"} {
 				if active[engine] {
@@ -180,7 +160,6 @@ type generatedImport struct {
 var generatedModuleImports = map[string]generatedImport{
 	"engine.shop":              {path: "github.com/Zubrium/cdn/engines/shop", alias: "shopEngine", reg: "shop"},
 	"worker.github":            {path: "github.com/Zubrium/cdn/workers/github", alias: "githubWorker", reg: "worker.github"},
-	"admin.shop":               {path: "github.com/Zubrium/cdn/presentation/admin/shop", blank: true},
 	"engine.loader":            {path: "github.com/Zubrium/cdn/engines/loader/presentation", alias: "loaderEngine", reg: "loader"},
 	"engine.website":           {path: "github.com/Zubrium/cdn/engines/website/presentation", alias: "websiteEngine", reg: "website"},
 	"engine.content":           {path: "github.com/Zubrium/cdn/engines/content/presentation", alias: "contentEngine", reg: "content"},
@@ -191,15 +170,6 @@ var generatedModuleImports = map[string]generatedImport{
 	"worker.archive":           {path: "github.com/Zubrium/cdn/workers/archive", alias: "archive", reg: "worker.archive", value: "archive.Descriptor{}"},
 	"worker.media":             {path: "github.com/Zubrium/cdn/workers/media", alias: "media", reg: "worker.media", value: "media.Descriptor{}"},
 	"worker.prerender":         {path: "github.com/Zubrium/cdn/workers/prerender", alias: "prerender", reg: "worker.prerender", value: "prerender.Descriptor{}"},
-	"admin.files":              {path: "github.com/Zubrium/cdn/presentation/fileapi", blank: true},
-	"admin.website":            {path: "github.com/Zubrium/cdn/presentation/sitesapi", blank: true},
-	"admin.content":            {path: "github.com/Zubrium/cdn/presentation/admin/content", blank: true},
-	"admin.forms":              {path: "github.com/Zubrium/cdn/presentation/admin/forms", blank: true},
-	"admin.router":             {path: "github.com/Zubrium/cdn/presentation/admin/router", blank: true},
-	"admin.coordinator":        {path: "github.com/Zubrium/cdn/presentation/admin/base/transport", blank: true},
-	"admin.identity":           {path: "github.com/Zubrium/cdn/presentation/admin/base/transport", blank: true},
-	"admin.notifications":      {path: "github.com/Zubrium/cdn/presentation/admin/base/transport", blank: true},
-	"admin.ui":                 {path: "github.com/Zubrium/cdn/presentation/adminui", blank: true},
 	"public.router":            {path: "github.com/Zubrium/cdn/presentation/router", blank: true},
 	"public.form-upload":       {path: "github.com/Zubrium/cdn/presentation/router/publicupload", blank: true},
 	"public.form-session":      {path: "github.com/Zubrium/cdn/presentation/router/publicforms", blank: true},
@@ -322,9 +292,9 @@ func validateProfileYAML(data []byte) error {
 	}
 	apiNode := profileMappingValue(root, "apis")
 	if apiNode == nil || apiNode.Kind != yaml.MappingNode {
-		return errors.New("profile must explicitly define admin and public APIs")
+		return errors.New("profile must explicitly define public APIs")
 	}
-	for _, field := range []string{"admin", "public"} {
+	for _, field := range []string{"public"} {
 		if err := requireProfileSequence(apiNode, field); err != nil {
 			return err
 		}

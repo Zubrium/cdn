@@ -13,7 +13,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/observability"
-	"github.com/Zubrium/cdn/presentation/admin/base/transport"
+	"github.com/Zubrium/cdn/presentation/router/transport"
 )
 
 type metricsPingRequest struct{ Value string }

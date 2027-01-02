@@ -8,7 +8,7 @@ import (
 
 type StartupComponents struct {
 	core *coreComponent
-	api  *fileAPIComponent
+	api  *healthComponent
 }
 
 func RegisterComponents(config appconfig.Resolved, plan platform.BuildPlan, observer *observability.Observer) (*platform.RuntimeRegistry, *StartupComponents, error) {
@@ -32,9 +32,9 @@ func (components *StartupComponents) InitialAdminSecret() string {
 	return components.core.secret
 }
 
-func (components *StartupComponents) AdminAddress() string {
-	if components == nil || components.api == nil || components.api.server == nil {
+func (components *StartupComponents) HealthAddress() string {
+	if components == nil || components.api == nil {
 		return ""
 	}
-	return components.api.server.Address()
+	return components.api.Address()
 }

@@ -19,15 +19,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22.23.4
-      - name: Build full product and pinned Core initialization command
+      - name: Build pinned Core initialization and Crico commands
         run: |
-          npm install --global pnpm@10.34.9
-          cd frontend
-          pnpm install --frozen-lockfile
-          pnpm --filter @website-engine/admin build
-          cd ../main
-          go build -tags=full -o "$RUNNER_TEMP/zubrium-qa-product" ./cmd/zubrium
+          cd main
           go build -o "$RUNNER_TEMP/zubrium-qa-db-init" github.com/Zubrium/core/v3/cmd/core-db-init
+          GOBIN="$RUNNER_TEMP" GOWORK=off go install github.com/Zubrium/crico/cli/presentation/crico@v0.0.0-20270102020038-87a304b8cead
+          echo "TEST_CRICO_BINARY=$RUNNER_TEMP/crico" >> "$GITHUB_ENV"
       - name: Install Atlas and QA YAML parser
         run: |
           curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/zubrium-qa-atlas" --no-install
@@ -39,7 +36,7 @@ jobs:
           echo "7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f  $RUNNER_TEMP/zubrium-qa-minio" | sha256sum --check
           chmod 0755 "$RUNNER_TEMP/zubrium-qa-minio"
       - name: Run six disposable native product combinations
-        run: python3 tests/qa/run-persistence-backends.py
+        run: python3 tests/qa/run-headless-persistence.py
       - name: Upload secret-free evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

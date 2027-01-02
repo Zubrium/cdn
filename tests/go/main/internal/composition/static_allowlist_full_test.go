@@ -21,7 +21,6 @@ func TestFullProfileStaticAllowlistIsExact(t *testing.T) {
 		{ID: websiteworkflow.OperationID, Version: websiteworkflow.ContractVersion},
 		{ID: websiteworkflow.MediaOperationID, Version: 1},
 		{ID: websiteworkflow.ForkOperationID, Version: 1},
-		contracts.AdminNotificationPublishOperation().Key,
 		contracts.PublishedContentReadOperation().Key,
 		contracts.PublicationPublishOperation().Key,
 		contracts.ListContentPublicationIntentsOperation().Key,

@@ -1,13 +1,3 @@
-# Experimental composition; selected modules must have registered production factories.
-FROM node:22.23.4-alpine3.24 AS admin-build
-WORKDIR /src
-COPY frontend ./frontend
-COPY pkg/static ./pkg/static
-RUN npm install --global pnpm@10.34.9 \
-    && cd frontend \
-    && pnpm install --frozen-lockfile \
-    && pnpm --filter @website-engine/admin build
-
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.work ./
@@ -15,7 +5,6 @@ COPY engines ./engines
 COPY presentation ./presentation
 COPY workers ./workers
 COPY pkg ./pkg
-COPY --from=admin-build /src/pkg/static/dist ./pkg/static/dist
 COPY main ./main
 ARG BUILD_TAGS=""
 RUN CGO_ENABLED=0 go build -trimpath -tags "${BUILD_TAGS}" -o /out/zubrium ./main/cmd/zubrium

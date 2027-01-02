@@ -9,10 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
-	"os"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
@@ -370,42 +367,15 @@ func TestWebsiteScenarioDependencyResolverCoverage(t *testing.T) {
 	})
 }
 
-func TestWebsiteScenarioAdminContractCoverage(t *testing.T) {
+func TestWebsiteScenarioConfigurationContractCoverage(t *testing.T) {
 	t.Run("WEB-017", func(t *testing.T) {
-		root := websiteRepositoryRoot(t)
-		openapi, err := os.ReadFile(filepath.Join(root, "openspec", "openapi", "website.yaml"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		handler, err := os.ReadFile(filepath.Join(root, "presentation", "admin", "sites", "handler.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		contract := string(openapi)
-		if !strings.Contains(contract, "openapi: 3.1.0") || !strings.Contains(contract, "/api/admin/snapshots:") {
-			t.Fatal("Website OpenAPI contract is missing its flat 3.1 admin paths")
-		}
-		for _, versioned := range []string{"/api/v1", "/api/admin/v1"} {
-			if strings.Contains(contract, versioned) || strings.Contains(string(handler), versioned) {
-				t.Fatalf("versioned public route %s leaked into Website contract", versioned)
-			}
-		}
-		for _, route := range []string{
-			`POST "+apiPrefix+"/snapshots"`, `POST "+apiPrefix+"/pages"`, `POST "+apiPrefix+"/builds"`,
-			`PUT "+apiPrefix+"/model"`, `DELETE "+apiPrefix+"/snapshots/{snapshotID}"`,
-		} {
-			if !strings.Contains(string(handler), route) {
-				t.Fatalf("Admin adapter does not mount %s", route)
-			}
-		}
-
 		for _, valueType := range []reflect.Type{
 			reflect.TypeOf(websiteapi.CreateSnapshotRequest{}), reflect.TypeOf(websiteapi.ApplyPageTemplateRequest{}),
 			reflect.TypeOf(websiteapi.BuildSnapshotRequest{}), reflect.TypeOf(websiteapi.SnapshotPayload{}),
 		} {
 			for _, forbidden := range []string{"Route", "URL", "FileSet", "Namespace", "ModuleID", "RecordValues"} {
 				if _, exists := valueType.FieldByName(forbidden); exists {
-					t.Fatalf("%s must not accept %s from Admin HTTP clients", valueType.Name(), forbidden)
+					t.Fatalf("%s must not accept %s from configuration clients", valueType.Name(), forbidden)
 				}
 			}
 		}

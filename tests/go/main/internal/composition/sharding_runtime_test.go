@@ -8,13 +8,11 @@ import (
 	"testing"
 	"time"
 
-	appconfig "github.com/Zubrium/cdn/main/internal/config"
-	"github.com/Zubrium/cdn/pkg/contracts"
 	core "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 // All database and object-store paths are created under the test's private directory.
-func TestConfiguredShardingRuntimeAndAdminAuthorization(t *testing.T) {
+func TestConfiguredShardingRuntimeAndAuthorization(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	for _, name := range []string{"system", "second", "objects"} {
@@ -59,31 +57,29 @@ func TestConfiguredShardingRuntimeAndAdminAuthorization(t *testing.T) {
 	if err != nil || store == nil {
 		t.Fatalf("register: %v", err)
 	}
-	control := adminShardingControl{core: &coreComponent{runtime: rt, config: appconfig.Resolved{Core: cfg}}}
-	req := contracts.ShardingRequest{Subject: contracts.AuthorizationSubject{Credential: secret}, Module: "engine.test", Namespace: "records"}
-	result, err := control.Execute(ctx, contracts.ShardingPlacement, req)
-	if err != nil || result.Placement == nil || len(result.Placement.Owners) != 2 || result.Placement.Owners[1] != "second" {
-		t.Fatalf("placement: %+v %v", result.Placement, err)
-	}
-	result, err = control.Execute(ctx, contracts.ShardingPermissions, req)
-	if err != nil || !result.Permissions.Enabled || !result.Permissions.Balancing.Write {
-		t.Fatalf("permissions: %+v %v", result.Permissions, err)
-	}
 	session, _, err := rt.Identity().Authenticate(ctx, secret)
 	if err != nil {
+		t.Fatal(err)
+	}
+	placement, err := rt.Sharding().Placement(ctx, session, "engine.test", "records")
+	if err != nil || len(placement.Owners) != 2 || placement.Owners[1] != "second" {
+		t.Fatalf("placement: %+v %v", placement, err)
+	}
+	if err := rt.GroupAuthorization().RequireGroupLevel(ctx, session, []string{groups.Balancing}, core.AccessLevelWrite); err != nil {
 		t.Fatal(err)
 	}
 	_, reader, err := rt.IdentityAdmin().CreatePrincipal(ctx, session, "unprivileged", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Subject.Credential = reader
-	_, err = control.Execute(ctx, contracts.ShardingPlacement, req)
-	if !errors.Is(err, contracts.ErrAccessForbidden) {
+	unprivileged, _, err := rt.Identity().Authenticate(ctx, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.Sharding().Placement(ctx, unprivileged, "engine.test", "records"); !errors.Is(err, core.ErrForbidden) {
 		t.Fatalf("unauthorized placement: %v", err)
 	}
-	_, err = control.Execute(ctx, contracts.ShardingSetBalancing, req)
-	if !errors.Is(err, contracts.ErrAccessForbidden) {
-		t.Fatalf("unauthorized change: %v", err)
+	if err := rt.Sharding().SetBalancing(ctx, unprivileged, true); !errors.Is(err, core.ErrForbidden) {
+		t.Fatalf("unauthorized balancing: %v", err)
 	}
 }

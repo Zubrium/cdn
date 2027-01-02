@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -21,10 +19,6 @@ import (
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/observability"
-	coordinatoradmin "github.com/Zubrium/cdn/presentation/admin/base/admin/coordinator"
-	adminnotification "github.com/Zubrium/cdn/presentation/admin/base/notification"
-	"github.com/Zubrium/cdn/presentation/admin/base/transport"
-	"github.com/Zubrium/cdn/presentation/router"
 	"github.com/Zubrium/cdn/workers/archive"
 	githubworker "github.com/Zubrium/cdn/workers/github"
 	"github.com/Zubrium/cdn/workers/media"
@@ -118,9 +112,6 @@ func moduleCoreAccessGroups(descriptors []contracts.ComponentDescriptor, selecte
 			moduleGroups["engine.shop"] = append(shopGroups, workflowGroup)
 		}
 	}
-	if _, enabled := selected["admin.shop"]; enabled {
-		moduleGroups["admin.shop"] = []string{"features"}
-	}
 	if websiteGroups, enabled := moduleGroups["engine.website"]; enabled {
 		if _, configured := groups[workflowGroup]; configured {
 			moduleGroups["engine.website"] = append(websiteGroups, workflowGroup)
@@ -135,16 +126,10 @@ func moduleCoreAccessGroups(descriptors []contracts.ComponentDescriptor, selecte
 			}
 		}
 	}
-	for _, alias := range []string{"engine.website.import", "admin.api", "main.publication", "composition.retirement"} {
+	for _, alias := range []string{"engine.website.import", "main.publication", "composition.retirement"} {
 		if moduleUsesCoreAccess(alias, selected) {
 			moduleGroups[alias] = configuredGroupNames(groups)
 		}
-	}
-	if _, ok := selected["admin.identity"]; ok {
-		moduleGroups["admin.identity"] = configuredGroupNames(groups)
-	}
-	if _, ok := selected["admin.coordinator"]; ok {
-		moduleGroups["admin.coordinator"] = []string{workflowGroup}
 	}
 	return moduleGroups
 }
@@ -293,26 +278,6 @@ func (c *coreComponent) Start(ctx context.Context) error {
 		if err := bus.RegisterCoreAccess(c.dispatcher, coreRuntimeAccess{runtime: runtime}, c.accessGroups); err != nil {
 			_ = runtime.Close()
 			return fmt.Errorf("register Core access operations: %w", err)
-		}
-	}
-	if _, selected := c.selected["admin.identity"]; selected {
-		if err := bus.RegisterAdminIdentity(c.dispatcher, coreAdminIdentityOperations{core: c}); err != nil {
-			_ = runtime.Close()
-			return fmt.Errorf("register Core admin identity operations: %w", err)
-		}
-	}
-	if _, selected := c.selected["admin.coordinator"]; selected {
-		if _, err := runtime.Coordinator().WorkflowControl(); err != nil {
-			_ = runtime.Close()
-			return fmt.Errorf("configure workflow control operation: %w", err)
-		}
-		if err := bus.RegisterWorkflowControl(c.dispatcher, adminWorkflowControl{core: c}); err != nil {
-			_ = runtime.Close()
-			return fmt.Errorf("register workflow control operations: %w", err)
-		}
-		if err := bus.RegisterSharding(c.dispatcher, adminShardingControl{core: c}); err != nil {
-			_ = runtime.Close()
-			return fmt.Errorf("register sharding operations: %w", err)
 		}
 	}
 	if err := c.dispatcher.Seal(); err != nil {
@@ -693,275 +658,7 @@ func (c *loaderComponent) Stop(context.Context) error {
 
 func (c *loaderComponent) IsReady() bool { return c != nil && c.service != nil }
 
-type fileAPIComponent struct {
-	loader              *loaderComponent
-	core                *coreComponent
-	dispatcher          contracts.Dispatcher
-	workflowControl     workflowControl
-	shardingControl     coordinatoradmin.ShardingControl
-	formsEngine         *formsEngineComponent
-	websiteEngine       *websiteEngineComponent
-	contentEngine       *contentEngineComponent
-	routerEngine        *routerEngineComponent
-	publicationEngine   *publicationComponent
-	retirementEngine    *retirementComponent
-	formsAdminEnabled   bool
-	websiteAdminEnabled bool
-	identityAdmin       bool
-	notifications       *adminnotification.Hub
-	developmentFixtures bool
-	routerAdminEnabled  bool
-	uiHandler           http.Handler
-	config              appconfig.Resolved
-	observer            *observability.Observer
-	server              *transport.AdminServer
-}
-
-func (c *fileAPIComponent) Start(ctx context.Context) error {
-	if c.loader == nil || c.loader.service == nil {
-		return errors.New("Loader is not initialized")
-	}
-	var fixtureAPIs *developmentFixtureAPIs
-	if c.developmentFixtures {
-		if !DevelopmentFixturesEnabled() || c.core == nil || c.core.runtime == nil {
-			return errors.New("development-fixture APIs are not available in this build")
-		}
-		var err error
-		fixtureAPIs, err = createDevelopmentFixtures(c.core.runtime, c.core.config)
-		if err != nil {
-			return fmt.Errorf("initialize read-only development fixtures: %w", err)
-		}
-	}
-	adminConfig := transport.AdminConfig{
-		Server: transport.ServerConfig{
-			Address: c.config.HTTP.ListenAddress, ReadHeaderTimeout: c.config.HTTP.ReadHeaderTimeout,
-			ReadTimeout: c.config.HTTP.ReadTimeout, WriteTimeout: c.config.HTTP.WriteTimeout,
-			IdleTimeout: c.config.HTTP.IdleTimeout, MaxHeaderBytes: c.config.HTTP.MaxHeaderBytes,
-			MaxInFlight:     c.config.Scales.AdminHTTP.MaxInFlight,
-			RequestTimeout:  c.config.Scales.AdminHTTP.RequestDuration(),
-			ShutdownTimeout: c.config.HTTP.ShutdownTimeout,
-		},
-		FileAPI: c.config.FileAPI, AllowedOrigins: append([]string(nil), c.config.AdminAPI.AllowedOrigins...),
-		MaxJSONBytes: c.config.AdminAPI.MaxJSONBytes, DefaultPageSize: c.config.AdminAPI.DefaultPageSize,
-		MaxPageSize: c.config.AdminAPI.MaxPageSize, SessionCookieSecure: c.config.AdminAPI.SessionCookieSecure,
-		FormsExportMaxConcurrent: c.config.FormsAPI.ExportMaxConcurrent, FormsExportMaxRows: c.config.FormsAPI.ExportMaxRows,
-		FormsExportMaxBytes: c.config.FormsAPI.ExportMaxBytes, WorkflowAccessGroup: c.config.Coordinator.WorkflowAccessGroup,
-		WorkflowPageDefault: c.config.Coordinator.WorkflowsPageDefault, WorkflowPageMaximum: c.config.Coordinator.WorkflowsPageMaximum,
-		RouterAdminEnabled: c.routerAdminEnabled,
-		UIHandler:          c.uiHandler, SyntheticData: c.developmentFixtures, IdentityEnabled: c.identityAdmin,
-		BuildIdentity: os.Getenv("ZUBRIUM_BUILD_IDENTITY"), Observer: c.observer,
-	}
-	var routerOperations *router.PublicOperationRegistry
-	if c.routerEngine != nil {
-		routerOperations = c.routerEngine.registry
-	}
-	adminConfig.Router = routerPresentationConfig(c.config, routerOperations)
-	identityDispatcher := bus.NewModuleDispatcher(c.dispatcher, "admin.identity")
-	identityAccess, err := contracts.NewCoreAccessClient(identityDispatcher)
-	if err != nil {
-		return fmt.Errorf("build Admin identity access client: %w", err)
-	}
-	identityClient, err := contracts.NewAdminIdentityClient(identityDispatcher)
-	if err != nil {
-		return fmt.Errorf("build Admin identity client: %w", err)
-	}
-	identity := adminIdentityAdapter{access: identityAccess, identity: identityClient}
-	coordinatorAccess, err := contracts.NewCoreAccessClient(bus.NewModuleDispatcher(c.dispatcher, "admin.coordinator"))
-	if err != nil {
-		return fmt.Errorf("build Admin coordinator access client: %w", err)
-	}
-	authorizeWorkflowSession := func(ctx context.Context, credential, permission string) error {
-		session, _, err := identity.AuthenticateSession(ctx, credential)
-		if err != nil {
-			return err
-		}
-		level := contracts.AccessLevelRead
-		switch permission {
-		case string(coordinatoradmin.RetryTasks):
-			level = contracts.AccessLevelWrite
-		case string(coordinatoradmin.ReadWorkflows):
-		default:
-			return contracts.ErrAccessForbidden
-		}
-		return adminCoordinatorAuthorization{access: coordinatorAccess}.RequireGroupLevel(ctx, session,
-			c.config.Coordinator.WorkflowAccessGroup, level)
-	}
-	dependencies := transport.AdminDependencies{
-		CoreReady: c.core.runtime.Coordinator().Ready, AuthorizeWorkflowSession: authorizeWorkflowSession,
-	}
-	sources := adminMountSources{
-		config: adminConfig, files: c.loader.service,
-		identity: identity, sessions: identity,
-		groupAccess:              adminGroupAccessResolver{access: identityAccess, groups: configuredGroupNames(c.core.config.Core.AccessGroups)},
-		coordinatorAuthorization: adminCoordinatorAuthorization{access: coordinatorAccess},
-		workflowControl:          c.workflowControl, shardingControl: c.shardingControl, notifications: c.notifications,
-		routerOperations: routerOperations,
-		identityEnabled:  c.identityAdmin, routerAdminEnabled: c.routerAdminEnabled,
-		syntheticData: c.developmentFixtures, observer: c.observer,
-	}
-	if sharding := c.core.config.Core.Sharding; sharding != nil {
-		a := sharding.Access
-		sources.shardingGroups = []string{a.Monitoring, a.Shards, a.Balancing, a.Resources, a.Coordinator, a.Audit}
-	}
-	if c.notifications != nil {
-		sources.notifications = c.notifications
-	}
-	if c.config.Retirement.Enabled {
-		// The Admin listener may start before the retirement component's Start
-		// initializes its service. The bus client needs only the already-built
-		// dispatcher, so construct it here instead of carrying a nil pointer.
-		sources.retirement = &retirementClient{dispatcher: c.dispatcher}
-	}
-	// The registered fork operation uses Website's Coordinator capability.
-	sources.snapshotFork = snapshotForkWorkflowStarter{dispatcher: bus.NewModuleDispatcher(c.dispatcher, "engine.website")}
-	// Admin feature modules never receive an engine handle. All calls to
-	// Content, Forms, Website and Loader go through this dedicated DataBus;
-	// composition is the only place that resolves a provider to an engine.
-	providers := bus.AdminEngineProviders{
-		Content: func() bus.AdminContentEngine {
-			if fixtureAPIs != nil {
-				return fixtureAPIs.content
-			}
-			if c.contentEngine == nil {
-				return nil
-			}
-			return c.contentEngine.engine
-		},
-		Forms: func() bus.AdminFormsEngine {
-			if fixtureAPIs != nil {
-				return fixtureAPIs.forms
-			}
-			if c.formsEngine == nil {
-				return nil
-			}
-			return c.formsEngine.engine
-		},
-		Website: func() bus.AdminWebsiteEngine {
-			if fixtureAPIs != nil {
-				return fixtureAPIs.website
-			}
-			if c.websiteEngine == nil {
-				return nil
-			}
-			return c.websiteEngine.service
-		},
-		Files: func() contracts.AdminFilesAPI { return c.loader.service },
-	}
-	adminEngineBus, err := bus.NewAdminEngineBus(bus.ConcurrencyLimits{MaxInFlight: c.config.Scales.Bus.MaxInFlight}, providers)
-	if err != nil {
-		return fmt.Errorf("build Admin engine DataBus: %w", err)
-	}
-	sources.files = &adminFilesAdapter{dispatcher: adminEngineBus}
-	sources.content = &adminContentAdapter{dispatcher: adminEngineBus}
-	sources.forms = &adminFormsAdapter{dispatcher: adminEngineBus}
-	sources.website = &adminWebsiteAdapter{dispatcher: adminEngineBus}
-	if fixtureAPIs != nil {
-		sources.contentSchemas = fixtureAPIs.content
-	} else {
-		if c.contentEngine == nil {
-			sources.content = nil
-		} else {
-			sources.contentSchemas = c.contentEngine.projections
-		}
-		if !c.formsAdminEnabled {
-			sources.forms = nil
-		}
-		if !c.websiteAdminEnabled {
-			sources.website = nil
-		}
-	}
-	if c.routerAdminEnabled && c.routerEngine != nil {
-		sources.router = c.routerEngine.api
-		sources.routerOperations = c.routerEngine.registry
-	}
-	dependencies.HandlerMounts = sources.handlerMounts
-	server, err := transport.NewAdminServer(adminConfig, dependencies)
-	if err != nil {
-		return err
-	}
-	c.server = server
-	return server.Start(ctx)
-}
-
-type workflowControl interface {
-	List(context.Context, contracts.AdminWorkflowListFilter) (contracts.AdminWorkflowPage, error)
-	Get(context.Context, uuid.UUID, contracts.AdminWorkflowDetailFilter) (contracts.AdminWorkflowDetail, error)
-	RetryTask(context.Context, uuid.UUID, uuid.UUID) error
-}
-
-type busWorkflowControl struct{ dispatcher contracts.Dispatcher }
-
-func (c busWorkflowControl) List(ctx context.Context, filter contracts.AdminWorkflowListFilter) (contracts.AdminWorkflowPage, error) {
-	request := contracts.WorkflowListRequest{State: filter.State, Limit: filter.Limit}
-	if filter.Before != nil {
-		request.Before = &contracts.WorkflowCursor{ID: filter.Before.ID.String(), CreatedAt: filter.Before.CreatedAt}
-	}
-	response, err := contracts.Call(ctx, c.dispatcher, contracts.WorkflowListOperation(), request)
-	if err != nil {
-		return contracts.AdminWorkflowPage{}, err
-	}
-	var page contracts.AdminWorkflowPage
-	if err := json.Unmarshal(response.Payload, &page); err != nil {
-		return contracts.AdminWorkflowPage{}, err
-	}
-	return page, nil
-}
-
-func (c busWorkflowControl) Get(ctx context.Context, id uuid.UUID, filter contracts.AdminWorkflowDetailFilter) (contracts.AdminWorkflowDetail, error) {
-	request := contracts.WorkflowGetRequest{WorkflowID: id.String(), Limit: filter.Limit}
-	if filter.Before != nil {
-		request.Before = &contracts.TaskCursor{ID: filter.Before.ID.String(), CreatedAt: filter.Before.CreatedAt}
-	}
-	response, err := contracts.Call(ctx, c.dispatcher, contracts.WorkflowGetOperation(), request)
-	if err != nil {
-		return contracts.AdminWorkflowDetail{}, err
-	}
-	var detail contracts.AdminWorkflowDetail
-	if err := json.Unmarshal(response.Payload, &detail); err != nil {
-		return contracts.AdminWorkflowDetail{}, err
-	}
-	return detail, nil
-}
-
-func (c busWorkflowControl) RetryTask(ctx context.Context, workflowID, taskID uuid.UUID) error {
-	_, err := contracts.Call(ctx, c.dispatcher, contracts.WorkflowRetryOperation(), contracts.WorkflowRetryRequest{
-		WorkflowID: workflowID.String(), TaskID: taskID.String(),
-	})
-	return err
-}
-
-func (c *fileAPIComponent) Ready(context.Context) error {
-	if c == nil || c.server == nil || !c.server.IsReady() {
-		return errors.New("Admin transport is not initialized")
-	}
-	return nil
-}
-
-func (c *fileAPIComponent) Stop(ctx context.Context) error {
-	if c == nil || c.server == nil {
-		return nil
-	}
-	return c.server.Stop(ctx)
-}
-
-func (c *fileAPIComponent) IsReady() bool {
-	return c != nil && c.server != nil && c.server.IsReady()
-}
-
-func (c *fileAPIComponent) setApplicationReadiness(readiness transport.Readiness) {
-	if c != nil && c.server != nil {
-		c.server.SetApplicationReadiness(readiness)
-	}
-}
-
-func (c *fileAPIComponent) Errors() <-chan error {
-	if c == nil || c.server == nil {
-		return idleFailureStream()
-	}
-	return c.server.Errors()
-}
-
-func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, observer *observability.Observer) (*platform.RuntimeRegistry, *coreComponent, *loaderComponent, *fileAPIComponent, error) {
+func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, observer *observability.Observer) (*platform.RuntimeRegistry, *coreComponent, *loaderComponent, *healthComponent, error) {
 	if len(plan.Components) == 0 {
 		return nil, nil, nil, nil, platform.ErrCoordinatorInputInvalid
 	}
@@ -1008,9 +705,6 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	for key := range operations {
 		keys = append(keys, key)
 	}
-	if _, ok := selected["admin.coordinator"]; ok {
-		keys = append(keys, contracts.WorkflowListOperation().Key, contracts.WorkflowGetOperation().Key, contracts.WorkflowRetryOperation().Key)
-	}
 	if _, ok := selected["public.content-runtime"]; ok {
 		keys = append(keys, contracts.PublishedContentReadOperation().Key)
 	}
@@ -1047,19 +741,6 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 			contracts.AccessAuthenticateSessionOperation().Key,
 			contracts.AccessRequireGroupOperation().Key,
 		)
-	}
-	if _, ok := selected["admin.identity"]; ok {
-		keys = append(keys, bus.AdminIdentityOperationKeys()...)
-	}
-	if _, ok := selected["admin.coordinator"]; ok {
-		for _, action := range contracts.ShardingActions() {
-			keys = append(keys, contracts.ShardingOperation(action).Key)
-		}
-	}
-	if _, notificationsEnabled := selected["admin.notifications"]; notificationsEnabled {
-		if _, websiteEnabled := selected["engine.website"]; websiteEnabled {
-			keys = append(keys, contracts.AdminNotificationPublishOperation().Key)
-		}
 	}
 	if hasWorkflowConsumers(selected) {
 		keys = append(keys,
@@ -1121,30 +802,15 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		}
 	}
 	loader := &loaderComponent{core: core, config: resolved, observer: observer}
-	fileAPI := &fileAPIComponent{loader: loader, core: core, dispatcher: dispatcher, config: resolved, observer: observer}
-	_, fileAPI.developmentFixtures = selected["development.fixtures"]
-	if _, enabled := selected["admin.notifications"]; enabled {
-		fileAPI.notifications = adminnotification.NewHub()
-		if _, websiteEnabled := selected["engine.website"]; websiteEnabled {
-			if err := bus.RegisterAdminNotificationPublisher(dispatcher, func(_ context.Context, principalID string, event contracts.AdminNotificationEvent) error {
-				return fileAPI.notifications.Publish(principalID, event)
-			}); err != nil {
-				return nil, nil, nil, nil, fmt.Errorf("register Admin notification publisher: %w", err)
-			}
-		}
-	}
-	_, fileAPI.formsAdminEnabled = selected["admin.forms"]
-	_, fileAPI.websiteAdminEnabled = selected["admin.website"]
-	_, fileAPI.identityAdmin = selected["admin.identity"]
-	if fileAPI.developmentFixtures && !DevelopmentFixturesEnabled() {
+	_, developmentFixtures := selected["development.fixtures"]
+	if developmentFixtures && !DevelopmentFixturesEnabled() {
 		return nil, nil, nil, nil, errors.New("development fixtures were selected without the dedicated development build")
 	}
-	_, fileAPI.routerAdminEnabled = selected["admin.router"]
-	if _, enabled := selected["admin.coordinator"]; enabled {
-		fileAPI.workflowControl = busWorkflowControl{dispatcher: dispatcher}
-		fileAPI.shardingControl = busShardingControl{dispatcher: bus.NewModuleDispatcher(dispatcher, "admin.coordinator")}
-	}
+	health := &healthComponent{config: resolved.HTTP, core: core}
 	if err := register(platform.RuntimeComponent{ID: "core", New: func(context.Context) (platform.ManagedComponent, error) { return core, nil }}); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if err := register(platform.RuntimeComponent{ID: "composition.health", Requires: []string{"core"}, New: func(context.Context) (platform.ManagedComponent, error) { return health, nil }}); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	for _, workerID := range []string{"worker.archive", "worker.media", "worker.prerender", "worker.github"} {
@@ -1161,7 +827,7 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 	if err := register(platform.RuntimeComponent{ID: "engine.loader", Requires: []string{"core"}, New: func(context.Context) (platform.ManagedComponent, error) { return loader, nil }}); err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if fileAPI.developmentFixtures {
+	if developmentFixtures {
 		for _, id := range []string{"development.fixtures", "engine.website", "engine.content", "engine.forms"} {
 			id := id
 			requires := []string{"core"}
@@ -1172,9 +838,8 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		}
 	}
 	var websiteEngine *websiteEngineComponent
-	if _, enabled := selected["engine.website"]; enabled && !fileAPI.developmentFixtures {
+	if _, enabled := selected["engine.website"]; enabled && !developmentFixtures {
 		websiteEngine = newWebsiteEngineComponent(core, resolved, websiteBuildRouteSelected)
-		fileAPI.websiteEngine = websiteEngine
 		if err := register(platform.RuntimeComponent{ID: "engine.website", Requires: []string{"core"}, New: func(context.Context) (platform.ManagedComponent, error) { return websiteEngine, nil }}); err != nil {
 			return nil, nil, nil, nil, err
 		}
@@ -1185,19 +850,12 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 			return nil, nil, nil, nil, err
 		}
 	}
-	if _, enabled := selected["admin.shop"]; enabled {
-		adminShop := &readyComponent{id: "admin.shop"}
-		if err := register(platform.RuntimeComponent{ID: "admin.shop", Requires: []string{"core", "engine.shop", "admin.files"}, New: func(context.Context) (platform.ManagedComponent, error) { return adminShop, nil }}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
 	var contentEngine *contentEngineComponent
-	if _, enabled := selected["engine.content"]; enabled && !fileAPI.developmentFixtures {
+	if _, enabled := selected["engine.content"]; enabled && !developmentFixtures {
 		if websiteEngine == nil {
 			return nil, nil, nil, nil, platform.ErrComponentUnavailable
 		}
 		contentEngine = newContentEngineComponent(core, resolved)
-		fileAPI.contentEngine = contentEngine
 		if _, enabled := selected["public.content-runtime"]; enabled {
 			if err := bus.RegisterPublishedContent(dispatcher, func(ctx context.Context, pageSnapshotID, locale string) (json.RawMessage, error) {
 				content, err := contentEngine.ReadPublishedContent(ctx, pageSnapshotID, locale)
@@ -1215,91 +873,11 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 			return nil, nil, nil, nil, err
 		}
 	}
-	if _, enabled := selected["admin.website"]; enabled && !fileAPI.developmentFixtures {
-		if websiteEngine == nil {
-			return nil, nil, nil, nil, platform.ErrComponentUnavailable
-		}
-		adminWebsite := &readyComponent{id: "admin.website"}
-		if err := register(platform.RuntimeComponent{ID: "admin.website", Requires: []string{"core", "engine.website", "admin.files"}, New: func(context.Context) (platform.ManagedComponent, error) { return adminWebsite, nil }}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
 	var formsEngine *formsEngineComponent
-	if _, enabled := selected["engine.forms"]; enabled && !fileAPI.developmentFixtures {
+	if _, enabled := selected["engine.forms"]; enabled && !developmentFixtures {
 		formsEngine = &formsEngineComponent{core: core, config: resolved}
-		fileAPI.formsEngine = formsEngine
 		if err := register(platform.RuntimeComponent{ID: "engine.forms", Requires: []string{"core"}, New: func(context.Context) (platform.ManagedComponent, error) { return formsEngine, nil }}); err != nil {
 			return nil, nil, nil, nil, err
-		}
-	}
-	adminFilesRequires := []string{"core", "engine.loader"}
-	if formsEngine != nil && fileAPI.formsAdminEnabled {
-		adminFilesRequires = append(adminFilesRequires, "engine.forms")
-	}
-	if err := register(platform.RuntimeComponent{ID: "admin.files", Requires: adminFilesRequires, New: func(context.Context) (platform.ManagedComponent, error) { return fileAPI, nil }}); err != nil {
-		return nil, nil, nil, nil, err
-	}
-	if _, enabled := selected["admin.ui"]; enabled {
-		handler, err := newAdminUIHandler()
-		if err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("initialize Admin UI: %w", err)
-		}
-		if handler == nil {
-			return nil, nil, nil, nil, platform.ErrComponentUnavailable
-		}
-		fileAPI.uiHandler = handler
-		if err := register(platform.RuntimeComponent{ID: "admin.ui", Requires: []string{"core", "admin.files"}, New: func(context.Context) (platform.ManagedComponent, error) {
-			return &readyComponent{id: "admin.ui"}, nil
-		}}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
-	if _, enabled := selected["admin.coordinator"]; enabled {
-		component := &readyComponent{id: "admin.coordinator"}
-		if err := register(platform.RuntimeComponent{ID: "admin.coordinator", Requires: []string{"core", "admin.files"}, New: func(context.Context) (platform.ManagedComponent, error) { return component, nil }}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
-	if fileAPI.identityAdmin {
-		component := &readyComponent{id: "admin.identity"}
-		if err := register(platform.RuntimeComponent{ID: "admin.identity", Requires: []string{"core", "admin.files"}, New: func(context.Context) (platform.ManagedComponent, error) { return component, nil }}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
-	if fileAPI.notifications != nil {
-		notificationsAPI := &readyComponent{id: "admin.notifications"}
-		if err := register(platform.RuntimeComponent{ID: "admin.notifications", Requires: []string{"core", "admin.files", "admin.identity"}, New: func(context.Context) (platform.ManagedComponent, error) { return notificationsAPI, nil }}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
-	if formsEngine != nil && fileAPI.formsAdminEnabled && !fileAPI.developmentFixtures {
-		adminForms := &readyComponent{id: "admin.forms"}
-		if err := register(platform.RuntimeComponent{ID: "admin.forms", Requires: []string{"core", "engine.forms", "admin.files"}, New: func(context.Context) (platform.ManagedComponent, error) { return adminForms, nil }}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
-	if _, enabled := selected["admin.content"]; enabled && !fileAPI.developmentFixtures {
-		if contentEngine == nil {
-			return nil, nil, nil, nil, platform.ErrComponentUnavailable
-		}
-		adminContent := &readyComponent{id: "admin.content"}
-		if err := register(platform.RuntimeComponent{ID: "admin.content", Requires: []string{"core", "engine.website", "engine.content", "admin.files"}, New: func(context.Context) (platform.ManagedComponent, error) { return adminContent, nil }}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
-	if fileAPI.developmentFixtures {
-		for _, item := range []struct {
-			id       string
-			engineID string
-		}{
-			{id: "admin.website", engineID: "engine.website"},
-			{id: "admin.content", engineID: "engine.content"},
-			{id: "admin.forms", engineID: "engine.forms"},
-		} {
-			component := &readyComponent{id: item.id}
-			if err := register(platform.RuntimeComponent{ID: item.id, Requires: []string{"core", "admin.files", item.engineID}, New: func(context.Context) (platform.ManagedComponent, error) { return component, nil }}); err != nil {
-				return nil, nil, nil, nil, err
-			}
 		}
 	}
 	var routerEngine *routerEngineComponent
@@ -1312,7 +890,6 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 			requires = append(requires, "engine.content")
 		}
 		routerEngine = &routerEngineComponent{core: core, loader: loader, forms: formsEngine, content: contentEngine, config: resolved, selected: selected, dispatcher: dispatcher, observer: observer}
-		fileAPI.routerEngine = routerEngine
 		if err := register(platform.RuntimeComponent{ID: "engine.router", Requires: requires, New: func(context.Context) (platform.ManagedComponent, error) { return routerEngine, nil }}); err != nil {
 			return nil, nil, nil, nil, err
 		}
@@ -1339,7 +916,6 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		if err := bus.Register(dispatcher, contracts.PublicationPublishOperation(), publicationEngine.publish); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("register publication operation: %w", err)
 		}
-		fileAPI.publicationEngine = publicationEngine
 		if err := register(platform.RuntimeComponent{ID: "engine.publication", Requires: []string{"core", "engine.website", "engine.content", "engine.router"}, New: func(context.Context) (platform.ManagedComponent, error) {
 			return publicationEngine, nil
 		}}); err != nil {
@@ -1359,19 +935,9 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 		if err := bus.Register(dispatcher, contracts.GetPageRetirementOperation(), retirementEngine.getPageRetirement); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("register page retirement lookup operation: %w", err)
 		}
-		fileAPI.retirementEngine = retirementEngine
 		if err := register(platform.RuntimeComponent{ID: "composition.retirement", Requires: []string{"core", "engine.website", "engine.router"}, New: func(context.Context) (platform.ManagedComponent, error) {
 			return retirementEngine, nil
 		}}); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
-	if _, enabled := selected["admin.router"]; enabled {
-		if routerEngine == nil {
-			return nil, nil, nil, nil, platform.ErrComponentUnavailable
-		}
-		adminAPI := &routerAdminComponent{}
-		if err := register(platform.RuntimeComponent{ID: "admin.router", Requires: []string{"core", "engine.loader", "admin.files", "engine.router"}, New: func(context.Context) (platform.ManagedComponent, error) { return adminAPI, nil }}); err != nil {
 			return nil, nil, nil, nil, err
 		}
 	}
@@ -1437,7 +1003,7 @@ func registerComponents(resolved appconfig.Resolved, plan platform.BuildPlan, ob
 			return nil, nil, nil, nil, err
 		}
 	}
-	return registry, core, loader, fileAPI, nil
+	return registry, core, loader, health, nil
 }
 
 func websiteBuildRouteEnabledFor(selected map[string]struct{}, config appconfig.Resolved) bool {
@@ -1453,19 +1019,19 @@ func websiteBuildRouteEnabledFor(selected map[string]struct{}, config appconfig.
 }
 
 func validateRunnableComposition(selected map[string]struct{}) error {
-	for _, component := range []string{"core", "engine.loader", "admin.files"} {
+	for _, component := range []string{"core", "engine.loader", "composition.health"} {
 		if _, ok := selected[component]; !ok {
 			return fmt.Errorf("selected build profile requires %s for the current command", component)
 		}
 	}
 	available := map[string]struct{}{
-		"core": {}, "engine.loader": {}, "admin.files": {}, "admin.coordinator": {}, "admin.identity": {}, "admin.notifications": {},
-		"engine.shop": {}, "worker.github": {}, "admin.shop": {}, "engine.router": {}, "engine.forms": {}, "engine.website": {}, "engine.content": {}, "engine.publication": {}, "composition.retirement": {}, "admin.website": {}, "admin.content": {}, "admin.forms": {}, "admin.router": {}, "admin.ui": {}, "public.router": {}, "public.form-upload": {}, "public.content-runtime": {}, "public.locale-preference": {},
+		"core": {}, "engine.loader": {}, "composition.health": {},
+		"engine.shop": {}, "worker.github": {}, "engine.router": {}, "engine.forms": {}, "engine.website": {}, "engine.content": {}, "engine.publication": {}, "composition.retirement": {}, "public.router": {}, "public.form-upload": {}, "public.content-runtime": {}, "public.locale-preference": {},
 		"public.form-session": {}, "public.form-submit": {},
 		"worker.archive": {}, "worker.media": {}, "worker.prerender": {},
 	}
 	if _, fixtures := selected["development.fixtures"]; fixtures {
-		for _, component := range []string{"development.fixtures", "engine.website", "engine.content", "engine.forms", "admin.website", "admin.content", "admin.forms"} {
+		for _, component := range []string{"development.fixtures", "engine.website", "engine.content", "engine.forms"} {
 			available[component] = struct{}{}
 		}
 	}
@@ -1510,7 +1076,7 @@ func componentModuleKind(componentID string) observability.ModuleKind {
 		return observability.ModuleKindEngine
 	case strings.HasPrefix(componentID, "worker."):
 		return observability.ModuleKindWorker
-	case strings.HasPrefix(componentID, "admin.") || strings.HasPrefix(componentID, "public."):
+	case strings.HasPrefix(componentID, "public."):
 		return observability.ModuleKindPresentation
 	default:
 		return observability.ModuleKindComposition
@@ -1523,9 +1089,6 @@ func componentModuleID(componentID string) string {
 	}
 	if strings.HasPrefix(componentID, "engine.") || strings.HasPrefix(componentID, "worker.") {
 		return componentID
-	}
-	if strings.HasPrefix(componentID, "admin.") {
-		return "admin"
 	}
 	if strings.HasPrefix(componentID, "public.") {
 		return "public-router"
@@ -1550,7 +1113,7 @@ func coreWorkflowOperationBindings(core *coreComponent, selected map[string]stru
 	if _, ok := selected["engine.content"]; ok {
 		workflowOperations["engine.content"] = coreWorkflowOperations{resolve: func() *platform.Runtime { return core.runtime }, owner: "engine.content"}
 	}
-	for _, moduleID := range []string{"engine.publication", "engine.shop", "composition.retirement", "admin.coordinator", "worker.archive", "worker.media", "worker.prerender"} {
+	for _, moduleID := range []string{"engine.publication", "engine.shop", "composition.retirement", "worker.archive", "worker.media", "worker.prerender"} {
 		if _, ok := selected[moduleID]; ok {
 			workflowOperations[moduleID] = coreWorkflowOperations{resolve: func() *platform.Runtime { return core.runtime }, owner: moduleID}
 		}
@@ -1564,7 +1127,7 @@ func coreWorkflowOperationBindings(core *coreComponent, selected map[string]stru
 func hasWorkflowConsumers(selected map[string]struct{}) bool {
 	for _, id := range []string{
 		"engine.content", "engine.website", "engine.shop", "engine.publication", "composition.retirement",
-		"admin.coordinator", "worker.archive", "worker.media", "worker.prerender",
+		"worker.archive", "worker.media", "worker.prerender",
 	} {
 		if _, ok := selected[id]; ok {
 			return true

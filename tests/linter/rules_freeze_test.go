@@ -13,11 +13,11 @@ import (
 // rules require an explicit decision and a deliberate manifest update.
 var frozenLinterRules = map[string]string{
 	"lint_core_boundary.go":      "d50c98bd0a72b2e93582b50a27d5851133e0c0d74ddbfb97b226a6f82e22a45d",
-	"lint_core_boundary_test.go": "19bde83d2cc817c584919a1f3a107ba514119227dae311dd4584e8e606b01ec4",
+	"lint_core_boundary_test.go": "5fbd42d504f50a3e454d8972e962f1463deb2d1ec23838fe5841b70905a27eef",
 	"presentation_check.go":      "fdbb810d8229bb4277f4ca5d15136b02cbf4d1b85b0d4abac3bdc6e7b5f50d20",
-	"profile_check.go":           "9d7bbbc00390b299916e6949df00ee100b0e2a023a568dc3c6130e1760c75ea3",
+	"profile_check.go":           "01fff79d197e3b447748525a243bb08a3df8133894a77f233329d281061843e4",
 	"runtime_check.go":           "46a557dbdbd6b6d8411f487f86bd7291efca65a4c2485e51804889a896a81080",
-	"strict_boundary_check.go":   "9091bd2b94e7445a79cf7cb73c32f3767f99539c7db0de0362ea7f03d8f45c9f",
+	"strict_boundary_check.go":   "565d06bc952d7e70016a5abac8421ff18adee3de33442fb14d4d4076925508ab",
 }
 
 func TestLinterRulesAreFrozenAfterFinalSweep(t *testing.T) {

@@ -11,7 +11,7 @@ func TestGenerateWritesOnlyValidatedSource(t *testing.T) {
 	directory := t.TempDir()
 	profilePath := filepath.Join(directory, "profile.yaml")
 	outputPath := filepath.Join(directory, "generated.go")
-	valid := "version: 1\nengines: [loader]\nworkers: []\napis:\n  admin: [files]\n  public: []\n"
+	valid := "version: 1\nengines: [loader]\nworkers: []\napis:\n  public: []\n"
 	if err := os.WriteFile(profilePath, []byte(valid), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -118,14 +118,6 @@ type RouterVary struct {
 	LocaleFromCookie string `yaml:"locale_from_cookie"`
 }
 
-type AdminConfig struct {
-	Concurrency AdminConcurrency `yaml:"concurrency"`
-}
-
-type AdminConcurrency struct {
-	HTTP HTTPAdmission `yaml:"http"`
-}
-
 type HTTPAdmission struct {
 	MaxInFlight    int    `yaml:"max_in_flight"`
 	RequestTimeout string `yaml:"request_timeout"`
@@ -250,7 +242,6 @@ type ResolvedWorkers struct {
 type ResolvedScales struct {
 	CoreCache         CacheTarget
 	RouterCache       RouterCacheTarget
-	AdminHTTP         HTTPAdmission
 	RouterHTTP        RouterHTTPAdmission
 	RouterResolutions int
 	Bus               BusConcurrency
@@ -273,7 +264,7 @@ type WarmupResolvedTimeouts struct {
 func validateScales(c Config) (ResolvedScales, error) {
 	resolved := ResolvedScales{
 		CoreCache: c.Core.Cache, RouterCache: c.Router.Cache,
-		AdminHTTP: c.Admin.Concurrency.HTTP, RouterHTTP: c.Router.Concurrency.HTTP,
+		RouterHTTP:        c.Router.Concurrency.HTTP,
 		RouterResolutions: c.Router.Concurrency.Routes.MaxConcurrentResolutions,
 		Bus:               c.Bus.Concurrency, CoreConcurrency: c.Core.Concurrency,
 		LoaderConcurrency: c.Loader.Concurrency, Workers: c.Worker,
@@ -382,14 +373,11 @@ func validateScales(c Config) (ResolvedScales, error) {
 		identities[artifact.FileID] = signature
 	}
 
-	if _, err := time.ParseDuration(c.Admin.Concurrency.HTTP.RequestTimeout); err != nil {
-		return ResolvedScales{}, errors.New("invalid admin.concurrency.http.request_timeout")
-	}
 	if _, err := time.ParseDuration(c.Router.Concurrency.HTTP.RequestTimeout); err != nil {
 		return ResolvedScales{}, errors.New("invalid router.concurrency.http.request_timeout")
 	}
 	shutdown, err := time.ParseDuration(c.HTTP.ShutdownTimeout)
-	if err != nil || shutdown <= 0 || shutdown < resolved.AdminHTTP.RequestDuration() || shutdown < resolved.RouterHTTP.RequestDuration() {
+	if err != nil || shutdown <= 0 || shutdown < resolved.RouterHTTP.RequestDuration() {
 		return ResolvedScales{}, errors.New("http.shutdown_timeout must cover both configured request timeouts")
 	}
 
@@ -438,7 +426,7 @@ func validateScales(c Config) (ResolvedScales, error) {
 	if c.Router.Cache.HTTP.Vary.LocaleFromCookie != "no_store" && c.Router.Cache.HTTP.Vary.LocaleFromCookie != "" {
 		return ResolvedScales{}, errors.New("invalid router locale vary policy")
 	}
-	if c.Admin.Concurrency.HTTP.MaxInFlight <= 0 || c.Router.Concurrency.HTTP.MaxInFlight <= 0 || c.Router.Concurrency.Routes.MaxConcurrentResolutions <= 0 {
+	if c.Router.Concurrency.HTTP.MaxInFlight <= 0 || c.Router.Concurrency.Routes.MaxConcurrentResolutions <= 0 {
 		return ResolvedScales{}, errors.New("invalid HTTP admission limits")
 	}
 	if c.Bus.Concurrency.MaxInFlight <= 0 {
@@ -458,7 +446,7 @@ func validateScales(c Config) (ResolvedScales, error) {
 	reserved := 0
 	for _, lane := range []ResourceLane{cc.Resources.Critical, cc.Resources.Interactive, cc.Resources.Background} {
 		wait, err := time.ParseDuration(lane.Wait)
-		if err != nil || wait <= 0 || wait >= resolved.AdminHTTP.RequestDuration() || lane.MaxConcurrent <= 0 ||
+		if err != nil || wait <= 0 || wait >= resolved.RouterHTTP.RequestDuration() || lane.MaxConcurrent <= 0 ||
 			lane.MaxConcurrent > cc.Resources.Total || lane.Reserved < 0 || lane.Reserved > lane.MaxConcurrent ||
 			lane.Queue < 0 || lane.Reserved > cc.Resources.Total-reserved {
 			return ResolvedScales{}, errors.New("invalid core resource lane")

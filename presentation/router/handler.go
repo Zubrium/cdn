@@ -4,11 +4,9 @@ package router
 import (
 	"bytes"
 	"compress/gzip"
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -25,8 +23,6 @@ import (
 )
 
 const (
-	routesPath           = "/api/admin/router/routes"
-	operationsPath       = "/api/admin/router/operations"
 	localePreferencePath = "/api/locale-preference"
 )
 
@@ -76,7 +72,6 @@ type Handler struct {
 	api       API
 	cfg       Config
 	auth      *httpauth.Transport
-	adminMux  *http.ServeMux
 	publicMux *http.ServeMux
 }
 
@@ -104,16 +99,7 @@ func NewHandler(api API, cfg Config) (*Handler, error) {
 			return nil, err
 		}
 	}
-	h := &Handler{api: api, cfg: cfg, auth: auth, adminMux: http.NewServeMux(), publicMux: http.NewServeMux()}
-	h.adminMux.HandleFunc("GET "+operationsPath, h.listOperations)
-	h.adminMux.HandleFunc("GET "+routesPath, h.listRoutes)
-	h.adminMux.HandleFunc("GET "+routesPath+"/clear-preview", h.previewRouteCleanup)
-	h.adminMux.HandleFunc("POST "+routesPath, h.createRoute)
-	h.adminMux.HandleFunc("POST "+routesPath+"/clear", h.clearRoutes)
-	h.adminMux.HandleFunc("GET "+routesPath+"/{id}", h.getRoute)
-	h.adminMux.HandleFunc("PUT "+routesPath+"/{id}/target", h.replaceTarget)
-	h.adminMux.HandleFunc("DELETE "+routesPath+"/{id}", h.deleteRoute)
-	h.adminMux.HandleFunc("/api/admin/router/{path...}", h.adminNotFound)
+	h := &Handler{api: api, cfg: cfg, auth: auth, publicMux: http.NewServeMux()}
 	h.publicMux.HandleFunc("POST "+localePreferencePath, h.setLocalePreference)
 	h.publicMux.HandleFunc("/{$}", h.deliver)
 	h.publicMux.HandleFunc("/{path...}", h.deliver)
@@ -172,25 +158,6 @@ func (h *Handler) setLocalePreference(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusSeeOther)
 }
 
-func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	items := []contracts.PublicOperationDescriptor{}
-	if h.cfg.PublicOperations != nil {
-		var err error
-		items, err = h.cfg.PublicOperations.ListPublicOperations(ctx)
-		if err != nil {
-			writeEngineError(w, err)
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, struct {
-		Items []contracts.PublicOperationDescriptor `json:"items"`
-	}{Items: items})
-}
-
 func isNilAPI(value any) bool {
 	if value == nil {
 		return true
@@ -206,14 +173,6 @@ func isNilAPI(value any) bool {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.PublicHTTPHandler().ServeHTTP(w, r)
-}
-
-// AdminHTTPHandler is mounted only on the authenticated Admin API listener.
-func (h *Handler) AdminHTTPHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		secureResponseHeaders(w)
-		h.adminMux.ServeHTTP(w, r)
-	})
 }
 
 // PublicHTTPHandler contains anonymous route delivery. Deployment must keep
@@ -240,254 +199,13 @@ func reservedAdminPath(path string) bool {
 		path == "/api/v2/admin" || strings.HasPrefix(path, "/api/v2/admin/")
 }
 
-type adminRoute struct {
-	ID        string                `json:"id"`
-	Path      string                `json:"path"`
-	Match     string                `json:"match"`
-	Target    contracts.RouteTarget `json:"target"`
-	State     string                `json:"state"`
-	Revision  int64                 `json:"revision"`
-	CreatedAt time.Time             `json:"created_at"`
-	UpdatedAt time.Time             `json:"updated_at"`
-}
-
-func routeForAdmin(route contracts.Route) adminRoute {
-	return adminRoute{
-		ID: route.ID, Path: route.Path, Match: route.Match, Target: route.Target,
-		State: route.State, Revision: route.Revision, CreatedAt: route.CreatedAt, UpdatedAt: route.UpdatedAt,
-	}
-}
-
-func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	query := r.URL.Query()
-	for key, values := range query {
-		if (key != "limit" && key != "cursor") || len(values) != 1 || strings.TrimSpace(values[0]) != values[0] {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-	}
-	limit := h.cfg.DefaultPageSize
-	if raw := query.Get("limit"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > h.cfg.MaxPageSize {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		limit = parsed
-	}
-	if len(query.Get("cursor")) > 1024 {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	page, err := h.api.ListRoutes(ctx, contracts.ListRoutesRequest{Cursor: query.Get("cursor"), Limit: limit})
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	items := make([]adminRoute, 0, len(page.Items))
-	for _, route := range page.Items {
-		items = append(items, routeForAdmin(route))
-	}
-	writeJSON(w, http.StatusOK, struct {
-		Items      []adminRoute `json:"items"`
-		NextCursor string       `json:"next_cursor,omitempty"`
-	}{Items: items, NextCursor: page.NextCursor})
-}
-
-func (h *Handler) previewRouteCleanup(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	preview, err := h.api.PreviewRouteCleanup(ctx)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, preview)
-}
-
-func (h *Handler) clearRoutes(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	var input contracts.RouteCleanupRequest
-	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
-		writeDecodeError(w, err)
-		return
-	}
-	result, err := h.api.ClearRoutes(ctx, input)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
-}
-
-func (h *Handler) createRoute(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(r.Header.Values("Idempotency-Key")) != 1 || !validIdempotencyKey(key) {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	var input contracts.CreateRouteRequest
-	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
-		writeDecodeError(w, err)
-		return
-	}
-	if !validTargetMatch(input.Match, input.Target.Kind) {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	if err := h.validateTarget(ctx, input.Target); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	input.IdempotencyKey = key
-	route, err := h.api.CreateRoute(ctx, input)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if route.ID == "" {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	w.Header().Set("Location", routesPath+"/"+route.ID)
-	setRouteETag(w, route.Revision)
-	writeJSON(w, http.StatusCreated, routeForAdmin(route))
-}
-
-func (h *Handler) getRoute(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	id := r.PathValue("id")
-	if !validID(id) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	route, err := h.api.GetRoute(ctx, id)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if route.ID == "" {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	setRouteETag(w, route.Revision)
-	writeJSON(w, http.StatusOK, routeForAdmin(route))
-}
-
-func (h *Handler) replaceTarget(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	id := r.PathValue("id")
-	if !validID(id) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	expectedRevision, ok := expectedRevision(w, r)
-	if !ok {
-		return
-	}
-	var input struct {
-		Target contracts.RouteTarget `json:"target"`
-	}
-	if err := decodeJSON(w, r, h.cfg.MaxJSONBytes, &input); err != nil {
-		writeDecodeError(w, err)
-		return
-	}
-	if err := h.validateTarget(ctx, input.Target); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	current, err := h.api.GetRoute(ctx, id)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if current.ID == "" {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	if current.Revision != expectedRevision {
-		writeError(w, http.StatusConflict, "revision_conflict")
-		return
-	}
-	if !validTargetMatch(current.Match, input.Target.Kind) {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return
-	}
-	route, err := h.api.ReplaceRouteTarget(ctx, contracts.ReplaceRouteTargetRequest{RouteID: id, Target: input.Target, ExpectedRevision: expectedRevision})
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	if route.ID == "" {
-		writeError(w, http.StatusBadGateway, "unavailable")
-		return
-	}
-	setRouteETag(w, route.Revision)
-	writeJSON(w, http.StatusOK, routeForAdmin(route))
-}
-
-func validTargetMatch(match, targetKind string) bool {
-	if match != "exact" && match != "prefix" {
-		return false
-	}
-	return (targetKind != contracts.TargetCoreFile && targetKind != contracts.TargetRegisteredOperation) || match == "exact"
-}
-
-func (h *Handler) validateTarget(ctx context.Context, target contracts.RouteTarget) error {
-	if err := target.Validate(); err != nil {
-		return err
-	}
-	if target.Kind != contracts.TargetRegisteredOperation {
-		return nil
-	}
-	if h.cfg.PublicOperations == nil {
-		return contracts.ErrPublicOperationNotRegistered
-	}
-	return h.cfg.PublicOperations.ValidatePublicOperationTarget(ctx, target)
-}
-
-func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request) {
-	ctx, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-	id := r.PathValue("id")
-	if !validID(id) {
-		writeError(w, http.StatusNotFound, "not_found")
-		return
-	}
-	expected, ok := expectedRevision(w, r)
-	if !ok {
-		return
-	}
-	if err := h.api.DeleteRoute(ctx, contracts.DeleteRouteRequest{RouteID: id, ExpectedRevision: expected}); err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusNoContent)
-}
-
 func (h *Handler) deliver(w http.ResponseWriter, r *http.Request) {
+	if _, present, valid := httpauth.SessionToken(r); present {
+		if !valid || h.auth == nil || h.auth.ValidateSessionRequest(r) != nil {
+			writeError(w, http.StatusForbidden, "csrf_forbidden")
+			return
+		}
+	}
 	if reservedAdminPath(r.URL.Path) {
 		h.adminNotFound(w, r)
 		return
@@ -770,41 +488,6 @@ func (h *Handler) setFormSessionCookie(w http.ResponseWriter, change contracts.F
 	http.SetCookie(w, cookie)
 }
 
-func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) (context.Context, bool) {
-	credential, err := httpauth.Resolve(r)
-	if err != nil {
-		if errors.Is(err, httpauth.ErrAmbiguous) {
-			writeError(w, http.StatusBadRequest, "ambiguous_authentication")
-		} else {
-			writeError(w, http.StatusUnauthorized, "unauthorized")
-		}
-		return nil, false
-	}
-	var ctx context.Context
-	if credential.Session {
-		if h.auth == nil {
-			writeError(w, http.StatusServiceUnavailable, "unavailable")
-			return nil, false
-		}
-		if err := h.auth.ValidateSessionRequest(r); err != nil {
-			writeError(w, http.StatusForbidden, "csrf_forbidden")
-			return nil, false
-		}
-		ctx, err = h.api.AuthenticateSession(r.Context(), credential.Value)
-	} else {
-		ctx, err = h.api.Authenticate(r.Context(), credential.Value)
-	}
-	if err != nil {
-		writeEngineError(w, err)
-		return nil, false
-	}
-	if ctx == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
-		return nil, false
-	}
-	return ctx, true
-}
-
 func decodeJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, target any) error {
 	err := httpjson.DecodeRequest(w, r, maxBytes, target)
 	switch {
@@ -817,46 +500,9 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, target a
 	}
 }
 
-func expectedRevision(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	values := r.Header.Values("If-Match")
-	if len(values) == 0 {
-		writeError(w, http.StatusPreconditionRequired, "revision_required")
-		return 0, false
-	}
-	if len(values) != 1 {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return 0, false
-	}
-	value := values[0]
-	if len(value) < 3 || value[0] != '"' || value[len(value)-1] != '"' {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return 0, false
-	}
-	raw := value[1 : len(value)-1]
-	revision, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || revision <= 0 || strconv.FormatInt(revision, 10) != raw {
-		writeError(w, http.StatusBadRequest, "invalid_request")
-		return 0, false
-	}
-	return revision, true
-}
-
 func validID(value string) bool {
 	id, err := uuid.Parse(value)
 	return err == nil && id != uuid.Nil
-}
-
-func validIdempotencyKey(value string) bool {
-	if len(value) < 16 || len(value) > 128 || !utf8.ValidString(value) {
-		return false
-	}
-	for _, r := range value {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || strings.ContainsRune("-_.:", r) {
-			continue
-		}
-		return false
-	}
-	return true
 }
 
 func validDeliveryResponse(response contracts.DeliveryResponse) bool {
@@ -961,12 +607,6 @@ func canonicalDisposition(value string) (string, error) {
 	return kind + strings.TrimPrefix(formatted, "application/octet-stream"), nil
 }
 
-func setRouteETag(w http.ResponseWriter, revision int64) {
-	if revision > 0 {
-		w.Header().Set("ETag", fmt.Sprintf("\"%d\"", revision))
-	}
-}
-
 func writeEngineError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, contracts.ErrPublicUnauthorized):
@@ -1006,3 +646,16 @@ func writeError(w http.ResponseWriter, status int, code string) {
 }
 
 var _ http.Handler = (*Handler)(nil)
+
+func validIdempotencyKey(value string) bool {
+	if len(value) < 16 || len(value) > 128 || !utf8.ValidString(value) {
+		return false
+	}
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || strings.ContainsRune("-_.:", r) {
+			continue
+		}
+		return false
+	}
+	return true
+}

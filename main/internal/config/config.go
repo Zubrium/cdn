@@ -24,7 +24,6 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
 	"github.com/Zubrium/cdn/pkg/observability"
-	"github.com/Zubrium/cdn/presentation/fileapi"
 	"github.com/Zubrium/cdn/workers/archive"
 	githubworker "github.com/Zubrium/cdn/workers/github"
 	platform "github.com/Zubrium/core/v3/presentation/lib"
@@ -121,24 +120,9 @@ type Loader struct {
 	CleanupBatchSize     int               `yaml:"cleanup_batch_size"`
 }
 
-type FileAPI struct {
-	MaxJSONBytes      int64 `yaml:"max_json_bytes"`
-	MaxAttributeBytes int64 `yaml:"max_attribute_bytes"`
-	MaxGroupsPerFile  int   `yaml:"max_groups_per_file"`
-	DefaultPageSize   int   `yaml:"default_page_size"`
-	MaxPageSize       int   `yaml:"max_page_size"`
-}
-
-type AdminAPI struct {
-	MaxJSONBytes        int64    `yaml:"max_json_bytes"`
-	DefaultPageSize     int      `yaml:"default_page_size"`
-	MaxPageSize         int      `yaml:"max_page_size"`
-	SessionCookieSecure *bool    `yaml:"session_cookie_secure"`
-	AllowedOrigins      []string `yaml:"allowed_origins"`
-}
-
 // RouterAPI configures the single public listener and shared routing policy.
 type RouterAPI struct {
+	AllowedOrigins            []string               `yaml:"allowed_origins"`
 	MaxJSONBytes              int64                  `yaml:"max_json_bytes"`
 	DefaultPageSize           int                    `yaml:"default_page_size"`
 	MaxPageSize               int                    `yaml:"max_page_size"`
@@ -387,15 +371,8 @@ type CoordinatorSettings struct {
 	WorkflowRetention    time.Duration
 }
 
-type AdminAPISettings struct {
-	MaxJSONBytes        int64
-	DefaultPageSize     int
-	MaxPageSize         int
-	SessionCookieSecure bool
-	AllowedOrigins      []string
-}
-
 type RouterAPISettings struct {
+	AllowedOrigins             []string
 	MaxJSONBytes               int64
 	DefaultPageSize            int
 	MaxPageSize                int
@@ -531,8 +508,6 @@ type Resolved struct {
 	NamespacePlacement     platform.Placement
 	NamespacePlacements    map[NamespaceKey]platform.Placement
 	Loader                 loaderapp.Config
-	FileAPI                fileapi.Config
-	AdminAPI               AdminAPISettings
 	RouterAPI              RouterAPISettings
 	FormsAPI               FormsAPISettings
 	ContentAPI             ContentAPISettings
@@ -566,19 +541,6 @@ func (r Resolved) ValidateBuildPlan(plan platform.BuildPlan) error {
 			return errors.New("Shop requires explicit GitHub App settings, feature import, the publication worker pool and at least two Coordinator children per task")
 		}
 	}
-	if _, hasCoordinatorAPI := selected["admin.coordinator"]; hasCoordinatorAPI {
-		if !platform.ValidAccessGroupKey(r.Coordinator.WorkflowAccessGroup) {
-			return ErrCoordinatorProfileMismatch
-		}
-		if _, configured := r.Core.AccessGroups[r.Coordinator.WorkflowAccessGroup]; !configured {
-			return ErrCoordinatorProfileMismatch
-		}
-	}
-	if _, hasAdminRouter := selected["admin.router"]; hasAdminRouter {
-		if _, hasRouterEngine := selected["engine.router"]; !hasRouterEngine {
-			return errors.New("admin.router requires engine.router")
-		}
-	}
 	if _, hasRouterEngine := selected["engine.router"]; hasRouterEngine && r.Core.ModuleData.MaxSelectorValues < routermodel.MaxRoutePathSelectorValues {
 		return fmt.Errorf("Router requires Core module_data.max_selector_values >= %d for bounded path resolution", routermodel.MaxRoutePathSelectorValues)
 	}
@@ -597,15 +559,12 @@ func (r Resolved) ValidateBuildPlan(plan platform.BuildPlan) error {
 			return errors.New("public Router requires engine.router")
 		}
 	}
-	if _, hasFormsAdminAPI := selected["admin.forms"]; hasFormsAdminAPI {
+	if _, hasFormsEngine := selected["engine.forms"]; hasFormsEngine {
 		settings := r.FormsAPI
 		if settings.ExportMaxConcurrent < 1 || settings.ExportMaxConcurrent > 16 || settings.ExportMaxRows < 1 || settings.ExportMaxRows > 10000 ||
 			settings.ExportMaxBytes < 1024 || settings.ExportMaxBytes > 64<<20 {
-			return errors.New("Forms Admin API requires explicit CSV export concurrency, row and byte limits")
+			return errors.New("Forms requires explicit CSV export concurrency, row and byte limits")
 		}
-	}
-	if _, hasFormsEngine := selected["engine.forms"]; hasFormsEngine {
-		settings := r.FormsAPI
 		if _, fixtures := selected["development.fixtures"]; !fixtures {
 			if settings.FileServiceCredential == "" || settings.VisitorSessionTTL < time.Minute || settings.VisitorSessionTTL > 24*time.Hour ||
 				settings.VisitorSessionCleanupEvery <= 0 || settings.VisitorSessionCleanupEvery > 24*time.Hour {
@@ -886,16 +845,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		moduleDataLimits.MaxBatchBytes < moduleDataLimits.MaxPayloadBytes+loaderapp.ModuleDataBatchOverheadBytes {
 		return Resolved{}, errors.New("invalid Loader limits or incompatible Core module-data settings")
 	}
-	if c.FileAPI.MaxJSONBytes <= 0 || c.FileAPI.MaxJSONBytes > 16<<20 || c.FileAPI.MaxAttributeBytes <= 0 || c.FileAPI.MaxAttributeBytes > 16<<20 || c.FileAPI.MaxAttributeBytes > c.Core.MaxMetadataBytes ||
-		c.FileAPI.MaxGroupsPerFile <= 0 || c.FileAPI.MaxGroupsPerFile > 64 || c.FileAPI.DefaultPageSize <= 0 || c.FileAPI.MaxPageSize < c.FileAPI.DefaultPageSize || c.FileAPI.MaxPageSize > 1000 {
-		return Resolved{}, errors.New("invalid File API request limits")
-	}
-	if c.AdminAPI.MaxJSONBytes <= 0 || c.AdminAPI.MaxJSONBytes > 1<<20 ||
-		c.AdminAPI.DefaultPageSize <= 0 || c.AdminAPI.MaxPageSize < c.AdminAPI.DefaultPageSize || c.AdminAPI.MaxPageSize > 500 ||
-		c.AdminAPI.SessionCookieSecure == nil || !validAdminOrigins(c.AdminAPI.AllowedOrigins) {
-		return Resolved{}, errors.New("Admin API request limits, session cookie, and allowed origins must be explicitly configured")
-	}
-	if c.RouterAPI.MaxJSONBytes <= 0 || c.RouterAPI.MaxJSONBytes > 1<<20 ||
+	if !validRouterOrigins(c.RouterAPI.AllowedOrigins) || c.RouterAPI.MaxJSONBytes <= 0 || c.RouterAPI.MaxJSONBytes > 1<<20 ||
 		c.RouterAPI.DefaultPageSize <= 0 || c.RouterAPI.MaxPageSize < c.RouterAPI.DefaultPageSize || c.RouterAPI.MaxPageSize > 100 {
 		return Resolved{}, errors.New("Router API request and pagination limits must be explicitly configured")
 	}
@@ -1046,9 +996,6 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		}
 	} else if sandboxExecutorConfigured {
 		return Resolved{}, errors.New("sandbox_executor requires an enabled media or prerender worker")
-	}
-	if int64(moduleDataLimits.MaxPayloadBytes) < c.FileAPI.MaxAttributeBytes+int64(c.FileAPI.MaxGroupsPerFile*68)+4096 {
-		return Resolved{}, errors.New("Core module-data payload limit is too small for configured Loader sessions")
 	}
 	if !validListenAddress(c.HTTP.ListenAddress) || c.HTTP.MaxHeaderBytes < 1024 || c.HTTP.MaxHeaderBytes > 1<<20 {
 		return Resolved{}, errors.New("invalid HTTP listen address or header limit")
@@ -1280,12 +1227,6 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		MaxBufferedBytes: c.Loader.MaxBufferedBytes, SessionCacheEntries: c.Loader.SessionCacheEntries,
 		SessionCacheMaxBytes: c.Loader.SessionCacheMaxBytes, SessionCacheTTL: loaderDurations[2],
 		CleanupInterval: loaderDurations[3], CleanupBatchSize: c.Loader.CleanupBatchSize}
-	fileAPIConfig := fileapi.Config{MaxFileBytes: c.Loader.MaxFileBytes, MaxPartBytes: c.Loader.MaxPartBytes, MaxUploadParts: c.Loader.MaxParts,
-		MaxJSONBytes: c.FileAPI.MaxJSONBytes, MaxAttributeBytes: c.FileAPI.MaxAttributeBytes, MaxGroupsPerFile: c.FileAPI.MaxGroupsPerFile,
-		DefaultPageSize: c.FileAPI.DefaultPageSize, MaxPageSize: c.FileAPI.MaxPageSize}
-	if err := fileAPIConfig.Validate(); err != nil {
-		return Resolved{}, err
-	}
 	coordinatorFingerprint, err := configFingerprint(c, dbURL, migrationDBURL)
 	if err != nil {
 		return Resolved{}, errors.New("cannot fingerprint Coordinator configuration")
@@ -1344,11 +1285,8 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		}
 		return Resolved{}, err
 	}
-	return Resolved{ConfigurationRPC: configurationRPC, Core: coreConfig, NamespacePlacement: singlePlacement, NamespacePlacements: placements, Loader: loaderConfig, FileAPI: fileAPIConfig,
-		AdminAPI: AdminAPISettings{MaxJSONBytes: c.AdminAPI.MaxJSONBytes, DefaultPageSize: c.AdminAPI.DefaultPageSize, MaxPageSize: c.AdminAPI.MaxPageSize,
-			SessionCookieSecure: *c.AdminAPI.SessionCookieSecure,
-			AllowedOrigins:      append([]string(nil), c.AdminAPI.AllowedOrigins...)},
-		RouterAPI: RouterAPISettings{MaxJSONBytes: c.RouterAPI.MaxJSONBytes, DefaultPageSize: c.RouterAPI.DefaultPageSize, MaxPageSize: c.RouterAPI.MaxPageSize,
+	return Resolved{ConfigurationRPC: configurationRPC, Core: coreConfig, NamespacePlacement: singlePlacement, NamespacePlacements: placements, Loader: loaderConfig,
+		RouterAPI: RouterAPISettings{AllowedOrigins: append([]string(nil), c.RouterAPI.AllowedOrigins...), MaxJSONBytes: c.RouterAPI.MaxJSONBytes, DefaultPageSize: c.RouterAPI.DefaultPageSize, MaxPageSize: c.RouterAPI.MaxPageSize,
 			ServiceCredential: routerServiceCredential, PublicListenAddress: c.RouterAPI.PublicListenAddress,
 			UploadMaxFileBytes: c.RouterAPI.UploadMaxFileBytes, UploadMaxConcurrent: c.RouterAPI.UploadMaxConcurrent,
 			UploadAllowedContentTypes:  append([]string(nil), c.RouterAPI.UploadAllowedContentTypes...),
@@ -1474,12 +1412,9 @@ type Config struct {
 	ConfigurationRPC *ConfigurationRPC   `yaml:"configuration_rpc"`
 	Core             Core                `yaml:"core"`
 	Loader           Loader              `yaml:"loader"`
-	Admin            AdminConfig         `yaml:"admin"`
 	Router           RouterConfig        `yaml:"router"`
 	Bus              BusConfig           `yaml:"bus"`
 	Worker           WorkerConfig        `yaml:"worker"`
-	FileAPI          FileAPI             `yaml:"file_api"`
-	AdminAPI         AdminAPI            `yaml:"admin_api"`
 	RouterAPI        RouterAPI           `yaml:"router_api"`
 	FormsAPI         FormsAPI            `yaml:"forms_api"`
 	ContentAPI       ContentAPI          `yaml:"content_api"`
@@ -1742,7 +1677,7 @@ func validUploadContentTypes(values []string) bool {
 	return true
 }
 
-func validAdminOrigins(values []string) bool {
+func validRouterOrigins(values []string) bool {
 	if len(values) == 0 || len(values) > 32 {
 		return false
 	}

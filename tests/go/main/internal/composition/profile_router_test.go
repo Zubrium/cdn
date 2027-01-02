@@ -13,7 +13,7 @@ func TestRouterProfileHasRunnableProductionComposition(t *testing.T) {
 	if err := validateRunnableComposition(selected); err != nil {
 		t.Fatalf("Router profile is not runnable: %v", err)
 	}
-	for _, id := range []string{"engine.router", "admin.router", "public.router", "public.form-upload"} {
+	for _, id := range []string{"engine.router", "composition.health", "public.router", "public.form-upload"} {
 		if _, ok := selected[id]; !ok {
 			t.Errorf("Router profile omitted %s: %v", id, plan.Components)
 		}

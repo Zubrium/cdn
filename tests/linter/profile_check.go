@@ -23,6 +23,7 @@ type profileRegistry map[string]profileComponent
 func isolationProfileRegistry() profileRegistry {
 	return profileRegistry{
 		"core":                     {id: "core"},
+		"composition.health":       {id: "composition.health", requires: []string{"core"}},
 		"engine.loader":            {id: "engine.loader", requires: []string{"core"}},
 		"engine.website":           {id: "engine.website", requires: []string{"core"}},
 		"engine.shop":              {id: "engine.shop", requires: []string{"core", "engine.website", "worker.github"}},
@@ -31,21 +32,11 @@ func isolationProfileRegistry() profileRegistry {
 		"engine.router":            {id: "engine.router", requires: []string{"core"}},
 		"engine.publication":       {id: "engine.publication", requires: []string{"core", "engine.website", "engine.content", "engine.router"}},
 		"composition.retirement":   {id: "composition.retirement", requires: []string{"core", "engine.website", "engine.router"}},
-		"development.fixtures":     {id: "development.fixtures", requires: []string{"core", "engine.website", "engine.content", "engine.forms", "admin.website", "admin.content", "admin.forms", "admin.identity"}},
+		"development.fixtures":     {id: "development.fixtures", requires: []string{"core", "engine.website", "engine.content", "engine.forms"}},
 		"worker.archive":           {id: "worker.archive", requires: []string{"core"}},
 		"worker.github":            {id: "worker.github", requires: []string{"core"}},
 		"worker.media":             {id: "worker.media", requires: []string{"core"}},
 		"worker.prerender":         {id: "worker.prerender", requires: []string{"core"}},
-		"admin.files":              {id: "admin.files", requires: []string{"engine.loader"}},
-		"admin.website":            {id: "admin.website", requires: []string{"engine.website", "admin.files"}},
-		"admin.shop":               {id: "admin.shop", requires: []string{"engine.shop", "admin.files"}},
-		"admin.content":            {id: "admin.content", requires: []string{"engine.content", "admin.files"}},
-		"admin.forms":              {id: "admin.forms", requires: []string{"engine.forms", "admin.files"}},
-		"admin.router":             {id: "admin.router", requires: []string{"engine.router"}},
-		"admin.coordinator":        {id: "admin.coordinator", requires: []string{"core", "admin.files"}},
-		"admin.identity":           {id: "admin.identity", requires: []string{"core", "admin.files"}},
-		"admin.notifications":      {id: "admin.notifications", requires: []string{"admin.identity", "admin.files"}},
-		"admin.ui":                 {id: "admin.ui", requires: []string{"core", "admin.files"}},
 		"public.router":            {id: "public.router", requires: []string{"engine.router"}},
 		"public.form-session":      {id: "public.form-session", requires: []string{"engine.forms", "public.router"}},
 		"public.form-submit":       {id: "public.form-submit", requires: []string{"engine.forms", "public.router"}},
@@ -68,16 +59,6 @@ var isolationGeneratedImports = map[string]string{
 	"worker.github":            "workers/github",
 	"worker.media":             "workers/media",
 	"worker.prerender":         "workers/prerender",
-	"admin.files":              "presentation/fileapi",
-	"admin.website":            "presentation/sitesapi",
-	"admin.shop":               "presentation/admin/shop",
-	"admin.content":            "presentation/admin/content",
-	"admin.forms":              "presentation/admin/forms",
-	"admin.router":             "presentation/admin/router",
-	"admin.coordinator":        "presentation/admin/base/transport",
-	"admin.identity":           "presentation/admin/base/transport",
-	"admin.notifications":      "presentation/admin/base/transport",
-	"admin.ui":                 "presentation/adminui",
 	"public.router":            "presentation/router",
 	"public.form-upload":       "presentation/router/publicupload",
 	"public.form-session":      "presentation/router/publicforms",
@@ -93,7 +74,6 @@ type profileDocument struct {
 	workers     []string
 	composition []string
 	devFixture  bool
-	admin       []string
 	public      []string
 }
 
@@ -233,8 +213,6 @@ func parseIsolationProfile(data []byte) (profileDocument, error) {
 				profile.workers = append(profile.workers, value)
 			case "composition":
 				profile.composition = append(profile.composition, value)
-			case "apis.admin":
-				profile.admin = append(profile.admin, value)
 			case "apis.public":
 				profile.public = append(profile.public, value)
 			default:
@@ -286,8 +264,6 @@ func parseIsolationProfile(data []byte) (profileDocument, error) {
 				return profile, fmt.Errorf("line %d: %s must use a block list", number+1, key)
 			}
 			switch key {
-			case "admin":
-				section = "apis.admin"
 			case "public":
 				section = "apis.public"
 			default:
@@ -307,7 +283,7 @@ func parseIsolationProfile(data []byte) (profileDocument, error) {
 }
 
 func isolationBuildPlan(profile profileDocument) ([]string, error) {
-	selected := []string{"core"}
+	selected := []string{"core", "composition.health"}
 	for _, group := range []struct {
 		prefix string
 		values []string
@@ -315,7 +291,6 @@ func isolationBuildPlan(profile profileDocument) ([]string, error) {
 		{"engine.", profile.engines},
 		{"worker.", profile.workers},
 		{"composition.", profile.composition},
-		{"admin.", profile.admin},
 		{"public.", profile.public},
 	} {
 		for _, name := range group.values {
@@ -354,15 +329,6 @@ func isolationBuildPlan(profile profileDocument) ([]string, error) {
 		}
 		visited[id] = true
 		dependencies := append([]string(nil), registry[id].requires...)
-		// Mirror the composition generator's conditional ordering: the shared
-		// Admin listener is wired with live engine services during Start.
-		if id == "admin.files" {
-			for _, engine := range []string{"engine.forms", "engine.website", "engine.router"} {
-				if active[engine] {
-					dependencies = append(dependencies, engine)
-				}
-			}
-		}
 		if id == "engine.router" {
 			for _, engine := range []string{"engine.forms", "engine.content"} {
 				if active[engine] {

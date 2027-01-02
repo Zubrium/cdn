@@ -156,19 +156,8 @@ loader:
   session_cache_ttl: 1m
   cleanup_interval: 1m
   cleanup_batch_size: 100
-file_api:
-  max_json_bytes: 1048576
-  max_attribute_bytes: 32768
-  max_groups_per_file: 8
-  default_page_size: 25
-  max_page_size: 100
-admin_api:
-  max_json_bytes: 1048576
-  default_page_size: 25
-  max_page_size: 100
-  session_cookie_secure: false
-  allowed_origins: [http://127.0.0.1:8080]
 router_api:
+  allowed_origins: [http://127.0.0.1:8081]
   max_json_bytes: 1048576
   default_page_size: 25
   max_page_size: 100
@@ -190,11 +179,6 @@ content_api:
   locale: en-US
 website_api:
   service_credential_env: TEST_WEBSITE_SERVICE
-admin:
-  concurrency:
-    http:
-      max_in_flight: 16
-      request_timeout: 30s
 router:
   cache:
     manifests:

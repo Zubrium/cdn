@@ -15,17 +15,6 @@ workers:
 composition:
   - retirement
 apis:
-  admin:
-    - website
-    - shop
-    - content
-    - forms
-    - files
-    - router
-    - coordinator
-    - identity
-    - notifications
-    - ui
   public:
     - router
     - locale-preference

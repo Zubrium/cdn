@@ -33,10 +33,7 @@ func schemaReferencesOperationID(contract openAPIDocument, schema openAPIBuildSc
 }
 
 func TestHTTPRequestSchemasNeverAcceptDataBusOperationID(t *testing.T) {
-	for _, name := range []string{
-		"admin-identity.yaml", "admin-notifications.yaml", "content.yaml", "coordinator.yaml",
-		"files.yaml", "forms.yaml", "router.yaml", "website.yaml",
-	} {
+	for _, name := range []string{"router.yaml"} {
 		t.Run(name, func(t *testing.T) {
 			contract := loadOpenAPIContract(t, name)
 			for path, item := range contract.Paths {

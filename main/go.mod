@@ -9,15 +9,7 @@ require (
 	github.com/Zubrium/cdn/engines/router v0.0.0
 	github.com/Zubrium/cdn/engines/website v0.0.0
 	github.com/Zubrium/cdn/pkg v0.0.0
-	github.com/Zubrium/cdn/presentation/admin/base v0.0.0
-	github.com/Zubrium/cdn/presentation/admin/base/notification v0.0.0
-	github.com/Zubrium/cdn/presentation/admin/content v0.0.0
-	github.com/Zubrium/cdn/presentation/admin/forms v0.0.0
-	github.com/Zubrium/cdn/presentation/admin/router v0.0.0
-	github.com/Zubrium/cdn/presentation/adminui v0.0.0
-	github.com/Zubrium/cdn/presentation/fileapi v0.0.0
 	github.com/Zubrium/cdn/presentation/router v0.0.0
-	github.com/Zubrium/cdn/presentation/sitesapi v0.0.0
 	github.com/Zubrium/cdn/workers/archive v0.0.0
 	github.com/Zubrium/cdn/workers/media v0.0.0
 	github.com/Zubrium/cdn/workers/prerender v0.0.0
@@ -114,16 +106,8 @@ replace (
 	github.com/Zubrium/cdn/engines/router v0.0.0 => ../engines/router
 	github.com/Zubrium/cdn/engines/website v0.0.0 => ../engines/website
 	github.com/Zubrium/cdn/pkg v0.0.0 => ../pkg
-	github.com/Zubrium/cdn/presentation/admin/base v0.0.0 => ../presentation/admin/base
-	github.com/Zubrium/cdn/presentation/admin/base/notification v0.0.0 => ../presentation/admin/base/notification
-	github.com/Zubrium/cdn/presentation/admin/content v0.0.0 => ../presentation/admin/content
-	github.com/Zubrium/cdn/presentation/admin/forms v0.0.0 => ../presentation/admin/forms
-	github.com/Zubrium/cdn/presentation/admin/router v0.0.0 => ../presentation/admin/router
-	github.com/Zubrium/cdn/presentation/adminui v0.0.0 => ../presentation/admin/ui
-	github.com/Zubrium/cdn/presentation/fileapi v0.0.0 => ../presentation/admin/files
 	github.com/Zubrium/cdn/presentation/httpauth v0.0.0 => ../presentation/httpauth
 	github.com/Zubrium/cdn/presentation/router v0.0.0 => ../presentation/router
-	github.com/Zubrium/cdn/presentation/sitesapi v0.0.0 => ../presentation/admin/sites
 	github.com/Zubrium/cdn/workers/archive v0.0.0 => ../workers/archive
 	github.com/Zubrium/cdn/workers/media v0.0.0 => ../workers/media
 	github.com/Zubrium/cdn/workers/prerender v0.0.0 => ../workers/prerender
@@ -132,5 +116,3 @@ replace (
 replace github.com/Zubrium/cdn/engines/shop v0.0.0 => ../engines/shop
 
 replace github.com/Zubrium/cdn/workers/github v0.0.0 => ../workers/github
-
-replace github.com/Zubrium/cdn/presentation/admin/shop v0.0.0 => ../presentation/admin/shop

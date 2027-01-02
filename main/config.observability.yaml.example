@@ -136,12 +136,6 @@ loader:
   cleanup_interval: 1m
   cleanup_batch_size: 100
 
-admin:
-  concurrency:
-    http:
-      max_in_flight: 128
-      request_timeout: 30s
-
 router:
   cache:
     manifests:
@@ -246,23 +240,8 @@ prerender:
   max_total_bytes: 8388608
   timeout: 90s
 
-file_api:
-  max_json_bytes: 1048576
-  max_attribute_bytes: 65536
-  max_groups_per_file: 16
-  default_page_size: 25
-  max_page_size: 100
-
-admin_api:
-  max_json_bytes: 1048576
-  default_page_size: 50
-  max_page_size: 200
-  # HTTP-only изолированный стек; для HTTPS задайте true.
-  session_cookie_secure: false
-  allowed_origins:
-    - http://127.0.0.1:18080
-
 router_api:
+  allowed_origins: [http://127.0.0.1:18081]
   max_json_bytes: 1048576
   default_page_size: 25
   max_page_size: 100

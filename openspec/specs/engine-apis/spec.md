@@ -117,7 +117,7 @@ HTTP route names and JSON field casing are defined by the owning Presentation mo
 
 JSON request bodies accepted by HTTP Presentation handlers use one shared strict decoder: exactly one `Content-Type: application/json` value, a configured byte limit, valid UTF-8, one complete JSON object, no duplicate object keys at any depth, and no unknown struct fields. Nesting is capped at 64 levels. The owning handler maps decoder failures to its API error contract; domain and engine validation remains separate. The implementation lives in the standalone `presentation/httpjson` Go module and has no Core or engine dependency.
 
-Each externally reachable Presentation module owns an OpenAPI 3.1 contract under `openspec/openapi/` and its Go adapter. External routes use the canonical `/api/...` paths registered by the owning module. Contract changes must update OpenAPI, handler validation, Admin TypeScript types/client and acceptance scenarios together.
+The public Router owns the OpenAPI 3.1 contract under `openspec/openapi/router.yaml` and its Go adapter. Product configuration is exposed through the authenticated Configuration RPC. Contract changes must update the owning schemas, adapter validation and acceptance scenarios together.
 
 #### State and consistency
 

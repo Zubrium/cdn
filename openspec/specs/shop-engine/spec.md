@@ -102,7 +102,7 @@ fixture. Record independent input/result denominators and evidence.
 
 ### Interface and recovery notes
 
-The Admin HTTP contract is [shop.yaml](../../openapi/shop.yaml).
+Shop configuration is exposed through the product resource schemas in Configuration RPC and applied by Crico.
 Manual import requires an explicit `preview` choice. The scheduler always requests
 review after an automatic import. Release scans are indexed by scan ID so a
 partial scan cannot replace the last complete catalog. Source ownership is checked

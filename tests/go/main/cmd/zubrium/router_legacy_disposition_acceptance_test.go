@@ -162,21 +162,6 @@ func TestRouterLegacyDispositionAcceptance(t *testing.T) {
 			}
 			return response
 		}
-		requestJSON := func(handler http.Handler, method, path, token, body, idempotencyKey string, want int) *httptest.ResponseRecorder {
-			t.Helper()
-			req := httptest.NewRequest(method, "http://"+host+path, strings.NewReader(body))
-			req.Header.Set("Authorization", "Bearer "+token)
-			req.Header.Set("Content-Type", "application/json")
-			if idempotencyKey != "" {
-				req.Header.Set("Idempotency-Key", idempotencyKey)
-			}
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, req)
-			if response.Code != want {
-				t.Fatalf("%s %s: status %d, want %d, body %s", method, path, response.Code, want, response.Body)
-			}
-			return response
-		}
 
 		request(handler.PublicHTTPHandler(), http.MethodGet, "/legacy", "", "", http.StatusNotFound)
 		request(handler.PublicHTTPHandler(), http.MethodGet, "/valid", "", "", http.StatusNotFound)
@@ -184,18 +169,19 @@ func TestRouterLegacyDispositionAcceptance(t *testing.T) {
 		if res.Header().Get("Content-Disposition") != "inline" || res.Body.String() != "fixture" {
 			t.Fatalf("valid inline file changed: %v", res.Header())
 		}
-		admin := handler.AdminHTTPHandler()
-		deletePath := "/api/admin/router/routes/" + legacy.ID
-		request(admin, http.MethodGet, deletePath, credential, "", http.StatusNotFound)
-		request(admin, http.MethodDelete, deletePath, "", `"1"`, http.StatusUnauthorized)
-		request(admin, http.MethodDelete, deletePath, credential, `"2"`, http.StatusConflict)
-		previewResponse := request(admin, http.MethodGet, "/api/admin/router/routes/clear-preview", credential, "", http.StatusOK)
-		var preview contracts.RouteCleanupPreview
-		if err := json.Unmarshal(previewResponse.Body.Bytes(), &preview); err != nil {
+		authorized, err := api.Authenticate(ctx, credential)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if preview.RouteCount != 3 || preview.IdempotencyReceiptCount != 1 || !preview.CanClear {
-			t.Fatalf("legacy cleanup preview = %+v", preview)
+		if _, err := api.Authenticate(ctx, "invalid"); err == nil {
+			t.Fatal("invalid credential accepted")
+		}
+		if err := api.DeleteRoute(authorized, contracts.DeleteRouteRequest{RouteID: legacy.ID, ExpectedRevision: 2}); err == nil {
+			t.Fatal("legacy route deletion unexpectedly succeeded")
+		}
+		preview, err := api.PreviewRouteCleanup(authorized)
+		if err != nil || preview.RouteCount != 3 || preview.IdempotencyReceiptCount != 1 || !preview.CanClear {
+			t.Fatalf("cleanup preview: %+v %v", preview, err)
 		}
 		concurrentRoute, err := contracts.NewRoute(uuid.NewString(), "/concurrent", contracts.MatchExact,
 			contracts.RouteTarget{Kind: contracts.TargetCoreFile, FileID: fileID, Disposition: contracts.DispositionInline}, time.Now().UTC())
@@ -205,35 +191,25 @@ func TestRouterLegacyDispositionAcceptance(t *testing.T) {
 		if _, err := repo.Create(ctx, concurrentRoute, "router-cleanup-receipt-0002", "cleanup-fingerprint-2"); err != nil {
 			t.Fatal(err)
 		}
-		clearPath := "/api/admin/router/routes/clear"
-		staleBody, _ := json.Marshal(contracts.RouteCleanupRequest{ExpectedInventory: preview.Token, Confirmation: contracts.RouteCleanupConfirmationPhrase})
-		requestJSON(admin, http.MethodPost, clearPath, credential, string(staleBody), "", http.StatusConflict)
+		if _, err := api.ClearRoutes(authorized, contracts.RouteCleanupRequest{ExpectedInventory: preview.Token, Confirmation: contracts.RouteCleanupConfirmationPhrase}); err == nil {
+			t.Fatal("stale inventory accepted")
+		}
 		if persisted, err := store.Get(ctx, legacyKey); err != nil || persisted.Revision != previous.Revision {
-			t.Fatalf("stale cleanup changed the legacy record: revision %d, error %v", persisted.Revision, err)
+			t.Fatalf("stale cleanup changed legacy: %v", err)
 		}
 		if persisted, err := store.Get(ctx, currentKey); err != nil || persisted.Revision != current.Revision {
-			t.Fatalf("stale cleanup changed the current route: revision %d, error %v", persisted.Revision, err)
+			t.Fatalf("stale cleanup changed current: %v", err)
 		}
-		previewResponse = request(admin, http.MethodGet, "/api/admin/router/routes/clear-preview", credential, "", http.StatusOK)
-		if err := json.Unmarshal(previewResponse.Body.Bytes(), &preview); err != nil {
-			t.Fatal(err)
+		preview, err = api.PreviewRouteCleanup(authorized)
+		if err != nil || preview.RouteCount != 4 || preview.IdempotencyReceiptCount != 2 || !preview.CanClear {
+			t.Fatalf("refreshed preview: %+v %v", preview, err)
 		}
-		if preview.RouteCount != 4 || preview.IdempotencyReceiptCount != 2 || !preview.CanClear {
-			t.Fatalf("refreshed cleanup preview = %+v", preview)
+		if _, err := api.ClearRoutes(authorized, contracts.RouteCleanupRequest{ExpectedInventory: preview.Token, Confirmation: "clear"}); err == nil {
+			t.Fatal("invalid confirmation accepted")
 		}
-		invalidBody, _ := json.Marshal(contracts.RouteCleanupRequest{ExpectedInventory: preview.Token, Confirmation: "clear"})
-		requestJSON(admin, http.MethodPost, clearPath, credential, string(invalidBody), "", http.StatusBadRequest)
-		if persisted, err := store.Get(ctx, legacyKey); err != nil || persisted.Revision != previous.Revision {
-			t.Fatalf("invalid confirmation changed the legacy record: revision %d, error %v", persisted.Revision, err)
-		}
-		clearBody, _ := json.Marshal(contracts.RouteCleanupRequest{ExpectedInventory: preview.Token, Confirmation: contracts.RouteCleanupConfirmationPhrase})
-		cleared := requestJSON(admin, http.MethodPost, clearPath, credential, string(clearBody), "", http.StatusOK)
-		var result contracts.RouteCleanupResponse
-		if err := json.Unmarshal(cleared.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
-		if result.RouteCount != 4 || result.IdempotencyReceiptCount != 2 {
-			t.Fatalf("clear result = %+v", result)
+		result, err := api.ClearRoutes(authorized, contracts.RouteCleanupRequest{ExpectedInventory: preview.Token, Confirmation: contracts.RouteCleanupConfirmationPhrase})
+		if err != nil || result.RouteCount != 4 || result.IdempotencyReceiptCount != 2 {
+			t.Fatalf("clear: %+v %v", result, err)
 		}
 		for _, key := range []contracts.RecordKey{legacyKey, currentKey} {
 			if _, err := store.Get(ctx, key); !errors.Is(err, contracts.ErrRecordNotFound) {
@@ -249,15 +225,16 @@ func TestRouterLegacyDispositionAcceptance(t *testing.T) {
 			}
 		}
 		request(handler.PublicHTTPHandler(), http.MethodGet, "/valid", "", "", http.StatusNotFound)
-		createBody, err := json.Marshal(map[string]any{"path": "/valid", "match": "exact", "target": contracts.RouteTarget{
-			Kind: contracts.TargetCoreFile, FileID: fileID, Disposition: contracts.DispositionInline,
-		}})
-		if err != nil {
+		create := contracts.CreateRouteRequest{Path: "/valid", Match: contracts.MatchExact, Target: contracts.RouteTarget{
+			Kind: contracts.TargetCoreFile, FileID: fileID, Disposition: contracts.DispositionInline}, IdempotencyKey: "router-recreated-route-0001"}
+		if _, err := api.CreateRoute(authorized, create); err != nil {
 			t.Fatal(err)
 		}
-		requestJSON(admin, http.MethodPost, "/api/admin/router/routes", credential, string(createBody), "router-recreated-route-0001", http.StatusCreated)
 		request(handler.PublicHTTPHandler(), http.MethodGet, "/valid", "", "", http.StatusOK)
-		requestJSON(admin, http.MethodPost, "/api/admin/router/routes", credential, string(createBody), "router-recreated-route-0002", http.StatusConflict)
+		create.IdempotencyKey = "router-recreated-route-0002"
+		if _, err := api.CreateRoute(authorized, create); err == nil {
+			t.Fatal("duplicate route accepted")
+		}
 
 		const contenders = 2
 		gate := make(chan struct{})

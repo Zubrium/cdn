@@ -250,7 +250,7 @@ func checkPublicRouterAdminAuth(root string) []string {
 
 func checkGlobalPresentationState(root string) []string {
 	var violations []string
-	for _, owner := range []string{"presentation/admin", "presentation/router"} {
+	for _, owner := range []string{"presentation"} {
 		err := walkGoFiles(filepath.Join(root, owner), true, func(path string, file *ast.File, fset *token.FileSet, imports map[string]string) error {
 			for _, declaration := range file.Decls {
 				general, ok := declaration.(*ast.GenDecl)

@@ -64,7 +64,7 @@ func TestShopPreviewFindsDirectAndTransitivePins(t *testing.T) {
 }
 
 func TestShopCoreAccessScopes(t *testing.T) {
-	selected := map[string]struct{}{"engine.shop": {}, "admin.shop": {}}
+	selected := map[string]struct{}{"engine.shop": {}}
 	descriptors := []contracts.ComponentDescriptor{{ID: "engine.shop", AccessGroups: []string{"features"}}}
 	groups := map[string]platform.AccessLevel{"features": platform.AccessLevelWrite, "coordinator": platform.AccessLevelWrite}
 	scopes := moduleCoreAccessGroups(descriptors, selected, groups, "coordinator", nil)
@@ -76,7 +76,7 @@ func TestShopCoreAccessScopes(t *testing.T) {
 		}
 		return false
 	}
-	if !contains(scopes["admin.shop"], "features") || !contains(scopes["engine.shop"], "features") || !contains(scopes["engine.shop"], "coordinator") || contains(scopes["admin.shop"], "coordinator") {
+	if !contains(scopes["engine.shop"], "features") || !contains(scopes["engine.shop"], "coordinator") {
 		t.Fatalf("invalid scopes: %+v", scopes)
 	}
 }

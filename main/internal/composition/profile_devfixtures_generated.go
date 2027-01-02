@@ -9,11 +9,6 @@ import (
 	loaderEngine "github.com/Zubrium/cdn/engines/loader/presentation"
 	websiteEngine "github.com/Zubrium/cdn/engines/website/presentation"
 	devfixtures "github.com/Zubrium/cdn/main/internal/devfixtures"
-	_ "github.com/Zubrium/cdn/presentation/admin/base/transport"
-	_ "github.com/Zubrium/cdn/presentation/admin/content"
-	_ "github.com/Zubrium/cdn/presentation/admin/forms"
-	_ "github.com/Zubrium/cdn/presentation/fileapi"
-	_ "github.com/Zubrium/cdn/presentation/sitesapi"
 	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
@@ -21,19 +16,19 @@ func RegisterGeneratedEngines(registry *ProfileRegistry) error {
 	if registry == nil {
 		return platform.ErrInvalid
 	}
-	if err := registry.Register("forms", formsEngine.Descriptor{}); err != nil {
-		return err
-	}
-	if err := registry.Register("loader", loaderEngine.Descriptor{}); err != nil {
-		return err
-	}
 	if err := registry.Register("website", websiteEngine.Descriptor{}); err != nil {
 		return err
 	}
 	if err := registry.Register("content", contentEngine.Descriptor{}); err != nil {
 		return err
 	}
+	if err := registry.Register("forms", formsEngine.Descriptor{}); err != nil {
+		return err
+	}
 	if err := registry.Register("development.fixtures", devfixtures.Descriptor{}); err != nil {
+		return err
+	}
+	if err := registry.Register("loader", loaderEngine.Descriptor{}); err != nil {
 		return err
 	}
 	return nil
@@ -42,17 +37,12 @@ func RegisterGeneratedEngines(registry *ProfileRegistry) error {
 func GeneratedBuildPlan() platform.BuildPlan {
 	return platform.BuildPlan{Components: []string{
 		"core",
-		"engine.forms",
-		"engine.loader",
+		"composition.health",
 		"engine.website",
-		"admin.files",
 		"engine.content",
-		"admin.content",
-		"admin.coordinator",
-		"admin.forms",
-		"admin.identity",
-		"admin.website",
+		"engine.forms",
 		"development.fixtures",
+		"engine.loader",
 	}}
 }
 

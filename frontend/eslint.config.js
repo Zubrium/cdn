@@ -1,48 +1,12 @@
-import eslint from "@eslint/js";
-import reactHooks from "eslint-plugin-react-hooks";
-import tseslint from "typescript-eslint";
+import js from "@eslint/js";
 
-export default tseslint.config(
+export default [
+  js.configs.recommended,
   {
-    ignores: ["dist/**"],
-  },
-  eslint.configs.recommended,
-  ...tseslint.configs.recommended,
-  {
-    files: ["admin/src/**/*.{ts,tsx}"],
+    files: ["**/*.mjs"],
     languageOptions: {
-      globals: {
-        window: "readonly",
-        document: "readonly",
-        navigator: "readonly",
-        URL: "readonly",
-        Blob: "readonly",
-        File: "readonly",
-        FormData: "readonly",
-        HTMLElement: "readonly",
-        Node: "readonly",
-        ResizeObserver: "readonly",
-        IntersectionObserver: "readonly",
-        requestAnimationFrame: "readonly",
-        cancelAnimationFrame: "readonly",
-        setTimeout: "readonly",
-        clearTimeout: "readonly",
-        console: "readonly",
-      },
-    },
-    plugins: {
-      "react-hooks": reactHooks,
-    },
-    rules: {
-      "no-undef": "off",
-      "react-hooks/rules-of-hooks": "error",
-      "react-hooks/exhaustive-deps": "warn",
+      ecmaVersion: "latest", sourceType: "module",
+      globals: { setTimeout: "readonly", clearTimeout: "readonly", AbortController: "readonly" },
     },
   },
-  {
-    files: ["*.config.js", "*.config.ts"],
-    rules: {
-      "no-undef": "off",
-    },
-  },
-);
+];

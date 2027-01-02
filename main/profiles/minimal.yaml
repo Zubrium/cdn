@@ -3,8 +3,4 @@ engines:
   - loader
 workers: []
 apis:
-  admin:
-    - files
-    - coordinator
-    - identity
   public: []

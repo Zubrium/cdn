@@ -114,34 +114,15 @@ func TestRouterTopologyScenario(t *testing.T) {
 			}
 		}
 
-		filesSpec := topologyYAMLPaths(topologyRead(t, "openspec/openapi/files.yaml"))
-		expectedCorePaths := []string{
-			"/api/files/limits", "/api/files", "/api/files/uploads", "/api/files/uploads/{id}",
-			"/api/files/uploads/{id}/parts/{number}", "/api/files/uploads/{id}/commit",
-			"/api/files/objects/{id}", "/api/files/objects/{id}/content",
-			"/api/files/objects/{id}/groups/{group}", "/api/files/sets", "/api/files/sets/{id}",
-			"/api/files/sets/{id}/files", "/api/files/sets/{id}/files/{fileId}",
-		}
-		if len(filesSpec) != len(expectedCorePaths) {
-			t.Fatalf("public Core file paths changed: %v", filesSpec)
-		}
-		for index, path := range expectedCorePaths {
-			if filesSpec[index] != path {
-				t.Errorf("public Core file path %d = %s, want %s", index, filesSpec[index], path)
+		health := topologyRead(t, "main/internal/composition/health.go")
+		for _, path := range []string{"GET /healthz", "GET /readyz"} {
+			if !strings.Contains(health, `"`+path+`"`) {
+				t.Errorf("private health listener missing %s", path)
 			}
+		}
+		if strings.Contains(health, "/api/") {
+			t.Error("private health listener exposes product APIs")
 		}
 
-		transportSource := topologyRead(t, "presentation/admin/base/transport/transport.go")
-		// Feature handlers are declared by composition and mounted by the
-		// neutral Admin transport; liveness probes stay in the transport.
-		mountSource := transportSource + topologyRead(t, "main/internal/composition/admin_mounts.go")
-		for _, path := range []string{"/api/files", "/api/files/", "/healthz", "/readyz"} {
-			if !strings.Contains(mountSource, `"`+path+`"`) && !strings.Contains(mountSource, `"GET `+path+`"`) {
-				t.Errorf("Admin transport no longer registers existing path %s", path)
-			}
-		}
-		if versionPrefix.MatchString(transportSource) {
-			t.Error("transport source declares a versioned public path")
-		}
 	})
 }

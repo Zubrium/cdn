@@ -25,7 +25,7 @@ func TestParseIsolationProfileSupportsCompiledProfiles(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(profile.admin) == 0 || len(profile.public) == 0 && name != "minimal" && name != "development-fixtures" {
+		if len(profile.public) == 0 && name != "minimal" && name != "development-fixtures" {
 			t.Fatalf("%s: unexpected API selection %+v", name, profile)
 		}
 		if name == "development-fixtures" && !profile.devFixture {
@@ -84,7 +84,7 @@ func TestGeneratedProfileExtraction(t *testing.T) {
 }
 
 func TestPresentationModuleClassification(t *testing.T) {
-	if !isPresentationModule("github.com/Zubrium/cdn/presentation/admin/content") {
+	if !isPresentationModule("github.com/Zubrium/cdn/presentation/router") {
 		t.Fatal("outer presentation module was not classified")
 	}
 	if isPresentationModule("github.com/Zubrium/core/v3/presentation/lib") {
@@ -169,7 +169,7 @@ func TestSourceDependencyCheckerIncludesTestFiles(t *testing.T) {
 
 func TestGlobalPresentationStateDetectorIsInstanceScoped(t *testing.T) {
 	root := t.TempDir()
-	for _, owner := range []string{"presentation/admin", "presentation/router"} {
+	for _, owner := range []string{"presentation/router"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(owner)), 0o755); err != nil {
 			t.Fatal(err)
 		}

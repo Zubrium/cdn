@@ -14,6 +14,5 @@ replace (
 	github.com/Zubrium/cdn/engines/content v0.0.0 => ../../engines/content
 	github.com/Zubrium/cdn/engines/router v0.0.0 => ../../engines/router
 	github.com/Zubrium/cdn/pkg v0.0.0 => ../../pkg
-	github.com/Zubrium/cdn/presentation/admin/base v0.0.0 => ../admin/base
 	github.com/Zubrium/cdn/presentation/httpauth v0.0.0 => ../httpauth
 )

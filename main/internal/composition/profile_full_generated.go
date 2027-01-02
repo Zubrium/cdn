@@ -12,18 +12,10 @@ import (
 	websiteEngine "github.com/Zubrium/cdn/engines/website/presentation"
 	publication "github.com/Zubrium/cdn/main/internal/publication"
 	retirement "github.com/Zubrium/cdn/main/internal/retirement"
-	_ "github.com/Zubrium/cdn/presentation/admin/base/transport"
-	_ "github.com/Zubrium/cdn/presentation/admin/content"
-	_ "github.com/Zubrium/cdn/presentation/admin/forms"
-	_ "github.com/Zubrium/cdn/presentation/admin/router"
-	_ "github.com/Zubrium/cdn/presentation/admin/shop"
-	_ "github.com/Zubrium/cdn/presentation/adminui"
-	_ "github.com/Zubrium/cdn/presentation/fileapi"
 	_ "github.com/Zubrium/cdn/presentation/router"
 	_ "github.com/Zubrium/cdn/presentation/router/publiccontentruntime"
 	_ "github.com/Zubrium/cdn/presentation/router/publicforms"
 	_ "github.com/Zubrium/cdn/presentation/router/publicupload"
-	_ "github.com/Zubrium/cdn/presentation/sitesapi"
 	archive "github.com/Zubrium/cdn/workers/archive"
 	githubWorker "github.com/Zubrium/cdn/workers/github"
 	media "github.com/Zubrium/cdn/workers/media"
@@ -35,31 +27,31 @@ func RegisterGeneratedEngines(registry *ProfileRegistry) error {
 	if registry == nil {
 		return platform.ErrInvalid
 	}
-	if err := registry.Register("forms", formsEngine.Descriptor{}); err != nil {
-		return err
-	}
-	if err := registry.Register("loader", loaderEngine.Descriptor{}); err != nil {
-		return err
-	}
 	if err := registry.Register("website", websiteEngine.Descriptor{}); err != nil {
 		return err
 	}
 	if err := registry.Register("content", contentEngine.Descriptor{}); err != nil {
 		return err
 	}
+	if err := registry.Register("forms", formsEngine.Descriptor{}); err != nil {
+		return err
+	}
 	if err := registry.Register("router", routerEngine.Descriptor{}); err != nil {
+		return err
+	}
+	if err := registry.Register("retirement", retirement.Module{}); err != nil {
+		return err
+	}
+	if err := registry.Register("loader", loaderEngine.Descriptor{}); err != nil {
+		return err
+	}
+	if err := registry.Register("publication", publication.Module{}); err != nil {
 		return err
 	}
 	if err := registry.Register("worker.github", githubWorker.Descriptor{}); err != nil {
 		return err
 	}
 	if err := registry.Register("shop", shopEngine.Descriptor{}); err != nil {
-		return err
-	}
-	if err := registry.Register("retirement", retirement.Module{}); err != nil {
-		return err
-	}
-	if err := registry.Register("publication", publication.Module{}); err != nil {
 		return err
 	}
 	if err := registry.Register("worker.archive", archive.Descriptor{}); err != nil {
@@ -77,25 +69,16 @@ func RegisterGeneratedEngines(registry *ProfileRegistry) error {
 func GeneratedBuildPlan() platform.BuildPlan {
 	return platform.BuildPlan{Components: []string{
 		"core",
-		"engine.forms",
-		"engine.loader",
+		"composition.health",
 		"engine.website",
 		"engine.content",
+		"engine.forms",
 		"engine.router",
-		"admin.files",
-		"admin.content",
-		"admin.coordinator",
-		"admin.forms",
-		"admin.identity",
-		"admin.notifications",
-		"admin.router",
+		"composition.retirement",
+		"engine.loader",
+		"engine.publication",
 		"worker.github",
 		"engine.shop",
-		"admin.shop",
-		"admin.ui",
-		"admin.website",
-		"composition.retirement",
-		"engine.publication",
 		"public.router",
 		"public.content-runtime",
 		"public.form-session",

@@ -23,19 +23,18 @@ jobs:
           node-version: 22.23.4
       - name: Verify Website, Prerender and contracts
         run: |
-          for module in pkg engines/website workers/archive workers/prerender presentation/admin/sites; do
+          for module in pkg engines/website workers/archive workers/prerender presentation/router; do
             echo "=== $module ==="
             (cd "$module" && go test ./... && go vet ./... && go build ./...)
           done
-      - name: Verify Admin
+      - name: Verify feature runtime
         working-directory: frontend
         run: |
           npm install --global pnpm@10.34.9
           pnpm install --frozen-lockfile
-          pnpm --filter @website-engine/admin typecheck
-          pnpm --filter @website-engine/admin test
-          pnpm --filter @website-engine/admin build
+          pnpm test
           pnpm lint
+          pnpm build
       - name: Verify publication and full composition
         run: |
           cd main

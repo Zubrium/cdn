@@ -1,4 +1,4 @@
-name: Feature tree sandbox acceptance
+name: Headless feature tree sandbox acceptance
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 22.23.4
       - name: Run disposable Compose and feature tree worker acceptance
-        run: python3 tests/qa/run-feature-tree-sandbox.py
+        run: python3 tests/qa/run-headless-configuration.py
       - name: Upload run evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

@@ -24,14 +24,13 @@ jobs:
           node-version: 22.23.4
       - name: Install pinned pnpm
         run: npm install --global pnpm@10.34.9
-      - name: Build embedded Admin assets
+      - name: Verify embedded feature runtime
         working-directory: frontend
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @website-engine/admin typecheck
-          pnpm --filter @website-engine/admin test
+          pnpm test
           pnpm lint
-          pnpm --filter @website-engine/admin build
+          pnpm build
       - name: Check CDN modules and profiles
         run: |
           python3 -m unittest tests/qa/test_core_ownership.py

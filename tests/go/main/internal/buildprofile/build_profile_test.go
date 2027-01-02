@@ -18,7 +18,7 @@ func TestParseBuildProfileRejectsInvalidDocuments(t *testing.T) {
 		"version: 2\n",
 		"version: 1\nengines: [loader, loader]\n",
 		"version: 1\nengines: [unknown]\n",
-		"version: 1\napis:\n  admin: [files]\n",
+		"version: 1\napis:\n",
 		"version: 1\nprofile: &name test\nengines: [*name]\n",
 	} {
 		if _, err := ParseBuildProfile(strings.NewReader(input)); err == nil {
@@ -28,7 +28,7 @@ func TestParseBuildProfileRejectsInvalidDocuments(t *testing.T) {
 }
 
 func TestGeneratedProfileSourceIsDeterministicAndImportsOnlySelectedComponents(t *testing.T) {
-	plan, err := ParseBuildProfile(strings.NewReader("version: 1\nengines: [loader]\nworkers: []\napis:\n  admin: [files]\n  public: []\n"))
+	plan, err := ParseBuildProfile(strings.NewReader("version: 1\nengines: [loader]\nworkers: []\napis:\n  public: []\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestGeneratedProfileSourceIsDeterministicAndImportsOnlySelectedComponents(t
 		t.Fatalf("generated Go source does not parse: %v", err)
 	}
 	text := string(first)
-	if !strings.Contains(text, "github.com/Zubrium/cdn/engines/loader/presentation") || !strings.Contains(text, "github.com/Zubrium/cdn/presentation/fileapi") {
+	if !strings.Contains(text, "github.com/Zubrium/cdn/engines/loader/presentation") {
 		t.Fatalf("selected module imports are missing:\n%s", text)
 	}
 	if !strings.Contains(text, "github.com/Zubrium/core/v3/presentation/lib") || strings.Contains(text, "core/application") || strings.Contains(text, "core/domain") {
@@ -64,8 +64,8 @@ func TestGeneratedProfileSourceIsDeterministicAndImportsOnlySelectedComponents(t
 }
 
 func TestBuildProfileProducesDeterministicDependencyFirstPlan(t *testing.T) {
-	first := "version: 1\nengines: [router, loader]\nworkers: []\napis:\n  admin: [files]\n  public: [router]\n"
-	second := "apis:\n  public: [router]\n  admin: [files]\nengines: [loader, router]\nworkers: []\nversion: 1\n"
+	first := "version: 1\nengines: [router, loader]\nworkers: []\napis:\n  public: [router]\n"
+	second := "apis:\n  public: [router]\nengines: [loader, router]\nworkers: []\nversion: 1\n"
 	a, err := ParseBuildProfile(strings.NewReader(first))
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestBuildProfileProducesDeterministicDependencyFirstPlan(t *testing.T) {
 	for i, id := range a.Components {
 		positions[id] = i
 	}
-	for _, edge := range [][2]string{{"core", "engine.loader"}, {"engine.loader", "admin.files"}, {"engine.router", "public.router"}} {
+	for _, edge := range [][2]string{{"core", "engine.loader"}, {"core", "composition.health"}, {"engine.router", "public.router"}} {
 		if _, ok := positions[edge[0]]; !ok {
 			t.Fatalf("missing %s", edge[0])
 		}
@@ -91,61 +91,14 @@ func TestBuildProfileProducesDeterministicDependencyFirstPlan(t *testing.T) {
 	}
 }
 
-func TestIdentityAPIRequiresSharedFileAPIServer(t *testing.T) {
-	plan, err := ParseBuildProfile(strings.NewReader("version: 1\nengines: [loader]\nworkers: []\napis:\n  admin: [files, identity]\n  public: []\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	positions := map[string]int{}
-	for i, id := range plan.Components {
-		positions[id] = i
-	}
-	if positions["admin.files"] >= positions["admin.identity"] {
-		t.Fatalf("identity API must start after the shared Admin listener: %v", plan.Components)
-	}
-	if _, err := ParseBuildProfile(strings.NewReader("version: 1\nengines: []\nworkers: []\napis:\n  admin: [identity]\n  public: []\n")); err == nil {
-		t.Fatal("identity API was accepted without its File API listener")
-	}
-}
-
-func TestSharedAdminListenerStartsAfterSelectedEngines(t *testing.T) {
-	for name, testCase := range map[string]struct {
-		input   string
-		earlier []string
-	}{
-		"explicit": {
-			input:   "version: 1\nengines: [forms, loader]\nworkers: []\napis:\n  admin: [files, forms]\n  public: []\n",
-			earlier: []string{"engine.forms"},
-		},
-		"full": {
-			input:   mustReadProfileFixture(t, "full.yaml"),
-			earlier: []string{"engine.forms", "engine.website", "engine.router"},
-		},
+func TestRetiredAdminProfilesAreRejected(t *testing.T) {
+	for _, input := range []string{
+		"version: 1\nengines: [loader]\nworkers: []\napis:\n  admin: [files]\n  public: []\n",
+		"version: 1\nengines: [loader]\nworkers: []\napis:\n  admin: [identity]\n  public: []\n",
 	} {
-		t.Run(name, func(t *testing.T) {
-			plan, err := ParseBuildProfile(strings.NewReader(testCase.input))
-			if err != nil {
-				t.Fatal(err)
-			}
-			positions := map[string]int{}
-			for i, id := range plan.Components {
-				positions[id] = i
-			}
-			if positions["admin.files"] == 0 {
-				t.Fatalf("profile omitted the shared Admin listener: %v", plan.Components)
-			}
-			for _, id := range testCase.earlier {
-				if positions[id] == 0 {
-					t.Fatalf("profile omitted %s: %v", id, plan.Components)
-				}
-				if positions[id] >= positions["admin.files"] {
-					t.Fatalf("%s must start before the Admin listener that wires it: %v", id, plan.Components)
-				}
-			}
-			if name == "full" && positions["engine.content"] >= positions["engine.router"] {
-				t.Fatalf("Content engine must start before Router consumes its public runtime: %v", plan.Components)
-			}
-		})
+		if _, err := ParseBuildProfile(strings.NewReader(input)); err == nil {
+			t.Fatal("retired Admin profile accepted")
+		}
 	}
 }
 
@@ -159,7 +112,7 @@ func mustReadProfileFixture(t *testing.T, name string) string {
 }
 
 func TestPublicUploadIsASeparateLoaderAndRouterOperation(t *testing.T) {
-	input := "version: 1\nengines: [loader, router]\nworkers: []\napis:\n  admin: []\n  public: [router, form-upload]\n"
+	input := "version: 1\nengines: [loader, router]\nworkers: []\napis:\n  public: [router, form-upload]\n"
 	plan, err := ParseBuildProfile(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +154,7 @@ func TestProductionRouterProfileRunsWithoutUnimplementedEngines(t *testing.T) {
 		selected[component] = true
 	}
 	for _, component := range []string{
-		"engine.loader", "engine.router", "admin.files", "admin.identity", "admin.router",
+		"engine.loader", "engine.router", "composition.health",
 		"public.router", "public.form-upload",
 	} {
 		if !selected[component] {
@@ -218,14 +171,14 @@ func TestProductionRouterProfileRunsWithoutUnimplementedEngines(t *testing.T) {
 }
 
 func TestDevelopmentFixturesRequireExplicitProfileSelection(t *testing.T) {
-	input := "version: 1\nengines: [website, content, forms, loader]\nworkers: []\napis:\n  admin: [website, content, forms, files, identity]\n  public: []\ndevelopment_fixtures: true\n"
+	input := "version: 1\nengines: [website, content, forms, loader]\nworkers: []\napis:\n  public: []\ndevelopment_fixtures: true\n"
 	plan, err := ParseBuildProfile(strings.NewReader(input))
 	if err != nil {
 		t.Fatal(err)
 	}
-	withoutIdentity := strings.Replace(input, "forms, files, identity", "forms, files", 1)
+	withoutIdentity := strings.Replace(input, "forms, loader", "loader", 1)
 	if _, err := ParseBuildProfile(strings.NewReader(withoutIdentity)); err == nil {
-		t.Fatal("development fixtures were accepted without the Admin Identity API needed to enter the UI")
+		t.Fatal("development fixtures accepted without the Forms engine")
 	}
 	components := make(map[string]bool, len(plan.Components))
 	for _, component := range plan.Components {
@@ -234,7 +187,7 @@ func TestDevelopmentFixturesRequireExplicitProfileSelection(t *testing.T) {
 	if !components["development.fixtures"] {
 		t.Fatalf("explicit development-fixture profile omitted its isolation marker: %v", plan.Components)
 	}
-	for _, component := range []string{"engine.website", "engine.content", "engine.forms", "admin.website", "admin.content", "admin.forms"} {
+	for _, component := range []string{"engine.website", "engine.content", "engine.forms"} {
 		if !components[component] {
 			t.Errorf("development-fixture profile omitted %s: %v", component, plan.Components)
 		}

@@ -8,23 +8,6 @@ import (
 	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
-func TestCoordinatorAdminAPIRequiresConfiguredAccessGroup(t *testing.T) {
-	plan := platform.BuildPlan{Components: []string{"core", "engine.loader", "admin.files", "admin.coordinator"}}
-	resolved := Resolved{Coordinator: CoordinatorSettings{WorkflowsPageDefault: 25, WorkflowsPageMaximum: 100}}
-	if err := resolved.ValidateBuildPlan(plan); err == nil {
-		t.Fatal("Coordinator Admin API without a configured group was accepted")
-	}
-	resolved.Coordinator.WorkflowAccessGroup = "coordinator_jobs"
-	resolved.Core.AccessGroups = map[string]platform.AccessLevel{"coordinator_jobs": platform.AccessLevelNone}
-	if err := resolved.ValidateBuildPlan(plan); err != nil {
-		t.Fatalf("explicitly configured zero-access group should remain valid: %v", err)
-	}
-	delete(resolved.Core.AccessGroups, "coordinator_jobs")
-	if err := resolved.ValidateBuildPlan(plan); err == nil {
-		t.Fatal("Coordinator API group missing from Core config was accepted")
-	}
-}
-
 func TestPublicRouterLeavesListenerExposureToDeployment(t *testing.T) {
 	resolved := Resolved{
 		Core: platform.RuntimeConfig{

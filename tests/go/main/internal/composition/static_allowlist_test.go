@@ -4,46 +4,42 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
-func baselineStaticOperationKeys() []contracts.Key {
-	keys := []contracts.Key{
-		contracts.CoreReadinessOperation().Key,
-		contracts.WorkflowListOperation().Key,
-		contracts.WorkflowGetOperation().Key,
-		contracts.WorkflowRetryOperation().Key,
-		contracts.WorkflowStartOperation().Key,
-		contracts.WorkflowStateOperation().Key,
-		contracts.WorkflowTaskResultOperation().Key,
-		contracts.WorkflowTaskIDResolveOperation().Key,
-		contracts.RecordGetOperation().Key,
-		contracts.RecordGetExpiredOperation().Key,
-		contracts.RecordPutOperation().Key,
-		contracts.RecordDeleteOperation().Key,
-		contracts.RecordBatchOperation().Key,
-		contracts.RecordListOperation().Key,
-		contracts.RecordListExpiredOperation().Key,
-		contracts.FileCreateVerifiedOperation().Key,
-		contracts.FileReadOperation().Key,
-		contracts.FileStatOperation().Key,
-		contracts.FileDeleteOperation().Key,
-		contracts.FileSetGetOperation().Key,
-		contracts.FileSetListOperation().Key,
-		contracts.FileSetMembersOperation().Key,
-		contracts.FileSetAddOperation().Key,
-		contracts.FileSetRemoveOperation().Key,
-		contracts.AccessAuthenticateOperation().Key,
-		contracts.AccessAuthenticateSessionOperation().Key,
-		contracts.AccessRequireGroupOperation().Key,
+func baselineStaticOperationKeys(plan platform.BuildPlan) []contracts.Key {
+	selected := map[string]bool{}
+	for _, id := range plan.Components {
+		selected[id] = true
 	}
-	for _, id := range []string{"core.admin.sharding.permissions", "core.admin.sharding.shards", "core.admin.sharding.register", "core.admin.sharding.drain", "core.admin.sharding.detach", "core.admin.sharding.placement", "core.admin.sharding.migrate", "core.admin.sharding.migration", "core.admin.sharding.balancing", "core.admin.sharding.set-balancing", "core.admin.sharding.resources", "core.admin.sharding.pools", "core.admin.sharding.audit"} {
-		keys = append(keys, contracts.Key{ID: id, Version: 1})
+	keys := []contracts.Key{contracts.CoreReadinessOperation().Key}
+	if selected["engine.loader"] {
+		keys = append(keys, contracts.RecordGetOperation().Key, contracts.RecordGetExpiredOperation().Key,
+			contracts.RecordPutOperation().Key, contracts.RecordDeleteOperation().Key, contracts.RecordBatchOperation().Key,
+			contracts.RecordListOperation().Key, contracts.RecordListExpiredOperation().Key)
 	}
-	return append(keys, bus.AdminIdentityOperationKeys()...)
+	consumers := []string{"engine.shop", "engine.website", "engine.content", "engine.forms", "engine.router", "engine.publication", "composition.retirement", "worker.archive", "worker.media", "worker.prerender", "worker.github"}
+	anyConsumer := false
+	for _, id := range consumers {
+		anyConsumer = anyConsumer || selected[id]
+	}
+	if anyConsumer {
+		keys = append(keys, contracts.FileCreateVerifiedOperation().Key, contracts.FileReadOperation().Key, contracts.FileStatOperation().Key,
+			contracts.FileDeleteOperation().Key, contracts.FileSetGetOperation().Key, contracts.FileSetListOperation().Key,
+			contracts.FileSetMembersOperation().Key, contracts.FileSetAddOperation().Key, contracts.FileSetRemoveOperation().Key,
+			contracts.AccessAuthenticateOperation().Key, contracts.AccessAuthenticateSessionOperation().Key, contracts.AccessRequireGroupOperation().Key)
+	}
+	workflow := false
+	for _, id := range []string{"engine.shop", "engine.website", "engine.content", "engine.publication", "composition.retirement", "worker.archive", "worker.media", "worker.prerender"} {
+		workflow = workflow || selected[id]
+	}
+	if workflow {
+		keys = append(keys, contracts.WorkflowStartOperation().Key, contracts.WorkflowStateOperation().Key,
+			contracts.WorkflowTaskResultOperation().Key, contracts.WorkflowTaskIDResolveOperation().Key)
+	}
+	return keys
 }
 
 func assertCompiledDispatcherAllowlist(t *testing.T, plan platform.BuildPlan, extra ...contracts.Key) {
@@ -62,7 +58,7 @@ func assertCompiledDispatcherAllowlist(t *testing.T, plan platform.BuildPlan, ex
 		t.Fatalf("re-register compiled profile: %v", err)
 	}
 	actual := core.dispatcher.AllowedKeys()
-	want := append(baselineStaticOperationKeys(), extra...)
+	want := append(baselineStaticOperationKeys(plan), extra...)
 	sort.Slice(actual, func(i, j int) bool {
 		if actual[i].ID == actual[j].ID {
 			return actual[i].Version < actual[j].Version
@@ -87,6 +83,6 @@ func assertCompiledDispatcherAllowlist(t *testing.T, plan platform.BuildPlan, ex
 
 func TestMinimalProfileStaticAllowlistIsExact(t *testing.T) {
 	assertCompiledDispatcherAllowlist(t, platform.BuildPlan{Components: []string{
-		"core", "engine.loader", "admin.files", "admin.coordinator", "admin.identity",
+		"core", "engine.loader", "composition.health",
 	}})
 }

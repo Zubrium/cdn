@@ -14,11 +14,11 @@ import (
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/observability"
-	"github.com/Zubrium/cdn/presentation/admin/base/transport"
 	"github.com/Zubrium/cdn/presentation/router"
 	"github.com/Zubrium/cdn/presentation/router/publiccontentruntime"
 	"github.com/Zubrium/cdn/presentation/router/publicforms"
 	"github.com/Zubrium/cdn/presentation/router/publicupload"
+	"github.com/Zubrium/cdn/presentation/router/transport"
 	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
@@ -235,12 +235,6 @@ func (component *routerEngineComponent) IsReady() bool {
 	return component != nil && component.api != nil && component.registry != nil && component.warmupReady
 }
 
-type routerAdminComponent struct{}
-
-func (*routerAdminComponent) Start(context.Context) error { return nil }
-func (*routerAdminComponent) Ready(context.Context) error { return nil }
-func (*routerAdminComponent) Stop(context.Context) error  { return nil }
-
 type publicRouterComponent struct {
 	core     *coreComponent
 	engine   *routerEngineComponent
@@ -329,7 +323,7 @@ func routerPresentationConfig(config appconfig.Resolved, operations *router.Publ
 	settings := config.RouterAPI
 	return router.Config{
 		MaxJSONBytes: settings.MaxJSONBytes, DefaultPageSize: settings.DefaultPageSize,
-		MaxPageSize: settings.MaxPageSize, AllowedOrigins: append([]string(nil), config.AdminAPI.AllowedOrigins...),
+		MaxPageSize: settings.MaxPageSize, AllowedOrigins: append([]string(nil), config.RouterAPI.AllowedOrigins...),
 		PublicOperations: operations, FormSessionCookieSecure: settings.FormSessionCookieSecure,
 		Compression: router.CompressionConfig{
 			Enabled:              config.Scales.RouterCache.HTTP.Compression.Enabled,

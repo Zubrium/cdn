@@ -6,9 +6,6 @@ package composition
 import (
 	loaderEngine "github.com/Zubrium/cdn/engines/loader/presentation"
 	routerEngine "github.com/Zubrium/cdn/engines/router/presentation"
-	_ "github.com/Zubrium/cdn/presentation/admin/base/transport"
-	_ "github.com/Zubrium/cdn/presentation/admin/router"
-	_ "github.com/Zubrium/cdn/presentation/fileapi"
 	_ "github.com/Zubrium/cdn/presentation/router"
 	_ "github.com/Zubrium/cdn/presentation/router/publicupload"
 	platform "github.com/Zubrium/core/v3/presentation/lib"
@@ -30,13 +27,9 @@ func RegisterGeneratedEngines(registry *ProfileRegistry) error {
 func GeneratedBuildPlan() platform.BuildPlan {
 	return platform.BuildPlan{Components: []string{
 		"core",
+		"composition.health",
 		"engine.loader",
 		"engine.router",
-		"admin.files",
-		"admin.coordinator",
-		"admin.identity",
-		"admin.notifications",
-		"admin.router",
 		"public.router",
 		"public.form-upload",
 	}}

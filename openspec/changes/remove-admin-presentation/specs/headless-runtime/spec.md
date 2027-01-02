@@ -12,8 +12,8 @@ CDN SHALL expose only the Router as a public product API. The private health lis
 - **THEN** the private health listener reports the corresponding readiness without exposing product APIs
 
 ### Requirement: Preserve public form security
-Router SHALL enforce explicitly configured public form origins and cookie security independently of the removed Admin configuration.
+Router SHALL issue host-only, HttpOnly, SameSite=Strict form cookies with explicitly configured Secure behavior. Router SHALL validate exact Origin and CSRF proof for requests carrying browser session credentials.
 
-#### Scenario: A cross-origin form request arrives
-- **WHEN** its Origin is outside the configured Router origins
-- **THEN** the request is rejected without creating or changing a form session
+#### Scenario: An untrusted browser session request arrives
+- **WHEN** a state-changing request carries a browser session credential and an untrusted Origin or invalid CSRF proof
+- **THEN** the request is rejected before delivery

@@ -4,12 +4,6 @@ engines:
   - router
 workers: []
 apis:
-  admin:
-    - files
-    - coordinator
-    - identity
-    - notifications
-    - router
   public:
     - router
     - form-upload

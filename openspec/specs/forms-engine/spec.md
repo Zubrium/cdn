@@ -69,7 +69,7 @@ CSV-экспорт проходит курсором по доступным з�
 - `PATCH /.../{submission_id}/status` — изменение статуса через CAS без scope-параметров в теле;
 - `DELETE /.../{submission_id}` с `If-Match` — окончательное удаление.
 
-Сохранение схемы и статуса защищено CSRF при cookie-auth. Admin API не предоставляет публичную сессию, не возвращает upload capability и не принимает файлы напрямую. Полный HTTP контракт находится в [OpenAPI](../../../openspec/openapi/forms.yaml); публичные cookie-маршруты — в [Router OpenAPI](../../../openspec/openapi/router.yaml).
+Схемы и статус управляются через Configuration RPC. Публичные cookie-маршруты и операции загрузки описаны в [Router OpenAPI](../../../openspec/openapi/router.yaml).
 
 Все namespace Forms (`forms/schemas`, `forms/submissions`, `forms/sessions`) используют фиксированный scope `global/global`. Payload схем, сессий и submissions имеет версию 1; все три формата не содержат `snapshot_id`. При резервировании submission сессия сохраняет `submission_form_key`; recovery использует закреплённый ключ. Неизвестные версии payload отклоняются без преобразования. Старые snapshot-scoped записи не читаются и не мигрируются.
 
