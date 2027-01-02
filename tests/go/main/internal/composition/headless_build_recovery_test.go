@@ -126,6 +126,7 @@ func recoveryBuildService(t *testing.T, ctx context.Context, components *Startup
 func checkHeadlessBuildRecovery(t *testing.T, ctx context.Context, components *StartupComponents, config appconfig.Resolved,
 	credential string) (string, func(*StartupComponents)) {
 	t.Helper()
+	started := time.Now()
 	var receipts []contracts.WorkflowStartReceipt
 	service, authenticated, request := recoveryBuildService(t, ctx, components, config, credential, true, &receipts)
 	job, err := service.BuildSnapshotAtPath(authenticated, request)
@@ -151,6 +152,7 @@ func checkHeadlessBuildRecovery(t *testing.T, ctx context.Context, components *S
 	}
 	return job.ID, func(restarted *StartupComponents) {
 		t.Helper()
+		resumedAt := time.Now()
 		// Startup itself replays queued starts. Inspect the Website-owned durable
 		// receipt before retrying, so a client retry cannot mask a startup failure.
 		store, err := restarted.core.recordDataStore(ctx, "website")
@@ -181,6 +183,7 @@ func checkHeadlessBuildRecovery(t *testing.T, ctx context.Context, components *S
 				t.Fatalf("reconcile restarted build: %v", err)
 			}
 			if current.State == "ready" && current.ArtifactManifestFileID != "" {
+				t.Logf("HEADLESS_WORKFLOW_RECOVERY result=ready elapsed_ms=%d resume_ms=%d explicit_replays=1", time.Since(started).Milliseconds(), time.Since(resumedAt).Milliseconds())
 				return
 			}
 			if current.State == "failed" {

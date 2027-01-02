@@ -619,7 +619,9 @@ resource "site_route" "home" {
 	run := func(command string, args ...string) []byte {
 		t.Helper()
 		argv := append(append([]string{command}, common...), args...)
+		started := time.Now()
 		out, e := exec.CommandContext(ctx, binary, argv...).CombinedOutput()
+		t.Logf("HEADLESS_HCL_COMMAND command=%s elapsed_ms=%d success=%t", command, time.Since(started).Milliseconds(), e == nil)
 		if e != nil {
 
 			t.Fatalf("Crico %s: %v: %s", command, e, out)
