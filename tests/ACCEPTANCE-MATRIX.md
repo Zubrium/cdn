@@ -630,3 +630,14 @@ At final code commit `f4bd09d`, with Core `3c0865235e89`, the
 [Compose 1/1 and product browser 2/2](https://github.com/Zubrium/cdn/actions/runs/53175098845)
 and [OpenSpec 30/30](https://github.com/Zubrium/cdn/actions/runs/53175098978)
 passed. The full browser ledger remains unverified for this pin.
+
+## Headless RC6 candidate at 297992d
+
+| Input | Expected | Result | Evidence |
+| --- | --- | --- | --- |
+| HCL through mTLS, build and restart | Published page and persisted settings | PASS 1/1 | [Headless](https://github.com/Zubrium/cdn/actions/runs/53286566603) |
+| Private health/readiness and public isolation | 204 private, 404 public | PASS 4/4 public paths | [Evidence](qa/evidence/headless-rc6-297992d.md) |
+| Native persistence backends | All six combinations | PASS 6/6 | [Persistence](https://github.com/Zubrium/cdn/actions/runs/53286566608) |
+| Public feature browser and Lighthouse | Browser and HCL checks pass | PASS | [Browser](https://github.com/Zubrium/cdn/actions/runs/53286566712) |
+| Product load smoke | 20 requests/s for 5 s | PASS | [Smoke](https://github.com/Zubrium/cdn/actions/runs/53286566614) |
+| Product peak/endurance and physical MultiNode/MultiZone | Separate acceptance | NOT CONFIRMED | [Evidence](qa/evidence/headless-rc6-297992d.md) |

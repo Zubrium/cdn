@@ -46,8 +46,6 @@
 | `loader.sessions` | Loader | upload session ID | `loader.session_cache_entries`, `.session_cache_max_bytes`, `.session_cache_ttl` | mutation/recovery удаляет точный ключ; hit проверяет principal, fingerprint и revision | `sync.Mutex`, LRU |
 | `router.manifests` | Router | artifact `fileID + digest` | `router.cache.manifests.*` | Core file revision/CAS; при расхождении — miss и fail-closed | `sync.RWMutex`, bounded LRU |
 | `router.routes` | Router | `(normalizedPath, method)` | `router.cache.routes.*` | revision route record; публикация и смена assignment меняют revision | `sync.RWMutex`, bounded LRU |
-| `admin.query` | Admin SPA | `queryKeys.*` | `staleTime`, память вкладки | `invalidateQueries` по мутациям и SSE | React/TanStack Query |
-| `admin.static` | Admin UI + browser | URL ассета | hashed-ассеты `public, max-age=<uint>, immutable`, `index.html` `no-store` | смена имени файла при сборке | HTTP-заголовки origin |
 | `deploy.proxy_cdn` | deployer | origin URL + `Vary` keys | политика deployer | строго по origin `Cache-Control`/`ETag` | внешняя инфраструктура |
 
 `core.cache.max_object_bytes` остаётся жёстким потолком: объект больше лимита не кэшируется, а читается потоково. `core.cache.max_bytes` ограничивает суммарный размер всех записей одного LRU, включая длину ключа. Значения в колонке «Потокобезопасность» описывают текущий код; целевое состояние — шардированные LRU, `RWMutex`, immutable `cache.View` и coalescing согласно [SPEC-concurrency.md](../concurrency/spec.md). Инварианты авторизации, revision и fail-closed от этого не меняются.

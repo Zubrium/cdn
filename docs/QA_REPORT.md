@@ -1,5 +1,9 @@
 # QA report — CDN
 
+## Headless RC6 candidate
+
+CDN `297992d` pins Core `v3.0.0-rc.6`. Build, HCL, browser, native persistence 6/6 and product smoke passed. See [scenario evidence](../tests/qa/evidence/headless-rc6-297992d.md). Core SQLite FS peak failed its SLO; physical MultiNode/MultiZone is deferred. Peak product acceptance remains separate.
+
 ## Core v3 development candidate
 
 Core `3c0865235e89` is pinned as a development pseudo-version. The candidate

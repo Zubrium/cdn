@@ -80,15 +80,9 @@ and revision. A stale page returns conflict and requires a fresh preview. Indepe
 continue. Persist per-page outcomes and idempotent operation receipts. Build, prerender
 and Router activation remain separate explicit operations.
 
-### HTTP and permissions
+### Configuration and permissions
 
-Admin Shop routes under /api/admin/shop expose source list/create/update/disable, check,
-release and feature catalog, import jobs, per-feature policies and preview list/detail,
-validation and confirmation. Read requires features group level 1; mutations require level
-2 and coordinator write for starting workflows. Use CAS revisions and idempotency keys for
-mutations. Credentials and source identity come from trusted composition and authorization.
-Expose bounded machine errors and per-item status. Preserve existing Website upload API.
-Admin shows loading, empty, error, partial result and conflict states with unsaved guards.
+Shop operations are exposed to trusted configuration clients through registered typed resources. Reads and mutations require the relevant feature and Coordinator grants. Mutations use revision checks and idempotency keys. Source credentials remain server-owned. Errors and per-item outcomes are bounded and machine-readable.
 
 ### Acceptance
 

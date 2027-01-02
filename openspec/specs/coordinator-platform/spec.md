@@ -55,7 +55,7 @@ Workflow и tasks переживают restart. Result читается чере
 
 #### Административный контроль
 
-При включённом `admin.coordinator` Admin API выдаёт безопасные workflow/task summaries, список, детали и retry только failed operation-task. Payload/result и storage IDs не выдаются. Каждый запрос повторно проверяет credential и прямой уровень в настроенной группе: уровень 1 читает summaries, уровень 2 разрешает retry. Join вручную не перезапускается.
+Coordinator предоставляет типизированные операции чтения состояния и повторного запуска failed operation-task через защищённые Core capabilities. Payload и storage IDs не выдаются публичным Router.
 
 Admin не выбирает handler, owner, task class или произвольную operation для запуска. Durable workflows создаются typed product operations после собственной domain authorization. Административный retry работает только с уже существующим task ID в scope workflow.
 

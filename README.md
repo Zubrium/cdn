@@ -7,13 +7,13 @@
 - [`Core`](https://github.com/Zubrium/core) — идентичности, доступ, файлы, scoped engine data и durable Coordinator.
 - `engines/` — Website, Loader, Content, Forms и Router workflows.
 - `workers/` — фоновые обработчики.
-- `presentation/` — HTTP adapters и внешние API.
+- `presentation/` — публичный Router и общий HTTP transport.
 - `main/` — конфигурация, profile и композиция приложения.
-- `frontend/admin/` — React 18 + TypeScript Admin SPA.
+- `frontend/` — проверка встроенного runtime публичных фич.
 - `openspec/` — архитектурные и модульные контракты; OpenAPI 3.1 находится в `openspec/openapi/`.
 - `tests/` — Go/frontend tests и acceptance matrix.
 
-Внешние HTTP-маршруты имеют вид `/api/...` без версионного префикса. OpenAPI `info.version` остаётся метаданными документа и не задаёт URL.
+Управление ресурсами выполняется через Crico и защищённый mTLS Configuration RPC. Публичный Router обслуживает только настроенные пути. Его OpenAPI находится в `openspec/openapi/router.yaml`.
 
 ## Разработка
 
@@ -40,12 +40,11 @@ go build ./...
 Из `frontend/`:
 
 ```bash
-pnpm --filter @website-engine/admin typecheck
+pnpm test
 pnpm lint
-pnpm --filter @website-engine/admin test
-pnpm --filter @website-engine/admin build
+pnpm build
 ```
 
 Интеграционные проверки требуют отдельных disposable PostgreSQL/S3 ресурсов. Не направляйте их на рабочие данные. Публичный Router listener должен быть размещён за внешним proxy; конфигурация и admission policy proxy принадлежат deployer.
 
-Схема компонентов и зависимостей: [архитектура](docs/ARCHITECTURE.md). Активный статус и критерии реализации: [TODO](docs/TODO-admin-snapshots-content-files.md). Контракты проверки: [acceptance matrix](tests/ACCEPTANCE-MATRIX.md). Результаты QA и ограничения: [QA report](docs/QA_REPORT.md).
+Схема компонентов и зависимостей: [архитектура](docs/ARCHITECTURE.md). Активный статус и критерии реализации: [OpenSpec](openspec/changes/headless-hcl-configuration). Контракты проверки: [acceptance matrix](tests/ACCEPTANCE-MATRIX.md). Результаты QA и ограничения: [QA report](docs/QA_REPORT.md).

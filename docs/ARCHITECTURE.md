@@ -7,9 +7,11 @@
 
 ```mermaid
 flowchart TD
-    Admin[Admin SPA] --> HTTP[HTTP Presentation]
-    Visitor[Посетитель] --> Proxy[Внешний proxy] --> HTTP
-    HTTP --> Bus[Process-local DataBus в main]
+    Operator[Оператор] --> Crico[Crico HCL]
+    Crico --> RPC[Configuration RPC mTLS]
+    RPC --> Bus[Process-local DataBus в main]
+    Visitor[Посетитель] --> Proxy[Внешний proxy] --> RouterHTTP[Public Router]
+    RouterHTTP --> Bus
     Bus --> Website[Website]
     Bus --> Content[Content]
     Bus --> Forms[Forms]
@@ -50,7 +52,7 @@ flowchart TD
     Build --> Render[Prerender и Core artifact]
     Render --> Activate[Router CAS для route и locale]
     Activate --> PubFinal[Итог по всем целям]
-    Retirement[Admin: retirement и ревизия страницы] --> RetRoot[Coordinator: retirement root]
+    Retirement[Configuration: retirement и ревизия страницы] --> RetRoot[Coordinator: retirement root]
     RetRoot --> Withdraw[Router CAS withdrawal каждой route]
     Withdraw --> RetFinal[Website: завершение retirement]
 ```
@@ -119,6 +121,5 @@ statement coverage; статические проверки приведены �
 Эти четыре E2E ID уже входят в общую таблицу и повторно не прибавляются.
 
 Отдельно r118 static CI прошёл 92/92 gates: все 21 Go-модуль прошёл `test`,
-`vet`, `build`; Admin прошёл typecheck, lint и 303 tests / 64 files. `main`
-full-profile и Admin production bundle также проверялись отдельно. Ни один
+Проверки текущего headless-профиля и их ограничения приведены в [QA report](QA_REPORT.md). Ни один
 static pass не заменяет открытые browser/PostgreSQL/S3 сценарии.

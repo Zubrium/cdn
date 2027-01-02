@@ -10,7 +10,7 @@ Router v2 contract. Website snapshots задают одну страницу и 
 
 Router не зависит от Website и не понимает snapshots или версии фич. Router обслуживает один публичный listener на логическую систему. Внешний proxy управляет доменами, публичной CORS policy и ограничением частоты запросов; его конфигурация принадлежит deployer. Внутренние in-flight лимиты и fail-fast `503` описаны в [SPEC-concurrency.md](../concurrency/spec.md). Внешний caching proxy/CDN обязан сохранять `no-store`, ETag и `Vary` из [SPEC-caching.md](../caching/spec.md). Router сопоставляет только настроенный path с общим файлом, нейтральным static-page artifact или зарегистрированной public operation. Он не реализует бизнес-правила Content/Forms и не вызывает движки по сети: operation предоставляется статическим composition root как типизированная Go capability.
 
-`profiles/router.yaml` собирает самостоятельный production профиль Core + Loader + Router с File, Identity, Coordinator и Router Admin API, публичным Router listener и `public.form-upload`. Он не выбирает Website, Content, Forms или development fixtures: в этом профиле доступна только независимая Loader-загрузка. Form-bound upload и `public.form-session`/`public.form-submit` собираются только при явном выборе Forms и соответствующих public operations. Профиль собирается `make build-router` и проверяется `make test-router`; адрес listener задаётся оператором в Router-конфигурации. Профиль не устанавливает, не выбирает и не настраивает внешний proxy, включая caching proxy/CDN из [SPEC-caching.md](../caching/spec.md).
+`profiles/router.yaml` собирает самостоятельный production профиль Core + Loader + Router с File, Identity и Coordinator, публичным Router listener и `public.form-upload`. Он не выбирает Website, Content, Forms или development fixtures: в этом профиле доступна только независимая Loader-загрузка. Form-bound upload и `public.form-session`/`public.form-submit` собираются только при явном выборе Forms и соответствующих public operations. Профиль собирается `make build-router` и проверяется `make test-router`; адрес listener задаётся оператором в Router-конфигурации. Профиль не устанавливает, не выбирает и не настраивает внешний proxy, включая caching proxy/CDN из [SPEC-caching.md](../caching/spec.md).
 
 #### 1. Ответственности и API
 
@@ -19,15 +19,15 @@ Router является отдельным engine module и предоставл
 1. **Settings API** — авторизованное управление соответствием path и цели file, artifact или зарегистрированной operation, проверка конфликтов, чтение revision и атомарное переключение.
 2. **Delivery API** — публичная выдача только по заранее сохранённым mappings. Route может вызвать лишь operation из неизменяемого каталога текущей сборки. В URL нельзя передать произвольный Core file ID, module-data key, operation name или параметры назначения загрузки.
 
-Админский клиент сначала вызывает Website API и получает `artifact_manifest_file_id`; затем отдельным запросом вызывает Router Settings API. Нет Website→Router или Router→Website вызовов.
+Клиент Configuration RPC сначала вызывает Website API и получает `artifact_manifest_file_id`; затем отдельным запросом вызывает Router Settings API. Нет Website→Router или Router→Website вызовов.
 
-Settings API предоставляет `GET /api/admin/router/operations`: он требует ту же аутентификацию, что и настройки маршрутов, и возвращает только отсортированные неизменяемые descriptors операций, скомпилированных в текущий build profile (`id`, версия контракта, методы, предел тела запроса и MIME allowlist). Endpoint не раскрывает callbacks, route config, Loader credentials или содержимое файлов. Admin использует descriptor `public.form-upload` для построения допустимых настроек: только при наличии `POST`, `max_bytes` не выше `max_request_bytes`, выбранные MIME-типы должны быть подмножеством allowlist. Если каталог недоступен или операция не зарегистрирована, создание upload route закрыто; обычные file/artifact routes остаются доступны.
+Configuration RPC предоставляет доверенному клиенту типизированные настройки Router. Каталог public operations содержит только descriptors текущего build profile. Настройка upload проверяет метод, лимит и MIME allowlist. Неизвестная операция отклоняется.
 
 Префикс `/api/admin/` зарезервирован целиком и никогда не попадает в публичный Delivery catch-all, даже если для запроса используется неподдерживаемый HTTP-метод или percent-encoded path; неизвестный путь под этим префиксом возвращает `404`.
 
 ```mermaid
 flowchart TB
-    Client[Admin UI / API client]
+    Client[Crico / Configuration RPC]
     WebsiteAPI[Website API]
     Website[Website Engine]
     Settings[Router Settings API]
@@ -173,31 +173,7 @@ Router ставит host-only cookie с `Path=/`, без `Domain`, `HttpOnly`, `
 
 #### 6. Атомарная публикация маршрута
 
-Переход с host-scoped маршрутов выполняется явным операторским действием из
-Router Admin. `GET /api/admin/router/routes/clear-preview` требует write-grant и
-возвращает число route records, idempotency receipts и SHA-256 token текущего
-инвентаря. Token включает ключи и Core revisions обеих групп записей, а также
-revision/generation записи `state:route-set`. `POST
-/api/admin/router/routes/clear` требует тот же token и точную строку
-`CLEAR ALL ROUTER ROUTES`; cookie-auth дополнительно требует штатные Origin и
-CSRF-проверки Presentation.
-
-Очищаются все записи типа `route`, в том числе скрытые старые host-scoped
-маршруты и старые file targets без обязательного disposition, а также все
-Router idempotency receipts. Core задаёт верхний предел операций атомарного
-batch, поэтому одна порция удаляет не более `MaxBatchOperations - 1` записей и
-одновременно CAS-обновляет `state:route-set`. Ответ содержит удалённые и
-оставшиеся counts, следующий inventory token и `complete`. Admin продолжает
-следующую порцию и показывает прогресс; конфликт любого ключа/revision
-отклоняет текущую порцию целиком и останавливает проход. Оператор обновляет
-inventory и может продолжить с актуального состояния. Каждый batch атомарен;
-весь многопорционный проход может быть частичным при остановке процесса или
-сетевой ошибке и возобновляется через новое preview. Создание нового route
-включает `state:route-set` в тот же Core batch, поэтому вставка между preview и
-cleanup вызывает конфликт и не теряется. Обычный startup не вызывает cleanup.
-Core files остаются без изменений; затем оператор создаёт path-only маршруты
-заново. Удаление одного route по-прежнему использует `DELETE
-/api/admin/router/routes/{id}` с `If-Match`.
+Очистка старых host-scoped маршрутов выполняется только явной операторской операцией Router с проверкой актуального inventory token и подтверждением. Удаление выполняется атомарными ограниченными batch с CAS записи `state:route-set`. Конфликт останавливает текущую порцию. Обычный startup не запускает очистку. Core files остаются неизменными.
 
 Website сначала создаёт и проверяет immutable artifact для конкретной locale. Router при настройке проверяет каждый manifest и необходимые файлы для всех locales из catalog. Затем locale target одного route переключается одной CAS revision; запросы разрешают либо старый, либо новый complete artifact для выбранной locale. Публикация несколькими locale или routes выполняется независимыми CAS и может иметь частичный результат.
 
