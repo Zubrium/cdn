@@ -388,7 +388,7 @@ func (operation *Operation) Execute(ctx context.Context, raw json.RawMessage, re
 		}
 		return contracts.DeliveryResponse{}, mapPublicError(err)
 	}
-	if !validUUID(session.ID) || session.PartSize != operation.partSize {
+	if session.Validate() != nil || session.PartSize != operation.partSize {
 		return contracts.DeliveryResponse{}, contracts.ErrPublicUnavailable
 	}
 	if session.State != "uploading" && session.State != "committing" && session.State != "committed" {

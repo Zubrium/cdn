@@ -193,10 +193,10 @@ func TestRouterPublicLoaderReadsStreamOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first begin: %v", err)
 	}
-	if session.ID == "" || session.ExpectedParts != 1 || len(session.StagedParts) != 1 {
+	if session.ID == "" || session.ExpectedParts != 1 || session.TransferMode != contracts.PublicLoaderTransferDirect || len(session.StagedParts) != 0 {
 		t.Fatalf("session = %#v", session)
 	}
-	if staging.putCalls != 1 || loader.beginCalls != 1 || loader.putCalls != 1 {
+	if staging.putCalls != 0 || loader.beginCalls != 1 || loader.putCalls != 1 {
 		t.Fatalf("put=%d begin=%d putPart=%d", staging.putCalls, loader.beginCalls, loader.putCalls)
 	}
 	if loader.beginInput.Size != 5 || loader.beginInput.Name != "file" {
@@ -210,7 +210,7 @@ func TestRouterPublicLoaderReadsStreamOnce(t *testing.T) {
 	if !errors.Is(err, contracts.ErrStreamUnavailable) {
 		t.Fatalf("second begin error = %v", err)
 	}
-	if staging.putCalls != 1 || loader.beginCalls != 1 {
+	if staging.putCalls != 0 || loader.beginCalls != 1 {
 		t.Fatalf("stream was read twice: put=%d begin=%d", staging.putCalls, loader.beginCalls)
 	}
 }

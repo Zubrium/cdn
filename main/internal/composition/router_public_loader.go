@@ -79,7 +79,18 @@ func (provider *routerPublicLoaderProvider) beginUpload(ctx context.Context, req
 		return contracts.PublicLoaderUploadSession{}, mapRouterPublicAccessError(err)
 	}
 
-	parts, total, checksum, err := provider.readAndStageParts(ctx, subject, body, request)
+	var parts []contracts.PublicLoaderStagedPart
+	var direct []byte
+	var total int64
+	var checksum string
+	mode := contracts.PublicLoaderTransferStaged
+	if request.DeclaredSize >= 0 && request.DeclaredSize <= request.PartSize && request.DeclaredSize <= request.MaxBytes {
+		mode = contracts.PublicLoaderTransferDirect
+		direct, checksum, err = readRouterPublicSinglePart(ctx, body, request.DeclaredSize)
+		total = int64(len(direct))
+	} else {
+		parts, total, checksum, err = provider.readAndStageParts(ctx, subject, body, request)
+	}
 	if err != nil {
 		provider.purgeStagedParts(ctx, parts)
 		return contracts.PublicLoaderUploadSession{}, err
@@ -104,6 +115,12 @@ func (provider *routerPublicLoaderProvider) beginUpload(ctx context.Context, req
 	if session.State != "uploading" && session.State != "committing" && session.State != "committed" {
 		return contracts.PublicLoaderUploadSession{}, contracts.ErrPublicUnavailable
 	}
+	if session.State == "uploading" && mode == contracts.PublicLoaderTransferDirect && total > 0 {
+		if _, putErr := provider.api.PutUploadPart(loaderCtx, session.ID, 1, total, checksum, bytes.NewReader(direct)); putErr != nil {
+			_ = provider.api.AbortUpload(loaderCtx, session.ID)
+			return contracts.PublicLoaderUploadSession{}, mapLoaderPublicError(putErr)
+		}
+	}
 	if session.State == "uploading" {
 		for _, part := range parts {
 			staged, size, stagedChecksum, readErr := provider.staging.ReadStagedObject(ctx, subject, part.ObjectID)
@@ -125,7 +142,36 @@ func (provider *routerPublicLoaderProvider) beginUpload(ctx context.Context, req
 		}
 	}
 	cleanup = false
-	return publicLoaderUploadSession(session, parts, total, request.PartSize), nil
+	return publicLoaderUploadSession(session, parts, total, request.PartSize, mode), nil
+}
+
+// readRouterPublicSinglePart checks the declared length before opening a
+// durable Loader session. The caller has already bounded it by part and file limits.
+func readRouterPublicSinglePart(ctx context.Context, body io.Reader, size int64) ([]byte, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	data := make([]byte, size)
+	n, err := readRouterPublicPart(body, data)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, "", contracts.ErrPublicUnavailable
+	}
+	if int64(n) != size {
+		return nil, "", contracts.ErrPublicInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	var extra [1]byte
+	n, err = readRouterPublicPart(body, extra[:])
+	if n != 0 {
+		return nil, "", contracts.ErrPublicTooLarge
+	}
+	if !errors.Is(err, io.EOF) {
+		return nil, "", contracts.ErrPublicUnavailable
+	}
+	sum := sha256.Sum256(data)
+	return data, hex.EncodeToString(sum[:]), nil
 }
 
 func (provider *routerPublicLoaderProvider) readAndStageParts(ctx context.Context, subject contracts.AuthorizationSubject, body io.Reader,
@@ -233,7 +279,7 @@ func (provider *routerPublicLoaderProvider) putPart(ctx context.Context, request
 	if err != nil {
 		return contracts.PublicLoaderUploadSession{}, mapLoaderPublicError(err)
 	}
-	return publicLoaderUploadSession(session, []contracts.PublicLoaderStagedPart{request.Part}, 0, session.PartSize), nil
+	return publicLoaderUploadSession(session, []contracts.PublicLoaderStagedPart{request.Part}, 0, session.PartSize, contracts.PublicLoaderTransferStaged), nil
 }
 
 func (provider *routerPublicLoaderProvider) commitUpload(ctx context.Context, request contracts.PublicLoaderCommitRequest) (contracts.PublicLoaderFile, error) {
@@ -326,7 +372,7 @@ func (provider *routerPublicLoaderProvider) addFileToSet(ctx context.Context, re
 	return publicLoaderFileSet(set), nil
 }
 
-func publicLoaderUploadSession(session loaderapi.UploadSession, staged []contracts.PublicLoaderStagedPart, total, partSize int64) contracts.PublicLoaderUploadSession {
+func publicLoaderUploadSession(session loaderapi.UploadSession, staged []contracts.PublicLoaderStagedPart, total, partSize int64, mode contracts.PublicLoaderTransferMode) contracts.PublicLoaderUploadSession {
 	expected := expectedRouterPublicParts(total, partSize)
 	if expected == 0 && len(session.Parts) > 0 {
 		expected = len(session.Parts)
@@ -336,7 +382,7 @@ func publicLoaderUploadSession(session loaderapi.UploadSession, staged []contrac
 	}
 	return contracts.PublicLoaderUploadSession{
 		ID: session.ID, State: session.State, PartSize: session.PartSize,
-		ExpectedParts: expected, StagedParts: append([]contracts.PublicLoaderStagedPart(nil), staged...),
+		ExpectedParts: expected, TransferMode: mode, StagedParts: append([]contracts.PublicLoaderStagedPart(nil), staged...),
 	}
 }
 

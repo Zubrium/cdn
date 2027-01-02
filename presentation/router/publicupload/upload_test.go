@@ -54,7 +54,7 @@ type testLoader struct {
 func (loader *testLoader) BeginUpload(_ context.Context, request contracts.PublicLoaderBeginUploadRequest, _ contracts.PublicUploadStreams) (contracts.PublicLoaderUploadSession, error) {
 	loader.begin = request
 	return contracts.PublicLoaderUploadSession{
-		ID: uuid.NewString(), State: "uploading", PartSize: request.PartSize, ExpectedParts: 0,
+		ID: uuid.NewString(), State: "uploading", PartSize: request.PartSize, ExpectedParts: 0, TransferMode: contracts.PublicLoaderTransferDirect,
 	}, nil
 }
 

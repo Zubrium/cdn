@@ -327,17 +327,36 @@ func (request PublicLoaderBeginUploadRequest) Validate() error {
 	return nil
 }
 
+type PublicLoaderTransferMode string
+
+const (
+	PublicLoaderTransferDirect PublicLoaderTransferMode = "direct"
+	PublicLoaderTransferStaged PublicLoaderTransferMode = "staged"
+)
+
 type PublicLoaderUploadSession struct {
 	ID            string                   `json:"id"`
 	State         string                   `json:"state"`
 	PartSize      int64                    `json:"part_size"`
 	ExpectedParts int                      `json:"expected_parts"`
+	TransferMode  PublicLoaderTransferMode `json:"transfer_mode"`
 	StagedParts   []PublicLoaderStagedPart `json:"staged_parts"`
 }
 
 func (session PublicLoaderUploadSession) Validate() error {
-	if !validPublicUUID(session.ID) || session.State == "" || session.PartSize <= 0 || session.ExpectedParts < 0 ||
-		len(session.StagedParts) != session.ExpectedParts {
+	if !validPublicUUID(session.ID) || session.State == "" || session.PartSize <= 0 || session.ExpectedParts < 0 {
+		return ErrPublicInvalid
+	}
+	switch session.TransferMode {
+	case PublicLoaderTransferDirect:
+		if session.ExpectedParts > 1 || len(session.StagedParts) != 0 {
+			return ErrPublicInvalid
+		}
+	case PublicLoaderTransferStaged:
+		if len(session.StagedParts) != session.ExpectedParts {
+			return ErrPublicInvalid
+		}
+	default:
 		return ErrPublicInvalid
 	}
 	for _, part := range session.StagedParts {

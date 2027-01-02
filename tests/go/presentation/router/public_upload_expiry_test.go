@@ -80,7 +80,7 @@ func (*routerFormsExpiryLoader) PutPart(context.Context, contracts.PublicLoaderP
 	return contracts.PublicLoaderUploadSession{}, contracts.ErrPublicUnavailable
 }
 func (loader *routerFormsExpiryLoader) BeginUpload(_ context.Context, request contracts.PublicLoaderBeginUploadRequest, _ contracts.PublicUploadStreams) (contracts.PublicLoaderUploadSession, error) {
-	return contracts.PublicLoaderUploadSession{ID: formsExpiryReservationID, State: "uploading", PartSize: request.PartSize}, nil
+	return contracts.PublicLoaderUploadSession{ID: formsExpiryReservationID, State: "uploading", PartSize: request.PartSize, TransferMode: contracts.PublicLoaderTransferDirect}, nil
 }
 func (loader *routerFormsExpiryLoader) Commit(context.Context, contracts.PublicLoaderCommitRequest) (contracts.PublicLoaderFile, error) {
 	loader.committed = true
