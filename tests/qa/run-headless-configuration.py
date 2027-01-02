@@ -34,6 +34,22 @@ class HeadlessAcceptance(module.ComposeAcceptance):
             python3 /workspace/tests/go-overlay.py > "$tools/overlay.json"
             export TEST_CRICO_BINARY="$tools/crico" TEST_CONFIGURATION_SANDBOX=1
             cd /workspace/main
+            if [ "$TEST_CONFIGURATION_LOAD_PROFILE" = diagnostic ]; then
+                set +e
+                go test -timeout 175m -p 2 -count=1 -v -tags full,configuration_acceptance \
+                    -overlay="$tools/overlay.json" -o "$tools/composition.test" \
+                    -cpuprofile="$tools/cpu.pprof" -mutexprofile="$tools/mutex.pprof" -mutexprofilefraction=10 \
+                    -blockprofile="$tools/block.pprof" -blockprofilerate=1000000 \
+                    ./internal/composition -run '^TestConfigurationCDNHeadless$'
+                result=$?
+                for profile in cpu mutex block; do
+                    if [ -s "$tools/$profile.pprof" ]; then
+                        echo "=== diagnostic $profile profile ==="
+                        go tool pprof -top -nodecount=25 "$tools/composition.test" "$tools/$profile.pprof" || true
+                    fi
+                done
+                exit "$result"
+            fi
             go test -p 2 -count=1 -v -tags full,configuration_acceptance -overlay="$tools/overlay.json" \
                 ./internal/composition -run '^TestConfigurationCDNHeadless$'
         '''
