@@ -2,6 +2,7 @@ package productconfig
 
 import (
 	"context"
+	"fmt"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	core "github.com/Zubrium/core/v3/presentation/lib"
 	"time"
@@ -73,7 +74,7 @@ func (h *Build) Create(ctx context.Context, c core.ConfigurationChange) (string,
 	defer ticker.Stop()
 	for {
 		if job.State == "failed" || job.ErrorCode != "" {
-			return "", nil, contracts.ErrRecordUnavailable
+			return "", nil, fmt.Errorf("build failed (%s): %w", job.ErrorCode, contracts.ErrRecordUnavailable)
 		}
 		if job.State == "ready" {
 			actual, e := h.ReadID(wait, job.ID)

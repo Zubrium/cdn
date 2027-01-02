@@ -28,6 +28,9 @@ import (
 	"testing"
 	"time"
 
+	websiteapp "github.com/Zubrium/cdn/engines/website/application"
+	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
@@ -452,8 +455,32 @@ resource "site_route" "home" {
 						authCtx, authErr := components.core.websiteHandle.Load().service.Authenticate(ctx, token)
 						if authErr == nil {
 							v := pending.Pending.Desired
-							_, buildErr := components.core.websiteHandle.Load().service.BuildSnapshotAtPath(authCtx, contracts.AdminWebsiteBuildPathRequest{SnapshotID: v.SnapshotID, ExpectedSnapshotRevision: v.SnapshotRevision, Path: v.Path, Locale: v.Locale, ContentRevision: v.ContentRevision, IdempotencyKey: pending.Pending.OperationID})
-							t.Logf("native build diagnostic: %v", buildErr)
+							job, buildErr := components.core.websiteHandle.Load().service.BuildSnapshotAtPath(authCtx, contracts.AdminWebsiteBuildPathRequest{SnapshotID: v.SnapshotID, ExpectedSnapshotRevision: v.SnapshotRevision, Path: v.Path, Locale: v.Locale, ContentRevision: v.ContentRevision, IdempotencyKey: pending.Pending.OperationID})
+							t.Logf("native build diagnostic: error=%v state=%s code=%s id=%s", buildErr, job.State, job.ErrorCode, job.ID)
+							if job.ID != "" {
+								websiteStore, e := components.core.recordDataStore(ctx, "website")
+								if e == nil {
+									record, e := websiteStore.Get(ctx, websiterepo.BuildKey(job.ID))
+									var ids struct {
+										WorkflowID string `json:"workflow_id"`
+										RootTaskID string `json:"root_task_id"`
+									}
+									if e == nil && json.Unmarshal(record.Payload, &ids) == nil {
+										workflowID, e1 := uuid.Parse(ids.WorkflowID)
+										rootID, e2 := uuid.Parse(ids.RootTaskID)
+										client, e3 := components.core.runtime.Coordinator().WorkflowClient("engine.website")
+										if e1 == nil && e2 == nil && e3 == nil {
+											rootResult, e := client.GetTaskResult(ctx, workflowID, rootID)
+											t.Logf("root task state=%s code=%s error=%v", rootResult.State, rootResult.ErrorCode, e)
+											childID, e := client.ResolveTaskID(ctx, workflowID, rootID, "prerender:"+job.ID)
+											if e == nil {
+												child, e := client.GetTaskResult(ctx, workflowID, childID)
+												t.Logf("render task state=%s code=%s error=%v", child.State, child.ErrorCode, e)
+											}
+										}
+									}
+								}
+							}
 						}
 					} else {
 						t.Logf("build binding unavailable: %v", readErr)
@@ -470,6 +497,67 @@ resource "site_route" "home" {
 	run("describe")
 	run("plan", "--file", source, "--out", planFile)
 	run("apply", "--file", source, "--plan", planFile, "--yes")
+	if !sandbox {
+		// Exercise the real trusted build inputs and plan without requiring a
+		// container executor. The sandbox gate additionally renders and publishes.
+		bindings, err := components.core.recordDataStore(ctx, "configuration")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte("snapshot.home"))
+		row, err := bindings.Get(ctx, contracts.RecordKey{Namespace: "configuration/bindings", ScopeType: "global", ScopeID: "global", RecordKey: hex.EncodeToString(sum[:])})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var binding struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(row.Payload, &binding); err != nil {
+			t.Fatal(err)
+		}
+		website := components.core.websiteHandle.Load()
+		authCtx, err := website.service.Authenticate(ctx, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := website.service.GetSnapshot(authCtx, binding.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store, err := components.core.recordDataStore(ctx, "website")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatcher := bus.NewModuleDispatcher(components.core.dispatcher, "engine.website")
+		files, err := contracts.NewCoreFilesClient(dispatcher, func() contracts.StreamRegistrar { return bus.NewScopedStreams() })
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := websiteContentBuildProjectionAdapter{client: website.contentBuildView}
+		projection, err := content.ResolveContentBuildProjection(ctx, snapshot.ID, "en-US")
+		if err != nil {
+			t.Fatalf("Content build projection: %v", err)
+		}
+		catalog, err := website.localeCatalog.LocaleCatalogRevision(ctx, "en-US")
+		if err != nil {
+			t.Fatalf("locale catalog: %v", err)
+		}
+		inputResolver, err := websiteapp.NewModuleBuildInputResolver(store, content, websiteBuildRouteProjectionClient{dispatcher: dispatcher}, "sha256:"+strings.Repeat("a", 64))
+		if err != nil {
+			t.Fatal(err)
+		}
+		input, err := inputResolver.ResolveBuildInputAtPath(ctx, snapshot, "/page/home", "en-US", catalog, projection.PublicationRevision)
+		if err != nil {
+			t.Fatalf("trusted build input: %v", err)
+		}
+		planResolver, err := websiteapp.NewModuleBuildPlanResolver(store, content, moduleCoreFiles{files: files}, resolved.Media.ProcessorVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := planResolver.ResolveBuildPlan(authCtx, snapshot, input); err != nil {
+			t.Fatalf("build plan: %v", err)
+		}
+	}
 	replans := 0
 	checkNoop := func() {
 		t.Helper()
