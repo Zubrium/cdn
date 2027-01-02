@@ -109,6 +109,7 @@ class HeadlessAcceptance(module.ComposeAcceptance):
             if [ "$TEST_CONFIGURATION_LOAD_PROFILE" = diagnostic ]; then
                 GOWORK=off go mod download github.com/Zubrium/core/v3
                 python3 /workspace/tests/qa/core-data-diagnostic-setup.py "$tools"
+                python3 /workspace/tests/qa/router-upload-diagnostic-setup.py "$tools/overlay.json" "$tools/upload-diagnostic"
                 export GOWORK="$tools/go.work"
                 set +e
                 go test -timeout 175m -p 2 -count=1 -v -tags full,configuration_acceptance \
