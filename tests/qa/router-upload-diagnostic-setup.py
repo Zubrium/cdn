@@ -39,6 +39,30 @@ def uploads(text):
     return text
 
 
+def router_upload(text):
+    old = '''select {
+    case operation.slots <- struct{}{}:
+        defer func() { <-operation.slots }()
+    case <-ctx.Done():
+        return contracts.DeliveryResponse{}, ctx.Err()
+    }'''
+    # Match the formatted source exactly; record waiting separately from work.
+    old = old.replace("    ", "\t")
+    new = '''wait := diagnosticObserve(0)
+    select {
+    case operation.slots <- struct{}{}:
+        wait()
+        defer diagnosticObserve(1)()
+        defer func() { <-operation.slots }()
+    case <-ctx.Done():
+        wait()
+        return contracts.DeliveryResponse{}, ctx.Err()
+    }'''.replace("    ", "\t")
+    text = replace_once(text, old, new)
+    signature = "func (operation *Operation) authorizeRoute(ctx context.Context, config routeConfig) error {"
+    return replace_once(text, signature, signature + "\n\tdefer diagnosticObserve(2)()")
+
+
 def session(text):
     signature = "func (s *Service) commitReader(ctx context.Context, request authenticated, upload storedUpload, parts []storedPart) (io.Reader, func(), error) {"
     return replace_once(text, signature, signature + "\n\tdefer uploadDiagnosticObserve(3)()")
@@ -46,12 +70,13 @@ def session(text):
 
 def load_test(text):
     text = replace_once(text, '"github.com/Zubrium/cdn/pkg/observability"',
-                        '"github.com/Zubrium/cdn/pkg/observability"\n\tloaderdiag "github.com/Zubrium/cdn/engines/loader/features/files/application"')
-    text = replace_once(text, "measuring.Store(true)", "loaderdiag.UploadDiagnosticReset()\n\tmeasuring.Store(true)")
+                        '"github.com/Zubrium/cdn/pkg/observability"\n\tloaderdiag "github.com/Zubrium/cdn/engines/loader/features/files/application"\n\trouterdiag "github.com/Zubrium/cdn/presentation/router/publicupload"')
+    text = replace_once(text, "measuring.Store(true)", "loaderdiag.UploadDiagnosticReset()\n\trouterdiag.DiagnosticReset()\n\tmeasuring.Store(true)")
     return replace_once(text, 't.Logf("HEADLESS_PRODUCT_LOAD %s", encoded)',
-                        't.Logf("HEADLESS_PRODUCT_LOAD %s", encoded)\n\tt.Logf("HEADLESS_UPLOAD_BOUNDARIES %s", loaderdiag.UploadDiagnosticReport())')
+                        't.Logf("HEADLESS_PRODUCT_LOAD %s", encoded)\n\tt.Logf("HEADLESS_UPLOAD_BOUNDARIES %s", loaderdiag.UploadDiagnosticReport())\n\tt.Logf("HEADLESS_ROUTER_UPLOAD_BOUNDARIES %s", routerdiag.DiagnosticReport())')
 
 
+overlay_source("presentation/router/publicupload/upload.go", router_upload)
 overlay_source("engines/loader/features/files/application/loader.go", loader)
 overlay_source("engines/loader/features/files/application/uploads.go", uploads)
 overlay_source("engines/loader/features/files/application/session_state.go", session)
@@ -157,4 +182,65 @@ func (f diagnosticFiles) StatFile(ctx context.Context, subject contracts.Authori
 }
 ''')
 mapping[str(target)] = str(source)
+router_target = root / "presentation/router/publicupload/upload_diagnostic_overlay.go"
+if router_target.exists():
+    raise SystemExit("router diagnostic overlay target already exists")
+router_source = work / "router-upload-diagnostic.go"
+router_source.write_text(r'''
+package publicupload
+
+import (
+    "encoding/json"
+    "sync/atomic"
+    "time"
+)
+
+var diagnosticNames = [...]string{"slot_wait", "slot_hold", "authorize"}
+type diagnosticStats struct {
+    count, nanos, max atomic.Uint64
+    bins [18]atomic.Uint64
+}
+var diagnosticAll [len(diagnosticNames)]diagnosticStats
+
+func diagnosticObserve(index int) func() {
+    start := time.Now()
+    return func() {
+        n := uint64(time.Since(start))
+        stat := &diagnosticAll[index]
+        stat.count.Add(1); stat.nanos.Add(n)
+        for old := stat.max.Load(); n > old && !stat.max.CompareAndSwap(old, n); old = stat.max.Load() {}
+        bin, bound := 0, uint64(time.Millisecond)
+        for n > bound && bin < len(stat.bins)-1 { bin++; bound *= 2 }
+        stat.bins[bin].Add(1)
+    }
+}
+func DiagnosticReset() {
+    for i := range diagnosticAll {
+        s := &diagnosticAll[i]
+        s.count.Store(0); s.nanos.Store(0); s.max.Store(0)
+        for j := range s.bins { s.bins[j].Store(0) }
+    }
+}
+func DiagnosticReport() string {
+    out := map[string]any{}
+    for i, name := range diagnosticNames {
+        s := &diagnosticAll[i]; count := s.count.Load()
+        if count == 0 { continue }
+        quantile := func(percent uint64) uint64 {
+            target := (count*percent+99)/100
+            var seen uint64
+            for j := range s.bins {
+                seen += s.bins[j].Load()
+                if seen >= target { return uint64(1)<<j }
+            }
+            return 0
+        }
+        out[name] = map[string]any{"count":count, "mean_ms":float64(s.nanos.Load())/float64(count)/1e6,
+            "max_ms":float64(s.max.Load())/1e6, "p95_upper_ms":quantile(95), "p99_upper_ms":quantile(99)}
+    }
+    data, _ := json.Marshal(out)
+    return string(data)
+}
+''')
+mapping[str(router_target)] = str(router_source)
 overlay_path.write_text(json.dumps({"Replace": mapping}, sort_keys=True))
