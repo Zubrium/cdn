@@ -40,8 +40,8 @@ module_and_package() {
 		tests/go/main/internal/bus/*)
 			printf '%s\n' "main|./internal/bus"
 			;;
-		tests/go/presentation/admin/base/transport/*)
-			printf '%s\n' "presentation/admin/base|./transport"
+		tests/go/presentation/router/transport/*)
+			printf '%s\n' "presentation/router|./transport"
 			;;
 		tests/go/engines/loader/features/files/application/*)
 			printf '%s\n' "engines/loader|./features/files/application"

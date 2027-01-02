@@ -13,7 +13,7 @@
       "action": "Создать PublicServer до Start, затем применить admission к запросам на статический и другой путь.",
       "expected_result": "Некорректная конфигурация отвергается ErrInvalidRouteAdmission до старта; валидный override уменьшает конкуренцию только на своём пути и даёт rejected{reason=PER_ROUTE}; посетитель не влияет на выбор ключа.",
       "expected_state": "Активные запросы завершаются, in-flight gauge возвращается к нулю, в метках метрик нет route ID, operation ID и caller identity.",
-      "test_file": "tests/go/presentation/admin/base/transport/route_admission_test.go",
+      "test_file": "tests/go/presentation/router/transport/admission_scenarios_test.go",
       "test_symbol": "TestConcurrencyLimitsScenario/CONC-002",
       "coverage_status": "covered",
       "execution_status": "pass",
