@@ -49,6 +49,16 @@ func routeInput(v map[string]any) (contracts.ConfigurationRouteCreate, bool) {
 	}
 	return contracts.ConfigurationRouteCreate{Path: path, Match: match, Target: target}, true
 }
+
+// A native validation or CAS rejection proves that no route mutation occurred.
+func routeMutationError(err error) error {
+	if errors.Is(err, contracts.ErrPublicInvalid) || errors.Is(err, contracts.ErrPublicConflict) ||
+		errors.Is(err, contracts.ErrPublicForbidden) || errors.Is(err, contracts.ErrPublicUnauthorized) {
+		return core.ErrConfigurationRejected
+	}
+	return err
+}
+
 func routeActual(v contracts.Route) (core.ConfigurationActual, error) {
 	raw, err := json.Marshal(v.Target)
 	if err != nil {
@@ -88,7 +98,7 @@ func (h *Route) Create(ctx context.Context, c core.ConfigurationChange) (string,
 	req.OperationID = c.OperationID
 	value, err := h.API.Create(ctx, req)
 	if err != nil {
-		return "", nil, err
+		return "", nil, routeMutationError(err)
 	}
 	actual, err := routeActual(value)
 	return value.ID, actual.Outputs, err

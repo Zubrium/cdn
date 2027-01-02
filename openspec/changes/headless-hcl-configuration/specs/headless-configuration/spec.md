@@ -114,3 +114,13 @@ activating the route.
 #### Scenario: A route points to an invalid form
 - **WHEN** its operation, ID or version is invalid
 - **THEN** validation rejects the route without changing Router
+
+### Requirement: Site route match policy
+
+A site_route SHALL explicitly specify exact or prefix matching. Published
+artifacts with assets SHALL use prefix matching so Router can serve their
+assets. Route updates SHALL preserve the native path and match policy.
+
+#### Scenario: An artifact has assets
+- **WHEN** a site route is activated for an artifact containing assets
+- **THEN** the route uses prefix matching and serves the artifact and its assets

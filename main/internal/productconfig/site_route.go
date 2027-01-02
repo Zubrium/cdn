@@ -13,16 +13,17 @@ type SiteRoute struct {
 
 func SiteRouteDescriptor() (core.ConfigurationDescriptor, error) {
 	row := object(map[string]core.ConfigurationField{"locale": scalar("string", true), "file_id": scalar("string", true)}, false)
-	d, e := descriptor("site_route", "router_routes", map[string]core.ConfigurationField{"path": scalar("string", true), "default_locale": scalar("string", true), "artifacts": list(row, false)}, map[string]core.ConfigurationField{"id": scalar("string", true), "revision": scalar("number", true)})
+	d, e := descriptor("site_route", "router_routes", map[string]core.ConfigurationField{"path": scalar("string", true), "match": scalar("string", true), "default_locale": scalar("string", true), "artifacts": list(row, false)}, map[string]core.ConfigurationField{"id": scalar("string", true), "revision": scalar("number", true)})
 	d.Operations = []string{"create", "update"}
 	return d, e
 }
 func siteRouteInput(v map[string]any) (contracts.ConfigurationRouteCreate, bool) {
 	path, a := v["path"].(string)
+	match, m := v["match"].(string)
 	locale, b := v["default_locale"].(string)
 	rows, c := v["artifacts"].([]any)
 	p, e := contracts.NormalizePath(path)
-	if !(a && b && c) || e != nil || p != path || !validLocale(locale) || len(rows) == 0 {
+	if !(a && b && c && m) || (match != contracts.MatchExact && match != contracts.MatchPrefix) || e != nil || p != path || !validLocale(locale) || len(rows) == 0 {
 		return contracts.ConfigurationRouteCreate{}, false
 	}
 	slots := make([]contracts.LocaleArtifactTarget, 0, len(rows))
@@ -46,7 +47,7 @@ func siteRouteInput(v map[string]any) (contracts.ConfigurationRouteCreate, bool)
 	if e != nil || !found {
 		return contracts.ConfigurationRouteCreate{}, false
 	}
-	return contracts.ConfigurationRouteCreate{Path: path, Match: contracts.MatchExact, Target: target}, true
+	return contracts.ConfigurationRouteCreate{Path: path, Match: match, Target: target}, true
 }
 func (h *SiteRoute) checked(ctx context.Context, v map[string]any) (contracts.ConfigurationRouteCreate, bool) {
 	req, ok := siteRouteInput(v)
@@ -71,7 +72,7 @@ func (h *SiteRoute) Validate(ctx context.Context, _ string, address string, v ma
 	return nil
 }
 func siteRouteActual(r contracts.Route) (core.ConfigurationActual, error) {
-	if r.Match != contracts.MatchExact || r.Target.Kind != contracts.TargetStaticSiteArtifact {
+	if (r.Match != contracts.MatchExact && r.Match != contracts.MatchPrefix) || r.Target.Kind != contracts.TargetStaticSiteArtifact {
 		return core.ConfigurationActual{}, contracts.ErrRecordUnavailable
 	}
 	rows := make([]any, 0, len(r.Target.LocaleTargets))
@@ -83,7 +84,7 @@ func siteRouteActual(r contracts.Route) (core.ConfigurationActual, error) {
 		last = s.Locale
 		rows = append(rows, map[string]any{"locale": s.Locale, "file_id": s.ArtifactManifestFileID})
 	}
-	return core.ConfigurationActual{Exists: true, Value: map[string]any{"path": r.Path, "default_locale": r.Target.DefaultLocale, "artifacts": rows}, Outputs: map[string]any{"id": r.ID, "revision": float64(r.Revision)}}, nil
+	return core.ConfigurationActual{Exists: true, Value: map[string]any{"path": r.Path, "match": r.Match, "default_locale": r.Target.DefaultLocale, "artifacts": rows}, Outputs: map[string]any{"id": r.ID, "revision": float64(r.Revision)}}, nil
 }
 func (h *SiteRoute) ReadID(ctx context.Context, id string) (core.ConfigurationActual, error) {
 	if h == nil || h.Router == nil || !validUUID(id) {
@@ -103,7 +104,7 @@ func (h *SiteRoute) Create(ctx context.Context, c core.ConfigurationChange) (str
 	req.OperationID = c.OperationID
 	r, e := h.Router.Create(ctx, req)
 	if e != nil {
-		return "", nil, e
+		return "", nil, routeMutationError(e)
 	}
 	a, e := siteRouteActual(r)
 	return r.ID, a.Outputs, e

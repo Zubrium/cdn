@@ -449,6 +449,7 @@ resource "artifact_publish" "home" {
 resource "site_route" "home" {
  intent = "manage"
  path = "/page/home"
+ match = "prefix"
  default_locale = "en-US"
  artifacts = [{locale="en-US",file_id=resource.artifact_publish.home.file_id}]
 }
