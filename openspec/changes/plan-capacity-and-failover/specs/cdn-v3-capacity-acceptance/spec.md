@@ -129,3 +129,19 @@ operations, so the upload limit cannot reject independent form sessions.
 #### Scenario: Upload concurrency is one
 - **WHEN** independent form sessions arrive concurrently within the bus budget
 - **THEN** the upload limit does not reject the sessions
+
+### Requirement: Explicit product upload budget
+
+Product load and diagnostic runs SHALL declare the Router upload concurrency
+budget before startup and record it in the preflight manifest. The same budget
+SHALL apply throughout a run. It SHALL remain bounded by the existing Router
+configuration validation. Changing the budget requires a new run; a passing
+result applies only to the recorded configuration.
+
+#### Scenario: An upload budget is missing or invalid
+- **WHEN** a load or diagnostic run omits the budget or supplies a value outside 1..1024
+- **THEN** the runner fails before starting the workload
+
+#### Scenario: A different budget is measured
+- **WHEN** the operator selects a different upload budget
+- **THEN** the runner records it in the manifest and reports per-operation SLOs under that budget
