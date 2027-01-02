@@ -10,14 +10,17 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/Zubrium/cdn/pkg/observability"
 	"github.com/google/uuid"
 )
 
@@ -81,7 +84,30 @@ func (s *productLoadStats) report() map[string]any {
 	return map[string]any{"count": s.count, "errors": s.errors, "p50_ms": s.percentile(.5), "p95_ms": s.percentile(.95), "p99_ms": s.percentile(.99)}
 }
 
-func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile string) {
+// loadRejectionSnapshot records bounded Core and ingress counters without
+// exposing request data. Differences isolate rejections during the load.
+func loadRejectionSnapshot(observer *observability.Observer) map[string]float64 {
+	response := httptest.NewRecorder()
+	observer.MetricsHandler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	result := make(map[string]float64)
+	for _, line := range strings.Split(response.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "zubrium_core_resource_total{") &&
+			!strings.HasPrefix(line, "zubrium_concurrency_rejected_total{") {
+			continue
+		}
+		split := strings.LastIndexByte(line, ' ')
+		if split < 0 {
+			continue
+		}
+		value, err := strconv.ParseFloat(line[split+1:], 64)
+		if err == nil {
+			result[line[:split]] = value
+		}
+	}
+	return result
+}
+
+func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile string, observer *observability.Observer) {
 	t.Helper()
 	settings, ok := productLoadSettings(profile)
 	u, err := url.Parse(base)
@@ -156,6 +182,7 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 		}
 		return float64(r.Utime.Sec+r.Stime.Sec) + float64(r.Utime.Usec+r.Stime.Usec)/1e6
 	}
+	beforeRejections := loadRejectionSnapshot(observer)
 	cpuStart := cpu()
 	start := time.Now().Add(100 * time.Millisecond)
 	jobs := make(chan bool, 128)
@@ -231,12 +258,18 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 	if runtime.GOOS != "darwin" {
 		rss *= 1024
 	}
+	rejections := map[string]float64{}
+	for key, value := range loadRejectionSnapshot(observer) {
+		if delta := value - beforeRejections[key]; delta != 0 {
+			rejections[key] = delta
+		}
+	}
 	operations := map[string]any{}
 	for name, s := range stats {
 		operations[name] = s.report()
 	}
 	report := map[string]any{"profile": profile, "offered": offered, "scheduled": scheduled, "elapsed_seconds": elapsed,
-		"successful_rps": float64(total.count-total.errors) / elapsed, "total": total.report(), "operations": operations, "failure_reasons": failures,
+		"successful_rps": float64(total.count-total.errors) / elapsed, "total": total.report(), "operations": operations, "failure_reasons": failures, "resource_counter_deltas": rejections,
 		"process_cpu_seconds": cpu() - cpuStart, "heap_bytes": mem.HeapAlloc, "rss_bytes": rss, "scope": "disposable Router, published page, Forms sessions and submissions"}
 	encoded, err := json.Marshal(report)
 	if err != nil {

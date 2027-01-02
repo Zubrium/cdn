@@ -740,7 +740,7 @@ resource "site_route" "home" {
 		t.Fatal("form submission replay changed receipt")
 	}
 	if profile := os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE"); profile != "" {
-		runHeadlessProductLoad(t, ctx, base, profile)
+		runHeadlessProductLoad(t, ctx, base, profile, observer)
 	}
 	for _, path := range []string{"/admin/", "/api/admin/content/locales", "/rpc"} {
 		response, err := http.Get("http://" + resolved.RouterAPI.PublicListenAddress + path)
