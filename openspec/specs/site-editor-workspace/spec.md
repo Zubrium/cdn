@@ -1,5 +1,12 @@
 ## Purpose
 
+**Headless contract:** CDN no longer ships a site editor UI. The UI navigation,
+controls and browser workspace descriptions below document the former editor;
+they do not require a CDN UI. Product management is exposed through the
+private Configuration RPC and Crico as specified by
+`changes/headless-hcl-configuration` and `changes/remove-admin-presentation`.
+Product invariants remain applicable to the typed resources.
+
 Определяет действующие требования и границы контракта «Site editor and model-driven content».
 
 ## Детальные требования

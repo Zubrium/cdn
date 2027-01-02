@@ -1,5 +1,11 @@
 ## Purpose
 
+**Headless contract:** Browser editor controls and navigation below describe the
+former Admin UI and are no longer CDN acceptance requirements. Content product
+invariants are verified through authorized configuration resources and public
+runtime scenarios. See `changes/headless-hcl-configuration` and
+`changes/remove-admin-presentation`.
+
 Определяет действующие требования и границы контракта «Приёмка редактора model-backed контента».
 
 ## Детальные требования
