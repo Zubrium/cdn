@@ -60,6 +60,12 @@ class HeadlessAcceptance(module.ComposeAcceptance):
         if profile and profile not in ("smoke", "diagnostic", "peak", "endurance"):
             raise module.AcceptanceError("Invalid headless product load profile")
         extra = ["-e", "TEST_CONFIGURATION_LOAD_PROFILE=" + profile] if profile else []
+        shards = os.environ.get("TEST_CONFIGURATION_SHARDS", "")
+        if shards:
+            if not profile or shards not in ("1", "2", "4", "8"):
+                raise module.AcceptanceError("Invalid headless SQLite shard layout")
+            extra += ["-e", "TEST_CONFIGURATION_SHARDS=" + shards]
+            self.append("preflight-manifest.txt", f"headless_sqlite_shards={shards} (one filesystem)\n")
         if profile:
             self.append("preflight-manifest.txt", f"headless_product_load_profile={profile}\n")
         command = command.replace("go test -p 2", "go test -timeout 175m -p 2")

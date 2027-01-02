@@ -271,6 +271,9 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 	report := map[string]any{"profile": profile, "offered": offered, "scheduled": scheduled, "elapsed_seconds": elapsed,
 		"successful_rps": float64(total.count-total.errors) / elapsed, "total": total.report(), "operations": operations, "failure_reasons": failures, "resource_counter_deltas": rejections,
 		"process_cpu_seconds": cpu() - cpuStart, "heap_bytes": mem.HeapAlloc, "rss_bytes": rss, "scope": "disposable Router, published page, Forms sessions and submissions"}
+	if shards := os.Getenv("TEST_CONFIGURATION_SHARDS"); shards != "" {
+		report["sqlite_shards_on_one_filesystem"] = shards
+	}
 	encoded, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)

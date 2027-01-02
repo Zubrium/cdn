@@ -212,6 +212,7 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 	if e != nil {
 		t.Fatalf("resolve disposable configuration: %v", e)
 	}
+	configureHeadlessShards(t, root, &resolved)
 	reserve, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {
 		t.Fatal(e)
