@@ -238,26 +238,20 @@
       "cwd": "main"
     },
     {
-      "id": "frontend-typecheck",
-      "label": "Admin TypeScript typecheck",
-      "command": ["pnpm", "typecheck"],
-      "cwd": "frontend"
-    },
-    {
       "id": "frontend-lint",
-      "label": "Admin ESLint",
+      "label": "Public feature runtime ESLint",
       "command": ["pnpm", "lint"],
       "cwd": "frontend"
     },
     {
       "id": "frontend-test",
-      "label": "Admin Vitest suite",
+      "label": "Public feature runtime Node tests",
       "command": ["pnpm", "test"],
       "cwd": "frontend"
     },
     {
       "id": "frontend-build",
-      "label": "Admin production build",
+      "label": "Public feature runtime syntax build",
       "command": ["pnpm", "build"],
       "cwd": "frontend",
       "requires_opt_in": "with-build"

@@ -20,8 +20,8 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
 ```
 
 - `run` и `ci` выполняют гейты из `tests/qa/gates.json` плюс `go test`, `go vet`,
-  `go build` для каждого модуля `go.work`. `--with-build` включает Admin build,
-  который перезаписывает `pkg/static/dist`.
+  `go build` для каждого модуля `go.work`. `--with-build` проверяет
+  синтаксис runtime публичных фич.
 - `--integration` включает disposable-проверки `website-integration` и
   `router-cas-integration` и `obs-integration`; каждый гейт требует свои переменные из `requires_env`.
   `website-integration` принимает `WEBSITE_TEST_S3_MOCK=1` вместо endpoint/keys,
@@ -53,11 +53,12 @@ tests/qa/run-release-checks.sh --integration-env /path/to/private-disposable.env
 - `--strict-scenarios` требует `pass` для всех сценариев всех ledger, включая integration.
 - `run-release-checks.sh` выполняет полный sweep репозитория: boundary lint, Go
   test/vet/build по всем профилям, binary smoke build, frontend
-  typecheck/lint/test/build, ledger-валидаторы, unified gates и, по явным
-  флагам, disposable integration и live E2E. Отсутствие E2E-harness при
-  `--with-e2e` считается жёстким prerequisite failure, а не пропуском.
-- `tests/qa/run-website-router-e2e.sh` — живой E2E-runner публикации и retirement.
-  Он создаёт отдельную копию чекаута, собирает в ней Admin и `bin/zubrium`,
+  lint/test/build, ledger-валидаторы, unified gates и, по явным флагам,
+  disposable integration и headless Compose acceptance. `--with-e2e` требует
+  свежий GitHub-hosted runner; browser QA выполняется отдельным workflow.
+- `tests/qa/run-website-router-e2e.sh` — исторический E2E-runner для удалённого Admin.
+  Текущая headless-приёмка: `tests/qa/run-headless-configuration.py`.
+  До удаления Admin он создавал отдельную копию чекаута, собирал в ней Admin и `bin/zubrium`,
   поднимает run-specific PostgreSQL/MinIO, проверяет target через
   `browser/verify-target.sh`, выполняет Playwright-сценарии через Go-ledger shim
   (`tests/e2e`) и требует точные строки `PASS E2E-PUB-001`, `PASS E2E-LOC-001` и

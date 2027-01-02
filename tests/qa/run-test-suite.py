@@ -327,7 +327,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skip", action="append", default=[], metavar="PREFIX")
     parser.add_argument("--gate", action="append", default=[], metavar="PREFIX", help="diagnose only these gates")
     parser.add_argument("--integration", action="store_true", help="include explicitly gated disposable integration checks")
-    parser.add_argument("--with-build", action="store_true", help="include the Admin build gate that regenerates dist")
+    parser.add_argument("--with-build", action="store_true", help="include the public feature runtime build gate")
     parser.add_argument("--strict-scenarios", action="store_true", help="require every ledger scenario to be pass")
     return parser.parse_args()
 

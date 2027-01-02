@@ -17,8 +17,9 @@ Usage: tests/qa/run-release-checks.sh [options]
 Options:
   --integration-env FILE   Source a private disposable-integration env file and
                            run the unified integration gates. Values are never printed.
-  --with-e2e               Run the live website/router E2E harness. Requires the
-                           harness to exist; missing prerequisites are a hard failure.
+  --with-e2e               Run the headless configuration Compose acceptance.
+                           Requires a fresh GitHub-hosted runner; browser checks
+                           run in the separate browser workflow.
   --report-prefix PREFIX   Report path prefix (default: output/test-report-release).
   -h, --help               Show this help.
 EOF
@@ -95,9 +96,6 @@ run git diff --check
 run git rev-parse --abbrev-ref HEAD
 run git rev-parse HEAD
 
-section 'frontend assets (required by embedded Admin UI tests)'
-run pnpm --dir frontend build
-
 section 'architecture and Go sweep'
 run make -C main lint-core-boundary
 run make vet
@@ -117,7 +115,6 @@ run go build -buildvcs=false -tags=full -o "$binary_dir/zubrium" ./main/cmd/zubr
 [ -x "$binary_dir/zubrium" ] || { printf '%s\n' 'product binary was not produced' >&2; exit 1; }
 
 section 'frontend sweep'
-run pnpm --dir frontend typecheck
 run pnpm --dir frontend lint
 run pnpm --dir frontend test
 run pnpm --dir frontend build
@@ -141,13 +138,8 @@ if [ -n "$INTEGRATION_ENV" ]; then
 fi
 
 if [ "$WITH_E2E" -eq 1 ]; then
-	section 'live website/router E2E'
-	e2e_runner=tests/qa/run-website-router-e2e.sh
-	if [ ! -x "$e2e_runner" ]; then
-		printf '%s\n' "$e2e_runner is missing; live E2E is a release prerequisite, not an optional skip" >&2
-		exit 2
-	fi
-	run "$e2e_runner"
+	section 'headless configuration Compose acceptance'
+	run python3 tests/qa/run-headless-configuration.py
 fi
 
 printf '\nrelease checks completed successfully\n'
