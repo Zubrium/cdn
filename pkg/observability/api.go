@@ -187,9 +187,10 @@ var sensitiveFragments = []string{
 }
 
 var (
-	bearerPattern         = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]{6,}`)
-	jwtPattern            = regexp.MustCompile(`(?i)\beyJ[a-z0-9_-]{4,}\.[a-z0-9_-]{4,}\.[a-z0-9_-]{4,}\b`)
-	credentialPairPattern = regexp.MustCompile(
+	sensitiveKeyNormalizer = strings.NewReplacer(".", "", "_", "", "-", "")
+	bearerPattern          = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[a-z0-9._~+/=-]{6,}`)
+	jwtPattern             = regexp.MustCompile(`(?i)\beyJ[a-z0-9_-]{4,}\.[a-z0-9_-]{4,}\.[a-z0-9_-]{4,}\b`)
+	credentialPairPattern  = regexp.MustCompile(
 		`(?i)\b(authorization|cookie|set-cookie|token|access[_-]?token|refresh[_-]?token|api[_-]?key|secret|password|passwd|credential|session(?:[_-]?id)?|private[_-]?key)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)`)
 	cookieHeaderPattern = regexp.MustCompile(`(?i)\b(cookie|set-cookie)\s*:\s*[^\r\n]+`)
 	emailPattern        = regexp.MustCompile(`(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b`)
@@ -201,7 +202,7 @@ func isSensitiveKey(key string) bool {
 	if _, found := sensitiveKeys[key]; found {
 		return true
 	}
-	normalised := strings.NewReplacer(".", "", "_", "", "-", "").Replace(key)
+	normalised := sensitiveKeyNormalizer.Replace(key)
 	for _, fragment := range sensitiveFragments {
 		if strings.Contains(normalised, fragment) {
 			return true
