@@ -125,8 +125,12 @@ class HeadlessAcceptance(module.ComposeAcceptance):
                 done
                 exit "$result"
             fi
+            pattern='^TestConfigurationCDNHeadless$'
+            if [ -z "$TEST_CONFIGURATION_LOAD_PROFILE" ]; then
+                pattern='^(TestConfigurationCDNHeadless|TestHeadlessBuildProcessCrashRecovery)$'
+            fi
             go test -p 2 -count=1 -v -tags full,configuration_acceptance -overlay="$tools/overlay.json" \
-                ./internal/composition -run '^TestConfigurationCDNHeadless$'
+                ./internal/composition -run "$pattern"
         '''
         profile = os.environ.get("TEST_CONFIGURATION_LOAD_PROFILE", "")
         if profile and profile not in ("smoke", "diagnostic", "peak", "endurance"):

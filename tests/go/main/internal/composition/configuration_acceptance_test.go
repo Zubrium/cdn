@@ -28,6 +28,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -94,15 +95,28 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 	if !filepath.IsAbs(binary) {
 		t.Fatal("TEST_CRICO_BINARY must be an absolute path")
 	}
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	crashPhase := os.Getenv("TEST_CONFIGURATION_CRASH_PHASE")
+	root := ""
+	var err error
+	if crashPhase != "" {
+		root = os.Getenv("TEST_CONFIGURATION_CRASH_ROOT")
+		owner, readErr := os.ReadFile(filepath.Join(root, ".qa-crash-owner"))
+		if (crashPhase != "write" && crashPhase != "read" && crashPhase != "write-before" && crashPhase != "read-before") || !filepath.IsAbs(root) ||
+			!strings.HasPrefix(filepath.Base(root), "headless-crash-") || readErr != nil ||
+			string(owner) != os.Getenv("TEST_CONFIGURATION_CRASH_OWNER") || len(owner) < 16 {
+			t.Fatal("invalid disposable crash fixture")
+		}
+	} else {
+		root, err = filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
 	objects := filepath.Join(root, "objects")
-	if e := os.Mkdir(objects, 0700); e != nil {
+	if e := os.Mkdir(objects, 0700); e != nil && !(strings.HasPrefix(crashPhase, "read") && os.IsExist(e)) {
 		t.Fatal(e)
 	}
 	ca, server, serverKey, client, clientKey := configurationTestCertificates(t, root)
@@ -254,7 +268,7 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 		resolved.Scales.WorkerPools.Prerender = pools.Prerender
 	}
 	staging := filepath.Join(root, "staging")
-	if e := os.Mkdir(staging, 0700); e != nil {
+	if e := os.Mkdir(staging, 0700); e != nil && !(strings.HasPrefix(crashPhase, "read") && os.IsExist(e)) {
 		t.Fatal(e)
 	}
 	resolved.HTTP.ListenAddress = "127.0.0.1:0"
@@ -298,7 +312,19 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	set, e := bootstrap.Files().CreateManagedFileSet(context.Background(), session, "qa", "feature-import", "features")
+	var set core.FileSet
+	if strings.HasPrefix(crashPhase, "read") {
+		raw, err := os.ReadFile(filepath.Join(root, "feature-set-id"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, e = bootstrap.Files().GetManagedFileSet(context.Background(), session, string(raw))
+	} else {
+		set, e = bootstrap.Files().CreateManagedFileSet(context.Background(), session, "qa", "feature-import", "features")
+		if e == nil && strings.HasPrefix(crashPhase, "write") {
+			e = os.WriteFile(filepath.Join(root, "feature-set-id"), []byte(set.ID), 0600)
+		}
+	}
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -341,6 +367,10 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 			}
 		}
 	}()
+	if strings.HasPrefix(crashPhase, "read") {
+		verifyHeadlessCrashRecovery(t, ctx, components, resolved, token, root)
+		return
+	}
 	source := filepath.Join(root, "site.hcl")
 	planFile := filepath.Join(root, "plan.json")
 	envFile := filepath.Join(root, "crico.env")
@@ -793,6 +823,13 @@ resource "site_route" "home" {
 		buildID, resume := checkHeadlessBuildRecovery(t, ctx, components, resolved, token)
 		if buildID == "" {
 			t.Fatal("missing durable build identity")
+		}
+		if strings.HasPrefix(crashPhase, "write") {
+			// Deliberately skip application shutdown after the durable Start.
+			if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+				t.Fatal(err)
+			}
+			t.Fatal("SIGKILL did not terminate the child")
 		}
 		if err := app.Close(context.Background()); err != nil {
 			t.Fatal(err)
