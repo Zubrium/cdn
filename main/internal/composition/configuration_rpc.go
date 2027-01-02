@@ -221,6 +221,13 @@ func (c *coreComponent) startConfigurationRPC(ctx context.Context) error {
 		if err := register(d, &productconfig.Bound{Store: bindings, Driver: driver, Definition: d}, e); err != nil {
 			return err
 		}
+		if router.public != nil && c.formsHandle.Load() != nil {
+			form := &productconfig.FormRoute{Router: api, Forms: router.public.Forms}
+			fd, e := productconfig.FormRouteDescriptor()
+			if err := register(fd, &productconfig.Bound{Store: bindings, Driver: form, Definition: fd}, e); err != nil {
+				return err
+			}
+		}
 		if artifactBus != nil {
 			site := &productconfig.SiteRoute{Router: api, Artifacts: artifactBus}
 			sd, e := productconfig.SiteRouteDescriptor()

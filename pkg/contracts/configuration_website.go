@@ -6,8 +6,16 @@ func ConfigurationWebsiteValidateOperation() Operation[featuretree.PageConfig, s
 	return Operation[featuretree.PageConfig, struct{}]{Key: Key{ID: "configuration.website.validate", Version: 1}}
 }
 
-func ConfigurationWebsiteBuildOperation() Operation[AdminWebsiteBuildPathRequest, AdminWebsiteBuildJob] {
-	return Operation[AdminWebsiteBuildPathRequest, AdminWebsiteBuildJob]{Key: Key{ID: "configuration.website.build", Version: 1}}
+// ConfigurationWebsiteBuildRequest carries the operation identity across the
+// serialized DataBus boundary. The native HTTP-oriented request excludes its
+// idempotency key from JSON.
+type ConfigurationWebsiteBuildRequest struct {
+	Request     AdminWebsiteBuildPathRequest `json:"request"`
+	OperationID string                       `json:"operation_id"`
+}
+
+func ConfigurationWebsiteBuildOperation() Operation[ConfigurationWebsiteBuildRequest, AdminWebsiteBuildJob] {
+	return Operation[ConfigurationWebsiteBuildRequest, AdminWebsiteBuildJob]{Key: Key{ID: "configuration.website.build", Version: 1}}
 }
 func ConfigurationWebsiteBuildReadOperation() Operation[AdminWebsiteIDRequest, AdminWebsiteBuildJob] {
 	return Operation[AdminWebsiteIDRequest, AdminWebsiteBuildJob]{Key: Key{ID: "configuration.website.build.read", Version: 1}}

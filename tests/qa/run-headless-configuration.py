@@ -32,9 +32,16 @@ class HeadlessAcceptance(module.ComposeAcceptance):
             go test -p 2 -count=1 -v -tags full,configuration_acceptance -overlay="$tools/overlay.json" \
                 ./internal/composition -run '^TestConfigurationCDNHeadless$'
         '''
+        profile = os.environ.get("TEST_CONFIGURATION_LOAD_PROFILE", "")
+        if profile and profile not in ("smoke", "peak", "endurance"):
+            raise module.AcceptanceError("Invalid headless product load profile")
+        extra = ["-e", "TEST_CONFIGURATION_LOAD_PROFILE=" + profile] if profile else []
+        if profile:
+            self.append("preflight-manifest.txt", f"headless_product_load_profile={profile}\n")
+        command = command.replace("go test -p 2", "go test -timeout 175m -p 2")
         try:
-            self.compose("run", "--rm", "--no-deps", "--name", name, "prerender-qa-runner",
-                         "/bin/sh", "-ec", command, timeout=1200, evidence_name="headless-configuration.txt")
+            self.compose("run", "--rm", "--no-deps", "--name", name, *extra, "prerender-qa-runner",
+                         "/bin/sh", "-ec", command, timeout=10800 if profile else 1200, evidence_name="headless-configuration.txt")
             self.append("headless-configuration.txt", "scenario=HCL-CRICO-CORE-CDN-ROUTER result=PASS denominator=1/1\n")
         finally:
             docker = ["docker", "--context", self.context]

@@ -30,12 +30,16 @@ func NewConfigurationWebsiteBus(limits ConcurrencyLimits, api ConfigurationWebsi
 	}); err != nil {
 		return nil, err
 	}
-	if err = Register(d, contracts.ConfigurationWebsiteBuildOperation(), func(ctx context.Context, r contracts.AdminWebsiteBuildPathRequest) (contracts.AdminWebsiteBuildJob, error) {
+	if err = Register(d, contracts.ConfigurationWebsiteBuildOperation(), func(ctx context.Context, r contracts.ConfigurationWebsiteBuildRequest) (contracts.AdminWebsiteBuildJob, error) {
 		ctx, err := api.Authenticate(ctx, credential)
 		if err != nil {
 			return contracts.AdminWebsiteBuildJob{}, err
 		}
-		return api.BuildSnapshotAtPath(ctx, r)
+		if r.OperationID == "" {
+			return contracts.AdminWebsiteBuildJob{}, contracts.ErrInvalidOperation
+		}
+		r.Request.IdempotencyKey = r.OperationID
+		return api.BuildSnapshotAtPath(ctx, r.Request)
 	}); err != nil {
 		return nil, err
 	}

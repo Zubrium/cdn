@@ -60,8 +60,7 @@ func (h *Build) Create(ctx context.Context, c core.ConfigurationChange) (string,
 	if h == nil || h.Bus == nil || !ok || c.OperationID == "" || h.PollInterval <= 0 || h.WaitTimeout < h.PollInterval {
 		return "", nil, core.ErrConfigurationRejected
 	}
-	req.IdempotencyKey = c.OperationID
-	job, e := contracts.Call(ctx, h.Bus, contracts.ConfigurationWebsiteBuildOperation(), req)
+	job, e := contracts.Call(ctx, h.Bus, contracts.ConfigurationWebsiteBuildOperation(), contracts.ConfigurationWebsiteBuildRequest{Request: req, OperationID: c.OperationID})
 	if e != nil {
 		return "", nil, e
 	}

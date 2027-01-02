@@ -30,11 +30,9 @@ import (
 	"time"
 
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
-	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
-	"github.com/Zubrium/cdn/main/internal/productconfig"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
@@ -223,7 +221,14 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	testTimeout := 15 * time.Minute
+	if profile := os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE"); profile != "" {
+		if _, ok := productLoadSettings(profile); !ok || !sandbox {
+			t.Fatal("load requires a valid profile and the disposable sandbox")
+		}
+		testTimeout = 3 * time.Hour
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
 	var components *StartupComponents
 	start := func() *core.ComponentApplication {
@@ -420,17 +425,21 @@ resource "site_route" "home" {
  default_locale = "en-US"
  artifacts = [{locale="en-US",file_id=resource.artifact_publish.home.file_id}]
 }
-resource "router_route" "form_session" {
+resource "router_form_route" "form_session" {
  intent = "manage"
  path = "/forms/contact/session"
- match = "exact"
- target_json = jsonencode({kind="registered-operation", operation_id="public.form-session", operation_config={enabled=true,form_id=resource.forms_schema.contact.id,schema_version=resource.forms_schema.contact.version}})
+ operation_id = "public.form-session"
+ enabled = true
+ form_id = resource.forms_schema.contact.id
+ schema_version = resource.forms_schema.contact.version
 }
-resource "router_route" "form_submit" {
+resource "router_form_route" "form_submit" {
  intent = "manage"
  path = "/forms/contact/submit"
- match = "exact"
- target_json = jsonencode({kind="registered-operation", operation_id="public.form-submit", operation_config={enabled=true,form_id=resource.forms_schema.contact.id,schema_version=resource.forms_schema.contact.version}})
+ operation_id = "public.form-submit"
+ enabled = true
+ form_id = resource.forms_schema.contact.id
+ schema_version = resource.forms_schema.contact.version
 }
 `
 		f, e := os.OpenFile(source, os.O_APPEND|os.O_WRONLY, 0600)
@@ -450,73 +459,7 @@ resource "router_route" "form_submit" {
 		argv := append(append([]string{command}, common...), args...)
 		out, e := exec.CommandContext(ctx, binary, argv...).CombinedOutput()
 		if e != nil {
-			if command == "apply" && sandbox {
-				store, storeErr := components.core.recordDataStore(ctx, "configuration")
-				sum := sha256.Sum256([]byte("build.home"))
-				if storeErr == nil {
-					rec, readErr := store.Get(ctx, contracts.RecordKey{Namespace: "configuration/bindings", ScopeType: "global", ScopeID: "global", RecordKey: hex.EncodeToString(sum[:])})
-					var pending struct {
-						Pending struct {
-							OperationID string
-							Desired     struct {
-								SnapshotID       string `json:"snapshot_id"`
-								SnapshotRevision int64  `json:"snapshot_revision"`
-								Path             string
-								Locale           string
-								ContentRevision  int64 `json:"content_revision"`
-							}
-						}
-					}
-					if readErr == nil && json.Unmarshal(rec.Payload, &pending) == nil {
-						authCtx, authErr := components.core.websiteHandle.Load().service.Authenticate(ctx, token)
-						if authErr == nil {
-							v := pending.Pending.Desired
-							job, buildErr := components.core.websiteHandle.Load().service.BuildSnapshotAtPath(authCtx, contracts.AdminWebsiteBuildPathRequest{SnapshotID: v.SnapshotID, ExpectedSnapshotRevision: v.SnapshotRevision, Path: v.Path, Locale: v.Locale, ContentRevision: v.ContentRevision, IdempotencyKey: pending.Pending.OperationID})
-							t.Logf("native build diagnostic: error=%v state=%s code=%s id=%s", buildErr, job.State, job.ErrorCode, job.ID)
-							if job.ID != "" {
-								current, getErr := components.core.websiteHandle.Load().service.GetBuild(authCtx, job.ID)
-								t.Logf("native build read: state=%s code=%s error=%v", current.State, current.ErrorCode, getErr)
-							}
-							var binding struct{ Pending *core.ConfigurationChange }
-							if json.Unmarshal(rec.Payload, &binding) == nil && binding.Pending != nil {
-								website := components.core.websiteHandle.Load().service
-								b, busErr := bus.NewConfigurationWebsiteBus(bus.ConcurrencyLimits{MaxInFlight: resolved.Scales.Bus.MaxInFlight}, website, token)
-								if busErr == nil {
-									probe := productconfig.Build{Bus: b, PollInterval: 50 * time.Millisecond, WaitTimeout: 2 * time.Second}
-									_, _, probeErr := probe.Create(ctx, *binding.Pending)
-									t.Logf("same-key build reconciliation probe: error=%v", probeErr)
-								}
-							}
-							if job.ID != "" {
-								websiteStore, e := components.core.recordDataStore(ctx, "website")
-								if e == nil {
-									record, e := websiteStore.Get(ctx, websiterepo.BuildKey(job.ID))
-									var ids struct {
-										WorkflowID string `json:"workflow_id"`
-										RootTaskID string `json:"root_task_id"`
-									}
-									if e == nil && json.Unmarshal(record.Payload, &ids) == nil {
-										workflowID, e1 := uuid.Parse(ids.WorkflowID)
-										rootID, e2 := uuid.Parse(ids.RootTaskID)
-										client, e3 := components.core.runtime.Coordinator().WorkflowClient("engine.website")
-										if e1 == nil && e2 == nil && e3 == nil {
-											rootResult, e := client.GetTaskResult(ctx, workflowID, rootID)
-											t.Logf("root task state=%s code=%s error=%v", rootResult.State, rootResult.ErrorCode, e)
-											childID, e := client.ResolveTaskID(ctx, workflowID, rootID, "prerender:"+job.ID)
-											if e == nil {
-												child, e := client.GetTaskResult(ctx, workflowID, childID)
-												t.Logf("render task state=%s code=%s error=%v", child.State, child.ErrorCode, e)
-											}
-										}
-									}
-								}
-							}
-						}
-					} else {
-						t.Logf("build binding unavailable: %v", readErr)
-					}
-				}
-			}
+
 			t.Fatalf("Crico %s: %v: %s", command, e, out)
 		}
 		if strings.Contains(string(out), token) {
@@ -696,6 +639,10 @@ resource "router_route" "form_submit" {
 		if !bytes.Equal(first, replay) {
 			t.Fatal("form submission replay changed receipt")
 		}
+		if profile := os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE"); profile != "" {
+			runHeadlessProductLoad(t, ctx, base, profile)
+		}
+
 	}
 	for _, path := range []string{"/admin/", "/api/admin/content/locales", "/rpc"} {
 		response, err := http.Get("http://" + resolved.RouterAPI.PublicListenAddress + path)

@@ -90,3 +90,27 @@ submission operations on a run-owned instance.
 #### Scenario: A form is configured through HCL
 - **WHEN** a schema and its dependent public form routes are applied
 - **THEN** a visitor can create a session and submit against the pinned version
+
+### Requirement: Build operation identity
+
+The configuration DataBus SHALL carry the Core operation ID explicitly and
+pass it to Website as the native build idempotency key.
+
+#### Scenario: A build request crosses the DataBus
+- **WHEN** a serialized configuration build is dispatched
+- **THEN** Website receives the unchanged operation ID and repeated requests address the same build
+
+### Requirement: Typed public form routes
+
+CDN SHALL expose a typed router_form_route resource with an explicit operation,
+form ID and schema version. Its references SHALL be resolved by the normal
+configuration dependency graph. Router SHALL validate the bound form before
+activating the route.
+
+#### Scenario: A form is created in the same plan
+- **WHEN** a form route references the new schema ID and version
+- **THEN** the route is applied after the schema and uses its native version
+
+#### Scenario: A route points to an invalid form
+- **WHEN** its operation, ID or version is invalid
+- **THEN** validation rejects the route without changing Router
