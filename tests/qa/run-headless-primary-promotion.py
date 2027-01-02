@@ -199,9 +199,13 @@ def main():
         for kind, name in (("container", primary), ("container", standby), ("network", network)):
             require(not exists(kind, name), "resource remains: " + name)
         for port in (15432, 15433):
+            # A recently closed client connection may remain in TIME_WAIT.
+            # Verify that a listener can be created without treating it as a leak.
             with socket.socket() as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 sock.bind(("127.0.0.1", port))
-        (evidence / "cleanup.txt").write_text("containers, network and root absent; ports free\n" + "\n".join(cleanup_errors))
+                sock.listen(1)
+        (evidence / "cleanup.txt").write_text("containers, network and root absent; ports available\n" + "\n".join(cleanup_errors))
         require(not cleanup_errors, "cleanup ownership check failed")
 
 
