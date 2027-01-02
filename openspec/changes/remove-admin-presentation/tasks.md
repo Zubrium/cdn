@@ -8,6 +8,8 @@
 - [x] Update profiles, Compose, CI and documentation.
 
 ## 3. Acceptance
-- [ ] Run module checks and headless publication acceptance after removal.
-- [ ] Verify public route isolation, form security and restart.
+- [x] Run module checks and headless publication acceptance after removal.
+- [x] Verify public route isolation, form security and restart.
 - [ ] Record separate product load results and cleanup evidence.
+
+Module and isolation evidence: [QA gates](../../../tests/qa/evidence/headless-qa-gates-53d4508.md), [headless acceptance](../../../tests/qa/evidence/headless-rc6-297992d.md). Product load remains open.

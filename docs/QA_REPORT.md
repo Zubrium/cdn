@@ -1,3 +1,17 @@
+## Headless candidate: current acceptance
+
+The Core pin is `v3.0.0-rc.6`; Crico is \`v0.1.2\`. HCL publication and
+restart, public isolation, browser/Lighthouse, and 6/6 persistence backends
+passed. [Headless evidence](../tests/qa/evidence/headless-rc6-297992d.md).
+The [73/73 QA gates](../tests/qa/evidence/headless-qa-gates-53d4508.md)
+do not establish the 112-scenario ledger or product capacity.
+
+The [600 RPS peak](../tests/qa/evidence/headless-product-peak-53287188019.md)
+failed. [Diagnostics and limits](../tests/qa/evidence/headless-product-diagnostics.md)
+are separate from release acceptance. Core capacity and physical failover
+remain separate gates. No stable release is approved while required gates fail
+or remain unverified.
+
 # QA report — CDN
 
 ## Headless RC6 candidate

@@ -1,3 +1,17 @@
+## Headless candidate: current gates
+
+| Input | Expected | Result |
+| --- | --- | --- |
+| HCL resource plan/apply, publish and restart | Reconcile without drift; serve the published route | [PASS 1/1](qa/evidence/headless-rc6-297992d.md) |
+| Health/readiness and public administrative paths | Private probes ready; public paths return 404 | [PASS 4/4](https://github.com/Zubrium/cdn/actions/runs/53290101628) |
+| PostgreSQL/SQLite/MariaDB with FS/S3 | Native persistence | [PASS 6/6](https://github.com/Zubrium/cdn/actions/runs/53286566608) |
+| 600 RPS for 900 s, published page and durable Forms | Product SLO | [FAIL](qa/evidence/headless-product-peak-53287188019.md) |
+| 480 RPS for 7200 s | Product SLO | Pending; [run](https://github.com/Zubrium/cdn/actions/runs/53287694945) |
+| WEB-038 lost acknowledgement in headless mode | Recover without duplicate effects | Not yet established by the headless browser gate |
+
+[Diagnostic profiles](qa/evidence/headless-product-diagnostics.md) do not
+replace peak or endurance. Legacy Admin browser results are historical.
+
 # Acceptance matrix
 
 Проверки реализации Core и его нагрузочные сценарии выполняются в репозитории Core. CDN проверяет собственные адаптеры и продуктовую интеграцию.

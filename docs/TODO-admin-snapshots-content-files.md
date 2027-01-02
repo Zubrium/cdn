@@ -1,3 +1,14 @@
+# Headless configuration status
+
+Admin UI and its HTTP presentation have been removed. Manage product
+resources through Crico HCL and the private mTLS Configuration RPC.
+[Operator guide](HEADLESS-CONFIGURATION.md) ·
+[Headless acceptance](../tests/qa/evidence/headless-rc6-297992d.md).
+The historical Admin checklists below do not describe the current interface.
+Product capacity and release acceptance remain open.
+
+## Historical implementation records
+
 ## Current feature-tree acceptance
 
 - [ ] Verify hosted disposable feature-tree sandbox and browser results for the consolidated checkout.
