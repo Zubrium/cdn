@@ -133,7 +133,17 @@ func (provider *routerPublicLoaderProvider) readAndStageParts(ctx context.Contex
 	var parts []contracts.PublicLoaderStagedPart
 	var total int64
 	digest := sha256.New()
-	buffer := make([]byte, request.PartSize)
+	// A short request need not allocate the configured maximum part size.
+	// Keep one byte available for detecting a body exceeding a declared zero
+	// length, and retain the full part size for multi-part streams.
+	bufferSize := min(request.PartSize, request.MaxBytes)
+	if request.DeclaredSize >= 0 {
+		bufferSize = min(bufferSize, max(request.DeclaredSize, 1))
+	}
+	if bufferSize <= 0 {
+		return nil, 0, "", contracts.ErrPublicInvalid
+	}
+	buffer := make([]byte, bufferSize)
 	for {
 		if err := ctx.Err(); err != nil {
 			return parts, 0, "", err

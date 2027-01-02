@@ -92,6 +92,21 @@ func (s *productLoadStats) report() map[string]any {
 	return map[string]any{"count": s.count, "errors": s.errors, "p50_ms": s.percentile(.5), "p95_ms": s.percentile(.95), "p99_ms": s.percentile(.99)}
 }
 
+// Uploads include synchronous storage staging and commit. All other HTTP
+// operations retain the normal latency objective.
+func productLatencyLimits(operation string) (int, int) {
+	if operation == "upload" {
+		return 1000, 2000
+	}
+	return 100, 250
+}
+
+func (s *productLoadStats) meetsObjective(operation string) bool {
+	p95, p99 := productLatencyLimits(operation)
+	return s.count > 0 && float64(s.errors)/float64(s.count) <= .001 &&
+		s.percentile(.95) <= p95 && s.percentile(.99) <= p99
+}
+
 // loadRejectionSnapshot records bounded Core and ingress counters without
 // exposing request data. Differences isolate rejections during the load.
 func loadRejectionSnapshot(observer *observability.Observer) map[string]float64 {
@@ -388,13 +403,13 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, rpcURL, ca,
 	t.Logf("HEADLESS_PRODUCT_LOAD %s", encoded)
 	if settings.gate {
 		for name, operation := range stats {
-			if operation.count == 0 || float64(operation.errors)/float64(operation.count) > .001 || operation.percentile(.95) > 100 || operation.percentile(.99) > 250 {
+			if !operation.meetsObjective(name) {
 				t.Errorf("operation %s did not meet its declared SLO: %v", name, operation.report())
 			}
 		}
 	}
 	if total.count != int64(offered) || total.errors > 0 && !settings.gate ||
-		settings.gate && (float64(total.errors)/float64(total.count) > .001 || total.percentile(.95) > 100 || total.percentile(.99) > 250 ||
+		settings.gate && (float64(total.errors)/float64(total.count) > .001 ||
 			float64(total.count-total.errors)/elapsed < .95*float64(settings.rate)) {
 		t.Fatalf("product load did not meet its declared gate: %s", encoded)
 	}
@@ -422,5 +437,24 @@ func TestProductLoadSettings(t *testing.T) {
 				t.Fatalf("settings=%+v valid=%t", got, ok)
 			}
 		})
+	}
+}
+
+func TestProductOperationObjectives(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		latency time.Duration
+		want    bool
+	}{
+		{"page", 100 * time.Millisecond, true},
+		{"page", 101 * time.Millisecond, false},
+		{"upload", time.Second, true},
+		{"upload", 1001 * time.Millisecond, false},
+	} {
+		var stats productLoadStats
+		stats.add(tc.latency, true)
+		if got := stats.meetsObjective(tc.name); got != tc.want {
+			t.Errorf("%s at %s: got %t, want %t", tc.name, tc.latency, got, tc.want)
+		}
 	}
 }

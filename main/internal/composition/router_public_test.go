@@ -240,3 +240,49 @@ func TestRouterPublicServicesBuildWithEngineAdapters(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 }
+
+// sizedPublicReader records the largest buffer passed to Read.
+type sizedPublicReader struct {
+	*strings.Reader
+	maxRead int
+}
+
+func (r *sizedPublicReader) Read(p []byte) (int, error) {
+	r.maxRead = max(r.maxRead, len(p))
+	return r.Reader.Read(p)
+}
+
+func TestRouterPublicLoaderBoundsShortUploadBuffer(t *testing.T) {
+	for _, tc := range []struct {
+		name, body                   string
+		declared, maxBytes, partSize int64
+		maxRead, parts               int
+		wantErr                      bool
+	}{
+		{"short", "hello", 5, 100, 64, 5, 1, false},
+		{"unknown", "hello", -1, 100, 64, 64, 1, false},
+		{"bounded unknown", "hello", -1, 8, 64, 8, 1, false},
+		{"multiple", "abcdefgh", 8, 20, 3, 3, 3, false},
+		{"empty", "", 0, 100, 64, 1, 0, false},
+		{"excess", "helloo", 5, 100, 64, 5, 0, true},
+		{"nonempty zero", "x", 0, 100, 64, 1, 0, true},
+		{"truncated", "hi", 5, 100, 64, 5, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := &sizedPublicReader{Reader: strings.NewReader(tc.body)}
+			staging := newRouterPublicTestStaging()
+			provider := &routerPublicLoaderProvider{staging: staging, maxParts: 20}
+			parts, _, _, err := provider.readAndStageParts(context.Background(), contracts.AuthorizationSubject{}, reader,
+				contracts.PublicLoaderBeginUploadRequest{DeclaredSize: tc.declared, MaxBytes: tc.maxBytes, PartSize: tc.partSize})
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error = %v", err)
+			}
+			if reader.maxRead > tc.maxRead {
+				t.Fatalf("read buffer = %d, want <= %d", reader.maxRead, tc.maxRead)
+			}
+			if !tc.wantErr && len(parts) != tc.parts {
+				t.Fatalf("parts = %d, want %d", len(parts), tc.parts)
+			}
+		})
+	}
+}
