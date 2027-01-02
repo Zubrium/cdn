@@ -35,6 +35,9 @@ class HeadlessAcceptance(module.ComposeAcceptance):
             export TEST_CRICO_BINARY="$tools/crico" TEST_CONFIGURATION_SANDBOX=1
             cd /workspace/main
             if [ "$TEST_CONFIGURATION_LOAD_PROFILE" = diagnostic ]; then
+                GOWORK=off go mod download github.com/Zubrium/core/v3
+                python3 /workspace/tests/qa/core-data-diagnostic-setup.py "$tools"
+                export GOWORK="$tools/go.work"
                 set +e
                 go test -timeout 175m -p 2 -count=1 -v -tags full,configuration_acceptance \
                     -overlay="$tools/overlay.json" -o "$tools/composition.test" \
