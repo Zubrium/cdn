@@ -1,3 +1,17 @@
+## Current headless verification
+
+| Input | Expected | Result |
+| --- | --- | --- |
+| 15 Go modules and full/router/devfixtures profiles | test, vet, build | 54/54 PASS; legacy live E2E 34 skipped |
+| Public feature runtime | test, lint, build | 3/3 tests and lint/build PASS |
+| Controlled PostgreSQL promotion | Replay acknowledged data and recover | [PASS 1/1](qa/evidence/headless-promotion-dde66ee.md); 168 requests failed during fault |
+| CDN 1/2/4/8 PostgreSQL shards at 600 RPS | Instrumented diagnostic SLO | [1](https://github.com/Zubrium/cdn/actions/runs/53302163730), [2](https://github.com/Zubrium/cdn/actions/runs/53302361371), [4](https://github.com/Zubrium/cdn/actions/runs/53302442348), [8](https://github.com/Zubrium/cdn/actions/runs/53302662166): 0/4 PASS |
+| Core release capacity | Peak and endurance on four backends | [In progress](https://github.com/Zubrium/core/actions/runs/53302612916) |
+| CDN uninstrumented product capacity | Calibrate rates, then peak/endurance | In progress; no release pass |
+
+[Commands and limits](qa/evidence/headless-local-397c2e0.md). Earlier
+candidate results below do not establish acceptance of the current pin.
+
 ## Headless candidate: current gates
 
 | Input | Expected | Result |

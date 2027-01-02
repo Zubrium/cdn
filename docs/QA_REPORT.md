@@ -1,3 +1,17 @@
+## Headless verification: 397c2e0
+
+CDN pins Core `v3.0.0-rc.6` and Crico `v0.1.2`. Local Go checks passed
+for 15 modules and the three main profiles (54 commands). The legacy E2E
+module skipped 34 live subtests; its parent test passes are not browser
+acceptance. Frontend runtime test, lint and build passed. See
+[commands and limits](../tests/qa/evidence/headless-local-397c2e0.md).
+
+Core [capacity](https://github.com/Zubrium/core/actions/runs/53302612916)
+is in progress. The controlled [CDN PostgreSQL promotion](https://github.com/Zubrium/cdn/actions/runs/53302002419)
+passed recovery with request failures during the fault. The four instrumented
+CDN shard diagnostics failed; uninstrumented calibration is in progress.
+No stable release is approved.
+
 ## Headless candidate: current acceptance
 
 The Core pin is `v3.0.0-rc.6`; Crico is `v0.1.2`. HCL publication and
