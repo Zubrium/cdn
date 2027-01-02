@@ -111,3 +111,13 @@ read-only Coordinator diagnostics when a transition fails.
 #### Scenario: The previous instance has not released its lease
 - **WHEN** the disposable product has stopped but its Coordinator lease is still valid
 - **THEN** the runner waits for the lease to expire before starting the new fingerprint
+
+### Requirement: Independent public admission budgets
+
+The Router SHALL limit upload concurrency at the upload boundary. Its dedicated
+public DataBus SHALL use the configured bus in-flight budget for Forms and Loader
+operations, so the upload limit cannot reject independent form sessions.
+
+#### Scenario: Upload concurrency is one
+- **WHEN** independent form sessions arrive concurrently within the bus budget
+- **THEN** the upload limit does not reject the sessions

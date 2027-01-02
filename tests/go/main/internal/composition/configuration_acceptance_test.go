@@ -258,6 +258,10 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 		}
 		return ""
 	}
+	// Exercise form traffic independently of a deliberately small upload limit.
+	if os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE") == "" && os.Getenv("TEST_CONFIGURATION_FAILOVER_RUN_ID") == "" {
+		cfg.RouterAPI.UploadMaxConcurrent = 1
+	}
 	cfg.RouterAPI.LocalePreference.Enabled = false
 	cfg.RouterAPI.LocalePreference.Secure = nil
 	cfg.RouterAPI.LocalePreference.MaxAge = ""
@@ -828,6 +832,9 @@ resource "site_route" "home" {
 	replay := call("/forms/contact/submit", `{"values":{"message":"fixture"}}`, key, http.StatusCreated)
 	if !bytes.Equal(first, replay) {
 		t.Fatal("form submission replay changed receipt")
+	}
+	if os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE") == "" && os.Getenv("TEST_CONFIGURATION_FAILOVER_RUN_ID") == "" {
+		checkHeadlessConcurrentForms(t, ctx, base)
 	}
 	if os.Getenv("TEST_CONFIGURATION_FAILOVER_RUN_ID") != "" {
 		checkHeadlessPrimaryPromotion(t, ctx, base, httpClient, key, first)

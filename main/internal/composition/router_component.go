@@ -64,7 +64,9 @@ func (component *routerEngineComponent) Start(ctx context.Context) error {
 		staging: loaderFiles{runtime: component.core.runtime}, authorization: moduleCoreGroupAuthorization{access: access},
 		credential: settings.ServiceCredential, partSize: component.config.Loader.PartSize,
 		maxFile: settings.UploadMaxFileBytes, maxParts: component.config.Loader.MaxParts,
-		maxInFlight: settings.UploadMaxConcurrent,
+		// Upload admission is enforced by the upload handler. The public
+		// DataBus also serves forms and must use the explicit bus budget.
+		maxInFlight: component.config.Scales.Bus.MaxInFlight,
 	})
 	if err != nil {
 		return fmt.Errorf("configure public Router DataBus services: %w", err)
