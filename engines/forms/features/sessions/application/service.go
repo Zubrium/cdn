@@ -570,6 +570,13 @@ func (service *Service) Cleanup(ctx context.Context) error {
 		if err != nil {
 			return mapStoreError(err)
 		}
+		// Bound the cache to this page. Checking the same schema for every
+		// active session turns a periodic scan into an unbounded N+1 workload.
+		type schemaVersion struct {
+			version int64
+			missing bool
+		}
+		versions := make(map[string]schemaVersion, len(items))
 		for _, item := range items {
 			if item.Session.State == model.StateCancelled {
 				if err := service.cleanupSession(ctx, item); err != nil {
@@ -598,26 +605,39 @@ func (service *Service) Cleanup(ctx context.Context) error {
 					}
 					continue
 				}
-				if err := service.cleanupDeletingUploads(ctx, tokenHashFromRecord(item), item); err != nil {
-					return err
+				deleting := false
+				for _, upload := range item.Session.Uploads {
+					deleting = deleting || upload.Deleting
 				}
-				item, err = service.repository.Get(ctx, tokenHashFromRecord(item))
-				if errors.Is(err, recorddata.ErrRecordNotFound) {
-					continue
+				if deleting {
+					tokenHash := tokenHashFromRecord(item)
+					if err := service.cleanupDeletingUploads(ctx, tokenHash, item); err != nil {
+						return err
+					}
+					item, err = service.repository.Get(ctx, tokenHash)
+					if errors.Is(err, recorddata.ErrRecordNotFound) {
+						continue
+					}
+					if err != nil {
+						return mapStoreError(err)
+					}
+					if item.Session.State != model.StateActive {
+						continue
+					}
 				}
-				if err != nil {
-					return mapStoreError(err)
+				version, cached := versions[item.Session.FormID]
+				if !cached {
+					schema, _, err := service.schemas.Get(ctx, item.Session.FormID)
+					if err != nil && !errors.Is(err, recorddata.ErrRecordNotFound) {
+						return mapStoreError(err)
+					}
+					version = schemaVersion{version: schema.Version, missing: errors.Is(err, recorddata.ErrRecordNotFound)}
+					versions[item.Session.FormID] = version
 				}
-				if item.Session.State != model.StateActive {
-					continue
-				}
-				schema, _, err := service.schemas.Get(ctx, item.Session.FormID)
-				if errors.Is(err, recorddata.ErrRecordNotFound) || (err == nil && schema.Version != item.Session.SchemaVersion) {
+				if version.missing || version.version != item.Session.SchemaVersion {
 					if err := service.cancelActiveSession(ctx, item); err != nil {
 						return err
 					}
-				} else if err != nil {
-					return mapStoreError(err)
 				}
 			}
 		}
