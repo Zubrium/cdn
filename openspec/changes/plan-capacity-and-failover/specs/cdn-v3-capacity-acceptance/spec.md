@@ -10,7 +10,7 @@ CDN SHALL run a versioned product workload against a disposable deployment on ve
 
 ### Requirement: Product workload and capacity
 
-The headless HTTP mix SHALL be 50% public, 20% HCL configuration, 10% Content/Website, 10% Forms, 5% uploads and 5% other HCL reads. Background workflows SHALL be measured separately. CDN SHALL calibrate its own rates and report the sustainable envelope with p95 <= 100 ms, p99 <= 250 ms and unexpected errors <= 0.1% for normal HTTP. Uploads synchronously stage, verify and commit a file, and SHALL use a separate p95 <= 1000 ms and p99 <= 2000 ms objective with unexpected errors <= 0.1% for the 68-byte fixture. These objectives SHALL be fixed before a new calibration; earlier runs using the normal HTTP threshold remain failed. Reports SHALL show per-operation results, workflow completion and retries separately. Warmup and drain SHALL be excluded.
+The headless HTTP mix SHALL be 50% public, 20% HCL configuration, 10% Content/Website, 10% Forms, 5% uploads and 5% other HCL reads. Background workflows SHALL be measured separately. CDN SHALL calibrate its own rates and report the sustainable envelope with p95 <= 100 ms, p99 <= 250 ms and unexpected errors <= 0.1% for normal HTTP. Reports SHALL show per-operation results, workflow completion and retries separately. Warmup and drain SHALL be excluded.
 
 #### Scenario: A headless workload is measured
 - **WHEN** the runner sends private HCL reads and public requests
@@ -19,6 +19,14 @@ The headless HTTP mix SHALL be 50% public, 20% HCL configuration, 10% Content/We
 #### Scenario: A product operation saturates
 - **WHEN** a mix meets aggregate throughput but an operation violates its declared SLO
 - **THEN** the stage fails and the report identifies the measured boundary
+
+### Requirement: Synchronous upload objective
+
+For the 68-byte fixture, synchronous upload staging, verification and commit SHALL meet p95 <= 1000 ms, p99 <= 2000 ms and unexpected errors <= 0.1%. These objectives SHALL be fixed before calibration. Earlier runs using the normal HTTP threshold remain failed under that gate.
+
+#### Scenario: An upload exceeds its objective
+- **WHEN** upload latency or errors exceed the separate objective
+- **THEN** the stage fails even if normal HTTP meets its objective
 
 ### Requirement: Product recovery under load
 
