@@ -214,13 +214,25 @@ func isSensitiveKey(key string) bool {
 // redactValue removes credential-shaped substrings even when a caller uses an
 // otherwise safe key (for example an error message echoed from a dependency).
 func redactValue(value string) string {
-	value = cookieHeaderPattern.ReplaceAllString(value, "$1: [REDACTED]")
-	value = bearerPattern.ReplaceAllString(value, "$1 [REDACTED]")
-	value = credentialPairPattern.ReplaceAllString(value, "$1=[REDACTED]")
-	value = jwtPattern.ReplaceAllString(value, "[REDACTED]")
-	// A safe key does not make visitor PII safe: e-mail addresses are removed
-	// from values just like credential-shaped substrings.
-	return emailPattern.ReplaceAllString(value, "[REDACTED]")
+	// Each pattern requires these literal delimiters. Check after each
+	// replacement because a preceding replacement may introduce a delimiter.
+	if strings.Contains(value, ":") {
+		value = cookieHeaderPattern.ReplaceAllString(value, "$1: [REDACTED]")
+	}
+	if strings.ContainsAny(value, " \t\n\f\r") {
+		value = bearerPattern.ReplaceAllString(value, "$1 [REDACTED]")
+	}
+	if strings.ContainsAny(value, ":=") {
+		value = credentialPairPattern.ReplaceAllString(value, "$1=[REDACTED]")
+	}
+	if strings.Count(value, ".") >= 2 {
+		value = jwtPattern.ReplaceAllString(value, "[REDACTED]")
+	}
+	// The e-mail expression has no possible match without an at sign.
+	if strings.Contains(value, "@") {
+		value = emailPattern.ReplaceAllString(value, "[REDACTED]")
+	}
+	return value
 }
 
 func sanitiseKey(key string) string {

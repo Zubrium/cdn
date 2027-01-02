@@ -269,3 +269,41 @@ func TestHTTPMiddlewareUsesRoutePatternAndSkipsHealthLog(t *testing.T) {
 		}
 	}
 }
+
+func referenceRedactValue(value string) string {
+	value = cookieHeaderPattern.ReplaceAllString(value, "$1: [REDACTED]")
+	value = bearerPattern.ReplaceAllString(value, "$1 [REDACTED]")
+	value = credentialPairPattern.ReplaceAllString(value, "$1=[REDACTED]")
+	value = jwtPattern.ReplaceAllString(value, "[REDACTED]")
+	return emailPattern.ReplaceAllString(value, "[REDACTED]")
+}
+
+func TestRedactionPrefiltersPreserveAllPatterns(t *testing.T) {
+	parts := []string{"", "safe", "http_route", "/page/home", " ", "\t", ":",
+		"=", "@", ".", "Cookie: a=b", "Set-Cookie: x=1", "Bearer abcdef",
+		"baſic abcdef", "token=abc", "private_key:'secret'", "a@example.org",
+		"eyJabcd.abcdef.abcdef", "секрет"}
+	for _, a := range parts {
+		for _, b := range parts {
+			for _, separator := range []string{"", " ", ":"} {
+				value := a + separator + b
+				if got, want := redactValue(value), referenceRedactValue(value); got != want {
+					t.Fatalf("redaction differs for %q: got %q want %q", value, got, want)
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkRedactValue(b *testing.B) {
+	for _, value := range []string{"resource_interactive", "/page/home", "configuration_read", "request failed: unavailable"} {
+		for name, redact := range map[string]func(string) string{"reference": referenceRedactValue, "prefilter": redactValue} {
+			b.Run(value+"/"+name, func(b *testing.B) {
+				b.ReportAllocs()
+				for i := 0; i < b.N; i++ {
+					_ = redact(value)
+				}
+			})
+		}
+	}
+}
