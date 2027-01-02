@@ -23,7 +23,7 @@ jobs:
         run: |
           cd main
           go build -o "$RUNNER_TEMP/zubrium-qa-db-init" github.com/Zubrium/core/v3/cmd/core-db-init
-          GOBIN="$RUNNER_TEMP" GOWORK=off go install github.com/Zubrium/crico/cli/presentation/crico@v0.0.0-20270102020038-87a304b8cead
+          GOBIN="$RUNNER_TEMP" GOWORK=off go install github.com/Zubrium/crico/cli/presentation/crico@v0.1.2
           echo "TEST_CRICO_BINARY=$RUNNER_TEMP/crico" >> "$GITHUB_ENV"
       - name: Install Atlas and QA YAML parser
         run: |
