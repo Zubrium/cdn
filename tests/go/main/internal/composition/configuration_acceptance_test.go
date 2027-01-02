@@ -265,6 +265,9 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 	resolved.RouterAPI.PublicListenAddress = publicReservation.Addr().String()
 	publicReservation.Close()
 	plan := core.BuildPlan{Components: []string{"core", "engine.loader", "engine.website", "engine.content", "engine.forms", "engine.router", "engine.publication", "composition.retirement", "worker.archive", "composition.health", "public.router", "public.form-session", "public.form-submit"}}
+	if os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE") != "" {
+		plan.Components = append(plan.Components, "public.form-upload")
+	}
 
 	if sandbox {
 		image := os.Getenv("WEBSITE_QA_PRERENDER_IMAGE")
@@ -515,6 +518,19 @@ resource "router_form_route" "form_submit" {
 `); err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE") != "" {
+		// A standalone, bounded upload exercises Router and Loader without retaining
+		// a form session for the upload request. The fixture group is run-owned.
+		target, err := json.Marshal(map[string]any{"kind": "registered-operation", "operation_id": "public.form-upload",
+			"operation_config": map[string]any{"enabled": true, "access_group": "features", "max_bytes": 1024,
+				"allowed_content_types": []string{"image/png"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = fmt.Fprintf(formFile, "resource \"router_route\" \"load_upload\" {\n intent = \"manage\"\n path = \"/load/upload\"\n match = \"exact\"\n target_json = %s\n}\n", strconv.Quote(string(target))); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := formFile.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -667,6 +683,9 @@ resource "site_route" "home" {
 		if sandbox {
 			expected += 3
 		}
+		if os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE") != "" {
+			expected++
+		}
 		if len(p.Resources) != expected {
 			t.Fatalf("unexpected resource count %d", len(p.Resources))
 		}
@@ -768,7 +787,7 @@ resource "site_route" "home" {
 		t.Fatal("form submission replay changed receipt")
 	}
 	if profile := os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE"); profile != "" {
-		runHeadlessProductLoad(t, ctx, base, profile, observer)
+		runHeadlessProductLoad(t, ctx, base, "https://"+address, ca, client, clientKey, token, profile, observer)
 	}
 	if sandbox {
 		buildID, resume := checkHeadlessBuildRecovery(t, ctx, components, resolved, token)

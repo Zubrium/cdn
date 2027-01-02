@@ -4,6 +4,9 @@ package composition
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -108,7 +112,7 @@ func loadRejectionSnapshot(observer *observability.Observer) map[string]float64 
 	return result
 }
 
-func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile string, observer *observability.Observer) {
+func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, rpcURL, ca, cert, keyFile, token, profile string, observer *observability.Observer) {
 	t.Helper()
 	settings, ok := productLoadSettings(profile)
 	u, err := url.Parse(base)
@@ -122,11 +126,40 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 	transport := &http.Transport{Proxy: nil, MaxIdleConns: 256, MaxIdleConnsPerHost: 128, MaxConnsPerHost: 128}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	caPEM, err := os.ReadFile(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		t.Fatal("invalid disposable RPC CA")
+	}
+	clientCert, err := tls.LoadX509KeyPair(cert, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpcEndpoint, err := url.Parse(rpcURL)
+	if err != nil || rpcEndpoint.Scheme != "https" || rpcEndpoint.Hostname() != "127.0.0.1" || rpcEndpoint.User != nil {
+		t.Fatal("configuration load requires the disposable loopback RPC")
+	}
+	rpcEndpoint.Path = "/rpc"
+	rpcTransport := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 128, MaxConnsPerHost: 128,
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{clientCert}}}
+	defer rpcTransport.CloseIdleConnections()
+	rpcClient := &http.Client{Transport: rpcTransport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var mu sync.Mutex
-	stats := map[string]*productLoadStats{"page": {}, "session": {}, "submit": {}}
+	var measuring atomic.Bool
+	stats := map[string]*productLoadStats{"page": {}, "configuration": {}, "content": {}, "website": {}, "session": {}, "submit": {}, "upload": {}, "other": {}}
 	var total productLoadStats
 	failures := map[string]int64{}
 	record := func(op string, elapsed time.Duration, failure string) {
+		if !measuring.Load() {
+			return
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		stats[op].add(elapsed, failure == "")
@@ -146,7 +179,11 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 			req.Header.Set("Origin", "http://127.0.0.1:8080")
 		}
 		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
+			contentType := "application/json"
+			if op == "upload" {
+				contentType = "image/png"
+			}
+			req.Header.Set("Content-Type", contentType)
 		}
 		if key != "" {
 			req.Header.Set("Idempotency-Key", key)
@@ -176,6 +213,38 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 		}
 		return resp.Cookies()
 	}
+	rpcRead := func(op, source, address string) {
+		start := time.Now()
+		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": "load", "method": "read",
+			"params": map[string]any{"system_id": "qa", "read": map[string]string{"source": source, "address": address}}})
+		if err != nil {
+			record(op, time.Since(start), "request_error")
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcEndpoint.String(), strings.NewReader(string(body)))
+		if err != nil {
+			record(op, time.Since(start), "request_error")
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := rpcClient.Do(req)
+		if err != nil {
+			record(op, time.Since(start), "transport_error")
+			return
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		var reply struct {
+			Result map[string]json.RawMessage
+			Error  json.RawMessage
+		}
+		failure := ""
+		if readErr != nil || resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &reply) != nil || len(reply.Error) != 0 || reply.Result[source] == nil {
+			failure = "rpc_error"
+		}
+		record(op, time.Since(start), failure)
+	}
 	cpu := func() float64 {
 		var r syscall.Rusage
 		if syscall.Getrusage(syscall.RUSAGE_SELF, &r) != nil {
@@ -183,74 +252,104 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 		}
 		return float64(r.Utime.Sec+r.Stime.Sec) + float64(r.Utime.Usec+r.Stime.Usec)/1e6
 	}
+	runStage := func(seconds int) (int, int, float64) {
+		start := time.Now().Add(100 * time.Millisecond)
+		jobs := make(chan int, 128)
+		var workers sync.WaitGroup
+		for i := 0; i < 128; i++ {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				for kind := range jobs {
+					switch kind {
+					case 0:
+						call("page", http.MethodGet, "/page/home", "", nil, "", http.StatusOK, "Fixture")
+					case 1:
+						rpcRead("configuration", "configuration", "page.home")
+					case 2:
+						rpcRead("content", "actual", "content_locales.global")
+					case 3:
+						rpcRead("website", "actual", "page.home")
+					case 4:
+						cookies := call("session", http.MethodPost, "/forms/contact/session", "", nil, "", http.StatusCreated, "")
+						if len(cookies) == 0 {
+							record("submit", 0, "session_failed")
+							continue
+						}
+						call("submit", http.MethodPost, "/forms/contact/submit", "{\"values\":{\"message\":\"load\"}}", cookies, uuid.NewString(), http.StatusCreated, "")
+					case 5:
+						call("upload", http.MethodPost, "/load/upload", string(png), nil, uuid.NewString(), http.StatusCreated, "")
+					case 6:
+						rpcRead("other", "configuration", "forms_schema.contact")
+					}
+				}
+			}()
+		}
+		// Twenty requests: 10 public, 4 configuration, 2 product reads, one
+		// session/submit pair, one upload and one other configuration read.
+		offered, scheduled := 0, 0
+		duration := time.Duration(seconds) * time.Second
+		for offered < settings.rate*seconds {
+			position := offered % 20
+			kind, size, op := 0, 1, "page"
+			switch {
+			case position < 10:
+			case position < 14:
+				kind, op = 1, "configuration"
+			case position == 14:
+				kind, op = 2, "content"
+			case position == 15:
+				kind, op = 3, "website"
+			case position == 16:
+				kind, size, op = 4, 2, "session"
+			case position == 18:
+				kind, op = 5, "upload"
+			case position == 19:
+				kind, op = 6, "other"
+			default:
+				t.Fatal("invalid workload position")
+			}
+			due := start.Add(time.Duration(float64(offered) / float64(settings.rate) * float64(time.Second)))
+			if wait := time.Until(due); wait > 0 {
+				time.Sleep(wait)
+			}
+			failure := ""
+			if time.Since(due) > 100*time.Millisecond {
+				failure = "queue_deadline"
+			} else {
+				select {
+				case jobs <- kind:
+					scheduled += size
+				default:
+					failure = "queue_full"
+				}
+			}
+			if failure != "" {
+				record(op, 0, failure)
+				if size == 2 {
+					record("submit", 0, failure)
+				}
+			}
+			offered += size
+		}
+		close(jobs)
+		workers.Wait()
+		if remaining := time.Until(start.Add(duration)); remaining > 0 {
+			time.Sleep(remaining)
+		}
+		drain := time.Since(start.Add(duration)).Seconds()
+		return offered, scheduled, drain
+	}
+	warmup := 5
+	if settings.gate {
+		warmup = 30
+	}
+	runStage(warmup)
 	beforeRejections := loadRejectionSnapshot(observer)
 	cpuStart := cpu()
-	start := time.Now().Add(100 * time.Millisecond)
-	jobs := make(chan bool, 128)
-	var workers sync.WaitGroup
-	for i := 0; i < 128; i++ {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for form := range jobs {
-				if !form {
-					call("page", http.MethodGet, "/page/home", "", nil, "", http.StatusOK, "Fixture")
-					continue
-				}
-				cookies := call("session", http.MethodPost, "/forms/contact/session", "", nil, "", http.StatusCreated, "")
-				if len(cookies) == 0 {
-					record("submit", 0, "session_failed")
-					continue
-				}
-				call("submit", http.MethodPost, "/forms/contact/submit", `{"values":{"message":"load"}}`, cookies, uuid.NewString(), http.StatusCreated, "")
-			}
-		}()
-	}
-	// Every block schedules fourteen page requests and three session/submit
-	// pairs, for twenty requests in total. The queue is bounded.
-	offered, scheduled := 0, 0
-	duration := time.Duration(settings.seconds) * time.Second
-	for offered < settings.rate*settings.seconds {
-		form := offered%20 >= 14
-		size := 1
-		if form {
-			size = 2
-		}
-		due := start.Add(time.Duration(float64(offered) / float64(settings.rate) * float64(time.Second)))
-		if wait := time.Until(due); wait > 0 {
-			time.Sleep(wait)
-		}
-		op := "page"
-		if form {
-			op = "session"
-		}
-		if time.Since(due) > 100*time.Millisecond {
-			record(op, 0, "queue_deadline")
-			if form {
-				record("submit", 0, "queue_deadline")
-			}
-		} else {
-			select {
-			case jobs <- form:
-				scheduled += size
-			default:
-				record(op, 0, "queue_full")
-				if form {
-					record("submit", 0, "queue_full")
-				}
-			}
-		}
-		offered += size
-	}
-	close(jobs)
-	workers.Wait()
-	if remaining := time.Until(start.Add(duration)); remaining > 0 {
-		time.Sleep(remaining)
-	}
-	elapsed := time.Since(start).Seconds()
-	if elapsed < duration.Seconds() {
-		t.Fatal("product load measurement ended early")
-	}
+	measuring.Store(true)
+	offered, scheduled, drain := runStage(settings.seconds)
+	elapsed := float64(settings.seconds)
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	var usage syscall.Rusage
@@ -269,9 +368,9 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 	for name, s := range stats {
 		operations[name] = s.report()
 	}
-	report := map[string]any{"profile": profile, "offered": offered, "scheduled": scheduled, "elapsed_seconds": elapsed,
+	report := map[string]any{"profile": profile, "offered": offered, "scheduled": scheduled, "elapsed_seconds": elapsed, "warmup_seconds": warmup, "drain_seconds": drain,
 		"successful_rps": float64(total.count-total.errors) / elapsed, "total": total.report(), "operations": operations, "failure_reasons": failures, "resource_counter_deltas": rejections,
-		"process_cpu_seconds": cpu() - cpuStart, "heap_bytes": mem.HeapAlloc, "rss_bytes": rss, "scope": "disposable Router, published page, Forms sessions and submissions"}
+		"process_cpu_seconds": cpu() - cpuStart, "heap_bytes": mem.HeapAlloc, "rss_bytes": rss, "scope": "50% public, 20% HCL configuration, 10% Content/Website, 10% Forms, 5% upload, 5% other HCL; PNG 68 bytes"}
 	if shards := os.Getenv("TEST_CONFIGURATION_SHARDS"); shards != "" {
 		report["shards_on_one_host"] = shards
 		report["shard_backend"] = os.Getenv("TEST_CONFIGURATION_TOPOLOGY")
@@ -284,6 +383,13 @@ func runHeadlessProductLoad(t *testing.T, ctx context.Context, base, profile str
 		t.Fatal(err)
 	}
 	t.Logf("HEADLESS_PRODUCT_LOAD %s", encoded)
+	if settings.gate {
+		for name, operation := range stats {
+			if operation.count == 0 || float64(operation.errors)/float64(operation.count) > .001 || operation.percentile(.95) > 100 || operation.percentile(.99) > 250 {
+				t.Errorf("operation %s did not meet its declared SLO: %v", name, operation.report())
+			}
+		}
+	}
 	if total.count != int64(offered) || total.errors > 0 && !settings.gate ||
 		settings.gate && (float64(total.errors)/float64(total.count) > .001 || total.percentile(.95) > 100 || total.percentile(.99) > 250 ||
 			float64(total.count-total.errors)/elapsed < .95*float64(settings.rate)) {

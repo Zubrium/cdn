@@ -10,7 +10,11 @@ CDN SHALL run a versioned product workload against a disposable deployment on ve
 
 ### Requirement: Product workload and capacity
 
-The HTTP mix SHALL be 50% public reads, 20% Admin reads, 10% Content/Website, 10% Forms, 5% uploads and 5% other APIs. Background workflows SHALL be measured separately. CDN SHALL calibrate its own rates and report the sustainable envelope with p95 <= 100 ms, p99 <= 250 ms and unexpected errors <= 0.1% for normal HTTP. Reports SHALL show per-operation results, workflow completion and retries separately. Warmup and drain SHALL be excluded.
+The headless HTTP mix SHALL be 50% public, 20% HCL configuration, 10% Content/Website, 10% Forms, 5% uploads and 5% other HCL reads. Background workflows SHALL be measured separately. CDN SHALL calibrate its own rates and report the sustainable envelope with p95 <= 100 ms, p99 <= 250 ms and unexpected errors <= 0.1% for normal HTTP. Reports SHALL show per-operation results, workflow completion and retries separately. Warmup and drain SHALL be excluded.
+
+#### Scenario: A headless workload is measured
+- **WHEN** the runner sends private HCL reads and public requests
+- **THEN** HCL uses mTLS and uploads use a 68-byte PNG in the run-owned store
 
 #### Scenario: A product operation saturates
 - **WHEN** a mix meets aggregate throughput but an operation violates its declared SLO
