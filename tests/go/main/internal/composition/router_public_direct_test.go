@@ -132,3 +132,34 @@ func TestPublicLoaderDirectFailureAndReplay(t *testing.T) {
 		})
 	}
 }
+
+type deniedDirectUploadAuthorization struct{ routerPublicTestAuthorization }
+
+func (deniedDirectUploadAuthorization) RequireGroupLevel(context.Context, contracts.AuthorizationSubject, []string, contracts.AccessLevel) error {
+	return contracts.ErrAccessForbidden
+}
+
+type directUploadReadProbe struct{ reads int }
+
+func (p *directUploadReadProbe) Read([]byte) (int, error) {
+	p.reads++
+	return 0, io.EOF
+}
+
+func TestPublicLoaderDirectAuthorizationPrecedesBodyRead(t *testing.T) {
+	loader := &directTestLoader{routerPublicTestLoader: &routerPublicTestLoader{}, id: uuid.NewString(), state: "uploading"}
+	staging := newRouterPublicTestStaging()
+	provider := &routerPublicLoaderProvider{api: loader, staging: staging, authorization: deniedDirectUploadAuthorization{}, credential: "router", partSize: 5, maxFileBytes: 100, maxParts: 20}
+	streams := bus.NewScopedStreams()
+	defer streams.Close()
+	probe := &directUploadReadProbe{}
+	ref, err := streams.AddReader(io.NopCloser(probe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := contracts.WithStreamCapability(context.WithValue(context.Background(), routerPublicModuleKey{}, routerPublicLoaderModuleID), streams)
+	_, err = provider.beginUpload(ctx, contracts.PublicLoaderBeginUploadRequest{Stream: ref, Name: "file", IdempotencyKey: "1111111111111111", ContentType: "image/png", DeclaredSize: 5, MaxBytes: 10, PartSize: 5, Groups: []string{"uploads"}})
+	if !errors.Is(err, contracts.ErrPublicForbidden) || probe.reads != 0 || loader.beginCalls != 0 || staging.putCalls != 0 {
+		t.Fatalf("error=%v reads=%d begin=%d staged=%d", err, probe.reads, loader.beginCalls, staging.putCalls)
+	}
+}
