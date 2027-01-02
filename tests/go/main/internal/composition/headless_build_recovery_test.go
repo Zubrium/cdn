@@ -13,6 +13,7 @@ import (
 
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
+	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
 	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
@@ -123,11 +124,28 @@ func checkHeadlessBuildRecovery(t *testing.T, ctx context.Context, components *S
 	}
 	return job.ID, func(restarted *StartupComponents) {
 		t.Helper()
+		// Startup itself replays queued starts. Inspect the Website-owned durable
+		// receipt before retrying, so a client retry cannot mask a startup failure.
+		store, err := restarted.core.recordDataStore(ctx, "website")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := store.Get(ctx, websiterepo.BuildKey(job.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var identity struct {
+			WorkflowID string `json:"workflow_id"`
+			RootTaskID string `json:"root_task_id"`
+		}
+		if err := json.Unmarshal(row.Payload, &identity); err != nil || len(receipts) != 1 ||
+			identity.WorkflowID != receipts[0].WorkflowID.String() || identity.RootTaskID != receipts[0].RootTaskID.String() {
+			t.Fatalf("startup did not recover the original workflow: identity=%+v err=%v", identity, err)
+		}
 		resumed, auth, retry := recoveryBuildService(t, ctx, restarted, config, credential, false, &receipts)
 		recovered, err := resumed.BuildSnapshotAtPath(auth, retry)
-		if err != nil || recovered.ID != job.ID || len(receipts) != 2 ||
-			receipts[0].WorkflowID != receipts[1].WorkflowID || receipts[0].RootTaskID != receipts[1].RootTaskID {
-			t.Fatalf("restart replay: job=%+v err=%v receipts=%+v", recovered, err, receipts)
+		if err != nil || recovered.ID != job.ID || len(receipts) != 1 {
+			t.Fatalf("restart replay: job=%+v err=%v starts=%d", recovered, err, len(receipts))
 		}
 		deadline := time.Now().Add(2 * time.Minute)
 		for time.Now().Before(deadline) {
