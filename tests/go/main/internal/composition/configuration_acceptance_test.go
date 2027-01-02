@@ -33,6 +33,7 @@ import (
 	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
+	"github.com/Zubrium/cdn/main/internal/productconfig"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
@@ -459,6 +460,20 @@ resource "site_route" "home" {
 							v := pending.Pending.Desired
 							job, buildErr := components.core.websiteHandle.Load().service.BuildSnapshotAtPath(authCtx, contracts.AdminWebsiteBuildPathRequest{SnapshotID: v.SnapshotID, ExpectedSnapshotRevision: v.SnapshotRevision, Path: v.Path, Locale: v.Locale, ContentRevision: v.ContentRevision, IdempotencyKey: pending.Pending.OperationID})
 							t.Logf("native build diagnostic: error=%v state=%s code=%s id=%s", buildErr, job.State, job.ErrorCode, job.ID)
+							if job.ID != "" {
+								current, getErr := components.core.websiteHandle.Load().service.GetBuild(authCtx, job.ID)
+								t.Logf("native build read: state=%s code=%s error=%v", current.State, current.ErrorCode, getErr)
+							}
+							var binding struct{ Pending *core.ConfigurationChange }
+							if json.Unmarshal(rec.Payload, &binding) == nil && binding.Pending != nil {
+								website := components.core.websiteHandle.Load().service
+								b, busErr := bus.NewConfigurationWebsiteBus(bus.ConcurrencyLimits{MaxInFlight: resolved.Scales.Bus.MaxInFlight}, website, token)
+								if busErr == nil {
+									probe := productconfig.Build{Bus: b, PollInterval: 50 * time.Millisecond, WaitTimeout: 2 * time.Second}
+									_, _, probeErr := probe.Create(ctx, *binding.Pending)
+									t.Logf("same-key build reconciliation probe: error=%v", probeErr)
+								}
+							}
 							if job.ID != "" {
 								websiteStore, e := components.core.recordDataStore(ctx, "website")
 								if e == nil {
