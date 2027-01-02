@@ -74,39 +74,18 @@ run_go_level() {
 	)
 }
 
-run_sites_http_contract_selector() {
-	printf '%s\n' "==> running Website Admin HTTP contract scenarios"
-	log="$work_dir/website-http-contract.log"
-	(
-		cd "$root/presentation/admin/sites" || exit 1
-		GOCACHE="$gocache" go test -v -tags=website_acceptance -overlay="$overlay" \
-			-run '^TestWebsiteAdminHTTPAcceptanceWEB017$' ./...
-	) > "$log" 2>&1
-	result=$?
-	cat "$log"
-	[ "$result" -eq 0 ] || return "$result"
-	if ! grep -q -- '^--- PASS: TestWebsiteAdminHTTPAcceptanceWEB017 (' "$log"; then
-		printf '%s\n' "Website Admin HTTP contract test did not run" >&2
-		return 1
-	fi
-}
-
-run_ui_contract_selector() {
-	ui_test_file=${WEBSITE_UI_TEST_FILE:-../../tests/frontend/admin/src/pages/site/website-acceptance.test.tsx}
-	if [ ! -f "$root/frontend/admin/$ui_test_file" ]; then
-		printf '%s\n' "Website contract UI selector is unavailable: $ui_test_file" >&2
-		printf '%s\n' "Add the dedicated Vitest file or set WEBSITE_UI_TEST_FILE to its repository test selector." >&2
-		return 1
-	fi
-
-	absolute_ui_test_file="$root/frontend/admin/$ui_test_file"
-	printf '%s\n' "==> running Website contract UI scenario: $ui_test_file"
-	(
-		cd "$root/frontend/admin" || exit 1
-		# Call the repository's Vitest wrapper directly: pnpm's --filter does not
-		# forward positional file filters to the custom test script.
-		node "$root/tests/run-admin-tests.mjs" "$absolute_ui_test_file"
-	)
+run_configuration_contract_selector() {
+	printf '%s\n' "==> running Configuration RPC Website bus contract"
+	output=$(
+		cd "$root/main" || exit 1
+		GOCACHE="$gocache" go test -v -count=1 -overlay="$overlay" \
+			-run '^TestConfigurationBuildPreservesOperationIdentityAcrossBus$' ./internal/bus
+	) || return $?
+	printf '%s\n' "$output"
+	case "$output" in
+		*'--- PASS: TestConfigurationBuildPreservesOperationIdentityAcrossBus'*) ;;
+		*) printf '%s\n' 'Configuration RPC contract did not run' >&2; return 1 ;;
+	esac
 }
 
 require_integration_prerequisites() {
@@ -336,8 +315,7 @@ case "$selector" in
 		;;
 	contract)
 		run_go_level contract || status=1
-		run_sites_http_contract_selector || status=1
-		run_ui_contract_selector || status=1
+		run_configuration_contract_selector || status=1
 		;;
 	integration)
 		run_integration || status=1
@@ -345,8 +323,7 @@ case "$selector" in
 	all)
 		run_go_level unit || status=1
 		run_go_level contract || status=1
-		run_sites_http_contract_selector || status=1
-		run_ui_contract_selector || status=1
+		run_configuration_contract_selector || status=1
 		run_integration || status=1
 		;;
 esac

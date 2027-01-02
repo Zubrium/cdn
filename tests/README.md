@@ -6,8 +6,9 @@ package-private symbols and `internal` imports without production-only exports.
 Use `make test`, `make vet`, or `make coverage` from the repository root. A
 plain `go test ./...` does not include the centralized tests.
 
-`frontend/admin/src/` mirrors the admin source tree. The admin Vitest config
-discovers these files; run them with `pnpm test` from `frontend/`.
+`node/featurehost/` contains public feature runtime tests. Run `pnpm test`,
+`pnpm lint`, and `pnpm build` from `frontend/`. Product configuration is tested
+through the headless HCL acceptance workflow.
 
 Integration tests require their explicitly configured disposable services.
 
