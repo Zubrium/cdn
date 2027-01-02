@@ -1,5 +1,9 @@
 [
   {
+    "module": "configuration",
+    "namespace": "configuration/bindings"
+  },
+  {
     "module": "content",
     "namespace": "content/workspaces"
   },

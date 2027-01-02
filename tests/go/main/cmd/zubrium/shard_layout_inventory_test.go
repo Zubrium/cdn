@@ -15,6 +15,7 @@ import (
 	router "github.com/Zubrium/cdn/engines/router"
 	shop "github.com/Zubrium/cdn/engines/shop"
 	website "github.com/Zubrium/cdn/engines/website"
+	"github.com/Zubrium/cdn/main/internal/productconfig"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/main/internal/retirement"
 	"github.com/Zubrium/cdn/pkg/contracts"
@@ -28,7 +29,7 @@ type qaNamespace struct {
 }
 
 func TestQAShardLayoutInventory(t *testing.T) {
-	descriptors := []contracts.RecordDescriptor{content.RecordDescriptor(), forms.RecordDescriptor(), loader.RecordDescriptor(), router.RecordDescriptor(), shop.RecordDescriptor(), website.RecordDescriptor(), publication.ModuleDataDescriptor(), retirement.ModuleDataDescriptor(), archive.DataDescriptor(), media.DataDescriptor()}
+	descriptors := []contracts.RecordDescriptor{productconfig.RecordDescriptor(), content.RecordDescriptor(), forms.RecordDescriptor(), loader.RecordDescriptor(), router.RecordDescriptor(), shop.RecordDescriptor(), website.RecordDescriptor(), publication.ModuleDataDescriptor(), retirement.ModuleDataDescriptor(), archive.DataDescriptor(), media.DataDescriptor()}
 	var got []qaNamespace
 	for _, d := range descriptors {
 		for _, ns := range d.Namespaces {

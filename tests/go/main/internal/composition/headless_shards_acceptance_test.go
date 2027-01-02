@@ -5,9 +5,11 @@ package composition
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,8 +28,13 @@ func configureHeadlessShards(t *testing.T, root string, cfg *appconfig.Resolved)
 	count, err := strconv.Atoi(value)
 	if err != nil || (count != 1 && count != 2 && count != 4 && count != 8) ||
 		os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE") == "" || os.Getenv("TEST_CONFIGURATION_SANDBOX") != "1" ||
-		cfg.Core.Database.Type != core.DatabaseTypeSQLite || cfg.Core.Sharding != nil {
-		t.Fatal("shard load requires an explicit disposable SQLite sandbox profile")
+		cfg.Core.Sharding != nil {
+		t.Fatal("shard load requires an explicit disposable sandbox profile")
+	}
+	topology := os.Getenv("TEST_CONFIGURATION_TOPOLOGY")
+	if (topology == "postgres" && cfg.Core.Database.Type != core.DatabaseTypePostgres) ||
+		(topology != "postgres" && cfg.Core.Database.Type != core.DatabaseTypeSQLite) {
+		t.Fatal("unexpected shard database type")
 	}
 	raw, err := os.ReadFile("../../../tests/qa/shard-namespaces.json")
 	if err != nil {
@@ -51,8 +58,25 @@ func configureHeadlessShards(t *testing.T, root string, cfg *appconfig.Resolved)
 	for i := 1; i < count; i++ {
 		id := fmt.Sprintf("shard-%d", i)
 		database := cfg.Core.Database
-		database.SQLitePath = filepath.Join(root, id+".db")
-		shards.Shards = append(shards.Shards, core.ShardConfig{ID: id, Database: database})
+		migrationURL := ""
+		if topology == "postgres" {
+			name := fmt.Sprintf("zubrium_qa_%s_s%d", strings.ReplaceAll(os.Getenv("TEST_CONFIGURATION_RUN_ID"), "-", "_"), i)
+			runtime, err := url.Parse(database.URL)
+			if err != nil {
+				t.Fatal("invalid runtime URL")
+			}
+			runtime.Path = "/" + name
+			database.URL = runtime.String()
+			migration, err := url.Parse(cfg.Core.MigrationDatabaseURL)
+			if err != nil {
+				t.Fatal("invalid migration URL")
+			}
+			migration.Path = "/" + name
+			migrationURL = migration.String()
+		} else {
+			database.SQLitePath = filepath.Join(root, id+".db")
+		}
+		shards.Shards = append(shards.Shards, core.ShardConfig{ID: id, Database: database, MigrationDatabaseURL: migrationURL})
 		owners = append(owners, id)
 	}
 	cfg.NamespacePlacements = make(map[appconfig.NamespaceKey]core.Placement, len(inventory))
@@ -63,9 +87,13 @@ func configureHeadlessShards(t *testing.T, root string, cfg *appconfig.Resolved)
 		}
 		placement := core.Placement{Strategy: "single", Partitions: 1}
 		cfg.NamespacePlacements[key] = placement
+		owner := owners[i%count]
+		if item.Module == "configuration" {
+			owner = "system"
+		}
 		shards.Assignments = append(shards.Assignments, core.PartitionAssignment{ModuleID: item.Module,
-			Namespace: item.Namespace, Policy: placement, InitialOwners: []string{owners[i%count]}, Initialize: true})
+			Namespace: item.Namespace, Policy: placement, InitialOwners: []string{owner}, Initialize: true})
 	}
 	cfg.Core.Sharding = shards
-	t.Logf("HEADLESS_SHARD_LAYOUT count=%d namespaces=%d topology=sqlite-files-on-one-filesystem", count, len(inventory))
+	t.Logf("HEADLESS_SHARD_LAYOUT count=%d namespaces=%d topology=%s-on-one-host", count, len(inventory), cfg.Core.Database.Type)
 }

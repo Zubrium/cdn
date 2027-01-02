@@ -143,6 +143,33 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 	cfg.Core.S3PrivacyPolicy = ""
 	cfg.Core.BootstrapSecretEnv = "QA_BOOTSTRAP"
 	const token = "test-only-bootstrap-credential-01234567890123456789"
+	// PostgreSQL shard layouts use only the run-owned Compose service.
+	if os.Getenv("TEST_CONFIGURATION_TOPOLOGY") == "postgres" {
+		run := os.Getenv("TEST_CONFIGURATION_RUN_ID")
+		if !regexp.MustCompile(`^r255-compose-[0-9]+-[0-9]+$`).MatchString(run) || os.Getenv("TEST_CONFIGURATION_SANDBOX") != "1" {
+			t.Fatal("invalid disposable PostgreSQL shard run")
+		}
+		for _, name := range []string{"QA_DB_URL", "QA_MIGRATION_URL"} {
+			u, err := url.Parse(os.Getenv(name))
+			role := "obs_runtime"
+			if name == "QA_MIGRATION_URL" {
+				role = "obs_migrator"
+			}
+			if err != nil || u.Scheme != "postgres" || u.Host != "obs-postgres:5432" || u.Path != "/zubrium_qa_"+strings.ReplaceAll(run, "-", "_")+"_s0" || u.User == nil || u.User.Username() != role {
+				t.Fatal("PostgreSQL must be the run-owned Compose service")
+			}
+		}
+		cfg.Core.DatabaseType, cfg.Core.PrimaryMode = "postgres", core.StablePrimary
+		cfg.Core.DatabaseURLEnv, cfg.Core.MigrationDatabaseURLEnv = "QA_DB_URL", "QA_MIGRATION_URL"
+		cfg.Core.SQLitePath, cfg.Core.SQLiteBusyTimeout = "", ""
+		cfg.Core.AtlasBinary = os.Getenv("TEST_CONFIGURATION_ATLAS")
+		if cfg.Core.AtlasBinary != "/usr/local/bin/atlas" {
+			t.Fatal("unexpected Atlas path")
+		}
+		cfg.Core.MigrationLockTimeout = "30s"
+		cfg.Core.MinConnections, cfg.Core.ConnectTimeout = 1, "5s"
+		cfg.Core.MaxLifetime, cfg.Core.MaxIdleTime, cfg.Core.HealthInterval = "1h", "1m", "1s"
+	}
 	// The optional matrix is provisioned exclusively by the disposable QA runner.
 	if storage := os.Getenv("TEST_CONFIGURATION_STORAGE"); storage != "" {
 		parts := strings.Split(storage, "-")

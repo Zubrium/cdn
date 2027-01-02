@@ -2,6 +2,8 @@
 """Run the real Crico/Core/CDN configuration flow in the disposable Compose gate."""
 import importlib.util
 import os
+import json
+import re
 from pathlib import Path
 import sys
 
@@ -14,6 +16,76 @@ spec.loader.exec_module(module)
 
 
 class HeadlessAcceptance(module.ComposeAcceptance):
+    def __init__(self):
+        super().__init__()
+        topology = os.environ.get("TEST_CONFIGURATION_TOPOLOGY", "sqlite")
+        shards = os.environ.get("TEST_CONFIGURATION_SHARDS", "")
+        if topology not in ("sqlite", "postgres"):
+            raise module.AcceptanceError("Invalid headless database topology")
+        self.pg_layout = topology == "postgres"
+        if self.pg_layout:
+            if shards not in ("1", "2", "4", "8") or not os.environ.get("TEST_CONFIGURATION_LOAD_PROFILE"):
+                raise module.AcceptanceError("PostgreSQL layout requires an explicit shard count and load profile")
+            self.pg_count = int(shards)
+
+    def pg_databases(self):
+        names = module.shard_layout.database_names(self.run_id, self.pg_count)
+        return [f"zubrium_qa_{self.run_id.replace('-', '_')}_s0", *names]
+
+    def preflight(self):
+        super().preflight()
+        if self.pg_layout:
+            overlay = self.runner_temp / ("zubrium-headless-inventory-" + self.run_id + ".json")
+            with overlay.open("x", encoding="utf-8") as out:
+                out.write(self.command(["python3", "tests/go-overlay.py"]).stdout)
+            try:
+                self.command(["go", "test", "-count=1", "-overlay=" + str(overlay), "-tags=cdn_shard_layout_inventory",
+                              "-run", "^TestQAShardLayoutInventory$", "./cmd/zubrium"],
+                             cwd=self.workspace / "main", timeout=600, evidence_name="shard-inventory-check.txt")
+            finally:
+                overlay.unlink()
+            self.record("product-shard-layout.json", json.dumps(module.shard_layout.layout(self.pg_count), indent=2) + "\n")
+            self.append("preflight-manifest.txt", "headless_postgres_databases=" + ",".join(self.pg_databases()) + "\n")
+
+    def provision_shard_databases(self):
+        if not self.pg_layout:
+            return super().provision_shard_databases()
+        for name in self.pg_databases():
+            if not re.fullmatch(r"[a-z0-9_]{1,63}", name):
+                raise module.AcceptanceError("Invalid run-owned database name")
+            exists = self.compose("exec", "-T", "obs-postgres", "psql", "-U", "obs_admin", "-d", "postgres", "-At",
+                "-v", "ON_ERROR_STOP=1", "-c", f"SELECT count(*) FROM pg_database WHERE datname = '{name}'", timeout=60)
+            if exists.stdout.strip() != "0":
+                raise module.AcceptanceError("Run-owned database already exists")
+            self.compose("exec", "-T", "obs-postgres", "psql", "-U", "obs_admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
+                         "-c", f'CREATE DATABASE "{name}" OWNER obs_migrator', timeout=60, evidence_name="shard-database-provision.txt")
+        self.append("shard-database-provision.txt", "cleanup=run-owned PostgreSQL container with tmpfs\n")
+
+    def prepare_atlas(self):
+        # Copy the pinned Atlas binary from this run's product image; never start
+        # the container or connect it to any service.
+        name = f"{self.project}-atlas-copy"
+        target = self.run_root / "qa-atlas"
+        docker = ["docker", "--context", self.context]
+        self.append("preflight-manifest.txt", f"atlas_copy_container={name}\natlas_binary={target}\n")
+        if target.exists() or self.command(docker + ["container", "inspect", name], check=False).returncode == 0:
+            raise module.AcceptanceError("Atlas copy resource already exists")
+        try:
+            self.command(docker + ["create", "--name", name, "--label", f"com.website-engine.qa.run={self.run_id}",
+                                   self.product_image_id], evidence_name="atlas-copy.txt")
+            self.command(docker + ["cp", f"{name}:/usr/local/bin/atlas", str(target)], evidence_name="atlas-copy.txt")
+            target.chmod(0o755)
+        finally:
+            check = self.command(docker + ["container", "inspect", "--format",
+                '{{index .Config.Labels "com.website-engine.qa.run"}}', name], check=False)
+            if check.returncode == 0:
+                if check.stdout.strip() != self.run_id:
+                    self.cleanup_errors.append("Atlas copy container ownership mismatch; preserved")
+                else:
+                    self.command(docker + ["rm", "--force", name], check=False, evidence_name="atlas-copy-cleanup.txt")
+            if self.command(docker + ["container", "inspect", name], check=False).returncode == 0:
+                self.cleanup_errors.append("Atlas copy container remains")
+
     def prepare_browser(self):
         # The headless gate uses the Go HCL client. Browser checks have a
         # separate workflow and do not require the removed Admin harness.
@@ -63,9 +135,18 @@ class HeadlessAcceptance(module.ComposeAcceptance):
         shards = os.environ.get("TEST_CONFIGURATION_SHARDS", "")
         if shards:
             if not profile or shards not in ("1", "2", "4", "8"):
-                raise module.AcceptanceError("Invalid headless SQLite shard layout")
+                raise module.AcceptanceError("Invalid headless shard layout")
             extra += ["-e", "TEST_CONFIGURATION_SHARDS=" + shards]
-            self.append("preflight-manifest.txt", f"headless_sqlite_shards={shards} (one filesystem)\n")
+            if self.pg_layout:
+                self.prepare_atlas()
+                self.env["QA_DB_URL"] = ("postgres://obs_runtime:" + self.values["OBS_POSTGRES_RUNTIME_PASSWORD"] +
+                    "@obs-postgres:5432/" + self.pg_databases()[0] + "?sslmode=disable")
+                self.env["QA_MIGRATION_URL"] = ("postgres://obs_migrator:" + self.values["OBS_POSTGRES_MIGRATION_PASSWORD"] +
+                    "@obs-postgres:5432/" + self.pg_databases()[0] + "?sslmode=disable")
+                extra += ["-e", "QA_DB_URL", "-e", "QA_MIGRATION_URL", "-e", "TEST_CONFIGURATION_RUN_ID=" + self.run_id,
+                          "-e", "TEST_CONFIGURATION_TOPOLOGY=postgres", "-e", "TEST_CONFIGURATION_ATLAS=/usr/local/bin/atlas",
+                          "--volume", str(self.run_root / "qa-atlas") + ":/usr/local/bin/atlas:ro"]
+            self.append("preflight-manifest.txt", f"headless_{'postgres' if self.pg_layout else 'sqlite'}_shards={shards} (one host)\n")
         if profile:
             self.append("preflight-manifest.txt", f"headless_product_load_profile={profile}\n")
         command = command.replace("go test -p 2", "go test -timeout 175m -p 2")

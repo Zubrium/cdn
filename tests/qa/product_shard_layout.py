@@ -24,7 +24,7 @@ def layout(count):
     inventory = json.loads(INVENTORY.read_text())
     if not inventory or len({(n['module'], n['namespace']) for n in inventory}) != len(inventory):
         raise ValueError('invalid namespace inventory')
-    return [{'module': n['module'], 'namespace': n['namespace'], 'owner': shards[i % count]}
+    return [{'module': n['module'], 'namespace': n['namespace'], 'owner': 'system' if n['module'] == 'configuration' else shards[i % count]}
             for i, n in enumerate(inventory)]
 
 

@@ -65,10 +65,7 @@ func (c *coreComponent) startConfigurationRPC(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	bindings, err := c.registerModuleData(contracts.RecordDescriptor{
-		OwnerID:    "configuration",
-		Namespaces: []contracts.RecordNamespace{{Mode: contracts.RecordStoragePersistent, Name: "configuration/bindings", ScopeTypes: []string{"global"}, Fields: map[string]contracts.RecordSelectorField{}}},
-	})
+	bindings, err := c.registerModuleData(productconfig.RecordDescriptor())
 	if err != nil {
 		return fmt.Errorf("register configuration bindings: %w", err)
 	}
