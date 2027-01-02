@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/Zubrium/cdn/workers/prerender"
 	"testing"
 
 	"github.com/Zubrium/cdn/main/internal/bus"
@@ -171,4 +173,30 @@ func handlersFor(bindings map[contracts.Key]TaskOperationBinding) map[contracts.
 		handlers[key] = binding.Handler
 	}
 	return handlers
+}
+
+func TestBuildTaskFailureUsesBoundedCodes(t *testing.T) {
+	for _, tc := range []struct {
+		class string
+		err   error
+		code  string
+		retry bool
+	}{
+		{"worker.prerender", fmt.Errorf("%w: container_exit", prerender.ErrSandboxUnavailable), "sandbox_container_exit", true},
+		{"worker.prerender", fmt.Errorf("%w: private path", prerender.ErrSandboxUnavailable), "sandbox_unavailable", true},
+		{"worker.prerender", prerender.ErrInvalidPlan, "build_invalid_plan", false},
+		{"worker.prerender", errors.New("private payload"), "build_task_failed", true},
+		{"unrelated", errors.New("private payload"), "", false},
+	} {
+		failure := buildTaskFailure(tc.class, tc.err)
+		if tc.code == "" {
+			if failure != nil {
+				t.Fatalf("unexpected failure %v", failure)
+			}
+			continue
+		}
+		if failure == nil || failure.Code != tc.code || failure.Retryable != tc.retry {
+			t.Fatalf("unexpected failure %v", failure)
+		}
+	}
 }

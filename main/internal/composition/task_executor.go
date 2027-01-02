@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
+	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/workers/archive"
+	"github.com/Zubrium/cdn/workers/prerender"
 	platform "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 )
@@ -122,6 +125,9 @@ func (executor dataBusTaskExecutor) Execute(ctx context.Context, task platform.T
 			stage, reason := archiveDispatchFailure(err)
 			slog.Warn("archive task dispatch failed", "stage", stage, "reason", reason)
 		}
+		if failure := buildTaskFailure(task.Operation.ClassID, err); failure != nil {
+			return platform.TaskOutcome{}, failure
+		}
 		return platform.TaskOutcome{}, err
 	}
 	if response.Key() != key {
@@ -169,5 +175,32 @@ func archiveDispatchFailure(err error) (string, string) {
 		return "decode", "invalid_payload"
 	default:
 		return stage, reason
+	}
+}
+
+// buildTaskFailure exposes only bounded codes to the durable Coordinator.
+// Never persist raw renderer errors, feature source or storage paths.
+func buildTaskFailure(classID string, err error) *platform.TaskFailure {
+	if classID != prerender.DataModuleID && classID != websiteworkflow.ComponentID {
+		return nil
+	}
+	switch {
+	case errors.Is(err, bus.ErrOverloaded):
+		return platform.NewTaskFailure("build_dispatch_overloaded", true)
+	case errors.Is(err, prerender.ErrSandboxUnavailable):
+		for _, code := range []string{"feature_style_unavailable", "feature_render_failed", "runtime_context_invalid", "runner_javascript_error", "invalid_runner_output", "sandbox_isolation_mismatch", "container_exit"} {
+			if strings.HasSuffix(err.Error(), ": "+code) {
+				return platform.NewTaskFailure("sandbox_"+code, true)
+			}
+		}
+		return platform.NewTaskFailure("sandbox_unavailable", true)
+	case errors.Is(err, prerender.ErrInvalidPlan), errors.Is(err, websiteworkflow.ErrInvalidPayload), errors.Is(err, websiteworkflow.ErrInvalidTask):
+		return platform.NewTaskFailure("build_invalid_plan", false)
+	case errors.Is(err, prerender.ErrInvalidResult):
+		return platform.NewTaskFailure("build_invalid_result", false)
+	case errors.Is(err, prerender.ErrInputUnavailable):
+		return platform.NewTaskFailure("build_input_unavailable", true)
+	default:
+		return platform.NewTaskFailure("build_task_failed", true)
 	}
 }

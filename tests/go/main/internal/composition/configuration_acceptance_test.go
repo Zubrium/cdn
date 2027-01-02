@@ -30,11 +30,13 @@ import (
 
 	websiteapp "github.com/Zubrium/cdn/engines/website/application"
 	websiterepo "github.com/Zubrium/cdn/engines/website/repository"
+	websiteworkflow "github.com/Zubrium/cdn/engines/website/workflow"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/contracts/designtokens"
 	"github.com/Zubrium/cdn/pkg/contracts/dockerexecutor"
+	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	"github.com/Zubrium/cdn/pkg/observability"
 	archive "github.com/Zubrium/cdn/workers/archive"
 	core "github.com/Zubrium/core/v3/presentation/lib"
@@ -554,8 +556,25 @@ resource "site_route" "home" {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := planResolver.ResolveBuildPlan(authCtx, snapshot, input); err != nil {
+		renderPlan, err := planResolver.ResolveBuildPlan(authCtx, snapshot, input)
+		if err != nil {
 			t.Fatalf("build plan: %v", err)
+		}
+		payload, err := json.Marshal(websiteworkflow.Request{
+			Version: prerendercontract.BuildPayloadVersion, BuildID: uuid.New(),
+			Input: renderPlan.Input, Page: renderPlan.Page, Features: renderPlan.Features,
+			Content: renderPlan.Content, Assets: renderPlan.Assets, InputDigest: renderPlan.InputDigest,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler, err := websiteworkflow.NewHandler(websiteworkflow.Config{MaxAttempts: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		outcome, err := handler.WorkerHandler(ctx, contracts.OperationTask{TaskID: uuid.NewString(), Payload: payload})
+		if err != nil || len(outcome.Children) != 1 {
+			t.Fatalf("build root task: children=%d error=%v", len(outcome.Children), err)
 		}
 	}
 	replans := 0
