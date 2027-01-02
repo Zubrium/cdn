@@ -259,7 +259,15 @@ func TestConfigurationCDNHeadless(t *testing.T) {
 		return ""
 	}
 	// Exercise form traffic independently of a deliberately small upload limit.
-	if os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE") == "" && os.Getenv("TEST_CONFIGURATION_FAILOVER_RUN_ID") == "" {
+	profile := os.Getenv("TEST_CONFIGURATION_LOAD_PROFILE")
+	if profile == "diagnostic" || profile == "calibration" || profile == "peak" || profile == "endurance" {
+		budget, err := strconv.Atoi(os.Getenv("TEST_CONFIGURATION_UPLOAD_CONCURRENCY"))
+		if err != nil || budget < 1 || budget > 1024 {
+			t.Fatal("explicit upload concurrency in 1..1024 required")
+		}
+		cfg.RouterAPI.UploadMaxConcurrent = budget
+		t.Logf("HEADLESS_UPLOAD_CONCURRENCY %d", budget)
+	} else if profile == "" && os.Getenv("TEST_CONFIGURATION_FAILOVER_RUN_ID") == "" {
 		cfg.RouterAPI.UploadMaxConcurrent = 1
 	}
 	cfg.RouterAPI.LocalePreference.Enabled = false

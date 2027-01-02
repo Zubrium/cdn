@@ -17,6 +17,11 @@ spec.loader.exec_module(module)
 
 class HeadlessAcceptance(module.ComposeAcceptance):
     def __init__(self):
+        profile = os.environ.get("TEST_CONFIGURATION_LOAD_PROFILE", "")
+        self.upload_budget = os.environ.get("TEST_CONFIGURATION_UPLOAD_CONCURRENCY", "")
+        if profile in ("diagnostic", "calibration", "peak", "endurance"):
+            if not self.upload_budget.isascii() or not self.upload_budget.isdigit() or not 1 <= int(self.upload_budget) <= 1024:
+                raise module.AcceptanceError("Product load requires explicit upload concurrency in 1..1024")
         super().__init__()
         topology = os.environ.get("TEST_CONFIGURATION_TOPOLOGY", "sqlite")
         shards = os.environ.get("TEST_CONFIGURATION_SHARDS", "")
@@ -34,6 +39,8 @@ class HeadlessAcceptance(module.ComposeAcceptance):
 
     def preflight(self):
         super().preflight()
+        if os.environ.get("TEST_CONFIGURATION_LOAD_PROFILE") in ("diagnostic", "calibration", "peak", "endurance"):
+            self.append("preflight-manifest.txt", f"headless_upload_concurrency={self.upload_budget}\n")
         if self.pg_layout:
             overlay = self.runner_temp / ("zubrium-headless-inventory-" + self.run_id + ".json")
             with overlay.open("x", encoding="utf-8") as out:
@@ -137,6 +144,8 @@ class HeadlessAcceptance(module.ComposeAcceptance):
         if profile and profile not in ("smoke", "diagnostic", "calibration", "peak", "endurance"):
             raise module.AcceptanceError("Invalid headless product load profile")
         extra = ["-e", "TEST_CONFIGURATION_LOAD_PROFILE=" + profile] if profile else []
+        if profile in ("diagnostic", "calibration", "peak", "endurance"):
+            extra += ["-e", "TEST_CONFIGURATION_UPLOAD_CONCURRENCY=" + self.upload_budget]
         rate = os.environ.get("TEST_CONFIGURATION_LOAD_RATE", "")
         if profile in ("calibration", "peak", "endurance"):
             if not rate.isascii() or not rate.isdigit() or not 1 <= int(rate) <= 1200:

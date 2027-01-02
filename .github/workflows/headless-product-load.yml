@@ -20,6 +20,10 @@ on:
         type: choice
         options: [single, '1', '2', '4', '8']
         default: single
+      upload_concurrency:
+        description: Explicit Router upload concurrency for load runs (1..1024)
+        type: string
+        default: '16'
       topology:
         description: Disposable shard backend
         type: choice
@@ -35,6 +39,7 @@ jobs:
     env:
       TEST_CONFIGURATION_LOAD_PROFILE: ${{ inputs.profile || 'smoke' }}
       TEST_CONFIGURATION_LOAD_RATE: ${{ inputs.rate || '' }}
+      TEST_CONFIGURATION_UPLOAD_CONCURRENCY: ${{ inputs.upload_concurrency || '' }}
       TEST_CONFIGURATION_SHARDS: ${{ inputs.shards != 'single' && inputs.shards || '' }}
       TEST_CONFIGURATION_TOPOLOGY: ${{ inputs.topology || 'sqlite' }}
     steps:
