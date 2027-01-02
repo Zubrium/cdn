@@ -1,11 +1,11 @@
 package application
 
 import (
-	"github.com/Zubrium/cdn/pkg/contracts"
 	"context"
 	"encoding/json"
 	"errors"
 	api "github.com/Zubrium/cdn/engines/loader/presentation"
+	"github.com/Zubrium/cdn/pkg/contracts"
 	"sort"
 	"time"
 )
@@ -146,7 +146,20 @@ func (s *Service) getPart(ctx context.Context, uploadID string, number int) (sto
 	return part, record, nil
 }
 
-func (s *Service) partsForUpload(ctx context.Context, uploadID string) ([]storedPart, error) {
+func (s *Service) partsForUpload(ctx context.Context, upload storedUpload) ([]storedPart, error) {
+	// A validated single-part upload has one deterministic key. Avoid a
+	// namespace-wide selector scan on every status, part and commit request.
+	if upload.ExpectedParts == 1 {
+		part, _, err := s.getPart(ctx, upload.ID, 1)
+		if errors.Is(err, contracts.ErrRecordNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, mapDataError(err)
+		}
+		return []storedPart{part}, nil
+	}
+	uploadID := upload.ID
 	pageSize := min(s.data.MaxPageSize(), s.cfg.MaxParts)
 	if pageSize < 1 {
 		return nil, api.ErrUnavailable

@@ -8,4 +8,4 @@
 - [ ] Measure product workload against the same objectives and record evidence.
 
 ## 3. Loader lookup
-- [ ] Resolve a single part by exact key and verify missing, invalid and multipart cases.
+- [x] Resolve a single part by exact key and verify missing, invalid and multipart cases.

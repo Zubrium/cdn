@@ -117,7 +117,7 @@ func (s *Service) uploadStatus(ctx context.Context, request authenticated, id st
 	if err != nil {
 		return api.UploadSession{}, err
 	}
-	parts, err := s.partsForUpload(ctx, upload.ID)
+	parts, err := s.partsForUpload(ctx, upload)
 	if err != nil {
 		return api.UploadSession{}, err
 	}
@@ -147,7 +147,7 @@ func (s *Service) PutUploadPart(ctx context.Context, id string, number int, size
 			return api.UploadSession{}, api.ErrConflict
 		}
 		if part.State == "ready" {
-			parts, listErr := s.partsForUpload(ctx, upload.ID)
+			parts, listErr := s.partsForUpload(ctx, upload)
 			if listErr != nil {
 				return api.UploadSession{}, listErr
 			}
@@ -181,7 +181,7 @@ func (s *Service) PutUploadPart(ctx context.Context, id string, number int, size
 				if loadErr == nil {
 					part, _, partErr = s.getPart(ctx, latest.ID, number)
 					if partErr == nil && part.Size == size && part.SHA256 == strings.ToLower(checksum) && part.State == "ready" {
-						parts, listErr := s.partsForUpload(ctx, latest.ID)
+						parts, listErr := s.partsForUpload(ctx, latest)
 						if listErr != nil {
 							return api.UploadSession{}, listErr
 						}
@@ -221,7 +221,7 @@ func (s *Service) PutUploadPart(ctx context.Context, id string, number int, size
 	if err != nil {
 		return api.UploadSession{}, err
 	}
-	parts, err := s.partsForUpload(ctx, readyUpload.ID)
+	parts, err := s.partsForUpload(ctx, readyUpload)
 	if err != nil {
 		return api.UploadSession{}, err
 	}
@@ -322,7 +322,7 @@ func (s *Service) commitUpload(ctx context.Context, id string) (api.File, error)
 		return api.File{}, mapCoreError(err)
 	}
 	if upload.State == "uploading" {
-		parts, listErr := s.partsForUpload(ctx, upload.ID)
+		parts, listErr := s.partsForUpload(ctx, upload)
 		if listErr != nil {
 			return api.File{}, listErr
 		}
@@ -367,7 +367,7 @@ func (s *Service) commitUpload(ctx context.Context, id string) (api.File, error)
 			return api.File{}, err
 		}
 	}
-	parts, err := s.partsForUpload(ctx, upload.ID)
+	parts, err := s.partsForUpload(ctx, upload)
 	if err != nil {
 		return api.File{}, err
 	}
