@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 func TestPrimaryAuthorityVerifiesFencedChallengeAndRejectsRollback(t *testing.T) {

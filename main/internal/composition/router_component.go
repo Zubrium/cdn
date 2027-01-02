@@ -19,7 +19,7 @@ import (
 	"github.com/Zubrium/cdn/presentation/router/publiccontentruntime"
 	"github.com/Zubrium/cdn/presentation/router/publicforms"
 	"github.com/Zubrium/cdn/presentation/router/publicupload"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 type routerEngineComponent struct {
@@ -189,6 +189,7 @@ func (component *routerEngineComponent) Start(ctx context.Context) error {
 		}()
 	}
 	component.registry, component.api, component.routes, component.delivery = registry, api, routeService, delivery
+	component.core.routerHandle.Store(component)
 	component.warmupReady = true
 	return nil
 }
@@ -222,6 +223,7 @@ func (component *routerEngineComponent) Stop(ctx context.Context) error {
 		}
 		component.public = nil
 	}
+	component.core.routerHandle.CompareAndSwap(component, nil)
 	component.api = nil
 	component.registry = nil
 	component.delivery = nil

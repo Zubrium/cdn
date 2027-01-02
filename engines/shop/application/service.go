@@ -89,6 +89,10 @@ func (s *Service) batch(ctx context.Context, m []contracts.RecordMutation) error
 // Register reserves a source for an idempotent request. Its GitHub identity is
 // established only by RecordCatalog after the authenticated worker check.
 func (s *Service) Register(ctx context.Context, subject contracts.AuthorizationSubject, in shop.SourceInput, idempotency string) (shop.Source, error) {
+	return s.RegisterConfigured(ctx, subject, in, true, idempotency)
+}
+
+func (s *Service) RegisterConfigured(ctx context.Context, subject contracts.AuthorizationSubject, in shop.SourceInput, enabled bool, idempotency string) (shop.Source, error) {
 	if e := s.Authorize(ctx, subject, true); e != nil {
 		return shop.Source{}, e
 	}
@@ -108,11 +112,11 @@ func (s *Service) Register(ctx context.Context, subject contracts.AuthorizationS
 	if !errors.Is(e, shop.ErrNotFound) {
 		return shop.Source{}, e
 	}
-	src := shop.Source{ID: id, GitHub: shopmanifest.Source{Owner: in.Owner, Repository: in.Repository}, Enabled: true, PollIntervalSeconds: in.PollIntervalSeconds, NextCheck: time.Now().UTC()}
+	src := shop.Source{ID: id, GitHub: shopmanifest.Source{Owner: in.Owner, Repository: in.Repository}, Enabled: enabled, PollIntervalSeconds: in.PollIntervalSeconds, NextCheck: time.Now().UTC()}
 	v, _ := value("source", id, src)
 	src.Revision, e = put(ctx, s, k, v, 0)
 	if errors.Is(e, shop.ErrConflict) {
-		return s.Register(ctx, subject, in, idempotency)
+		return s.RegisterConfigured(ctx, subject, in, enabled, idempotency)
 	}
 	return src, e
 }
@@ -139,6 +143,30 @@ func (s *Service) SetEnabled(ctx context.Context, subject contracts.Authorizatio
 	b, _ := value("source", id, v)
 	v.Revision, e = put(ctx, s, key("source", id), b, rev)
 	return v, e
+}
+
+// ConfigureSource changes scheduling and enablement in one conditional write.
+func (s *Service) ConfigureSource(ctx context.Context, subject contracts.AuthorizationSubject, id string, rev int64, interval int64, enabled bool) (shop.Source, error) {
+	if err := s.Authorize(ctx, subject, true); err != nil {
+		return shop.Source{}, err
+	}
+	if interval < 60 || interval > 31536000 || rev <= 0 {
+		return shop.Source{}, shop.ErrInvalid
+	}
+	v, err := s.Source(ctx, id)
+	if err != nil {
+		return v, err
+	}
+	if v.Revision != rev {
+		return v, shop.ErrConflict
+	}
+	if v.Enabled != enabled || v.PollIntervalSeconds != interval {
+		v.NextCheck = time.Now().UTC()
+	}
+	v.Enabled, v.PollIntervalSeconds = enabled, interval
+	b, _ := value("source", id, v)
+	v.Revision, err = put(ctx, s, key("source", id), b, rev)
+	return v, err
 }
 
 func (s *Service) Transfer(ctx context.Context, subject contracts.AuthorizationSubject, feature, from, to string, expected int64) error {
@@ -395,16 +423,48 @@ func (s *Service) list(ctx context.Context, kind, source, cursor string, limit i
 	}
 	return out, next, e
 }
+
+// CreatePolicy records the operation receipt atomically with the policy.
+func (s *Service) CreatePolicy(ctx context.Context, subject contracts.AuthorizationSubject, p shop.Policy, operation string) (shop.Policy, error) {
+	if err := s.Authorize(ctx, subject, true); err != nil {
+		return shop.Policy{}, err
+	}
+	if shop.ValidatePolicy(p) != nil || len(operation) < 1 || len(operation) > 128 {
+		return shop.Policy{}, shop.ErrInvalid
+	}
+	p.Revision = 0
+	receiptKey := key("policy-operation", digest(operation))
+	previous, _, err := read[shop.Policy](ctx, s, receiptKey)
+	if err == nil {
+		if previous != p {
+			return shop.Policy{}, shop.ErrConflict
+		}
+		return s.Policy(ctx, p.Key)
+	}
+	if !errors.Is(err, shop.ErrNotFound) {
+		return shop.Policy{}, err
+	}
+	v, _ := value("policy", "", p)
+	receipt, _ := value("policy-operation", "", p)
+	err = s.batch(ctx, []contracts.RecordMutation{mutation(key("policy", p.Key), v, 0), mutation(receiptKey, receipt, 0)})
+	if errors.Is(err, shop.ErrConflict) {
+		previous, _, e := read[shop.Policy](ctx, s, receiptKey)
+		if e == nil && previous == p {
+			return s.Policy(ctx, p.Key)
+		}
+	}
+	if err != nil {
+		return shop.Policy{}, err
+	}
+	return s.Policy(ctx, p.Key)
+}
+
 func (s *Service) SetPolicy(ctx context.Context, subject contracts.AuthorizationSubject, p shop.Policy, expected int64) (shop.Policy, error) {
-	if e := s.Authorize(ctx, subject, true); e != nil {
-		return shop.Policy{}, e
+	if err := s.Authorize(ctx, subject, true); err != nil {
+		return shop.Policy{}, err
 	}
-	if !shopmanifest.ValidKey(p.Key) || !shopmanifest.ValidVersion(p.MinInclusive) || !shopmanifest.ValidVersion(p.MaxExclusive) || (p.Channel != "stable" && p.Channel != "prerelease") {
-		return shop.Policy{}, shop.ErrInvalid
-	}
-	c, _ := shopmanifest.Compare(p.MinInclusive, p.MaxExclusive)
-	if c >= 0 {
-		return shop.Policy{}, shop.ErrInvalid
+	if err := shop.ValidatePolicy(p); err != nil {
+		return shop.Policy{}, err
 	}
 	k := key("policy", p.Key)
 	p.Revision = 0

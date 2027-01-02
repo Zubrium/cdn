@@ -11,7 +11,7 @@ import (
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 const contentTestSnapshotID = "11111111-1111-4111-8111-111111111111"

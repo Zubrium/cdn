@@ -11,7 +11,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/workers/archive"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 )
 

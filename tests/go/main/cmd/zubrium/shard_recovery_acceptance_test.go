@@ -23,7 +23,7 @@ import (
 	webrepo "github.com/Zubrium/cdn/engines/website/repository"
 	"github.com/Zubrium/cdn/main/internal/composition"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	core "github.com/Zubrium/core/v3/presentation"
+	core "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 // shardFaultProxy cuts only connections to the disposable secondary database.

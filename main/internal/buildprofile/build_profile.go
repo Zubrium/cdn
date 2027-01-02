@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -232,7 +232,7 @@ func GenerateBuildProfileGoWithTag(plan BuildPlan, packageName, buildTag string)
 		return nil, err
 	}
 	imports := []generatedImport{
-		{path: "github.com/Zubrium/core/v3/presentation", alias: "platform"},
+		{path: "github.com/Zubrium/core/v3/presentation/lib", alias: "platform"},
 	}
 	registrations := make([]string, 0)
 	for _, id := range canonical.Components {

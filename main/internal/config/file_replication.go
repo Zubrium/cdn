@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"time"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 var replicaTargetID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)

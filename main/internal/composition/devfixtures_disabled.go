@@ -6,7 +6,7 @@ import (
 	"errors"
 
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 func createDevelopmentFixtures(*platform.Runtime, appconfig.Resolved) (*developmentFixtureAPIs, error) {

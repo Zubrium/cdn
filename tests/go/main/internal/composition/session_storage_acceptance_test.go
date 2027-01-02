@@ -15,7 +15,7 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts"
 	adminapi "github.com/Zubrium/cdn/presentation/admin/base/admin/main"
 	adminhttp "github.com/Zubrium/cdn/presentation/httpauth"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 func TestAdminPersistentSessionsAcrossRestartAndRevocation(t *testing.T) {

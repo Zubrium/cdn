@@ -10,7 +10,7 @@ import (
 
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	core "github.com/Zubrium/core/v3/presentation"
+	core "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 // All database and object-store paths are created under the test's private directory.

@@ -14,7 +14,7 @@ import (
 	"github.com/Zubrium/cdn/pkg/contracts/featuretree"
 	shop "github.com/Zubrium/cdn/pkg/contracts/shop"
 	"github.com/Zubrium/cdn/pkg/contracts/shopmanifest"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 )
 

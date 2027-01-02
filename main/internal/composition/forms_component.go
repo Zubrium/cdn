@@ -8,7 +8,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/bus"
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 type formsEngineComponent struct {
@@ -67,6 +67,7 @@ func (component *formsEngineComponent) Start(ctx context.Context) error {
 	cleanupCtx, cancel := context.WithCancel(ctx)
 	cleanup := engine.RunVisitorSessionCleanup(cleanupCtx, settings.VisitorSessionCleanupEvery)
 	component.engine, component.cancel, component.cleanup = engine, cancel, cleanup
+	component.core.formsHandle.Store(component)
 	return nil
 }
 
@@ -84,6 +85,7 @@ func (component *formsEngineComponent) Stop(ctx context.Context) error {
 	component.cancel()
 	for range component.cleanup {
 	}
+	component.core.formsHandle.Store(nil)
 	component.engine, component.cleanup, component.cancel = nil, nil, nil
 	return nil
 }

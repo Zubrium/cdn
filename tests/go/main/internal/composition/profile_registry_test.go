@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 type profileDescriptorFixture struct{ descriptor contracts.ComponentDescriptor }

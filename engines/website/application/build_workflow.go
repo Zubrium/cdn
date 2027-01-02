@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	contracts "github.com/Zubrium/cdn/pkg/contracts"
 	recorddata "github.com/Zubrium/cdn/pkg/contracts"
 	"io"
 	"strings"
@@ -122,6 +123,19 @@ type buildManifestFile struct {
 // batch with CAS create/update; no HTTP request can select an operation, owner,
 // route, URL, record value or storage path.
 func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSnapshotRequest) (websiteapi.BuildJob, error) {
+	return s.buildSnapshot(ctx, request, "")
+}
+
+// BuildSnapshotAtPath starts a durable build without creating a live route.
+func (s *Service) BuildSnapshotAtPath(ctx context.Context, r contracts.AdminWebsiteBuildPathRequest) (websiteapi.BuildJob, error) {
+	path, err := contracts.NormalizePath(r.Path)
+	if err != nil || path != r.Path || r.ContentRevision < 1 {
+		return websiteapi.BuildJob{}, websiteapi.ErrInvalid
+	}
+	return s.buildSnapshot(ctx, websiteapi.BuildSnapshotRequest{SnapshotID: r.SnapshotID, ExpectedSnapshotRevision: r.ExpectedSnapshotRevision, Locale: r.Locale, IdempotencyKey: r.IdempotencyKey, ExpectedContentRevision: r.ContentRevision}, path)
+}
+
+func (s *Service) buildSnapshot(ctx context.Context, request websiteapi.BuildSnapshotRequest, path string) (websiteapi.BuildJob, error) {
 	if err := s.requireLevel(ctx, platform.AccessLevelWrite); err != nil {
 		return websiteapi.BuildJob{}, err
 	}
@@ -136,7 +150,7 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		return websiteapi.BuildJob{}, err
 	}
 	if !validBuildLocale(request.Locale) || !snapshotIdempotencyKeyPattern.MatchString(request.IdempotencyKey) ||
-		!snapshotIDPattern.MatchString(request.RouteID) || request.ExpectedSnapshotRevision < 1 {
+		(path == "" && !snapshotIDPattern.MatchString(request.RouteID)) || (path != "" && request.RouteID != "") || request.ExpectedSnapshotRevision < 1 {
 		return websiteapi.BuildJob{}, websiteapi.ErrInvalid
 	}
 	if snapshot.Revision != request.ExpectedSnapshotRevision {
@@ -157,7 +171,8 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 			return websiteapi.BuildJob{}, err
 		}
 		if current.record.SnapshotID != snapshot.ID || current.record.Locale != request.Locale ||
-			current.record.TrustedInput.RouteID != request.RouteID ||
+			current.record.TrustedInput.RouteID != request.RouteID || current.record.TrustedInput.PathOnly != (path != "") ||
+			(path != "" && current.record.TrustedInput.RoutePath != path) ||
 			current.record.TrustedInput.SnapshotRevision != request.ExpectedSnapshotRevision ||
 			current.record.ExpectedContentRevision != request.ExpectedContentRevision {
 			return websiteapi.BuildJob{}, websiteapi.ErrConflict
@@ -173,7 +188,15 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
 	}
 	var trustedInput prerendercontract.TrustedInput
-	if request.ExpectedContentRevision > 0 {
+	if path != "" {
+		resolver, ok := s.config.BuildInputResolver.(interface {
+			ResolveBuildInputAtPath(context.Context, websiteapi.Snapshot, string, string, int64, int64) (prerendercontract.TrustedInput, error)
+		})
+		if !ok {
+			return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
+		}
+		trustedInput, err = resolver.ResolveBuildInputAtPath(ctx, snapshot, path, request.Locale, catalogRevision, request.ExpectedContentRevision)
+	} else if request.ExpectedContentRevision > 0 {
 		pinned, ok := s.config.BuildInputResolver.(PinnedBuildInputResolver)
 		if !ok {
 			return websiteapi.BuildJob{}, websiteapi.ErrUnavailable
@@ -198,7 +221,7 @@ func (s *Service) BuildSnapshot(ctx context.Context, request websiteapi.BuildSna
 		if err != nil {
 			return websiteapi.BuildJob{}, err
 		}
-		if current.record.TrustedInput.RouteID != request.RouteID || current.record.TrustedInput.SnapshotRevision != request.ExpectedSnapshotRevision {
+		if current.record.TrustedInput.RouteID != request.RouteID || current.record.TrustedInput.PathOnly != (path != "") || (path != "" && current.record.TrustedInput.RoutePath != path) || current.record.TrustedInput.SnapshotRevision != request.ExpectedSnapshotRevision {
 			return websiteapi.BuildJob{}, websiteapi.ErrConflict
 		}
 		if current.record.State == buildStateQueued && current.record.WorkflowID == "" {
@@ -648,6 +671,8 @@ func (s *Service) loadBuildJob(ctx context.Context, buildID string) (websiteapi.
 func buildJobFromRecord(record buildRecord) websiteapi.BuildJob {
 	return websiteapi.BuildJob{
 		ID: record.ID, SnapshotID: record.SnapshotID, RouteID: record.TrustedInput.RouteID,
+		RoutePath: record.TrustedInput.RoutePath, PathOnly: record.TrustedInput.PathOnly,
+		SnapshotRevision: record.TrustedInput.SnapshotRevision, ContentRevision: record.TrustedInput.ContentPublicationRevision,
 		RouteRevision: record.TrustedInput.RouteRevision, Locale: record.Locale,
 		LocaleCatalogRevision: record.LocaleCatalogRevision, InputDigest: record.InputDigest,
 		State: record.State, ArtifactManifestFileID: record.ArtifactManifestFileID,

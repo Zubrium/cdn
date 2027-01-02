@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 type AutoSQLiteConfig struct {

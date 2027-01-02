@@ -95,32 +95,49 @@ func NewModuleBuildInputResolver(store RecordStore, content ContentBuildProjecti
 }
 
 func (r *ModuleBuildInputResolver) ResolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision int64) (prerendercontract.TrustedInput, error) {
-	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, 0)
+	return r.resolveBuildInput(ctx, snapshot, routeID, "", locale, catalogRevision, 0)
 }
 
 func (r *ModuleBuildInputResolver) ResolveBuildInputPinned(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64) (prerendercontract.TrustedInput, error) {
-	return r.resolveBuildInput(ctx, snapshot, routeID, locale, catalogRevision, expectedContentRevision)
+	return r.resolveBuildInput(ctx, snapshot, routeID, "", locale, catalogRevision, expectedContentRevision)
 }
 
-func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, locale string, catalogRevision, expectedContentRevision int64) (prerendercontract.TrustedInput, error) {
+// ResolveBuildInputAtPath pins a path without consulting a live Router route.
+func (r *ModuleBuildInputResolver) ResolveBuildInputAtPath(ctx context.Context, snapshot websiteapi.Snapshot, path, locale string, catalogRevision, contentRevision int64) (prerendercontract.TrustedInput, error) {
+	if path == "" || contentRevision < 1 {
+		return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
+	}
+	return r.resolveBuildInput(ctx, snapshot, "", path, locale, catalogRevision, contentRevision)
+}
+
+func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapshot websiteapi.Snapshot, routeID, path, locale string, catalogRevision, expectedContentRevision int64) (prerendercontract.TrustedInput, error) {
 	if r == nil || !validInterface(r.store) || !validInterface(r.content) || !validInterface(r.routes) || ctx == nil || snapshot.Payload == nil ||
 		len(snapshot.Payload.Config) == 0 || !validBuildLocale(locale) || catalogRevision < 1 || expectedContentRevision < 0 {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrUnavailable
 	}
-	if !snapshotIDPattern.MatchString(routeID) {
+	if path == "" && !snapshotIDPattern.MatchString(routeID) {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
+	}
+	if path != "" {
+		canonical, err := recorddata.NormalizePath(path)
+		if err != nil || canonical != path || routeID != "" {
+			return prerendercontract.TrustedInput{}, websiteapi.ErrInvalid
+		}
 	}
 	if snapshot.State != "ready" || snapshot.Revision < 1 || !sha256HexPattern.MatchString(snapshot.Digest) {
 		return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
 	}
-	route, err := r.routes.ResolveBuildRouteProjection(ctx, routeID)
-	if err != nil {
-		return prerendercontract.TrustedInput{}, err
-	}
-	canonicalPath, pathErr := recorddata.NormalizePath(route.Path)
-	if route.ID != routeID || route.State != recorddata.StateActive || route.Revision < 1 ||
-		pathErr != nil || canonicalPath != route.Path {
-		return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
+	route := BuildRouteProjection{Path: path}
+	if path == "" {
+		var err error
+		route, err = r.routes.ResolveBuildRouteProjection(ctx, routeID)
+		if err != nil {
+			return prerendercontract.TrustedInput{}, err
+		}
+		canonicalPath, pathErr := recorddata.NormalizePath(route.Path)
+		if route.ID != routeID || route.State != recorddata.StateActive || route.Revision < 1 || pathErr != nil || canonicalPath != route.Path {
+			return prerendercontract.TrustedInput{}, websiteapi.ErrConflict
+		}
 	}
 	modelRecord, err := r.store.Get(ctx, contentModelKey())
 	if err != nil {
@@ -180,6 +197,7 @@ func (r *ModuleBuildInputResolver) resolveBuildInput(ctx context.Context, snapsh
 		DependencyLockDigest:       lockDigest,
 		RuntimeABI:                 prerendercontract.RuntimeABI,
 		RuntimeAPIVersion:          prerendercontract.RuntimeAPIVersion,
+		PathOnly:                   path != "",
 		RouteID:                    route.ID,
 		RoutePath:                  route.Path,
 		RouteRevision:              route.Revision,

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"sort"
 
+	platform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/engines/website/domain/featuretree"
 	featureruntime "github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
@@ -75,7 +76,27 @@ func decodeFeaturePage(raw json.RawMessage) (wire.PageConfig, bool, error) {
 }
 
 func (s *Service) validateFeaturePage(ctx context.Context, config wire.PageConfig) error {
-	if config.FormatVersion != wire.PageFormatVersion || !snapshotIDPattern.MatchString(config.Page.ID) ||
+	return s.validateFeaturePageIdentity(ctx, config, false)
+}
+
+// ValidatePageConfiguration applies Website's read-only structural and library
+// checks before a configuration operation writes a page or snapshot.
+func (s *Service) ValidatePageConfiguration(ctx context.Context, config wire.PageConfig) error {
+	if err := s.requireLevel(ctx, platform.AccessLevelWrite); err != nil {
+		return err
+	}
+	if err := s.validateFeaturePageIdentity(ctx, config, config.Page.ID == ""); err != nil {
+		return err
+	}
+	previous, err := s.pinnedParentConfig(ctx, config)
+	if err != nil {
+		return err
+	}
+	return s.lockFeaturePage(ctx, &config, previous)
+}
+
+func (s *Service) validateFeaturePageIdentity(ctx context.Context, config wire.PageConfig, creating bool) error {
+	if config.FormatVersion != wire.PageFormatVersion || (!creating && !snapshotIDPattern.MatchString(config.Page.ID)) || (creating && config.Page.ID != "") ||
 		!validSnapshotName(config.Page.Name) {
 		return websiteapi.ErrInvalid
 	}

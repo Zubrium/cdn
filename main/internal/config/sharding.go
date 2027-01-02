@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 var configuredShardID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)

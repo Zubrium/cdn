@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 const primaryStatementFormat = "zubrium-core-primary-v1"

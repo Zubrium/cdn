@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 type coreRuntimeAccess struct{ runtime *platform.Runtime }

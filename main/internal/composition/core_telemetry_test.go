@@ -3,7 +3,7 @@ package composition
 import (
 	"testing"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 func TestCoreOperationNames(t *testing.T) {

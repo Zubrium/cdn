@@ -177,6 +177,23 @@ func (engine *Engine) GetWorkspace(ctx context.Context, projection contentapi.Pr
 	return toAPIWorkspace(workspace), nil
 }
 
+// ReadExistingWorkspace checks authorization without creating a workspace.
+func (engine *Engine) ReadExistingWorkspace(ctx context.Context, projection contentapi.Projections) (contentapi.Workspace, error) {
+	state, err := engine.authorize(ctx, recorddata.AccessLevelRead)
+	if err != nil {
+		return contentapi.Workspace{}, err
+	}
+	schema, err := engine.resolveSchema(ctx, projection, projection.Page.PageSnapshotID, false)
+	if err != nil {
+		return contentapi.Workspace{}, err
+	}
+	workspace, err := engine.service.ReadExistingWorkspace(ctx, state.session, schema)
+	if err != nil {
+		return contentapi.Workspace{}, mapError(err)
+	}
+	return toAPIWorkspace(workspace), nil
+}
+
 func (engine *Engine) SaveWorkspaceDraft(ctx context.Context, projection contentapi.Projections, request contentapi.SaveWorkspaceDraftRequest) (contentapi.Workspace, error) {
 	state, err := engine.authorize(ctx, recorddata.AccessLevelWrite)
 	if err != nil {

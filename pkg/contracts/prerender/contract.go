@@ -74,6 +74,7 @@ type TrustedInput struct {
 	DependencyLockDigest       string `json:"dependency_lock_digest"`
 	RuntimeABI                 string `json:"runtime_abi"`
 	RuntimeAPIVersion          string `json:"runtime_api_version"`
+	PathOnly                   bool   `json:"path_only,omitempty"`
 	RouteID                    string `json:"route_id"`
 	RoutePath                  string `json:"route_path"`
 	RouteRevision              int64  `json:"route_revision"`
@@ -322,7 +323,8 @@ func ValidateTrustedInput(input TrustedInput) error {
 		!isDigest(input.LocaleSelectionDigest) || !isDigest(input.ContentDataDigest) ||
 		!isDigest(input.FeaturePackageDigest) || !isDigest(input.DependencyLockDigest) ||
 		input.RuntimeABI != RuntimeABI || input.RuntimeAPIVersion != RuntimeAPIVersion ||
-		!isCanonicalUUID(input.RouteID) || input.RouteRevision < 1 {
+		(!input.PathOnly && (!isCanonicalUUID(input.RouteID) || input.RouteRevision < 1)) ||
+		(input.PathOnly && (input.RouteID != "" || input.RouteRevision != 0)) {
 		return ErrInvalidInput
 	}
 	path, err := contracts.NormalizePath(input.RoutePath)

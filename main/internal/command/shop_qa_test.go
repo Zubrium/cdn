@@ -17,7 +17,7 @@ import (
 	"time"
 
 	config "github.com/Zubrium/cdn/main/internal/config"
-	core "github.com/Zubrium/core/v3/presentation"
+	core "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 // This opt-in harness runs the real composition against a disposable database.

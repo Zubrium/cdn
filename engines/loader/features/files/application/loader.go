@@ -90,23 +90,34 @@ func RecordDescriptor() contracts.RecordDescriptor {
 	}}}
 }
 
-func New(identity Identity, files Files, data ModuleData, cfg Config) (*Service, error) {
-	if identity == nil || files == nil || data == nil || cfg.PartSize <= 0 || cfg.MaxFileBytes <= 0 || cfg.MaxPartBytes <= 0 || cfg.PartSize > cfg.MaxPartBytes || cfg.MaxParts <= 0 || cfg.MaxParts > 1000 || cfg.SessionTTL <= 0 || cfg.CommitTimeout <= 0 || cfg.SessionTTL > time.Duration(1<<63-1)-cfg.CommitTimeout ||
+// ValidateConfig applies the same limits at configuration time and startup.
+func ValidateConfig(cfg Config, data ModuleData) error {
+	if data == nil || cfg.PartSize <= 0 || cfg.MaxFileBytes <= 0 || cfg.MaxPartBytes <= 0 || cfg.PartSize > cfg.MaxPartBytes || cfg.MaxParts <= 0 || cfg.MaxParts > 1000 || cfg.SessionTTL <= 0 || cfg.CommitTimeout <= 0 || cfg.SessionTTL > time.Duration(1<<63-1)-cfg.CommitTimeout ||
 		cfg.MaxConcurrentCommits <= 0 || cfg.MaxConcurrentCommits > 100 ||
 		cfg.MaxConcurrentSessionLookups <= 0 || cfg.MaxConcurrentSessionLookups > 100 ||
 		cfg.BufferThreshold < 0 || cfg.MaxBufferedBytes < 0 || cfg.SessionCacheEntries <= 0 || cfg.SessionCacheEntries > 100000 ||
 		cfg.SessionCacheMaxBytes <= 0 || cfg.SessionCacheMaxBytes > 256<<20 || cfg.SessionCacheTTL <= 0 || cfg.CleanupInterval <= 0 || cfg.CleanupBatchSize <= 0 || data.MaxPageSize() <= 0 {
-		return nil, errors.New("invalid Loader configuration")
+		return errors.New("invalid Loader configuration")
 	}
 	if data.MaxBatchSize() < 3 || data.MaxPayloadBytes() <= 0 || data.MaxIndexBytes() < MinimumModuleDataIndexBytes ||
 		data.MaxBatchBytes() < data.MaxPayloadBytes()+ModuleDataBatchOverheadBytes {
-		return nil, errors.New("core module-data limits cannot store Loader transactions")
+		return errors.New("core module-data limits cannot store Loader transactions")
 	}
 	if cfg.Mode != ModeAuto && cfg.Mode != ModeStream && cfg.Mode != ModeBuffered {
-		return nil, errors.New("invalid Loader upload mode")
+		return errors.New("invalid Loader upload mode")
 	}
 	if cfg.Mode == ModeBuffered && cfg.MaxBufferedBytes == 0 {
-		return nil, errors.New("buffered Loader mode requires an explicit memory budget")
+		return errors.New("buffered Loader mode requires an explicit memory budget")
+	}
+	return nil
+}
+
+func New(identity Identity, files Files, data ModuleData, cfg Config) (*Service, error) {
+	if identity == nil || files == nil {
+		return nil, errors.New("invalid Loader dependencies")
+	}
+	if err := ValidateConfig(cfg, data); err != nil {
+		return nil, err
 	}
 	service := &Service{identity: identity, files: files, data: data, cfg: cfg, now: time.Now,
 		commitSlots:    make(chan struct{}, cfg.MaxConcurrentCommits),

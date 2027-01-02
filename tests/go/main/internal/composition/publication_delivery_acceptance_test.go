@@ -28,7 +28,7 @@ import (
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	core "github.com/Zubrium/core/v3/presentation"
+	core "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 )
 

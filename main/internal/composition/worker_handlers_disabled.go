@@ -7,7 +7,7 @@ import (
 	appconfig "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/contracts"
 	"github.com/Zubrium/cdn/pkg/observability"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 func registerWorkerHandlers(map[string]struct{}, appconfig.Resolved, *coreComponent, *observability.Observer) (map[contracts.Key]TaskOperationBinding, error) {

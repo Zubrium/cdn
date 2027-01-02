@@ -5,7 +5,7 @@ package composition
 import (
 	"testing"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 // The full product starts archive/media workers and the trusted publication

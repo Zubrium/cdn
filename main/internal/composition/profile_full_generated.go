@@ -28,7 +28,7 @@ import (
 	githubWorker "github.com/Zubrium/cdn/workers/github"
 	media "github.com/Zubrium/cdn/workers/media"
 	prerender "github.com/Zubrium/cdn/workers/prerender"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 func RegisterGeneratedEngines(registry *ProfileRegistry) error {

@@ -45,7 +45,7 @@ import (
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
 	workerMedia "github.com/Zubrium/cdn/workers/media"
 	prerender "github.com/Zubrium/cdn/workers/prerender"
-	core "github.com/Zubrium/core/v3/presentation"
+	core "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 )
 

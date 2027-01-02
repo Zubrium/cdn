@@ -99,6 +99,32 @@ func (service *Service) GetWorkspace(ctx context.Context, session contracts.Auth
 	return view(stored, schema, nil), nil
 }
 
+// ReadExistingWorkspace never provisions records or selection scopes. It is
+// suitable for planning and other read-only callers.
+func (service *Service) ReadExistingWorkspace(ctx context.Context, session contracts.AuthorizationSubject, schema domain.Schema) (domain.WorkspaceView, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	if err := service.validateSchema(schema, schema.PageSnapshotID, "ready"); err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	stored, err := service.repository.Get(ctx, schema.Locale)
+	if err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	if stored.Aggregate.SnapshotID != domain.GlobalScopeID {
+		return domain.WorkspaceView{}, domain.ErrUnavailable
+	}
+	data := workspaceData(stored, schema.PageID)
+	if domain.ValidateWorkspace(schema.Model, validationPlacements(schema.Placements), data, &data, false) != nil {
+		return domain.WorkspaceView{}, domain.ErrUnavailable
+	}
+	if err := service.validateMediaReferences(ctx, session, schema.Model, stored.Aggregate.Records); err != nil {
+		return domain.WorkspaceView{}, err
+	}
+	return view(stored, schema, nil), nil
+}
+
 func (service *Service) SaveWorkspaceDraft(ctx context.Context, session contracts.AuthorizationSubject, schema domain.Schema, request contentapi.SaveWorkspaceDraftRequest) (domain.WorkspaceView, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.WorkspaceView{}, err
@@ -199,7 +225,12 @@ func (service *Service) SavePageSelections(ctx context.Context, session contract
 	if err != nil {
 		return domain.WorkspaceView{}, err
 	}
-	stored, err := service.loadOrInitialize(ctx, schema, request.SnapshotID)
+	// A missing page selection is created in the same CAS batch as the
+	// requested draft. Provisioning an empty row first would invalidate a
+	// caller's expected zero revision and break idempotent creation.
+	global := schema
+	global.PageID, global.PageSnapshotID, global.State = "", "", "global"
+	stored, err := service.loadOrInitialize(ctx, global, "")
 	if err != nil {
 		return domain.WorkspaceView{}, err
 	}

@@ -5,7 +5,7 @@ import (
 	websiteplatform "github.com/Zubrium/cdn/engines/website/application/platform"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 // NewCoreAccess binds the neutral identity/group-access port to a module-scoped

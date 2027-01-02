@@ -27,7 +27,7 @@ import (
 	"github.com/Zubrium/cdn/presentation/fileapi"
 	"github.com/Zubrium/cdn/workers/archive"
 	githubworker "github.com/Zubrium/cdn/workers/github"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 )
@@ -526,6 +526,7 @@ type ResolvedPublishedArtifact struct {
 }
 
 type Resolved struct {
+	ConfigurationRPC       *ConfigurationRPCSettings
 	Core                   platform.RuntimeConfig
 	NamespacePlacement     platform.Placement
 	NamespacePlacements    map[NamespaceKey]platform.Placement
@@ -722,6 +723,10 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 	}
 	if getenv == nil {
 		return Resolved{}, errors.New("missing environment lookup")
+	}
+	configurationRPC, err := resolveConfigurationRPC(c.ConfigurationRPC, getenv)
+	if err != nil {
+		return Resolved{}, err
 	}
 	scales, err := validateScales(c)
 	if err != nil {
@@ -1339,7 +1344,7 @@ func (c Config) Resolve(getenv func(string) string) (Resolved, error) {
 		}
 		return Resolved{}, err
 	}
-	return Resolved{Core: coreConfig, NamespacePlacement: singlePlacement, NamespacePlacements: placements, Loader: loaderConfig, FileAPI: fileAPIConfig,
+	return Resolved{ConfigurationRPC: configurationRPC, Core: coreConfig, NamespacePlacement: singlePlacement, NamespacePlacements: placements, Loader: loaderConfig, FileAPI: fileAPIConfig,
 		AdminAPI: AdminAPISettings{MaxJSONBytes: c.AdminAPI.MaxJSONBytes, DefaultPageSize: c.AdminAPI.DefaultPageSize, MaxPageSize: c.AdminAPI.MaxPageSize,
 			SessionCookieSecure: *c.AdminAPI.SessionCookieSecure,
 			AllowedOrigins:      append([]string(nil), c.AdminAPI.AllowedOrigins...)},
@@ -1466,33 +1471,35 @@ func resolveWarmupKeys(c Config) ([]platform.CacheKey, []ResolvedPublishedArtifa
 }
 
 type Config struct {
-	Core            Core                `yaml:"core"`
-	Loader          Loader              `yaml:"loader"`
-	Admin           AdminConfig         `yaml:"admin"`
-	Router          RouterConfig        `yaml:"router"`
-	Bus             BusConfig           `yaml:"bus"`
-	Worker          WorkerConfig        `yaml:"worker"`
-	FileAPI         FileAPI             `yaml:"file_api"`
-	AdminAPI        AdminAPI            `yaml:"admin_api"`
-	RouterAPI       RouterAPI           `yaml:"router_api"`
-	FormsAPI        FormsAPI            `yaml:"forms_api"`
-	ContentAPI      ContentAPI          `yaml:"content_api"`
-	WebsiteAPI      WebsiteAPI          `yaml:"website_api"`
-	Publication     Publication         `yaml:"publication"`
-	Retirement      Retirement          `yaml:"retirement"`
-	Shop            Shop                `yaml:"shop"`
-	FeatureImport   FeatureImport       `yaml:"feature_import"`
-	Media           Media               `yaml:"media"`
-	Prerender       Prerender           `yaml:"prerender"`
-	SandboxExecutor SandboxExecutor     `yaml:"sandbox_executor"`
-	HTTP            HTTP                `yaml:"http"`
-	Coordinator     CoordinatorConfig   `yaml:"coordinator"`
-	Observability   ObservabilityConfig `yaml:"observability"`
+	ConfigurationRPC *ConfigurationRPC   `yaml:"configuration_rpc"`
+	Core             Core                `yaml:"core"`
+	Loader           Loader              `yaml:"loader"`
+	Admin            AdminConfig         `yaml:"admin"`
+	Router           RouterConfig        `yaml:"router"`
+	Bus              BusConfig           `yaml:"bus"`
+	Worker           WorkerConfig        `yaml:"worker"`
+	FileAPI          FileAPI             `yaml:"file_api"`
+	AdminAPI         AdminAPI            `yaml:"admin_api"`
+	RouterAPI        RouterAPI           `yaml:"router_api"`
+	FormsAPI         FormsAPI            `yaml:"forms_api"`
+	ContentAPI       ContentAPI          `yaml:"content_api"`
+	WebsiteAPI       WebsiteAPI          `yaml:"website_api"`
+	Publication      Publication         `yaml:"publication"`
+	Retirement       Retirement          `yaml:"retirement"`
+	Shop             Shop                `yaml:"shop"`
+	FeatureImport    FeatureImport       `yaml:"feature_import"`
+	Media            Media               `yaml:"media"`
+	Prerender        Prerender           `yaml:"prerender"`
+	SandboxExecutor  SandboxExecutor     `yaml:"sandbox_executor"`
+	HTTP             HTTP                `yaml:"http"`
+	Coordinator      CoordinatorConfig   `yaml:"coordinator"`
+	Observability    ObservabilityConfig `yaml:"observability"`
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func configFingerprint(config Config, runtimeURL, migrationURL string) (string, error) {
+	config.ConfigurationRPC = nil
 	config.Core.DatabaseURLEnv = ""
 	config.Core.MigrationDatabaseURLEnv = ""
 	config.Core.S3AccessKeyEnv = ""

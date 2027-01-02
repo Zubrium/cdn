@@ -13,7 +13,7 @@ import (
 	"github.com/Zubrium/cdn/main/internal/composition"
 	config "github.com/Zubrium/cdn/main/internal/config"
 	"github.com/Zubrium/cdn/pkg/observability"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 func closeApplication(observer *observability.Observer, application *platform.ComponentApplication, ctx context.Context) error {

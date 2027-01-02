@@ -56,3 +56,14 @@ type ImportItem struct {
 	Error        string                    `json:"error,omitempty"`
 	Revision     int64                     `json:"revision"`
 }
+
+func ValidatePolicy(p Policy) error {
+	if !shopmanifest.ValidKey(p.Key) || !shopmanifest.ValidVersion(p.MinInclusive) || !shopmanifest.ValidVersion(p.MaxExclusive) || (p.Channel != "stable" && p.Channel != "prerelease") {
+		return ErrInvalid
+	}
+	c, _ := shopmanifest.Compare(p.MinInclusive, p.MaxExclusive)
+	if c >= 0 {
+		return ErrInvalid
+	}
+	return nil
+}

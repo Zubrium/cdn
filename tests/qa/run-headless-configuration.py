@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Run the real Crico/Core/CDN configuration flow in the disposable Compose gate."""
+import importlib.util
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("compose_acceptance", ROOT / "tests/qa/run-compose-acceptance.py")
+if spec is None or spec.loader is None:
+    raise SystemExit("Cannot load the disposable Compose runner")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
+class HeadlessAcceptance(module.ComposeAcceptance):
+    def run_prerender_worker_acceptance(self):
+        name = f"{self.project}-configuration-qa-runner"
+        self.append("preflight-manifest.txt", f"configuration_qa_container={name} (one-off, run-scoped)\n"
+                    "configuration_qa_resources=temporary SQLite, filesystem, loopback listeners and mTLS certificates inside helper; "
+                    "Prerender uses the run-scoped executor and shared staging\n")
+        command = r'''
+            apk add --no-cache docker-cli python3 >/dev/null
+            test "$TMPDIR" = /var/lib/zubrium/prerender
+            test -n "$WEBSITE_QA_PRERENDER_IMAGE"
+            tools=$(mktemp -d /tmp/zubrium-config-qa-XXXXXX)
+            trap 'rm -rf "$tools"' EXIT
+            GOBIN="$tools" GOWORK=off go install github.com/Zubrium/crico/cli/presentation/crico@v0.0.0-20270102020038-87a304b8cead
+            python3 /workspace/tests/go-overlay.py > "$tools/overlay.json"
+            export TEST_CRICO_BINARY="$tools/crico" TEST_CONFIGURATION_SANDBOX=1
+            cd /workspace/main
+            go test -p 2 -count=1 -v -tags full,configuration_acceptance -overlay="$tools/overlay.json" \
+                ./internal/composition -run '^TestConfigurationCDNHeadless$'
+        '''
+        try:
+            self.compose("run", "--rm", "--no-deps", "--name", name, "prerender-qa-runner",
+                         "/bin/sh", "-ec", command, timeout=1200, evidence_name="headless-configuration.txt")
+            self.append("headless-configuration.txt", "scenario=HCL-CRICO-CORE-CDN-ROUTER result=PASS denominator=1/1\n")
+        finally:
+            docker = ["docker", "--context", self.context]
+            check = self.command(docker + ["container", "inspect", "--format",
+                '{{index .Config.Labels "com.docker.compose.project"}}', name], check=False)
+            if check.returncode == 0:
+                if check.stdout.strip() != self.project:
+                    self.cleanup_errors.append("Configuration helper project label mismatch; preserved")
+                else:
+                    self.command(docker + ["container", "rm", "--force", name], check=False,
+                                 evidence_name="headless-helper-cleanup.txt")
+            remaining = self.command(docker + ["container", "inspect", name], check=False).returncode == 0
+            self.append("headless-helper-cleanup.txt", f"remaining={str(remaining).lower()}\n")
+            if remaining:
+                self.cleanup_errors.append("Configuration helper remains")
+
+    def run_smoke(self, executor_id):
+        self.phase = "headless-product-readiness"
+        self.compose("up", "-d", "zubrium-obs", timeout=300, evidence_name="headless-product-start.txt")
+        self.wait_service("zubrium-obs", "running", timeout=60)
+        health, identity = self.wait_http("/healthz")
+        ready, _ = self.wait_http("/readyz")
+        module.validate_health_readiness(health, identity, ready, self.values["WEBSITE_QA_BUILD_IDENTITY"], "headless")
+        self.router_smoke_passed = True  # The helper verifies the published Router response after restart.
+        self.record("headless-product-readiness.txt", f"health={health} readiness={ready} build={identity}\n")
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(HeadlessAcceptance().run())
+    except module.AcceptanceError as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1)

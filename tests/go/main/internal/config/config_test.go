@@ -6,7 +6,7 @@ import (
 	"time"
 
 	loaderapp "github.com/Zubrium/cdn/engines/loader/features/files/application"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 const validCoreYAML = `core:

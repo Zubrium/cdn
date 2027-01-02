@@ -37,7 +37,7 @@ import (
 	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 	routerpresent "github.com/Zubrium/cdn/presentation/router"
 	"github.com/Zubrium/cdn/workers/prerender"
-	core "github.com/Zubrium/core/v3/presentation"
+	core "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 )
 

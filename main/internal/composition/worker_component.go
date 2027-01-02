@@ -3,7 +3,7 @@ package composition
 import (
 	"context"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 // workerComponent keeps a compiled worker catalog entry available while the

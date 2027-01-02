@@ -29,7 +29,7 @@ import (
 	githubworker "github.com/Zubrium/cdn/workers/github"
 	"github.com/Zubrium/cdn/workers/media"
 	"github.com/Zubrium/cdn/workers/prerender"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 )
 
@@ -60,28 +60,32 @@ func (o cacheObserver) ObserveHistogram(ctx context.Context, name string, value 
 }
 
 type coreComponent struct {
-	config          appconfig.Resolved
-	observer        platform.CacheObserver
-	telemetry       platform.TelemetryObserver
-	runtime         *platform.Runtime
-	secret          string
-	operations      map[contracts.Key]TaskOperationBinding
-	selected        map[string]struct{}
-	accessGroups    map[string][]string
-	dispatcher      *bus.Dispatcher
-	recordStoreMu   sync.RWMutex
-	recordStores    map[string]contracts.RecordDataStore
-	fileServiceMu   sync.RWMutex
-	fileServices    map[string]contracts.CoreFiles
-	shopBus         *bus.Dispatcher
-	shopHandle      atomic.Pointer[shopapp.Service]
-	githubHandle    atomic.Pointer[githubworker.Worker]
-	archiveHandle   atomic.Pointer[archive.Handler]
-	mediaHandle     atomic.Pointer[media.V2Handler]
-	mediaSandbox    atomic.Pointer[media.DockerSandbox]
-	prerenderHandle atomic.Pointer[prerender.DockerWorker]
-	websiteHandle   atomic.Pointer[websiteEngineComponent]
-	contentHandle   atomic.Pointer[contentEngineComponent]
+	config              appconfig.Resolved
+	observer            platform.CacheObserver
+	telemetry           platform.TelemetryObserver
+	runtime             *platform.Runtime
+	secret              string
+	operations          map[contracts.Key]TaskOperationBinding
+	selected            map[string]struct{}
+	accessGroups        map[string][]string
+	dispatcher          *bus.Dispatcher
+	recordStoreMu       sync.RWMutex
+	recordStores        map[string]contracts.RecordDataStore
+	fileServiceMu       sync.RWMutex
+	fileServices        map[string]contracts.CoreFiles
+	shopBus             *bus.Dispatcher
+	shopHandle          atomic.Pointer[shopapp.Service]
+	githubHandle        atomic.Pointer[githubworker.Worker]
+	archiveHandle       atomic.Pointer[archive.Handler]
+	mediaHandle         atomic.Pointer[media.V2Handler]
+	mediaSandbox        atomic.Pointer[media.DockerSandbox]
+	prerenderHandle     atomic.Pointer[prerender.DockerWorker]
+	websiteHandle       atomic.Pointer[websiteEngineComponent]
+	contentHandle       atomic.Pointer[contentEngineComponent]
+	formsHandle         atomic.Pointer[formsEngineComponent]
+	routerHandle        atomic.Pointer[routerEngineComponent]
+	loaderConfig        atomic.Pointer[loaderapp.Config]
+	configurationErrors <-chan error
 }
 
 func mergeProfileAccessGroups(configured map[string]platform.AccessLevel, descriptors []contracts.ComponentDescriptor) (map[string]platform.AccessLevel, error) {
@@ -199,6 +203,12 @@ func (c *coreComponent) Start(ctx context.Context) error {
 	if err := runtime.Registry().Register("coordinator"); err != nil {
 		_ = runtime.Close()
 		return fmt.Errorf("register Coordinator capability: %w", err)
+	}
+	if c.config.ConfigurationRPC != nil {
+		if err := runtime.Registry().Register("configuration"); err != nil {
+			_ = runtime.Close()
+			return fmt.Errorf("register configuration storage owner: %w", err)
+		}
 	}
 	if _, ok := c.selected["worker.github"]; ok {
 		if err := c.configureGitHub(ctx, runtime); err != nil {
@@ -561,7 +571,10 @@ func (c *coreComponent) ActivateAfterComponents(ctx context.Context) error {
 	if c == nil || c.runtime == nil {
 		return contracts.ErrWorkflowUnavailable
 	}
-	return c.runtime.Coordinator().Activate(ctx)
+	if err := c.runtime.Coordinator().Activate(ctx); err != nil {
+		return err
+	}
+	return c.startConfigurationRPC(ctx)
 }
 
 func (c *coreComponent) QuiesceBeforeComponents(ctx context.Context) error {
@@ -599,7 +612,24 @@ func (c *coreComponent) Errors() <-chan error {
 	if c == nil || c.runtime == nil {
 		return idleFailureStream()
 	}
-	return c.runtime.Coordinator().Errors()
+	coordinator := c.runtime.Coordinator().Errors()
+	if c.configurationErrors == nil {
+		return coordinator
+	}
+	out := make(chan error, 1)
+	go func() {
+		select {
+		case err, ok := <-coordinator:
+			if ok && err != nil {
+				out <- err
+			}
+		case err, ok := <-c.configurationErrors:
+			if ok && err != nil {
+				out <- fmt.Errorf("configuration RPC: %w", err)
+			}
+		}
+	}()
+	return out
 }
 
 // idleFailureStream satisfies the Coordinator's failure-source contract for
@@ -624,7 +654,11 @@ func (c *loaderComponent) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	service, err := loaderapp.New(loaderIdentity{runtime: c.core.runtime}, loaderFiles{runtime: c.core.runtime}, moduleData, c.config.Loader)
+	cfg, _, err := loaderapp.LoadManagedConfig(ctx, moduleData, c.config.Loader)
+	if err != nil {
+		return err
+	}
+	service, err := loaderapp.New(loaderIdentity{runtime: c.core.runtime}, loaderFiles{runtime: c.core.runtime}, moduleData, cfg)
 	if err != nil {
 		return err
 	}
@@ -632,6 +666,7 @@ func (c *loaderComponent) Start(ctx context.Context) error {
 		return errors.New("loader admission observer is not configured")
 	}
 	service.WithObserver(c.observer)
+	c.core.loaderConfig.Store(&cfg)
 	cleanupCtx, cancel := context.WithCancel(ctx)
 	c.service, c.cancel, c.cleanup = service, cancel, service.RunCleanup(cleanupCtx)
 	return nil

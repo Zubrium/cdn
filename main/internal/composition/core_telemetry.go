@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/Zubrium/cdn/pkg/observability"
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 // coreTelemetry maps the bounded Core vocabulary to the deployment observer.

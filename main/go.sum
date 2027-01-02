@@ -28,6 +28,10 @@ github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20270101212044-4027fdcda178 h1:/mZCCy0X
 github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20270101212044-4027fdcda178/go.mod h1:QbJuiRLQaGyQhzBr2rOTKa6VoxlLr2ni7fDL6IJUXCE=
 github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20270101213822-726b5eadee0c h1:6r8qoVFkcKO029bQ+EnAMXfx2gOGXkC2BV7k/HlyHn0=
 github.com/Zubrium/core/v3 v3.0.0-rc.3.0.20270101213822-726b5eadee0c/go.mod h1:QbJuiRLQaGyQhzBr2rOTKa6VoxlLr2ni7fDL6IJUXCE=
+github.com/Zubrium/core/v3 v3.0.0-rc.4 h1:bI24FhinKN1vgBx1gRKBXqC/Ojd4x5oAyA/AoZtI5do=
+github.com/Zubrium/core/v3 v3.0.0-rc.4/go.mod h1:QbJuiRLQaGyQhzBr2rOTKa6VoxlLr2ni7fDL6IJUXCE=
+github.com/Zubrium/core/v3 v3.0.0-rc.5 h1:RC52iEBplgsoLH6qR8EZGJePICu27GUu7HvfcmQWZRU=
+github.com/Zubrium/core/v3 v3.0.0-rc.5/go.mod h1:QbJuiRLQaGyQhzBr2rOTKa6VoxlLr2ni7fDL6IJUXCE=
 github.com/agext/levenshtein v1.2.1 h1:QmvMAjj2aEICytGiWzmxoE0x2KZvE0fvmqMOfy2tjT8=
 github.com/agext/levenshtein v1.2.1/go.mod h1:JEDfjyjHDjOF/1e4FlBE/PkbqA9OfWu2ki2W0IB5558=
 github.com/apparentlymart/go-textseg/v13 v13.0.0 h1:Y+KvPE1NYz0xl601PVImeQfFyEy6iT90AvPUL1NNfNw=

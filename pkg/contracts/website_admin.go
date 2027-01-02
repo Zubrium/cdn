@@ -357,7 +357,21 @@ type AdminWebsiteBuildSnapshotRequest struct {
 	ExpectedDocumentShellRevision *int64 `json:"-"`
 }
 
+// AdminWebsiteBuildPathRequest builds a canonical path before a Router route exists.
+type AdminWebsiteBuildPathRequest struct {
+	SnapshotID               string `json:"snapshot_id"`
+	ExpectedSnapshotRevision int64  `json:"expected_snapshot_revision"`
+	Path                     string `json:"path"`
+	Locale                   string `json:"locale"`
+	ContentRevision          int64  `json:"content_revision"`
+	IdempotencyKey           string `json:"-"`
+}
+
 type AdminWebsiteBuildJob struct {
+	SnapshotRevision       int64     `json:"snapshot_revision"`
+	ContentRevision        int64     `json:"content_revision"`
+	RoutePath              string    `json:"route_path,omitempty"`
+	PathOnly               bool      `json:"path_only,omitempty"`
 	ID                     string    `json:"id"`
 	SnapshotID             string    `json:"snapshot_id"`
 	RouteID                string    `json:"route_id"`

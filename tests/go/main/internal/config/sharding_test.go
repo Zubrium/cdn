@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	platform "github.com/Zubrium/core/v3/presentation"
+	platform "github.com/Zubrium/core/v3/presentation/lib"
 )
 
 func shardingTestConfig() Core {

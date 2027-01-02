@@ -35,7 +35,7 @@ import (
 	mediaprofile "github.com/Zubrium/cdn/pkg/contracts/media"
 	httpjson "github.com/Zubrium/cdn/pkg/json"
 	"github.com/Zubrium/cdn/workers/media"
-	core "github.com/Zubrium/core/v3/presentation"
+	core "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/google/uuid"
 )
 

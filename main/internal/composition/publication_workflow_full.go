@@ -10,18 +10,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"strings"
 	"sync/atomic"
 	"time"
 
 	routerapi "github.com/Zubrium/cdn/engines/router/presentation"
-	featureruntime "github.com/Zubrium/cdn/engines/website/features/runtime"
 	websiteapi "github.com/Zubrium/cdn/engines/website/presentation"
 	"github.com/Zubrium/cdn/main/internal/bus"
 	"github.com/Zubrium/cdn/main/internal/publication"
 	"github.com/Zubrium/cdn/pkg/contracts"
-	prerendercontract "github.com/Zubrium/cdn/pkg/contracts/prerender"
 )
 
 // The domain service and Core component are installed by the trusted
@@ -186,59 +182,7 @@ func (handler publicationBuildHandler) packageArtifact(ctx context.Context, payl
 	if err != nil {
 		return "", err
 	}
-	reader, _, err := files.ReadFile(ctx, sourceFileID)
-	if err != nil {
-		return "", fmt.Errorf("publication artifact read: %w", err)
-	}
-	defer reader.Close()
-	limit := int64(handler.component.config.Core.ModuleData.MaxPayloadBytes)
-	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
-	if err != nil || int64(len(data)) > limit {
-		return "", fmt.Errorf("publication artifact read: %w", publication.ErrInvalid)
-	}
-	source, err := prerendercontract.VerifyManifest(data, digest)
-	if err != nil || source.Locale != payload.Locale || len(source.Artifacts) == 0 {
-		return "", publication.ErrStale
-	}
-	manifest := featureruntime.ArtifactManifest{Format: "static-page-artifact/v1", Assets: map[string]featureruntime.ArtifactFile{}}
-	for _, artifact := range source.Artifacts {
-		entry := featureruntime.ArtifactFile{FileID: artifact.FileID, ContentType: artifact.MediaType,
-			SHA256: artifact.SHA256, Size: artifact.Size}
-		if artifact.FileID == "" || artifact.SHA256 == "" || artifact.Size < 1 {
-			return "", publication.ErrInvalid
-		}
-		if artifact.Path == "index.html" {
-			if manifest.Document.FileID != "" {
-				return "", publication.ErrInvalid
-			}
-			manifest.Document = entry
-			continue
-		}
-		if artifact.Path == "" || strings.Contains(artifact.Path, "..") {
-			return "", publication.ErrInvalid
-		}
-		// Generated resources are cacheable only when the URL identifies the
-		// verified bytes. A new locale publication may reuse unversioned paths.
-		switch artifact.Path {
-		case "assets/runtime." + artifact.SHA256 + ".mjs",
-			"assets/hydrate." + artifact.SHA256 + ".mjs",
-			"theme." + artifact.SHA256 + ".css":
-			entry.CacheClass = "immutable"
-		}
-		manifest.Assets[artifact.Path] = entry
-	}
-	if manifest.Document.FileID == "" {
-		return "", publication.ErrInvalid
-	}
-	encoded, err := json.Marshal(manifest)
-	if err != nil {
-		return "", err
-	}
-	manifest.Digest, err = featureruntime.ArtifactDigest(encoded)
-	if err != nil {
-		return "", fmt.Errorf("publication artifact digest: %w", err)
-	}
-	encoded, err = json.Marshal(manifest)
+	encoded, err := encodeVerifiedArtifact(ctx, files, sourceFileID, digest, payload.Locale, int64(handler.component.config.Core.ModuleData.MaxPayloadBytes))
 	if err != nil {
 		return "", err
 	}

@@ -13,5 +13,5 @@ type Contract interface {
 type Descriptor struct{}
 
 func (Descriptor) ComponentDescriptor() contracts.ComponentDescriptor {
-	return contracts.ComponentDescriptor{ID: "engine.loader", Kind: "engine", Version: 1}
+	return contracts.ComponentDescriptor{ID: "engine.loader", Kind: "engine", Version: 1, AccessGroups: []string{"loader_settings"}}
 }

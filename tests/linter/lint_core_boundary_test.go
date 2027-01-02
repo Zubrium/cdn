@@ -87,7 +87,7 @@ func TestPresentationModuleClassification(t *testing.T) {
 	if !isPresentationModule("github.com/Zubrium/cdn/presentation/admin/content") {
 		t.Fatal("outer presentation module was not classified")
 	}
-	if isPresentationModule("github.com/Zubrium/core/v3/presentation") {
+	if isPresentationModule("github.com/Zubrium/core/v3/presentation/lib") {
 		t.Fatal("core presentation package must not be classified as an outer module")
 	}
 }
